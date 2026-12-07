@@ -1,0 +1,58 @@
+#include "test_framework.h"
+#include "test_util.h"
+#include "hardware/z80/z80.h"
+
+using namespace md;
+
+TEST(z80_basic_arithmetic_memory) {
+    testutil::Env env;
+    Z80 z;
+    z.init(&env.bus);
+    env.bus.setZ80(&z);
+    // LD A,$12 ; LD ($1000),A ; LD B,$20 ; INC B ; LD A,B ; HALT
+    const u8 program[] = {0x3E, 0x12, 0x32, 0x00, 0x10, 0x06, 0x20, 0x04, 0x78, 0x76};
+    for (u16 i = 0; i < sizeof(program); ++i) env.bus.z80Write(i, program[i]);
+    z.reset();
+    z.run(200);
+    EXPECT_TRUE(z.halted());
+    EXPECT_EQ(env.bus.z80Read(0x1000), 0x12);
+    EXPECT_EQ(z.a(), 0x21);
+}
+
+TEST(z80_flags_and_ldir) {
+    testutil::Env env;
+    Z80 z;
+    z.init(&env.bus);
+    env.bus.setZ80(&z);
+    // LD HL,$1000 ; LD DE,$1800 ; LD BC,4 ; LDIR ; XOR A ; HALT
+    const u8 program[] = {
+        0x21, 0x00, 0x10,
+        0x11, 0x00, 0x18,
+        0x01, 0x04, 0x00,
+        0xED, 0xB0,
+        0xAF,
+        0x76
+    };
+    for (u16 i = 0; i < sizeof(program); ++i) env.bus.z80Write(i, program[i]);
+    for (u8 i = 0; i < 4; ++i) env.bus.z80Write(0x1000 + i, static_cast<u8>(0xA0 + i));
+    z.reset();
+    z.run(500);
+    EXPECT_TRUE(z.halted());
+    for (u8 i = 0; i < 4; ++i) EXPECT_EQ(env.bus.z80Read(0x1800 + i), 0xA0 + i);
+    EXPECT_TRUE((z.f() & 0x40) != 0); // Z set by XOR A
+}
+
+TEST(z80_call_return) {
+    testutil::Env env;
+    Z80 z;
+    z.init(&env.bus);
+    env.bus.setZ80(&z);
+    // CALL $0006 ; HALT ; NOP ; LD A,$5A ; RET
+    const u8 program[] = {0xCD, 0x06, 0x00, 0x76, 0x00, 0x00, 0x3E, 0x5A, 0xC9};
+    for (u16 i = 0; i < sizeof(program); ++i) env.bus.z80Write(i, program[i]);
+    z.reset();
+    z.setSP(0x1FF0);
+    z.run(300);
+    EXPECT_EQ(z.a(), 0x5Au);
+    EXPECT_TRUE(z.halted());
+}

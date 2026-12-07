@@ -1,0 +1,88 @@
+# Build Guide
+
+## Prerequisites
+
+- Windows 10 or 11 x64
+- Visual Studio 2022 or 2026, **Desktop development with C++**
+- CMake 3.25+
+- Windows 10/11 SDK (D3D11, WASAPI, XInput headers and libraries)
+
+## One-step build
+
+```bat
+compile.bat
+```
+
+The script:
+
+1. Locates Visual Studio with `vswhere`.
+2. Enters the x64 developer environment (`vcvars64.bat`).
+3. Configures CMake (`build/`, x64).
+4. Builds Release in parallel.
+5. Runs `mdtests.exe`.
+
+Other modes:
+
+```bat
+compile.bat rebuild    :: remove build/ first
+compile.bat notest     :: skip tests
+```
+
+## Manual build
+
+```bat
+cmake -S . -B build -A x64
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+```
+
+## Targets
+
+| Target | Description |
+|---|---|
+| `mdcore` | Recompiler, hardware, runtime |
+| `mdlauncher` | Win32 launcher + game host (D3D11/WASAPI/XInput) |
+| `mdtool` | Headless analysis and diagnostics |
+| `mdtests` | Automated tests |
+
+## Linking
+
+`mdlauncher` links only Windows system libraries:
+
+`d3d11 dxgi d3dcompiler xinput ole32 uuid comctl32 comdlg32 shell32 uxtheme dwmapi bcrypt`
+
+No DLLs need to be copied. The launcher uses the static MSVC runtime
+(`MultiThreaded`), so the VC++ redistributable is not required.
+
+## Runtime paths
+
+- Default ROM: `<project root>/Shinobi III.bin`
+- Settings: `<project root>/settings.ini`
+- Cache: `<project root>/cache/<sha256>.mdc`
+- Launcher log: `<project root>/build/launcher.log`
+- Developer log: `<project root>/build/mdtool.log`
+- Screenshots: `<project root>/screenshots/`
+
+The project root is found by walking up from the executable/current directory
+looking for `Shinobi III.bin` or `CMakeLists.txt`.
+
+## Troubleshooting
+
+| Symptom | Action |
+|---|---|
+| `vswhere.exe not found` | Install Visual Studio with C++ tools |
+| CMake configure fails | Check CMake version and Windows SDK |
+| `mdlauncher.exe` link fails (file locked) | Close running launcher processes, rebuild |
+| ROM not detected | Place `Shinobi III.bin` in the project root or use Browse |
+| Recompile fails validation | Check the ROM is a valid, unmodified dump; see the log |
+| D3D11 initialization fails | Update the GPU driver; verify D3D11 support |
+| Audio unavailable | The game continues muted; check the default playback device |
+| Cache rejected | Delete `cache/` or use **Clear Cache**; it will recompile |
+| Black game screen | Known compatibility blocker, see `COMPATIBILITY.md` |
+
+## Notes for developers
+
+- Bump `kRecompilerCacheVersion` after any generated-code/state/helper ABI change.
+- Use `mdtool diff`/`blockdiff`/`diffboot` before trusting JIT changes.
+- Keep `/W4` clean; do not add warning suppressions for real issues.
+- Do not commit the ROM or generated caches.

@@ -1,0 +1,449 @@
+// Headless command line utility for ROM analysis and (later) boot diagnostics.
+#include "common/rom.h"
+#include "common/paths.h"
+#include "common/log.h"
+#include "recompiler/m68k/analysis.h"
+#include "recompiler/m68k/disasm.h"
+#include "recompiler/ir/ir_builder.h"
+#include "recompiler/ir/optimizer.h"
+#include "recompiler/ir/ir_interp.h"
+#include "recompiler/x64/codegen.h"
+#include "recompiler/jit.h"
+#include "recompiler/m68k/state.h"
+#include "hardware/memory/bus.h"
+#include "hardware/z80/z80.h"
+#include "runtime/machine.h"
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <fstream>
+#include <chrono>
+#include <cstring>
+#include <windows.h>
+#include <vector>
+
+using namespace md;
+
+static void printStateDiff(const char* name, const M68KState& a, const M68KState& b) {
+    std::printf("%s: pc %06X/%06X sr %04X/%04X flags N%u/%u Z%u/%u V%u/%u C%u/%u X%u/%u\n",
+                name, a.pc, b.pc, getSR(a), getSR(b),
+                a.flagN, b.flagN, a.flagZ, b.flagZ, a.flagV, b.flagV,
+                a.flagC, b.flagC, a.flagX, b.flagX);
+    for (int i = 0; i < 8; ++i)
+        if (a.d[i] != b.d[i]) std::printf("  D%d %08X / %08X\n", i, a.d[i], b.d[i]);
+    for (int i = 0; i < 8; ++i)
+        if (a.a[i] != b.a[i]) std::printf("  A%d %08X / %08X\n", i, a.a[i], b.a[i]);
+}
+
+static int runDiffGuarded(M68KState* ja, Jit* jit, M68KState* ib, const Rom* rom, int blocks) {
+    for (int i = 0; i < blocks; ++i) {
+        if (ja->pc != ib->pc) {
+            std::printf("PC divergence at block %d: jit=%06X interp=%06X\n", i, ja->pc, ib->pc);
+            printStateDiff("state", *ja, *ib);
+            return 4;
+        }
+        u32 pc = ja->pc;
+        auto built = ir::buildBlock(rom->data.data(), rom->data.size(), pc);
+        if (!built.ok) {
+            std::printf("build failed at %06X: %s\n", pc, built.error.c_str());
+            return 5;
+        }
+        ir::optimize(built.block);
+        CompiledBlock* blk = jit->get(pc);
+        if (!blk) { std::printf("jit compile failed at %06X\n", pc); return 6; }
+        blk->fn()(ja);
+        ir::executeBlock(*ib, built.block);
+        if (ja->pc != ib->pc || ja->d[0] != ib->d[0] || ja->d[1] != ib->d[1] ||
+            ja->d[2] != ib->d[2] || ja->d[3] != ib->d[3] || ja->d[4] != ib->d[4] ||
+            ja->d[5] != ib->d[5] || ja->d[6] != ib->d[6] || ja->d[7] != ib->d[7] ||
+            ja->a[0] != ib->a[0] || ja->a[1] != ib->a[1] || ja->a[2] != ib->a[2] ||
+            ja->a[3] != ib->a[3] || ja->a[4] != ib->a[4] || ja->a[5] != ib->a[5] ||
+            ja->a[6] != ib->a[6] || ja->a[7] != ib->a[7] ||
+            ja->flagN != ib->flagN || ja->flagZ != ib->flagZ || ja->flagV != ib->flagV ||
+            ja->flagC != ib->flagC || ja->flagX != ib->flagX) {
+            std::printf("divergence after block %d at $%06X (next jit=$%06X interp=$%06X)\n",
+                        i, pc, ja->pc, ib->pc);
+            std::printf("%s", ir::dump(built.block).c_str());
+            printStateDiff("state", *ja, *ib);
+            return 8;
+        }
+        if (i % 1000 == 0) std::printf("[%6d] pc=$%06X\n", i, ja->pc);
+    }
+    std::printf("no divergence in %d blocks, final pc=$%06X\n", blocks, ja->pc);
+    return 0;
+}
+
+static std::string defaultRomPath() {
+#ifdef MD_PROJECT_ROOT
+    std::string p = joinPath(MD_PROJECT_ROOT, "Shinobi III.bin");
+    std::ifstream f(toWide(p), std::ios::binary);
+    if (f) return p;
+#endif
+    std::string root = findProjectRoot();
+    if (!root.empty()) return joinPath(root, "Shinobi III.bin");
+    return "Shinobi III.bin";
+}
+
+static void usage() {
+    std::printf(
+        "mdtool - Mega Drive native recompiler developer tool\n"
+        "Usage:\n"
+        "  mdtool info [rom]\n"
+        "  mdtool analyze [rom] [--report file]\n"
+        "  mdtool disasm [rom] <start-hex> <count>\n"
+        "  mdtool ir [rom] <start-hex>\n"
+        "  mdtool steps [rom] <count>\n"
+        "  mdtool irrun [rom] <start-hex>\n"
+        "  mdtool code [rom] <start-hex>\n"
+        "  mdtool interp [rom] <blocks>\n"
+        "  mdtool diff [rom] <blocks>\n"
+        "  mdtool diffboot [rom] <frames>\n"
+        "  mdtool blockdiff [rom] <frame>\n"
+        "  mdtool boot [rom] [frames] [screenshot.ppm]\n");
+}
+
+// POD-only helper so MSVC permits SEH around the native block calls.
+static int runStepsGuarded(M68KState* state, Jit* jit, int count, Bus* bus = nullptr) {
+    __try {
+        for (int i = 0; i < count; ++i) {
+            u32 pc = state->pc;
+            CompiledBlock* blk = jit->get(pc);
+            if (!blk) {
+                std::printf("compile failed at $%06X: %s\n", pc, jit->lastError().c_str());
+                break;
+            }
+            if (pc == 0x4B4 && bus) {
+                std::printf("before BSET: val=%02X Z=%u NEcond=%d\n",
+                            bus->read8(0xA11100), state->flagZ,
+                            m68k_test_condition(state, 6));
+            }
+            blk->fn()(state);
+            if (pc == 0x4B4 && bus) {
+                std::printf("after  BSET: val=%02X Z=%u NEcond=%d pc=%06X\n",
+                            bus->read8(0xA11100), state->flagZ,
+                            m68k_test_condition(state, 6), state->pc);
+            }
+            if (i < 40 || i % 100 == 0) {
+                std::printf("[%4d] $%06X -> $%06X D0=%08X D7=%08X A7=%08X SR=%04X\n", i, pc, state->pc,
+                            state->d[0], state->d[7], state->a[7], getSR(*state));
+            }
+            if (state->stopped) { std::printf("CPU stopped\n"); break; }
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        std::printf("EXCEPTION 0x%08lX pc=$%06X A0=$%08X A7=$%08X\n",
+                    GetExceptionCode(), state->pc, state->a[0], state->a[7]);
+        return 9;
+    }
+    return 0;
+}
+
+int main(int argc, char** argv) {
+    if (argc < 2) { usage(); return 1; }
+    std::string cmd = argv[1];
+    std::string romPath = argc >= 3 ? argv[2] : defaultRomPath();
+
+    if (cmd == "disasm") {
+        Rom rom;
+        if (!rom.load(romPath)) { std::fprintf(stderr, "cannot load ROM: %s\n", romPath.c_str()); return 2; }
+        u32 start = argc >= 4 ? static_cast<u32>(std::strtoul(argv[3], nullptr, 16)) : rom.read32(4);
+        int count = argc >= 5 ? std::atoi(argv[4]) : 32;
+        u32 pc = start;
+        for (int i = 0; i < count && pc + 2 <= rom.size(); ++i) {
+            u8 len = 2;
+            std::string text = m68k::disassemble(rom.data.data(), rom.data.size(), pc, &len);
+            std::printf("%06X: %-32s", pc, text.c_str());
+            std::printf("  ;");
+            for (u8 k = 0; k < len && pc + k < rom.size(); ++k) std::printf(" %02X", rom.data[pc + k]);
+            std::printf("\n");
+            pc += len;
+        }
+        return 0;
+    }
+
+    Rom rom;
+    if (!rom.load(romPath)) {
+        std::fprintf(stderr, "cannot load ROM: %s\n", romPath.c_str());
+        return 2;
+    }
+    std::printf("ROM: %s (%u bytes)\nSHA-256: %s\n", rom.fileName.c_str(), rom.size(), rom.sha256.c_str());
+    if (!rom.header.valid)
+        std::printf("WARNING: %s\n", rom.header.validationMessage.c_str());
+    std::printf("System: %s\nDomestic: %s\nInternational: %s\nSerial: %s\nRegion: %s\n",
+                rom.header.systemName.c_str(), rom.header.domesticName.c_str(),
+                rom.header.internationalName.c_str(), rom.header.serial.c_str(), rom.header.region.c_str());
+    std::printf("Header checksum: %04X  Computed: %04X\n", rom.header.checksum, rom.checksumComputed);
+
+    if (cmd == "analyze") {
+        auto r = m68k::analyzeRom(rom);
+        std::printf("\n%s", r.reportText.c_str());
+        std::string reportPath = joinPath(findProjectRoot(), "build/analysis_report.txt");
+        if (argc >= 5 && std::string(argv[3]) == "--report") reportPath = argv[4];
+        std::ofstream out(toWide(reportPath), std::ios::binary);
+        if (out) { out << r.reportText; std::printf("\nReport written to %s\n", reportPath.c_str()); }
+        return r.ok ? 0 : 3;
+    }
+    if (cmd == "ir") {
+        u32 start = argc >= 4 ? static_cast<u32>(std::strtoul(argv[3], nullptr, 16)) : rom.read32(4);
+        auto b = ir::buildBlock(rom.data.data(), rom.data.size(), start);
+        if (!b.ok) { std::fprintf(stderr, "build failed: %s\n", b.error.c_str()); return 2; }
+        auto stats = ir::optimize(b.block);
+        std::printf("block $%06X fallthrough $%06X cycles %u guest bytes %u\n%s",
+                    b.block.start, b.block.fallthrough, b.block.cycles, b.block.guestBytes,
+                    ir::dump(b.block).c_str());
+        std::printf("optimizer: nops=%u flags=%u moves=%u constants=%u\n",
+                    stats.nopsRemoved, stats.flagsRemoved, stats.movesFolded, stats.constantsFolded);
+        return 0;
+    }
+    if (cmd == "steps") {
+        Bus bus;
+        bus.init(&rom);
+        M68KState state{};
+        state.bus = &bus;
+        state.pc = rom.read32(4);
+        state.a[7] = rom.read32(0);
+        state.sr = 0x2700;
+        state.flagZ = 1;
+        Jit jit;
+        jit.init(&rom, &state);
+        int count = argc >= 4 ? std::atoi(argv[3]) : 100;
+        int rc = runStepsGuarded(&state, &jit, count, &bus);
+        if (rc) return rc;
+        std::printf("blocks=%llu x64=%llu bytes ir=%llu\n",
+                    (unsigned long long)jit.stats().blocksCompiled,
+                    (unsigned long long)jit.stats().x64Bytes,
+                    (unsigned long long)jit.stats().irInstructions);
+        return 0;
+    }
+    if (cmd == "code") {
+        u32 start = argc >= 4 ? static_cast<u32>(std::strtoul(argv[3], nullptr, 16)) : rom.read32(4);
+        auto b = ir::buildBlock(rom.data.data(), rom.data.size(), start);
+        if (!b.ok) { std::fprintf(stderr, "build failed: %s\n", b.error.c_str()); return 2; }
+        ir::optimize(b.block);
+        auto g = x64::generate(b.block);
+        std::printf("code for $%06X (%zu bytes):\n", start, g.code.size());
+        for (size_t i = 0; i < g.code.size(); ++i) {
+            std::printf("%02X ", g.code[i]);
+            if ((i & 15) == 15) std::printf("\n");
+        }
+        std::printf("\n%s", ir::dump(b.block).c_str());
+        return 0;
+    }
+    if (cmd == "diff") {
+        Bus busA, busB;
+        busA.init(&rom);
+        busB.init(&rom);
+        M68KState ja{}, ib{};
+        ja.bus = &busA;
+        ib.bus = &busB;
+        ja.pc = ib.pc = rom.read32(4);
+        ja.a[7] = ib.a[7] = rom.read32(0);
+        ja.sr = ib.sr = 0x2700;
+        ja.flagZ = ib.flagZ = 1;
+        Jit jit;
+        jit.init(&rom, &ja);
+        int blocks = argc >= 4 ? std::atoi(argv[3]) : 5000;
+        return runDiffGuarded(&ja, &jit, &ib, &rom, blocks);
+    }
+    if (cmd == "interp") {
+        Bus bus;
+        bus.init(&rom);
+        M68KState state{};
+        state.bus = &bus;
+        state.pc = rom.read32(4);
+        state.a[7] = rom.read32(0);
+        state.sr = 0x2700;
+        state.flagZ = 1;
+        int count = argc >= 4 ? std::atoi(argv[3]) : 10000;
+        for (int i = 0; i < count; ++i) {
+            auto b = ir::buildBlock(rom.data.data(), rom.data.size(), state.pc);
+            if (!b.ok) { std::printf("build fail at $%06X: %s\n", state.pc, b.error.c_str()); return 3; }
+            ir::optimize(b.block);
+            ir::executeBlock(state, b.block);
+            if (state.exc) {
+                std::printf("exception %u at pc=$%06X\n", state.exc, state.pc);
+                state.exc = 0;
+            }
+            if (i % 1000 == 0 || state.pc == 0x6E22) {
+                std::printf("[%6d] pc=$%06X A0=%08X A1=%08X A7=%08X D0=%08X\n", i, state.pc,
+                            state.a[0], state.a[1], state.a[7], state.d[0]);
+            }
+            if (state.pc == 0x6E22) { std::printf("reached 0x6E22\n"); break; }
+        }
+        return 0;
+    }
+    if (cmd == "irrun") {
+        u32 start = argc >= 4 ? static_cast<u32>(std::strtoul(argv[3], nullptr, 16)) : rom.read32(4);
+        auto b = ir::buildBlock(rom.data.data(), rom.data.size(), start);
+        if (!b.ok) { std::fprintf(stderr, "build failed: %s\n", b.error.c_str()); return 2; }
+        ir::optimize(b.block);
+        Bus bus;
+        bus.init(&rom);
+        M68KState state{};
+        state.bus = &bus;
+        state.a[7] = 0xFFFFFE;
+        // Set up D0=0, A0=0xFF0000, D1=1 for the clear-loop experiments.
+        state.d[0] = 0;
+        state.a[0] = 0xFF0000;
+        state.d[1] = 1;
+        state.pc = start;
+        ir::executeBlock(state, b.block);
+        std::printf("irrun $%06X -> pc=$%06X D0=%08X D1=%08X A0=%08X ram[0]=%02X\n",
+                    start, state.pc, state.d[0], state.d[1], state.a[0], bus.read8(0xFF0000));
+        return 0;
+    }
+    if (cmd == "blockdiff") {
+        struct Snap {
+            u32 pc; u32 d[8]; u32 a[8]; u16 sr; u8 n,z,v,c,x;
+        };
+        auto a = std::make_unique<Machine>();
+        auto b = std::make_unique<Machine>();
+        std::string err;
+        if (!a->loadRom(romPath, err) || !b->loadRom(romPath, err)) return 2;
+        b->setInterpreted(true);
+        if (!a->start(err) || !b->start(err)) return 2;
+        int frame = argc >= 4 ? std::atoi(argv[3]) : 12;
+        InputState in;
+        for (int f = 0; f < frame; ++f) { a->runFrame(in); b->runFrame(in); }
+        std::vector<Snap> ta, tb;
+        auto snap = [](M68KState& s) {
+            Snap q{};
+            q.pc = s.pc; q.sr = getSR(s);
+            std::memcpy(q.d, s.d, sizeof(q.d)); std::memcpy(q.a, s.a, sizeof(q.a));
+            q.n = s.flagN; q.z = s.flagZ; q.v = s.flagV; q.c = s.flagC; q.x = s.flagX;
+            return q;
+        };
+        a->setBlockObserver([&](M68KState& s) { ta.push_back(snap(s)); });
+        b->setBlockObserver([&](M68KState& s) { tb.push_back(snap(s)); });
+        a->runFrame(in);
+        b->runFrame(in);
+        std::printf("blocks: jit=%zu interp=%zu\n", ta.size(), tb.size());
+        size_t n = std::min(ta.size(), tb.size());
+        for (size_t i = 0; i < n; ++i) {
+            const auto& x = ta[i]; const auto& y = tb[i];
+            if (x.pc != y.pc || x.sr != y.sr || std::memcmp(x.d, y.d, sizeof(x.d)) ||
+                std::memcmp(x.a, y.a, sizeof(x.a)) || x.n != y.n || x.z != y.z ||
+                x.v != y.v || x.c != y.c || x.x != y.x) {
+                std::printf("first block divergence at index %zu\n", i);
+                std::printf("JIT  pc=%06X sr=%04X D=%08X %08X %08X %08X A=%08X %08X %08X %08X flags=%u%u%u%u%u\n",
+                            x.pc, x.sr, x.d[0], x.d[1], x.d[2], x.d[3], x.a[0], x.a[1], x.a[2], x.a[3], x.n,x.z,x.v,x.c,x.x);
+                std::printf("INT  pc=%06X sr=%04X D=%08X %08X %08X %08X A=%08X %08X %08X %08X flags=%u%u%u%u%u\n",
+                            y.pc, y.sr, y.d[0], y.d[1], y.d[2], y.d[3], y.a[0], y.a[1], y.a[2], y.a[3], y.n,y.z,y.v,y.c,y.x);
+                if (i > 0) {
+                    std::printf("previous JIT pc=%06X sr=%04X INT pc=%06X sr=%04X\n", ta[i-1].pc, ta[i-1].sr, tb[i-1].pc, tb[i-1].sr);
+                }
+                if (i > 1) {
+                    std::printf("prior    JIT pc=%06X sr=%04X INT pc=%06X sr=%04X\n", ta[i-2].pc, ta[i-2].sr, tb[i-2].pc, tb[i-2].sr);
+                }
+                return 9;
+            }
+        }
+        std::printf("block traces identical for frame %d (pc=$%06X)\n", frame, a->cpu().pc);
+        return 0;
+    }
+    if (cmd == "diffboot") {
+        auto a = std::make_unique<Machine>();
+        auto b = std::make_unique<Machine>();
+        std::string err;
+        if (!a->loadRom(romPath, err) || !b->loadRom(romPath, err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
+        a->setInterpreted(false);
+        b->setInterpreted(true);
+        if (!a->start(err) || !b->start(err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
+        int frames = argc >= 4 ? std::atoi(argv[3]) : 300;
+        InputState in;
+        for (int f = 0; f < frames; ++f) {
+            a->runFrame(in);
+            b->runFrame(in);
+            bool diff = a->cpu().pc != b->cpu().pc ||
+                        getSR(a->cpu()) != getSR(b->cpu()) ||
+                        a->cpu().flagN != b->cpu().flagN || a->cpu().flagZ != b->cpu().flagZ ||
+                        a->cpu().flagV != b->cpu().flagV || a->cpu().flagC != b->cpu().flagC ||
+                        a->cpu().flagX != b->cpu().flagX ||
+                        std::memcmp(a->cpu().d, b->cpu().d, sizeof(a->cpu().d)) != 0 ||
+                        std::memcmp(a->cpu().a, b->cpu().a, sizeof(a->cpu().a)) != 0 ||
+                        std::memcmp(a->bus().ram(), b->bus().ram(), 0x10000) != 0;
+            if (diff) {
+                std::printf("diffboot divergence at frame %d\n", f);
+                printStateDiff("state", a->cpu(), b->cpu());
+                for (u32 i = 0; i < 0x10000; ++i) {
+                    if (a->bus().ram()[i] != b->bus().ram()[i]) {
+                        std::printf("  RAM[%04X] %02X / %02X\n", i, a->bus().ram()[i], b->bus().ram()[i]);
+                        if (i > 0x100) break;
+                    }
+                }
+                std::printf("vdp regs JIT:"); for (int i = 0; i < 24; ++i) std::printf(" %02X", a->bus().vdp().registers()[i]); std::printf("\n");
+                std::printf("vdp regs INT:"); for (int i = 0; i < 24; ++i) std::printf(" %02X", b->bus().vdp().registers()[i]); std::printf("\n");
+                return 8;
+            }
+            if (f % 50 == 0) std::printf("frame %d pc=$%06X\n", f, a->cpu().pc);
+        }
+        std::printf("diffboot: no divergence in %d frames, final pc=$%06X\n", frames, a->cpu().pc);
+        return 0;
+    }
+    if (cmd == "boot") {
+        Log::instance().setFile(joinPath(findProjectRoot(), "build/mdtool.log"));
+        Log::instance().setDebugEnabled(true);
+        Machine m;
+        std::string err;
+        if (!m.loadRom(romPath, err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
+        if (!m.start(err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
+        int frames = argc >= 4 ? std::atoi(argv[3]) : 120;
+        InputState in;
+        auto t0 = std::chrono::high_resolution_clock::now();
+        for (int i = 0; i < frames; ++i) m.runFrame(in);
+        auto t1 = std::chrono::high_resolution_clock::now();
+        double sec = std::chrono::duration<double>(t1 - t0).count();
+        std::printf("frames=%d time=%.3fs fps=%.2f blocks=%llu x64=%llu bytes pc=$%06X\n",
+                    frames, sec, frames / sec,
+                    (unsigned long long)m.jit().stats().blocksCompiled,
+                    (unsigned long long)m.jit().stats().x64Bytes,
+                    m.cpu().pc);
+        std::printf("vdp frame=%u dma=%u/%u audio_dropped=%llu\n",
+                    m.bus().vdp().frameCount(), m.bus().vdp().dmaTransfers(),
+                    m.bus().vdp().dmaBytes(), (unsigned long long)m.droppedAudioSamples());
+        std::printf("vdp access: ctrl=%u dat=%u vram=%u cram=%u vsram=%u reg=%u dma_req=%u rej=%u code=%02X\n",
+                    m.bus().vdp().controlWrites(), m.bus().vdp().dataWrites(),
+                    m.bus().vdp().vramWrites(), m.bus().vdp().cramWrites(),
+                    m.bus().vdp().vsramWrites(), m.bus().vdp().registerWrites(),
+                    m.bus().vdp().dmaRequests(), m.bus().vdp().dmaRejected(),
+                    m.bus().vdp().lastCode());
+        std::printf("cpu: SR=%04X pc=$%06X\n", getSR(m.cpu()), m.cpu().pc);
+        std::printf("cpu: D0=%08X D1=%08X D2=%08X D3=%08X D4=%08X D5=%08X D6=%08X D7=%08X\n",
+                    m.cpu().d[0], m.cpu().d[1], m.cpu().d[2], m.cpu().d[3],
+                    m.cpu().d[4], m.cpu().d[5], m.cpu().d[6], m.cpu().d[7]);
+        std::printf("cpu: A0=%08X A1=%08X A2=%08X A3=%08X A4=%08X A5=%08X A6=%08X A7=%08X\n",
+                    m.cpu().a[0], m.cpu().a[1], m.cpu().a[2], m.cpu().a[3],
+                    m.cpu().a[4], m.cpu().a[5], m.cpu().a[6], m.cpu().a[7]);
+        const auto* vregs = m.bus().vdp().registers();
+        std::printf("state words: ff0020=%04X ff0022=%04X ff001C=%04X ff002A=%08X ff0032=%04X\n",
+                    m.bus().read16(0xFF0020), m.bus().read16(0xFF0022),
+                    m.bus().read16(0xFF001C), m.bus().read32(0xFF002A),
+                    m.bus().read16(0xFF0032));
+        if (m.bus().z80()) {
+            std::printf("z80: pc=%04X sp=%04X a=%02X f=%02X cycles=%llu insns=%llu halted=%d irq=%d\n",
+                        m.bus().z80()->pc(), m.bus().z80()->sp(), m.bus().z80()->a(), m.bus().z80()->f(),
+                        (unsigned long long)m.bus().z80()->cycles(),
+                        (unsigned long long)m.bus().z80()->instructions(),
+                        m.bus().z80()->halted() ? 1 : 0,
+                        m.bus().z80()->interruptPending() ? 1 : 0);
+            std::printf("z80 ram[0..15]:"); for (int i = 0; i < 16; ++i) std::printf(" %02X", m.bus().z80Ram()[i]); std::printf("\n");
+            std::printf("z80 ram[1FF0..1FFF]:"); for (int i = 0x1FF0; i < 0x2000; ++i) std::printf(" %02X", m.bus().z80Ram()[i]); std::printf("\n");
+        }
+        std::printf("vdp regs: 0=%02X 1=%02X 2=%02X 3=%02X 4=%02X 5=%02X 7=%02X 10=%02X 12=%02X 15=%02X 16=%02X 17=%02X 18=%02X\n",
+                    vregs[0], vregs[1], vregs[2], vregs[3], vregs[4], vregs[5], vregs[7],
+                    vregs[10], vregs[12], vregs[15], vregs[16], vregs[17], vregs[18]);
+        u32 vramNZ = 0, cramNZ = 0, ramNZ = 0;
+        for (u32 i = 0; i < 0x10000; ++i) if (m.bus().vdp().peekVram(i)) ++vramNZ;
+        for (u32 i = 0; i < 64; ++i) if (m.bus().vdp().peekCram(i)) ++cramNZ;
+        for (u32 i = 0; i < 0x10000; ++i) if (m.bus().ram()[i]) ++ramNZ;
+        u32 fbNZ = 0;
+        for (u32 p : m.framebuffer().pixels) if (p != 0xFF000000u) ++fbNZ;
+        std::printf("vram_nonzero=%u cram_nonzero=%u ram_nonzero=%u framebuffer_nonblack=%u\n",
+                    vramNZ, cramNZ, ramNZ, fbNZ);
+        std::string shot = argc >= 5 ? argv[4] : joinPath(findProjectRoot(), "build/boot.ppm");
+        if (m.saveScreenshot(shot)) std::printf("screenshot: %s\n", shot.c_str());
+        return 0;
+    }
+    if (cmd == "info") return 0;
+    usage();
+    return 1;
+}

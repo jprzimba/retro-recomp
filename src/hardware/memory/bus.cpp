@@ -1,0 +1,266 @@
+#include "hardware/memory/bus.h"
+#include "hardware/z80/z80.h"
+#include "hardware/audio/ym2612.h"
+#include "hardware/audio/psg.h"
+#include "common/log.h"
+#include "recompiler/m68k/state.h"
+
+namespace md {
+
+void Bus::init(Rom* rom) {
+    rom_ = rom;
+    reset();
+}
+
+void Bus::reset() {
+    workRam_.fill(0);
+    z80Ram_.fill(0);
+    bankRegs_.fill(0);
+    vdp_.reset(rom_ && rom_->header.pal);
+    vdp_.setBus(this);
+    pads_.reset();
+    z80BusRequested_ = false;
+    z80ResetReleased_ = false;
+    if (z80_) { z80_->reset(); }
+    z80Accesses_ = 0;
+    ioWrites_ = 0;
+}
+
+u8 Bus::romByte(u32 addr) const {
+    if (!rom_ || rom_->data.empty()) return 0xFF;
+    u32 size = static_cast<u32>(rom_->data.size());
+    if ((size & (size - 1)) == 0) return rom_->data[addr & (size - 1)];
+    return addr < size ? rom_->data[addr] : 0xFF;
+}
+
+u8 Bus::read8(u32 addr) {
+    addr &= 0xFFFFFF;
+    if (addr < 0x400000) {
+        u8 v = romByte(addr);
+        if (accessHook) accessHook(addr, false, v);
+        return v;
+    }
+    if (addr >= 0xA00000 && addr < 0xA02000) return z80Ram_[addr & 0x1FFF];
+    if (addr >= 0xA04000 && addr < 0xA04004) {
+        if (ym_) return ym_->read(static_cast<u32>(addr) & 3);
+        return 0xFF;
+    }
+    if (addr >= 0xA10000 && addr < 0xA14000) return readIo(addr);
+    if (addr >= 0xC00000 && addr < 0xC00010) {
+        switch (addr & 0x0F) {
+        case 0x00: case 0x02: case 0x08: case 0x0A: {
+            // Byte read from the 16-bit data port.
+            u16 w = vdp_.readData();
+            return (addr & 1) ? static_cast<u8>(w) : static_cast<u8>(w >> 8);
+        }
+        case 0x04: case 0x06: {
+            u16 w = vdp_.readControl();
+            return (addr & 1) ? static_cast<u8>(w) : static_cast<u8>(w >> 8);
+        }
+        case 0x09: case 0x0B: {
+            u16 hv = vdp_.readHV();
+            return (addr & 1) ? static_cast<u8>(hv) : static_cast<u8>(hv >> 8);
+        }
+        default: return 0;
+        }
+    }
+    if (addr >= 0xE00000) return workRam_[addr & 0xFFFF];
+    return 0xFF;
+}
+
+u16 Bus::read16(u32 addr) {
+    addr &= 0xFFFFFF;
+    if (addr < 0x400000) {
+        u16 v = static_cast<u16>((romByte(addr) << 8) | romByte(addr + 1));
+        if (accessHook) accessHook(addr, false, v);
+        return v;
+    }
+    if (addr >= 0xA00000 && addr < 0xA02000) {
+        u32 a = addr & 0x1FFE;
+        return static_cast<u16>((z80Ram_[a] << 8) | z80Ram_[a + 1]);
+    }
+    if (addr >= 0xC00000 && addr < 0xC00010) {
+        switch (addr & 0x0F) {
+        case 0x00: return vdp_.readData();
+        case 0x04: return vdp_.readControl();
+        case 0x08: return vdp_.readHV();
+        default: return 0;
+        }
+    }
+    if (addr >= 0xE00000) {
+        u32 a = addr & 0xFFFF;
+        return static_cast<u16>((workRam_[a] << 8) | workRam_[(a + 1) & 0xFFFF]);
+    }
+    return static_cast<u16>(read8(addr) << 8 | read8(addr + 1));
+}
+
+u32 Bus::read32(u32 addr) {
+    return (static_cast<u32>(read16(addr)) << 16) | read16(addr + 2);
+}
+
+void Bus::write8(u32 addr, u8 value) {
+    addr &= 0xFFFFFF;
+    if (addr < 0x400000) return; // ROM is read-only
+    if (addr >= 0xA00000 && addr < 0xA02000) {
+        z80Ram_[addr & 0x1FFF] = value;
+        return;
+    }
+    if (addr >= 0xA04000 && addr < 0xA04004) {
+        if (ym_) ym_->write(static_cast<u32>(addr) & 3, value);
+        return;
+    }
+    if (addr >= 0xA10000 && addr < 0xA14000) { writeIo(addr, value); return; }
+    if (addr >= 0xC00000 && addr < 0xC00010) {
+        switch (addr & 0x0F) {
+        case 0x00: case 0x02: {
+            // Byte writes to VDP data: preserve the other byte.
+            u16 old = vdp_.readData();
+            (void)old;
+            vdp_.writeData(static_cast<u16>(value) * 0x0101);
+            return;
+        }
+        case 0x04: case 0x06:
+            vdp_.writeControl(static_cast<u16>(value));
+            return;
+        case 0x11:
+            if (psg_) psg_->write(value);
+            return;
+        default: return;
+        }
+    }
+    if (addr >= 0xE00000) {
+        workRam_[addr & 0xFFFF] = value;
+        if (accessHook) accessHook(0xFF0000 | (addr & 0xFFFF), true, value);
+        return;
+    }
+}
+
+void Bus::write16(u32 addr, u16 value) {
+    addr &= 0xFFFFFF;
+    if (addr < 0x400000) return;
+    if (addr >= 0xA00000 && addr < 0xA02000) {
+        u32 a = addr & 0x1FFE;
+        z80Ram_[a] = static_cast<u8>(value >> 8);
+        z80Ram_[a + 1] = static_cast<u8>(value);
+        return;
+    }
+    if (addr >= 0xC00000 && addr < 0xC00010) {
+        switch (addr & 0x0F) {
+        case 0x00: case 0x02: vdp_.writeData(value); return;
+        case 0x04: case 0x06: vdp_.writeControl(value); return;
+        case 0x08: case 0x0A: return; // HV counter is read-only
+        case 0x10:
+            if (psg_) { psg_->write(static_cast<u8>(value >> 8)); psg_->write(static_cast<u8>(value)); }
+            return;
+        default: return;
+        }
+    }
+    if (addr >= 0xE00000) {
+        u32 a = addr & 0xFFFF;
+        workRam_[a] = static_cast<u8>(value >> 8);
+        workRam_[(a + 1) & 0xFFFF] = static_cast<u8>(value);
+        if (accessHook) accessHook(0xFF0000 | a, true, value);
+        return;
+    }
+    write8(addr, static_cast<u8>(value >> 8));
+    write8(addr + 1, static_cast<u8>(value));
+}
+
+void Bus::write32(u32 addr, u32 value) {
+    write16(addr, static_cast<u16>(value >> 16));
+    write16(addr + 2, static_cast<u16>(value));
+}
+
+u8 Bus::readIo(u32 addr) {
+    switch (addr & 0x1F) {
+    case 0x01: return 0x80; // version: export, NTSC
+    case 0x03: return pads_.readData(0);
+    case 0x05: return pads_.readData(1);
+    case 0x07: return pads_.readData(2);
+    case 0x09: return pads_.readControl(0);
+    case 0x0B: return pads_.readControl(1);
+    case 0x0D: return pads_.readControl(2);
+    default: break;
+    }
+    if (addr >= 0xA11100 && addr < 0xA11200) return 0x00; // bus grant is immediate in this model
+    if (addr >= 0xA11200 && addr < 0xA11300) return z80ResetReleased_ ? 0x01 : 0x00;
+    return 0xFF;
+}
+
+void Bus::writeIo(u32 addr, u8 value) {
+    ++ioWrites_;
+    switch (addr & 0x1F) {
+    case 0x03: pads_.writeData(0, value); return;
+    case 0x05: pads_.writeData(1, value); return;
+    case 0x07: pads_.writeData(2, value); return;
+    case 0x09: pads_.writeControl(0, value); return;
+    case 0x0B: pads_.writeControl(1, value); return;
+    case 0x0D: pads_.writeControl(2, value); return;
+    default: break;
+    }
+    if (addr >= 0xA11100 && addr < 0xA11200) {
+        // Only the high byte (bit 8 of the word register) controls the request.
+        if ((addr & 1) == 0) z80BusRequested_ = (value & 1) != 0;
+        return;
+    }
+    if (addr >= 0xA11200 && addr < 0xA11300) {
+        if ((addr & 1) == 0) {
+            bool released = (value & 1) != 0;
+            if (!released) {
+                z80ResetReleased_ = false;
+                if (z80_) z80_->reset();
+            } else if (!z80ResetReleased_) {
+                z80ResetReleased_ = true;
+                if (z80_) z80_->reset(); // execution starts at 0x0000 when reset is released
+            }
+        }
+        return;
+    }
+    if (addr >= 0xA13000 && addr < 0xA13010) {
+        bankRegs_[addr & 7] = value;
+        return;
+    }
+}
+
+void Bus::requestZ80Bus(bool request) { z80BusRequested_ = request; }
+void Bus::setZ80Reset(bool released) { z80ResetReleased_ = released; }
+
+u8 Bus::z80Read(u16 addr) {
+    ++z80Accesses_;
+    if (addr < 0x2000) return z80Ram_[addr & 0x1FFF];
+    if (addr >= 0x8000) {
+        u32 bank = (bankRegs_[0] << 19) & 0x7FFFFF;
+        return romByte(bank + addr - 0x8000);
+    }
+    return 0xFF;
+}
+
+void Bus::z80Write(u16 addr, u8 value) {
+    ++z80Accesses_;
+    if (addr < 0x2000) { z80Ram_[addr] = value; return; }
+    if (addr >= 0x4000 && addr < 0x4004) {
+        if (ym_) ym_->write(addr & 3, value);
+        return;
+    }
+    if (addr == 0x7F11) {
+        if (psg_) psg_->write(value);
+        return;
+    }
+}
+
+void Bus::z80Out(u16 port, u8 value) {
+    ++z80Accesses_;
+    if ((port & 0xFF) < 4) {
+        if (ym_) ym_->write(port & 3, value);
+    } else if ((port & 0xFF) == 0x7F) {
+        if (psg_) psg_->write(value);
+    }
+}
+
+u8 Bus::z80In(u16 port) {
+    ++z80Accesses_;
+    if ((port & 0xFF) < 4) return ym_ ? ym_->read(port & 3) : 0xFF;
+    return 0xFF;
+}
+
+} // namespace md

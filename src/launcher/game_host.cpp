@@ -1,0 +1,222 @@
+#include "launcher/game_host.h"
+#include "renderer/d3d11_renderer.h"
+#include "renderer/wasapi_audio.h"
+#include "renderer/input_device.h"
+#include "runtime/machine.h"
+#include "recompiler/cache.h"
+#include "common/log.h"
+#include "common/paths.h"
+#include <memory>
+#include <chrono>
+#include <cstdio>
+#include <ctime>
+
+namespace md {
+namespace {
+struct HostState {
+    D3D11Renderer renderer;
+    bool rendererReady = false;
+    bool running = true;
+    bool fullscreen = false;
+    HWND hwnd = nullptr;
+    Settings settings;
+    GameInputResult lastInput;
+};
+
+LONG CALLBACK crashLogger(EXCEPTION_POINTERS* info) {
+    if (info && info->ExceptionRecord && info->ExceptionRecord->ExceptionCode != 0x406D1388) {
+        logError("Unhandled exception 0x%08lX at address %p",
+                 static_cast<unsigned long>(info->ExceptionRecord->ExceptionCode),
+                 info->ExceptionRecord->ExceptionAddress);
+    }
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+
+HostState* g_host = nullptr;
+
+void toggleFullscreen(HostState& h) {
+    h.fullscreen = !h.fullscreen;
+    h.renderer.fullscreen(h.fullscreen);
+    if (!h.fullscreen) {
+        SetWindowLongPtrW(h.hwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+        SetWindowPos(h.hwnd, nullptr, 0, 0, h.settings.windowWidth, h.settings.windowHeight,
+                     SWP_NOZORDER | SWP_FRAMECHANGED);
+    }
+}
+
+LRESULT CALLBACK GameWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    HostState* h = g_host;
+    switch (msg) {
+    case WM_CLOSE:
+        if (h) h->running = false;
+        return 0;
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        return 0;
+    case WM_SIZE:
+        if (h && h->rendererReady && wp != SIZE_MINIMIZED)
+            h->renderer.resize(LOWORD(lp), HIWORD(lp));
+        return 0;
+    case WM_SYSKEYDOWN:
+    case WM_KEYDOWN:
+        if (wp == VK_F11 && h) toggleFullscreen(*h);
+        if (wp == VK_ESCAPE && h) h->running = false;
+        return 0;
+    default:
+        return DefWindowProcW(hwnd, msg, wp, lp);
+    }
+}
+} // namespace
+
+bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Settings& settings,
+                   std::string& error) {
+    auto machine = std::make_unique<Machine>();
+    if (!machine->loadRom(romPath, error)) return false;
+    if (!machine->start(error)) return false;
+    logDebug("GameHost: machine started");
+    machine->bus().controllers().setSixButton(0, settings.sixButton);
+    machine->bus().controllers().setSixButton(1, settings.sixButton);
+
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
+    wc.style = CS_HREDRAW | CS_VREDRAW;
+    wc.lpfnWndProc = GameWndProc;
+    wc.hInstance = instance;
+    wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    wc.hbrBackground = reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+    wc.lpszClassName = L"MDNativeGameWindow";
+    RegisterClassExW(&wc);
+
+    RECT rect{0, 0, settings.windowWidth, settings.windowHeight};
+    AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
+    HWND hwnd = CreateWindowExW(0, L"MDNativeGameWindow",
+                                L"Shinobi III - Native Recompiler",
+                                WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+                                CW_USEDEFAULT, CW_USEDEFAULT,
+                                rect.right - rect.left, rect.bottom - rect.top,
+                                nullptr, nullptr, instance, nullptr);
+    if (!hwnd) { error = "Failed to create game window"; return false; }
+    logDebug("GameHost: window created");
+
+    HostState host;
+    host.hwnd = hwnd;
+    host.settings = settings;
+    g_host = &host;
+    AddVectoredExceptionHandler(1, crashLogger);
+
+    host.rendererReady = host.renderer.init(hwnd, settings.windowWidth, settings.windowHeight, settings.vsync);
+    if (!host.rendererReady) {
+        error = "Direct3D 11 initialization failed";
+        DestroyWindow(hwnd);
+        return false;
+    }
+    logDebug("GameHost: D3D11 initialized");
+    WasapiAudio audio;
+    if (settings.audioEnabled) {
+        if (!audio.start(&machine->audioMixer(), true))
+            logWarn("Audio initialization failed: %s", audio.error().c_str());
+        machine->audioMixer().setVolume(settings.volume);
+    }
+    logDebug("GameHost: entering frame loop");
+
+    std::string shotDir = joinPath(findProjectRoot(), "screenshots");
+    ensureDirectory(shotDir);
+
+    LARGE_INTEGER freq, start, now;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&start);
+    u32 fpsFrames = 0;
+    double displayedFps = 0.0;
+    double nextFrame = 0.0;
+    double lastFpsTime = 0.0;
+    const double frameSeconds = 1.0 / kTargetFrameRate;
+    u64 totalFrames = 0;
+
+    bool running = true;
+    while (running && host.running) {
+        MSG msg;
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT) { running = false; break; }
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        if (!running || !host.running) break;
+
+        GameInputResult input = pollGameInput(GetForegroundWindow() == hwnd);
+        if (input.quit) break;
+        if (input.fullscreenToggle) toggleFullscreen(host);
+        if (input.reset) machine->reset();
+        if (input.screenshot) {
+            char name[64];
+            std::time_t t = std::time(nullptr);
+            std::tm tm{};
+            localtime_s(&tm, &t);
+            std::strftime(name, sizeof name, "shinobi_%Y%m%d_%H%M%S.bmp", &tm);
+            std::string path = joinPath(shotDir, name);
+            if (machine->framebuffer().saveBmp(path)) logInfo("Screenshot saved: %s", path.c_str());
+        }
+
+        machine->runFrame(input.state);
+        if (!machine->running()) {
+            error = machine->lastError();
+            break;
+        }
+        host.renderer.upload(machine->framebuffer().pixels.data(),
+                             FrameBuffer::Width, FrameBuffer::Height);
+        host.renderer.present(settings.vsync, settings.integerScale,
+                              settings.windowWidth, settings.windowHeight);
+
+        ++totalFrames;
+        ++fpsFrames;
+        QueryPerformanceCounter(&now);
+        double elapsed = static_cast<double>(now.QuadPart - start.QuadPart) / static_cast<double>(freq.QuadPart);
+        if (elapsed - lastFpsTime >= 1.0) {
+            displayedFps = fpsFrames / (elapsed - lastFpsTime);
+            fpsFrames = 0;
+            lastFpsTime = elapsed;
+            wchar_t title[192];
+            if (settings.showFps)
+                swprintf_s(title, L"Shinobi III - Native Recompiler | %.1f FPS | %ux%u | frame %llu",
+                           displayedFps, FrameBuffer::Width, FrameBuffer::Height,
+                           static_cast<unsigned long long>(totalFrames));
+            else
+                swprintf_s(title, L"Shinobi III - Native Recompiler | %ux%u",
+                           FrameBuffer::Width, FrameBuffer::Height);
+            SetWindowTextW(hwnd, title);
+        }
+
+        // Pace presentation to the original NTSC frame rate. Present() with
+        // VSync may already block; in that case the sleep simply becomes zero.
+        nextFrame += frameSeconds;
+        double behind = elapsed - nextFrame;
+        if (behind > 0.250) nextFrame = elapsed; // recover from a long stall
+        double sleepMs = (nextFrame - elapsed) * 1000.0;
+        if (sleepMs > 0.25) {
+            Sleep(static_cast<DWORD>(sleepMs > 2.0 ? sleepMs - 1.0 : 1.0));
+        }
+    }
+
+    if (!error.empty()) logError("Game ended with error: %s", error.c_str());
+    logInfo("Game stats: frames=%llu jit_blocks=%llu x64_bytes=%llu guest_blocks=%llu",
+            static_cast<unsigned long long>(totalFrames),
+            static_cast<unsigned long long>(machine->jit().stats().blocksCompiled),
+            static_cast<unsigned long long>(machine->jit().stats().x64Bytes),
+            static_cast<unsigned long long>(machine->jit().stats().blocksExecuted));
+
+    audio.stop();
+    std::string cacheDir = joinPath(findProjectRoot(), "cache");
+    ensureDirectory(cacheDir);
+    std::string cacheErr;
+    if (!saveNativeCache(machine->jit(), machine->rom(),
+                         defaultCachePath(machine->rom(), cacheDir), cacheErr))
+        logWarn("Could not update native cache: %s", cacheErr.c_str());
+
+    machine->stop();
+    host.renderer.shutdown();
+    g_host = nullptr;
+    DestroyWindow(hwnd);
+    return error.empty();
+}
+
+} // namespace md
+

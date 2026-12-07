@@ -1,0 +1,76 @@
+#pragma once
+#include "common/types.h"
+#include "common/paths.h"
+#include <string>
+#include <fstream>
+
+namespace md {
+
+struct Settings {
+    int windowWidth = 1280;
+    int windowHeight = 720;
+    bool fullscreen = false;
+    bool vsync = true;
+    bool integerScale = true;
+    bool showFps = true;
+    bool audioEnabled = true;
+    float volume = 0.8f;
+    bool debugLogging = false;
+    bool sixButton = true;
+    std::string lastRomPath;
+
+    static std::string defaultPath() {
+        std::string root = findProjectRoot();
+        return joinPath(root.empty() ? currentDirectory() : root, "settings.ini");
+    }
+
+    bool load(const std::string& path = defaultPath()) {
+        std::ifstream f(toWide(path));
+        if (!f) return false;
+        std::string line;
+        while (std::getline(f, line)) {
+            auto eq = line.find('=');
+            if (eq == std::string::npos) continue;
+            std::string k = line.substr(0, eq), v = line.substr(eq + 1);
+            auto num = [&]() { return std::atoi(v.c_str()); };
+            if (k == "windowWidth") windowWidth = num();
+            else if (k == "windowHeight") windowHeight = num();
+            else if (k == "fullscreen") fullscreen = num() != 0;
+            else if (k == "vsync") vsync = num() != 0;
+            else if (k == "integerScale") integerScale = num() != 0;
+            else if (k == "showFps") showFps = num() != 0;
+            else if (k == "audioEnabled") audioEnabled = num() != 0;
+            else if (k == "volume") volume = static_cast<float>(std::atof(v.c_str()));
+            else if (k == "debugLogging") debugLogging = num() != 0;
+            else if (k == "sixButton") sixButton = num() != 0;
+            else if (k == "lastRomPath") lastRomPath = v;
+        }
+        return true;
+    }
+
+    bool save(const std::string& path = defaultPath()) const {
+        ensureDirectory(parentDirectory(path));
+        std::ofstream f(toWide(path), std::ios::trunc);
+        if (!f) return false;
+        f << "windowWidth=" << windowWidth << "\n"
+          << "windowHeight=" << windowHeight << "\n"
+          << "fullscreen=" << (fullscreen ? 1 : 0) << "\n"
+          << "vsync=" << (vsync ? 1 : 0) << "\n"
+          << "integerScale=" << (integerScale ? 1 : 0) << "\n"
+          << "showFps=" << (showFps ? 1 : 0) << "\n"
+          << "audioEnabled=" << (audioEnabled ? 1 : 0) << "\n"
+          << "volume=" << volume << "\n"
+          << "debugLogging=" << (debugLogging ? 1 : 0) << "\n"
+          << "sixButton=" << (sixButton ? 1 : 0) << "\n"
+          << "lastRomPath=" << lastRomPath << "\n";
+        return true;
+    }
+
+private:
+    static std::string parentDirectory(const std::string& p) {
+        size_t s = p.find_last_of("\\/");
+        return s == std::string::npos ? std::string(".") : p.substr(0, s);
+    }
+};
+
+} // namespace md

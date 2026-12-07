@@ -1,0 +1,103 @@
+#include "test_framework.h"
+#include "test_util.h"
+#include "recompiler/x64/codegen.h"
+#include <windows.h>
+#include <cstring>
+
+using namespace md;
+
+namespace {
+struct JitTest {
+    testutil::Env jitEnv;
+    testutil::Env intEnv;
+    ir::Block block;
+    void* code = nullptr;
+
+    explicit JitTest(std::initializer_list<u8> bytes) {
+        testutil::setCode(jitEnv.rom, 0x200, bytes);
+        testutil::setCode(intEnv.rom, 0x200, bytes);
+        block = jitEnv.build();
+        auto gen = x64::generate(block);
+        if (!gen.ok) throw std::runtime_error("codegen failed");
+        code = VirtualAlloc(nullptr, 64 * 1024, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+        if (!code) throw std::runtime_error("VirtualAlloc failed");
+        std::memcpy(code, gen.code.data(), gen.code.size());
+        FlushInstructionCache(GetCurrentProcess(), code, gen.code.size());
+    }
+    ~JitTest() { if (code) VirtualFree(code, 0, MEM_RELEASE); }
+
+    void run() {
+        using Fn = void (*)(M68KState*);
+        reinterpret_cast<Fn>(code)(&jitEnv.state);
+        ir::executeBlock(intEnv.state, block);
+        EXPECT_EQ(jitEnv.state.pc, intEnv.state.pc);
+        EXPECT_EQ(getSR(jitEnv.state), getSR(intEnv.state));
+        for (int i = 0; i < 8; ++i) {
+            EXPECT_EQ(jitEnv.state.d[i], intEnv.state.d[i]);
+            EXPECT_EQ(jitEnv.state.a[i], intEnv.state.a[i]);
+        }
+    }
+};
+} // namespace
+
+TEST(jit_arithmetic_and_flags) {
+    JitTest t({
+        0x70, 0x05,             // MOVEQ #5,D0
+        0x72, 0x0A,             // MOVEQ #10,D1
+        0xD0, 0x41,             // ADD.W D1,D0
+        0x90, 0x41,             // SUB.W D1,D0
+        0xC0, 0x41,             // AND.W D1,D0
+        0x80, 0x41,             // OR.W D1,D0
+        0xB1, 0x41,             // EOR.W D1,D0
+        0x4E, 0x75
+    });
+    t.run();
+}
+
+TEST(jit_shift_rotate_bitops) {
+    JitTest t({
+        0x70, 0x01,             // MOVEQ #1,D0
+        0xE9, 0x88,             // LSL.L #4,D0
+        0xE2, 0x88,             // LSR.L #1,D0
+        0xE3, 0x88,             // ASL.L #1,D0
+        0xE0, 0x88,             // ASR.L #1,D0
+        0xE9, 0xC8,             // ROXL.L #4,D0
+        0x08, 0xC0, 0x00, 0x03, // BSET #3,D0
+        0x08, 0x80, 0x00, 0x01, // BCLR #1,D0
+        0x4E, 0x75
+    });
+    t.run();
+}
+
+TEST(jit_memory_and_movem) {
+    JitTest t({
+        0x41, 0xF9, 0x00, 0xFF, 0x00, 0x00, // LEA $FF0000,A0
+        0x70, 0x12,                         // MOVEQ #$12,D0
+        0x20, 0xC0,                         // MOVE.L D0,(A0)+
+        0x30, 0xC0,                         // MOVE.W D0,(A0)+
+        0x10, 0xC0,                         // MOVE.B D0,(A0)+
+        0x2F, 0x08,                         // MOVE.L A0,-(A7)
+        0x4E, 0x75
+    });
+    t.run();
+}
+
+TEST(jit_branch_and_dbcc) {
+    JitTest t({
+        0x70, 0x03,             // MOVEQ #3,D0
+        0x72, 0x00,             // MOVEQ #0,D1
+        0x52, 0x81,             // ADDQ.L #1,D1
+        0x51, 0xC8, 0xFF, 0xFC, // DBF D0,loop
+        0x4E, 0x75
+    });
+    t.run();
+}
+
+TEST(jit_lea_pea_and_stack) {
+    JitTest t({
+        0x41, 0xF9, 0x00, 0xFF, 0x00, 0x00, // LEA $FF0000,A0
+        0x48, 0x50,                         // PEA (A0)
+        0x4E, 0x75
+    });
+    t.run();
+}

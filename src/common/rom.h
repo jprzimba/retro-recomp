@@ -1,0 +1,51 @@
+#pragma once
+#include "common/types.h"
+#include <string>
+#include <vector>
+
+namespace md {
+
+struct RomHeader {
+    std::string systemName;      // "SEGA MEGA DRIVE" / "SEGA GENESIS"
+    std::string copyright;
+    std::string domesticName;
+    std::string internationalName;
+    std::string serial;
+    u16 checksum = 0;
+    std::string ioSupport;
+    u32 romStart = 0, romEnd = 0;
+    u32 ramStart = 0, ramEnd = 0;
+    std::string region;
+    bool pal = false;
+    bool valid = false;
+    std::string validationMessage;
+};
+
+struct Rom {
+    std::string path;
+    std::string fileName;
+    std::vector<u8> data;
+    std::string sha256;
+    u32 checksumComputed = 0;
+    RomHeader header;
+
+    bool load(const std::string& path);
+    u32 read8(u32 addr) const { return addr < data.size() ? data[addr] : 0xFF; }
+    u32 read16(u32 addr) const {
+        if (addr + 1 < data.size()) return (u32(data[addr]) << 8) | data[addr + 1];
+        return 0xFFFF;
+    }
+    u32 read32(u32 addr) const {
+        if (addr + 3 < data.size())
+            return (u32(data[addr]) << 24) | (u32(data[addr+1]) << 16) |
+                   (u32(data[addr+2]) << 8) | data[addr+3];
+        return 0xFFFFFFFF;
+    }
+    u32 size() const { return static_cast<u32>(data.size()); }
+};
+
+// Inspect a ROM image and fill header information. Does not modify the file.
+bool validateRom(const std::vector<u8>& data, RomHeader& out, std::string& error);
+// Checksum over 0x200..end in big-endian words (Mega Drive convention).
+u16 computeRomChecksum(const std::vector<u8>& data);
+} // namespace md

@@ -1,0 +1,42 @@
+#pragma once
+#include "common/types.h"
+#include <windows.h>
+#include <d3d11.h>
+#include <dxgi.h>
+#include <wrl/client.h>
+
+namespace md {
+
+class D3D11Renderer {
+public:
+    bool init(HWND hwnd, int width, int height, bool vsync);
+    void shutdown();
+    bool resize(int width, int height);
+    bool upload(const u32* pixels, int width, int height);
+    void present(bool vsync, bool integerScale, int windowWidth, int windowHeight);
+    bool fullscreen(bool enabled);
+    bool valid() const { return device_ && swapChain_ && texture_; }
+
+private:
+    bool createShaders();
+    bool createSizeDependent();
+    void releaseSizeDependent();
+
+    HWND hwnd_ = nullptr;
+    int width_ = 320, height_ = 224;
+    bool vsync_ = true;
+    Microsoft::WRL::ComPtr<ID3D11Device> device_;
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext> context_;
+    Microsoft::WRL::ComPtr<IDXGISwapChain> swapChain_;
+    Microsoft::WRL::ComPtr<ID3D11RenderTargetView> rtv_;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> texture_;
+    Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> textureView_;
+    Microsoft::WRL::ComPtr<ID3D11VertexShader> vs_;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader> ps_;
+    Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler_;
+    Microsoft::WRL::ComPtr<ID3D11RasterizerState> raster_;
+    Microsoft::WRL::ComPtr<ID3D11DepthStencilState> depth_;
+    bool fullscreen_ = false;
+};
+
+} // namespace md

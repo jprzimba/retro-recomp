@@ -1,0 +1,220 @@
+#include "recompiler/jit.h"
+#include "hardware/memory/bus.h"
+#include "recompiler/ir/ir_builder.h"
+#include "recompiler/ir/ir_interp.h"
+#include "recompiler/ir/optimizer.h"
+#include "recompiler/x64/codegen.h"
+#include "common/log.h"
+#include <windows.h>
+#include <chrono>
+#include <cstring>
+#include <deque>
+#include <cstdio>
+
+namespace md {
+
+ExecutableMemory::~ExecutableMemory() { reset(); }
+
+void ExecutableMemory::reset() {
+    for (auto& c : chunks_) {
+        if (c.memory) VirtualFree(c.memory, 0, MEM_RELEASE);
+    }
+    chunks_.clear();
+    allocated_ = 0;
+}
+
+void* ExecutableMemory::alloc(size_t bytes, size_t alignment) {
+    if (alignment < 16) alignment = 16;
+    if (!chunks_.empty()) {
+        Chunk& c = chunks_.back();
+        size_t aligned = (c.used + alignment - 1) & ~(alignment - 1);
+        if (aligned + bytes <= c.size) {
+            void* p = c.memory + aligned;
+            c.used = aligned + bytes;
+            allocated_ += bytes;
+            return p;
+        }
+    }
+    size_t chunkSize = 64 * 1024;
+    if (bytes + alignment > chunkSize) chunkSize = (bytes + alignment + 0xFFFF) & ~size_t(0xFFFF);
+    void* mem = VirtualAlloc(nullptr, chunkSize, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+    if (!mem) {
+        logError("VirtualAlloc failed for %zu bytes (error %lu)", chunkSize, GetLastError());
+        return nullptr;
+    }
+    Chunk c;
+    c.memory = static_cast<u8*>(mem);
+    c.size = chunkSize;
+    c.used = (bytes + alignment - 1) & ~(alignment - 1);
+    chunks_.push_back(c);
+    allocated_ += bytes;
+    return c.memory;
+}
+
+Jit::~Jit() = default;
+
+void Jit::init(Rom* rom, M68KState* state) {
+    rom_ = rom;
+    state_ = state;
+    reset();
+}
+
+void Jit::reset() {
+    blocks_.clear();
+    exec_.reset();
+    lastError_.clear();
+    recentPc_.clear();
+    stats_ = {};
+}
+
+CompiledBlock* Jit::compile(u32 pc) {
+    if (!rom_ || !state_ || pc >= rom_->size()) return nullptr;
+    auto start = std::chrono::high_resolution_clock::now();
+
+    ir::BuildResult built = ir::buildBlock(rom_->data.data(), rom_->data.size(), pc);
+    if (!built.ok) {
+        lastError_ = built.error;
+        ++stats_.compileFailures;
+        return nullptr;
+    }
+    ir::optimize(built.block);
+    x64::GeneratedBlock gen = x64::generate(built.block);
+    if (!gen.ok) {
+        lastError_ = gen.error;
+        ++stats_.compileFailures;
+        return nullptr;
+    }
+    void* mem = exec_.alloc(gen.code.size(), 16);
+    if (!mem) {
+        lastError_ = "executable memory allocation failed";
+        ++stats_.compileFailures;
+        return nullptr;
+    }
+    std::memcpy(mem, gen.code.data(), gen.code.size());
+    FlushInstructionCache(GetCurrentProcess(), mem, gen.code.size());
+
+    auto blk = std::make_unique<CompiledBlock>();
+    blk->start = pc;
+    blk->fallthrough = built.block.fallthrough;
+    blk->fallsThrough = built.block.fallsThrough;
+    blk->cycles = built.block.cycles;
+    blk->guestBytes = built.block.guestBytes;
+    blk->codeSize = static_cast<u32>(gen.code.size());
+    blk->irInstructions = static_cast<u32>(built.block.code.size());
+    blk->code = mem;
+
+    CompiledBlock* raw = blk.get();
+    blocks_[pc] = std::move(blk);
+    ++stats_.blocksCompiled;
+    stats_.irInstructions += raw->irInstructions;
+    stats_.x64Bytes += raw->codeSize;
+    auto end = std::chrono::high_resolution_clock::now();
+    stats_.lastCompileMs = std::chrono::duration<double, std::milli>(end - start).count();
+    return raw;
+}
+
+CompiledBlock* Jit::get(u32 pc) {
+    auto it = blocks_.find(pc);
+    if (it != blocks_.end()) return it->second.get();
+    return compile(pc);
+}
+
+void Jit::put(CompiledBlock block) {
+    if (block.codeSize == 0 || block.codeCopy.size() < block.codeSize) return;
+    void* mem = exec_.alloc(block.codeSize, 16);
+    if (!mem) return;
+    std::memcpy(mem, block.codeCopy.data(), block.codeSize);
+    FlushInstructionCache(GetCurrentProcess(), mem, block.codeSize);
+    auto blk = std::make_unique<CompiledBlock>(std::move(block));
+    blk->code = mem;
+    blk->codeCopy.clear();
+    blocks_[blk->start] = std::move(blk);
+    ++stats_.cacheBlocksLoaded;
+}
+
+bool Jit::run(u32 targetCycles, int pendingLevel, u32 pendingVector) {
+    if (!state_) return false;
+    int safeguard = 0;
+    while (state_->cycles < targetCycles) {
+        if (state_->stopped) return true;
+        if (state_->exc != 0) {
+            u16 vec = state_->exc;
+            state_->exc = 0;
+            logWarn("CPU exception vector %u at pc=$%06X", vec, state_->pc);
+            m68k_take_exception(*state_, vec);
+            continue;
+        }
+        if (pendingLevel > 0) {
+            if (m68k_take_interrupt(*state_, pendingLevel, pendingVector)) {
+                pendingLevel = 0;
+            }
+        }
+        u32 beforePc = state_->pc;
+        u32 beforeCycles = state_->cycles;
+        CompiledBlock* blk = get(state_->pc);
+        if (!blk) {
+            ++stats_.illegalOpcodes;
+            logWarn("JIT: cannot compile block at $%06X: %s", state_->pc, lastError_.c_str());
+            std::string trail;
+            for (const auto& p : recentPc_) {
+                char b[32]; std::snprintf(b, sizeof b, "%06X:%08X ", p.pc, p.d0);
+                trail += b;
+            }
+            logWarn("JIT: recent blocks: %s", trail.c_str());
+            logWarn("JIT: D0=%08X D1=%08X D2=%08X D3=%08X D4=%08X D5=%08X D6=%08X D7=%08X",
+                    state_->d[0], state_->d[1], state_->d[2], state_->d[3],
+                    state_->d[4], state_->d[5], state_->d[6], state_->d[7]);
+            logWarn("JIT: A0=%08X A1=%08X A2=%08X A3=%08X A4=%08X A5=%08X A6=%08X A7=%08X",
+                    state_->a[0], state_->a[1], state_->a[2], state_->a[3],
+                    state_->a[4], state_->a[5], state_->a[6], state_->a[7]);
+            if (state_->bus) {
+                logWarn("JIT: $FF0040=%04X $FF0042=%02X $FF0043=%02X $FF0044=%08X",
+                        state_->bus->read16(0xFF0040), state_->bus->read8(0xFF0042),
+                        state_->bus->read8(0xFF0043), state_->bus->read32(0xFF0044));
+            }
+            state_->pc = beforePc;
+            state_->exc = 4;
+            if (++safeguard > 1000) return false;
+            continue;
+        }
+        recentPc_.push_back({beforePc, state_->d[0]});
+        if (recentPc_.size() > 32) recentPc_.pop_front();
+        ++stats_.blocksExecuted;
+        stats_.guestInstructions += blk->irInstructions;
+        if (beforePc == 0x3FE2 && Log::instance().debugEnabled()) {
+            logDebug("decompress entry A0=%08X A1=%08X A7=%08X ret=%08X",
+                    state_->a[0], state_->a[1], state_->a[7],
+                    state_->bus ? state_->bus->read32(state_->a[7]) : 0);
+        }
+        blk->fn()(state_);
+        if (blockObserver) blockObserver(state_);
+        if (state_->pc == beforePc && state_->cycles == beforeCycles && !state_->stopped) {
+            // A block that neither advanced the clock nor changed PC would
+            // loop forever; report rather than hang the host.
+            logError("JIT: block at $%06X made no progress", beforePc);
+            return false;
+        }
+        if (++safeguard > 200'000) return false;
+    }
+    return true;
+}
+
+bool Jit::executeSingleBlock() {
+    if (!state_) return false;
+    if (state_->exc != 0) {
+        u16 vec = state_->exc;
+        state_->exc = 0;
+        m68k_take_exception(*state_, vec);
+        return true;
+    }
+    CompiledBlock* blk = get(state_->pc);
+    if (!blk) {
+        state_->exc = 4;
+        return false;
+    }
+    blk->fn()(state_);
+    return true;
+}
+
+} // namespace md
+

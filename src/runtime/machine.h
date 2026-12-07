@@ -1,0 +1,86 @@
+#pragma once
+#include "common/rom.h"
+#include "hardware/audio/audio_mixer.h"
+#include "hardware/memory/bus.h"
+#include "recompiler/jit.h"
+#include "runtime/framebuffer.h"
+#include "runtime/input.h"
+#include <string>
+#include <memory>
+#include <functional>
+
+namespace md {
+class Z80;
+class Ym2612;
+class Psg;
+
+class Machine {
+public:
+    Machine();
+    ~Machine();
+
+    bool loadRom(const std::string& path, std::string& error);
+    bool hasRom() const { return rom_.size() > 0; }
+    Rom& rom() { return rom_; }
+
+    bool start(std::string& error);
+    void reset();
+    void stop() { running_ = false; }
+    bool running() const { return running_; }
+    void setInterpreted(bool v) { interpreted_ = v; }
+    bool interpreted() const { return interpreted_; }
+    void setBlockObserver(std::function<void(M68KState&)> fn) {
+        blockObserver_ = std::move(fn);
+        jit_.blockObserver = [this](M68KState* s) { if (blockObserver_) blockObserver_(*s); };
+    }
+
+    void runFrame(const InputState& input);
+
+    FrameBuffer& framebuffer() { return framebuffer_; }
+    const FrameBuffer& framebuffer() const { return framebuffer_; }
+    AudioMixer& audioMixer() { return audioMixer_; }
+    Bus& bus() { return bus_; }
+    Jit& jit() { return jit_; }
+    M68KState& cpu() { return state_; }
+
+    u64 frameCount() const { return frameCount_; }
+    u64 totalCycles() const { return totalCycles_; }
+    double lastFrameMilliseconds() const { return lastFrameMs_; }
+    u32 lastAudioSamples() const { return lastAudioSamples_; }
+    u64 droppedAudioSamples() const { return droppedAudioSamples_; }
+    const std::string& lastError() const { return lastError_; }
+
+    bool saveScreenshot(const std::string& path) const { return framebuffer_.savePpm(path); }
+
+    // Delivers pending interrupts and runs the 68000 for a slice; exposed for
+    // diagnostics/tests.
+    bool runCpuSlice(u32 cycles, int level = 0, u32 vector = 0) {
+        return interpreted_ ? runCpuInterpreted(cycles, level, vector)
+                            : jit_.run(cycles, level, vector);
+    }
+
+private:
+    bool runCpuInterpreted(u32 targetCycles, int pendingLevel, u32 pendingVector);
+    Rom rom_;
+    Bus bus_;
+    M68KState state_{};
+    Jit jit_;
+    FrameBuffer framebuffer_;
+    AudioMixer audioMixer_;
+    u64 frameCount_ = 0;
+    u64 totalCycles_ = 0;
+    bool running_ = false;
+    bool started_ = false;
+    bool interpreted_ = false;
+    std::function<void(M68KState&)> blockObserver_;
+    std::unique_ptr<Z80> z80_;
+    std::unique_ptr<Ym2612> ym2612_;
+    std::unique_ptr<Psg> psg_;
+    std::string lastError_;
+    double lastFrameMs_ = 0.0;
+    u32 lastAudioSamples_ = 0;
+    u64 droppedAudioSamples_ = 0;
+    double audioAccumulator_ = 0.0;
+};
+
+} // namespace md

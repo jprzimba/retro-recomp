@@ -1,0 +1,89 @@
+#pragma once
+#include "common/rom.h"
+#include "hardware/controllers/controllers.h"
+#include "hardware/vdp/vdp.h"
+#include <array>
+#include <functional>
+#include <string>
+
+namespace md {
+class Z80;
+class Ym2612;
+class Psg;
+struct M68KState;
+
+// Mega Drive bus. Address decoding follows the standard Model 1/2 map.
+// All 68k accesses are big-endian at the emulated level; helpers return values
+// in native integer form.
+class Bus {
+public:
+    void init(Rom* rom);
+    void reset();
+
+    u8 read8(u32 addr);
+    u16 read16(u32 addr);
+    u32 read32(u32 addr);
+    void write8(u32 addr, u8 value);
+    void write16(u32 addr, u16 value);
+    void write32(u32 addr, u32 value);
+
+    u16 read16Dma(u32 addr) { return read16(addr); }
+
+    u8* ram() { return workRam_.data(); }
+    u32 ramSize() const { return static_cast<u32>(workRam_.size()); }
+    u32 ramMask() const { return static_cast<u32>(workRam_.size() - 1); }
+    u8* z80Ram() { return z80Ram_.data(); }
+    u32 z80RamSize() const { return static_cast<u32>(z80Ram_.size()); }
+
+    Vdp& vdp() { return vdp_; }
+    Controllers& controllers() { return pads_; }
+    Rom* rom() { return rom_; }
+    void setZ80(Z80* z) { z80_ = z; }
+    Z80* z80() { return z80_; }
+    void setYm2612(Ym2612* y) { ym_ = y; }
+    Ym2612* ym2612() { return ym_; }
+    void setPsg(Psg* p) { psg_ = p; }
+    Psg* psg() { return psg_; }
+
+    bool z80BusGranted() const { return z80BusRequested_; }
+    void requestZ80Bus(bool request);
+    bool z80ResetReleased() const { return z80ResetReleased_; }
+    void setZ80Reset(bool released);
+
+    // Z80 address space.
+    u8 z80Read(u16 addr);
+    void z80Write(u16 addr, u8 value);
+    void z80Out(u16 port, u8 value);
+    u8 z80In(u16 port);
+
+    u64 z80Accesses() const { return z80Accesses_; }
+    u64 ioWrites() const { return ioWrites_; }
+    const std::array<u8, 8>& bankRegs() const { return bankRegs_; }
+
+    // Optional hook for tracing unusual accesses.
+    std::function<void(u32, bool, u32)> accessHook;
+    void setCpuState(M68KState* s) { cpu_ = s; }
+    M68KState* cpuState() { return cpu_; }
+
+private:
+    u8 romByte(u32 addr) const;
+    u8 readIo(u32 addr);
+    void writeIo(u32 addr, u8 value);
+
+    Rom* rom_ = nullptr;
+    Vdp vdp_;
+    Controllers pads_;
+    Z80* z80_ = nullptr;
+    Ym2612* ym_ = nullptr;
+    Psg* psg_ = nullptr;
+    std::array<u8, 0x10000> workRam_{};
+    std::array<u8, 0x2000> z80Ram_{};
+    std::array<u8, 8> bankRegs_{};
+    bool z80BusRequested_ = false;
+    bool z80ResetReleased_ = true;
+    u64 z80Accesses_ = 0;
+    u64 ioWrites_ = 0;
+    M68KState* cpu_ = nullptr;
+};
+
+} // namespace md

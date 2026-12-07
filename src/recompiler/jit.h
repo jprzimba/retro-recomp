@@ -1,0 +1,97 @@
+#pragma once
+#include "common/rom.h"
+#include "recompiler/ir/ir.h"
+#include "recompiler/m68k/state.h"
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+#include <deque>
+#include <functional>
+
+namespace md {
+
+// Bump when generated code, the M68KState layout, or helper ABI changes.
+constexpr u32 kRecompilerCacheVersion = 7;
+
+struct CompiledBlock {
+    u32 start = 0;
+    u32 fallthrough = 0;
+    bool fallsThrough = false;
+    u32 cycles = 0;
+    u32 guestBytes = 0;
+    u32 codeSize = 0;
+    u32 irInstructions = 0;
+    std::vector<u8> codeCopy; // kept only when loaded from/saved to cache
+    void* code = nullptr;
+    using Fn = void (*)(M68KState*);
+    Fn fn() const { return reinterpret_cast<Fn>(code); }
+};
+
+struct JitStats {
+    u64 blocksCompiled = 0;
+    u64 blocksExecuted = 0;
+    u64 irInstructions = 0;
+    u64 x64Bytes = 0;
+    u64 guestInstructions = 0;
+    u64 cacheBlocksLoaded = 0;
+    u64 cacheBlocksSaved = 0;
+    u64 compileFailures = 0;
+    u64 illegalOpcodes = 0;
+    double lastCompileMs = 0.0;
+};
+
+class ExecutableMemory {
+public:
+    ExecutableMemory() = default;
+    ~ExecutableMemory();
+    ExecutableMemory(const ExecutableMemory&) = delete;
+    ExecutableMemory& operator=(const ExecutableMemory&) = delete;
+
+    void* alloc(size_t bytes, size_t alignment = 16);
+    size_t bytesAllocated() const { return allocated_; }
+    void reset();
+
+private:
+    struct Chunk {
+        u8* memory = nullptr;
+        size_t size = 0;
+        size_t used = 0;
+    };
+    std::vector<Chunk> chunks_;
+    size_t allocated_ = 0;
+};
+
+class Jit {
+public:
+    Jit() = default;
+    ~Jit();
+
+    void init(Rom* rom, M68KState* state);
+    void reset();
+    CompiledBlock* get(u32 pc);
+    CompiledBlock* compile(u32 pc);
+    void put(CompiledBlock block); // insert an already-generated block (cache)
+
+    bool run(u32 targetCycles, int pendingLevel = 0, u32 pendingVector = 0);
+    bool executeSingleBlock();
+
+    const std::unordered_map<u32, std::unique_ptr<CompiledBlock>>& blocks() const { return blocks_; }
+    JitStats& stats() { return stats_; }
+    const JitStats& stats() const { return stats_; }
+    const std::string& lastError() const { return lastError_; }
+    void setCacheHits(u64 n) { stats_.cacheBlocksLoaded = n; }
+    std::function<void(M68KState*)> blockObserver;
+
+private:
+    Rom* rom_ = nullptr;
+    M68KState* state_ = nullptr;
+    std::unordered_map<u32, std::unique_ptr<CompiledBlock>> blocks_;
+    ExecutableMemory exec_;
+    JitStats stats_;
+    std::string lastError_;
+    struct Recent { u32 pc; u32 d0; };
+    std::deque<Recent> recentPc_;
+};
+
+} // namespace md

@@ -1,0 +1,56 @@
+# Build output
+/build/
+/out/
+/install/
+*.obj
+*.o
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.exe
+*.dll
+*.appx
+*.vcxproj
+*.vcxproj.filters
+*.sln
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+*.Ninja
+.ninja_deps
+.ninja_log
+
+# Visual Studio / editor state
+.vs/
+.vscode/
+*.user
+*.suo
+*.VC.db
+*.opendb
+*.log
+
+# Runtime output: generated recompilation caches, screenshots, diagnostics
+/cache/
+/screenshots/
+*.mdc
+*.ppm
+*.wav
+*.dbg.txt
+
+# Test artifacts
+/Testing/
+tests/artifacts/
+
+# ROM images are copyrighted. Never commit them; users must supply their own dump.
+# Note: .md is also a common Markdown extension, so do not ignore *.md globally.
+/Shinobi III.bin
+/*.bin
+/*.gen
+/*.smd
+/*.32x
+/*.iso
+/roms/
+*.bin
+
+/settings.ini

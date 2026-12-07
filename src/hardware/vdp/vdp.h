@@ -1,0 +1,132 @@
+#pragma once
+#include "common/types.h"
+#include <array>
+#include <cstring>
+
+namespace md {
+class Bus;
+
+// Sega Mega Drive VDP (315-5313) model.
+//
+// Implemented: VRAM/CRAM/VSRAM access, VDP registers, 68k->VDP DMA, VRAM fill
+// and copy, H/V interrupts, status flags, planar background rendering,
+// window plane, sprite list rendering, line-level hscroll/vscroll.
+// Not implemented (documented in docs/VDP.md): shadow/highlight, interlace
+// rendering fidelity, exact FIFO timing, 128-cell playfields.
+class Vdp {
+public:
+    static constexpr u32 kVramSize = 0x10000;
+
+    Vdp();
+
+    void reset(bool pal = false);
+    void setBus(Bus* bus) { bus_ = bus; }
+    void setPal(bool pal) { pal_ = pal; }
+
+    // 68k interface (0xC00000..0xC0000F).
+    u16 readData();
+    void writeData(u16 value);
+    u16 readControl();
+    void writeControl(u16 value);
+    u16 readHV();
+    u16 readStatus();
+
+    // Z80 interface (data/control ports at 0x7F00/0xBF00 in Z80 space).
+    u16 z80ReadData();
+    void z80WriteData(u16 value);
+    u16 z80ReadControl();
+    void z80WriteControl(u16 value);
+
+    // Called by the machine for every scanline.
+    void beginLine(int line);
+    void endLine();
+    void beginFrame();
+    void endFrame();
+
+    // Render one scanline into an ARGB8888 buffer of at least 320 pixels.
+    // Returns the active width (256 or 320).
+    int renderLine(int line, u32* out);
+
+    bool displayEnabled() const { return (reg_[1] & 0x40) != 0; }
+    bool vblankFlag() const { return (status_ & 0x08) != 0; }
+    bool hblankFlag() const { return (status_ & 0x04) != 0; }
+    bool pal() const { return pal_; }
+    bool dmaBusy() const { return dmaBusy_; }
+    int displayHeight() const;
+    int displayWidth() const { return (reg_[12] & 0x01) ? 320 : 256; }
+
+    // Interrupt lines (level 6 VInt, 4 HInt). Reading the status clears them.
+    bool vintPending() const { return vintPending_; }
+    bool hintPending() const { return hintPending_; }
+    bool takeVint() { bool v = vintPending_; vintPending_ = false; return v; }
+    bool takeHint() { bool h = hintPending_; hintPending_ = false; return h; }
+
+    u32 frameCount() const { return frameCount_; }
+    u32 dmaTransfers() const { return dmaTransfers_; }
+    u32 dmaBytes() const { return dmaBytes_; }
+    u32 controlWrites() const { return controlWrites_; }
+    u32 dataWrites() const { return dataWrites_; }
+    u32 vramWrites() const { return vramWrites_; }
+    u32 cramWrites() const { return cramWrites_; }
+    u32 vsramWrites() const { return vsramWrites_; }
+    u32 registerWrites() const { return registerWrites_; }
+    u32 dmaRequests() const { return dmaRequests_; }
+    u32 dmaRejected() const { return dmaRejected_; }
+    u8 lastCode() const { return lastCode_; }
+
+    // Debug/access helpers.
+    u8 peekVram(u32 addr) const { return vram_[addr & 0xFFFF]; }
+    u16 peekCram(u32 index) const { return cram_[index & 0x3F]; }
+    const u8* registers() const { return reg_.data(); }
+
+private:
+    enum class Code { VramRead = 0, VramWrite = 1, CramWrite = 2, VramWriteSpecial = 3 };
+
+    void writeRegister(u8 index, u8 value);
+    void executeDma();
+    void dmaFrom68k(u32 source, u32 length, u32 dest);
+    void dmaFill(u32 length, u32 dest, u16 value);
+    void dmaCopy(u32 source, u32 length, u32 dest);
+    void vramWriteWord(u32 addr, u16 value);
+    void cramWrite(u32 addr, u16 value);
+    void vsramWrite(u32 addr, u16 value);
+    u32 readVramWord(u32 addr) const;
+    u32 readCram(u32 addr) const;
+    u32 readVsram(u32 addr) const;
+    void renderBackgroundLine(int line, u32* out, int width);
+    u32 paletteColor(u32 index) const;
+
+    Bus* bus_ = nullptr;
+    std::array<u8, kVramSize> vram_{};
+    std::array<u16, 64> cram_{};
+    std::array<u16, 40> vsram_{};
+    std::array<u8, 32> reg_{};
+    u16 address_ = 0;
+    u8 code_ = 0;
+    bool controlLatch_ = false;
+    u16 status_ = 0;
+    u16 hvLatch_ = 0;
+    bool hvLatched_ = false;
+    bool pal_ = false;
+    bool vintPending_ = false;
+    bool hintPending_ = false;
+    int line_ = 0;
+    int hintCounter_ = 0;
+    bool dmaBusy_ = false;
+    u8 fillValue_ = 0;
+    u32 frameCount_ = 0;
+    u32 dmaTransfers_ = 0;
+    u32 dmaBytes_ = 0;
+    u32 controlWrites_ = 0;
+    u32 dataWrites_ = 0;
+    u32 vramWrites_ = 0;
+    u32 cramWrites_ = 0;
+    u32 vsramWrites_ = 0;
+    u32 registerWrites_ = 0;
+    u32 dmaRequests_ = 0;
+    u32 dmaRejected_ = 0;
+    u8 lastCode_ = 0;
+    // Sprite collision / overflow flags are cleared when status is read.
+};
+
+} // namespace md
