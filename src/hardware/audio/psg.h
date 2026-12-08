@@ -13,6 +13,7 @@ public:
     void generate(s16* outStereo, int frames);
     void setSampleRate(u32 rate) { sampleRate_ = rate; }
     u32 sampleRate() const { return sampleRate_; }
+    unsigned long long writes() const { return writes_; }
 
 private:
     struct Tone {
@@ -31,6 +32,7 @@ private:
     u8 latchedChannel_ = 0;
     bool isNoise_ = false;
     bool isFreq_ = false;
+    unsigned long long writes_ = 0;
 };
 
 } // namespace md

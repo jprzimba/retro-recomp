@@ -19,6 +19,27 @@ TEST(z80_basic_arithmetic_memory) {
     EXPECT_EQ(z.a(), 0x21);
 }
 
+TEST(z80_bank_register_maps_rom_window) {
+    testutil::Env env(0x40000);
+    env.rom.data[0x0000] = 0x11;
+    env.rom.data[0x8000] = 0x22;
+    env.rom.data[0x18000] = 0xAB;
+    env.rom.data[0x18001] = 0xCD;
+
+    // Bank 3 (0x18000): the shift register takes address bits A15..A23 LSB
+    // first, one bit per write to $A06000 / $6000.
+    const u8 bits[9] = {1, 1, 0, 0, 0, 0, 0, 0, 0};
+    for (int i = 0; i < 9; ++i) env.bus.write8(0xA06000, bits[i]);
+    EXPECT_EQ(env.bus.z80Bank(), 0x18000u);
+    EXPECT_EQ(env.bus.z80Read(0x8000), 0xAB);
+    EXPECT_EQ(env.bus.z80Read(0x8001), 0xCD);
+
+    // The Z80 can also program the same register through its own $6000 port.
+    for (int i = 0; i < 9; ++i) env.bus.z80Write(0x6000, 0);
+    EXPECT_EQ(env.bus.z80Bank(), 0u);
+    EXPECT_EQ(env.bus.z80Read(0x8000), 0x11);
+}
+
 TEST(z80_flags_and_ldir) {
     testutil::Env env;
     Z80 z;

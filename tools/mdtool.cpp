@@ -11,6 +11,8 @@
 #include "recompiler/jit.h"
 #include "recompiler/m68k/state.h"
 #include "hardware/memory/bus.h"
+#include "hardware/audio/ym2612.h"
+#include "hardware/audio/psg.h"
 #include "hardware/z80/z80.h"
 #include "runtime/machine.h"
 #include <cstdio>
@@ -594,6 +596,10 @@ int main(int argc, char** argv) {
             for (u32 i = 0; i < 64; ++i) { u16 v = m->bus().vdp().peekVsram(i); char c[2] = { char(v >> 8), char(v) }; f.write(c, 2); }
         }
         {
+            std::ofstream f(prefix + "_z80ram.bin", std::ios::binary);
+            f.write(reinterpret_cast<const char*>(m->bus().z80Ram()), m->bus().z80RamSize());
+        }
+        {
             std::ofstream f(prefix + "_ram.bin", std::ios::binary);
             f.write(reinterpret_cast<const char*>(m->bus().ram()), 0x10000);
         }
@@ -622,6 +628,18 @@ int main(int argc, char** argv) {
         if (const char* e = std::getenv("MD_DOWN_FRAME")) downFrame = std::atoi(e);
         int start2Frame = -1;
         if (const char* e = std::getenv("MD_START2_FRAME")) start2Frame = std::atoi(e);
+        int buttonFrame = -1, buttonEvery = 0, buttonHold = 6;
+        unsigned buttonMask = 0;
+        if (const char* e = std::getenv("MD_BTN_FRAME")) buttonFrame = std::atoi(e);
+        if (const char* e = std::getenv("MD_BTN_EVERY")) buttonEvery = std::atoi(e);
+        if (const char* e = std::getenv("MD_BTN_HOLD")) buttonHold = std::atoi(e);
+        if (const char* e = std::getenv("MD_BTN_MASK")) buttonMask = static_cast<unsigned>(std::strtoul(e, nullptr, 0));
+        int button2Frame = -1, button2Every = 0, button2Hold = 6;
+        unsigned button2Mask = 0;
+        if (const char* e = std::getenv("MD_BTN2_FRAME")) button2Frame = std::atoi(e);
+        if (const char* e = std::getenv("MD_BTN2_EVERY")) button2Every = std::atoi(e);
+        if (const char* e = std::getenv("MD_BTN2_HOLD")) button2Hold = std::atoi(e);
+        if (const char* e = std::getenv("MD_BTN2_MASK")) button2Mask = static_cast<unsigned>(std::strtoul(e, nullptr, 0));
         auto t0 = std::chrono::high_resolution_clock::now();
         int shotEvery = 0;
         if (const char* e = std::getenv("MD_SHOT_EVERY")) shotEvery = std::atoi(e);
@@ -640,11 +658,24 @@ int main(int argc, char** argv) {
             if (audioWav) { char hdr[44]{}; audioWav.write(hdr, sizeof hdr); }
         }
         for (int i = 0; i < frames; ++i) {
-            if (startFrame >= 0 || downFrame >= 0 || start2Frame >= 0) {
+            if (startFrame >= 0 || downFrame >= 0 || start2Frame >= 0 ||
+                buttonFrame >= 0 || button2Frame >= 0) {
                 in.port1 = 0;
                 if (startFrame >= 0 && i >= startFrame && i < startFrame + 3) in.port1 |= 0x0080;
                 if (downFrame >= 0 && i >= downFrame && i < downFrame + 3) in.port1 |= 0x0002;
                 if (start2Frame >= 0 && i >= start2Frame && i < start2Frame + 3) in.port1 |= 0x0080;
+                if (buttonFrame >= 0 && i >= buttonFrame && buttonMask) {
+                    bool press = buttonEvery > 0
+                        ? ((i - buttonFrame) % buttonEvery) < buttonHold
+                        : (i < buttonFrame + buttonHold);
+                    if (press) in.port1 |= static_cast<u16>(buttonMask);
+                }
+                if (button2Frame >= 0 && i >= button2Frame && button2Mask) {
+                    bool press = button2Every > 0
+                        ? ((i - button2Frame) % button2Every) < button2Hold
+                        : (i < button2Frame + button2Hold);
+                    if (press) in.port1 |= static_cast<u16>(button2Mask);
+                }
             }
             m.runFrame(in);
             if (audioProbe || audioWav.is_open()) {
@@ -695,10 +726,18 @@ int main(int argc, char** argv) {
         double sec = std::chrono::duration<double>(t1 - t0).count();
         if (audioProbe) {
             double rms = audioFramesProbe ? std::sqrt(audioSumSq / (static_cast<double>(audioFramesProbe) * 2.0)) : 0.0;
-            std::printf("audio probe: frames=%llu samples=%llu peak=%d rms=%.1f nonzero=%llu zc=%llu maxdelta=%d clicks=%llu dropped=%llu\n",
+            std::printf("audio probe: frames=%llu samples=%llu peak=%d rms=%.1f nonzero=%llu zc=%llu maxdelta=%d clicks=%llu dropped=%llu",
                         audioFramesProbe, audioFramesProbe * 2, audioPeak, rms, audioNonZero,
                         audioZeroCross, audioMaxDelta, audioClicks,
                         static_cast<unsigned long long>(m.droppedAudioSamples()));
+            if (m.bus().ym2612()) std::printf(" ym_dac_writes=%llu ym_writes=%llu ym_keyon=%llu",
+                                               m.bus().ym2612()->dacWrites(),
+                                               m.bus().ym2612()->writes(),
+                                               m.bus().ym2612()->keyOnWrites());
+            if (m.bus().psg()) std::printf(" psg_writes=%llu", m.bus().psg()->writes());
+            std::printf(" z80_ram_writes=%llu", static_cast<unsigned long long>(m.bus().z80RamWrites()));
+            std::printf(" z80_bank=%06X", m.bus().z80Bank());
+            std::printf("\n");
         }
         std::printf("frames=%d time=%.3fs fps=%.2f blocks=%llu x64=%llu bytes pc=$%06X\n",
                     frames, sec, frames / sec,

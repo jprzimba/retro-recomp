@@ -42,6 +42,9 @@ void Ym2612::reset() {
     address_[0] = address_[1] = 0;
     dacCount_ = 0;
     dacLast_ = 0x80;
+    dacWrites_ = 0;
+    writes_ = 0;
+    keyOnWrites_ = 0;
     ch_ = {};
     ops_ = {};
     status_ = 0;
@@ -66,6 +69,8 @@ void Ym2612::write(u32 port, u8 value) {
         return;
     }
     const u8 addr = address_[bank];
+    ++writes_;
+    if (addr == 0x28) ++keyOnWrites_;
     // 0x30-0x9F are banked operator registers and 0xA0-0xB6 are banked
     // per-channel registers; 0x00-0x2F are globals that only exist in bank 0.
     if (addr >= 0x30) {
@@ -101,6 +106,7 @@ void Ym2612::write(u32 port, u8 value) {
 
     if (addr == 0x2A && dacCount_ < dacFifo_.size()) {
         dacFifo_[dacCount_++] = value;
+        ++dacWrites_;
     }
 
     // Frequency / block / algorithm / pan registers (banked per channel).

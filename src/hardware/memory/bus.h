@@ -60,7 +60,8 @@ public:
 
     u64 z80Accesses() const { return z80Accesses_; }
     u64 ioWrites() const { return ioWrites_; }
-    const std::array<u8, 8>& bankRegs() const { return bankRegs_; }
+    u64 z80RamWrites() const { return z80RamWrites_; }
+    u32 z80Bank() const { return z80BankAddr_; }
 
     // Optional hook for tracing unusual accesses.
     std::function<void(u32, bool, u32)> accessHook;
@@ -80,7 +81,8 @@ private:
     Psg* psg_ = nullptr;
     std::array<u8, 0x10000> workRam_{};
     std::array<u8, 0x2000> z80Ram_{};
-    std::array<u8, 8> bankRegs_{};
+    u64 z80RamWrites_ = 0;
+    u32 z80BankAddr_ = 0; // 24-bit base of the Z80 $8000-$FFFF window
     bool z80BusRequested_ = false;
     bool z80ResetReleased_ = true;
     u8 version_ = 0x80;

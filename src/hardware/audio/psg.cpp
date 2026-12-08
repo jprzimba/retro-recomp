@@ -17,9 +17,11 @@ void Psg::reset() {
     latchedChannel_ = 0;
     isNoise_ = false;
     isFreq_ = false;
+    writes_ = 0;
 }
 
 void Psg::write(u8 value) {
+    ++writes_;
     // SN76489 latch byte: 1 cc t dddd (cc = channel, t = freq/noise-control
     // when 1 and volume when 0). Data byte: 0 dddddd.
     if (value & 0x80) {

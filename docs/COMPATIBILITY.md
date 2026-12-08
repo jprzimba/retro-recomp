@@ -138,6 +138,13 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
    synth read them from bank 0 and in operator order, so channels were detuned,
    muted or modulated by the wrong operator. The register file is now banked and
    the operator offsets match the hardware.
+10. **Z80 bank window.** The Z80 `$8000-$FFFF` window is controlled by the 9-bit
+    shift register at `$A06000`/`$6000` and maps a 32 KB page of the 68k address
+    space (`base + offset`, `base & 0xFF8000`). The emulator used an unrelated
+    register at `$A13000` and shifted by 19, so sound-effect/sample data read
+    through the window was wrong. The shift register and both programming paths
+    are implemented, and the 68k Z80-RAM write mirror `$A02000-$A03FFF` is now
+    writable.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 

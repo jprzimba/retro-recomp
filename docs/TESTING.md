@@ -6,7 +6,7 @@
 build\Release\mdtests.exe
 ```
 
-43 tests are registered. A non-zero exit status indicates failures. Tests are
+44 tests are registered. A non-zero exit status indicates failures. Tests are
 self-contained and use a small in-repo framework (`tests/test_framework.h`).
 
 ## Coverage
@@ -21,7 +21,7 @@ self-contained and use a small in-repo framework (`tests/test_framework.h`).
 | `test_x64.cpp` | Emitter byte encodings and label fixups |
 | `test_vdp.cpp` | VRAM auto-increment, CRAM packing, VInt/VBlank status, plane render, sprite column-major order and Y offset, sprite palette/priority/flip flags in the tile word, VSRAM A/B interleaving, DMA from RAM |
 | `test_controllers.cpp` | Active-low pad protocol (idle, pressed directions/buttons) |
-| `test_z80.cpp` | Z80 arithmetic, flags, LDIR, CALL/RET/HALT |
+| `test_z80.cpp` | Z80 arithmetic, flags, LDIR, CALL/RET/HALT, 68k-to-Z80 bank window |
 | `test_cache.cpp` | Cache save/load, entry validation, corruption rejection |
 | `test_audio.cpp` | YM2612 banked operator registers/key-on, 440 Hz pitch at 48 kHz, and PSG tone/volume produce audio |
 
@@ -146,6 +146,9 @@ These exist for development and are not required for normal use:
 | `MD_START_FRAME=<n>` | Press Start for 3 frames at frame `n` during `boot` |
 | `MD_DOWN_FRAME=<n>` | Press Down for 3 frames at frame `n` during `boot` |
 | `MD_START2_FRAME=<n>` | Press Start again for 3 frames at frame `n` during `boot` |
+| `MD_BTN_FRAME=<n>` / `MD_BTN_MASK=<m>` | Press an arbitrary controller mask starting at frame `n` |
+| `MD_BTN_EVERY=<n>` / `MD_BTN_HOLD=<n>` | Repeat the button press every `n` frames for `n` held frames |
+| `MD_BTN2_FRAME=<n>` / `MD_BTN2_MASK=<m>` | Second independent button phase (same options with `MD_BTN2_*`) |
 | `MD_DMA=1` | Print VDP DMA transfers, including CRAM DMA |
 | `MD_DMA_VRAM=1` | Print large VRAM DMA transfers with source/destination |
 | `MD_DUMP=1` | Print plane cells, VSRAM, hscroll and decompressor buffers at the end of `boot` |

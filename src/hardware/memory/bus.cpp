@@ -15,7 +15,8 @@ void Bus::init(Rom* rom) {
 void Bus::reset() {
     workRam_.fill(0);
     z80Ram_.fill(0);
-    bankRegs_.fill(0);
+    z80BankAddr_ = 0;
+    z80RamWrites_ = 0;
     vdp_.reset(rom_ && rom_->header.pal);
     vdp_.setBus(this);
     pads_.reset();
@@ -101,8 +102,9 @@ u32 Bus::read32(u32 addr) {
 void Bus::write8(u32 addr, u8 value) {
     addr &= 0xFFFFFF;
     if (addr < 0x400000) return; // ROM is read-only
-    if (addr >= 0xA00000 && addr < 0xA02000) {
+    if (addr >= 0xA00000 && addr < 0xA04000) {
         z80Ram_[addr & 0x1FFF] = value;
+        ++z80RamWrites_;
         return;
     }
     if (addr >= 0xA04000 && addr < 0xA04004) {
@@ -134,15 +136,22 @@ void Bus::write8(u32 addr, u8 value) {
         if (accessHook) accessHook(0xFF0000 | (addr & 0xFFFF), true, value);
         return;
     }
+    if (addr >= 0xA06000 && addr <= 0xA06001) {
+        // Z80 bank address shift register: nine writes shift in address bits
+        // A15..A23 (LSB first), forming a 32 KB aligned 68k base.
+        z80BankAddr_ = ((z80BankAddr_ >> 1) | ((value & 1u) << 23)) & 0xFF8000u;
+        return;
+    }
 }
 
 void Bus::write16(u32 addr, u16 value) {
     addr &= 0xFFFFFF;
     if (addr < 0x400000) return;
-    if (addr >= 0xA00000 && addr < 0xA02000) {
+    if (addr >= 0xA00000 && addr < 0xA04000) {
         u32 a = addr & 0x1FFE;
         z80Ram_[a] = static_cast<u8>(value >> 8);
         z80Ram_[a + 1] = static_cast<u8>(value);
+        z80RamWrites_ += 2;
         return;
     }
     if (addr >= 0xC00000 && addr < 0xC00010) {
@@ -224,10 +233,6 @@ void Bus::writeIo(u32 addr, u8 value) {
         }
         return;
     }
-    if (addr >= 0xA13000 && addr < 0xA13010) {
-        bankRegs_[addr & 7] = value;
-        return;
-    }
 }
 
 void Bus::requestZ80Bus(bool request) { z80BusRequested_ = request; }
@@ -235,10 +240,11 @@ void Bus::setZ80Reset(bool released) { z80ResetReleased_ = released; }
 
 u8 Bus::z80Read(u16 addr) {
     ++z80Accesses_;
-    if (addr < 0x2000) return z80Ram_[addr & 0x1FFF];
+    if (addr < 0x4000) return z80Ram_[addr & 0x1FFF]; // 0000-1FFF RAM + mirror
+    if (addr < 0x6000) return ym_ ? ym_->read(addr & 3) : 0xFF;
     if (addr >= 0x8000) {
-        u32 bank = (bankRegs_[0] << 19) & 0x7FFFFF;
-        return romByte(bank + addr - 0x8000);
+        // Banked 68k address space: 32 KB window selected by the shift register.
+        return read8(z80BankAddr_ + (addr - 0x8000));
     }
     return 0xFF;
 }
@@ -246,7 +252,15 @@ u8 Bus::z80Read(u16 addr) {
 void Bus::z80Write(u16 addr, u8 value) {
     ++z80Accesses_;
     if (addr < 0x2000) { z80Ram_[addr] = value; return; }
-    if (addr >= 0x4000 && addr < 0x4004) {
+    if (addr >= 0x6000 && addr <= 0x60FF) {
+        z80BankAddr_ = ((z80BankAddr_ >> 1) | ((value & 1u) << 23)) & 0xFF8000u;
+        return;
+    }
+    if (addr >= 0x8000) {
+        write8(z80BankAddr_ + (addr - 0x8000), value);
+        return;
+    }
+    if (addr >= 0x4000 && addr < 0x6000) {
         if (ym_) ym_->write(addr & 3, value);
         return;
     }

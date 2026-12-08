@@ -25,6 +25,9 @@ public:
     void tickTimers();
     bool dacEnabled() const { return (reg_[0][0x2B] & 0x80) != 0; }
     int activeChannels() const;
+    unsigned long long dacWrites() const { return dacWrites_; }
+    unsigned long long writes() const { return writes_; }
+    unsigned long long keyOnWrites() const { return keyOnWrites_; }
 
 private:
     struct Operator {
@@ -57,6 +60,9 @@ private:
     std::array<u8, 64> dacFifo_{}; // DAC writes captured during the current line
     u32 dacCount_ = 0;
     u8 dacLast_ = 0x80;
+    unsigned long long dacWrites_ = 0;
+    unsigned long long writes_ = 0;
+    unsigned long long keyOnWrites_ = 0;
     std::array<Channel, 6> ch_{};
     std::array<Operator, 24> ops_{};
     u8 status_ = 0;
