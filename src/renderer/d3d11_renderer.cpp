@@ -151,11 +151,11 @@ float4 CompositePS(VSOut i) : SV_TARGET {
     float2 cc = screenUV * 2.0 - 1.0;
     float2 srcUV = screenUV;
     if (crtEnabled > 0.5) {
-        // Slight barrel distortion with softly rounded corners.
+        // Barrel distortion. Coordinates outside the image are intentionally
+        // left to the sampler's CLAMP address mode: this fills the edges with
+        // the border pixels instead of black bars and keeps all content visible.
         float2 warped = cc * (1.0 + 0.020 * dot(cc, cc));
         srcUV = warped * 0.5 + 0.5;
-        if (srcUV.x < 0.0 || srcUV.x > 1.0 || srcUV.y < 0.0 || srcUV.y > 1.0)
-            return float4(0.0, 0.0, 0.0, 1.0);
     }
     float3 color = (sharpenEnabled > 0.5) ? casSharpen(srcUV)
                                           : mainTex.Sample(smp, srcUV).rgb;
