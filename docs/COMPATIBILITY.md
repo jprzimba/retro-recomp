@@ -8,14 +8,14 @@ This report records measured evidence, not aspirations.
 |---|---|
 | File | `Shinobi III.bin` |
 | Size | 1,048,576 bytes |
-| SHA-256 | `b3673762af371c1e2a1c542fac9eaaa185df05cbe1af3934ec781c2627931c30` |
+| SHA-256 | `e0c50ed80fa1b75325344c2260a26841936d077e2ae1689c2522e3cc484739e3` |
 | System | SEGA GENESIS |
 | Domestic title | THE SUPER SHINOBI 2 |
 | International title | SHINOBI 3 RETURN OF THE NINJA MASTER |
 | Serial | MK-1136 |
-| Region | B |
-| Header checksum | `DC04` |
-| Computed checksum | `DC04` |
+| Region | U |
+| Header checksum | `0C42` |
+| Computed checksum | `0C42` |
 | Reset entry | `$000320` |
 | Initial SP | `$00000000` |
 
@@ -105,11 +105,29 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
    64-entry palette is loaded.
 2. **VSRAM size.** The VDP has 64 vertical-scroll words; the model only had 40, so
    entries 40-63 read as zero.
-3. **Horizontal scroll mode.** Register `$0B` bits 1-0 select full-screen,
-   eight-line, per-tile or per-line scrolling. The renderer tested bit 3 (the
-   external-interrupt enable) and always used the eight-line table.
+3. **Horizontal scroll mode.** Register `$0B` bits 1-0 select full-screen
+   (`00`), eight-line (`01`), per-8-line cell-row (`10`) or per-scanline (`11`)
+   scrolling. The renderer decoded mode `10` as a per-tile-column table, which
+   shifted individual name-table columns and produced sheared logos and dropped
+   glyphs. It now indexes the scroll table by line (or by 8-line band) for the
+   documented modes, and per-column VSRAM is applied when register `$0B` bit 2
+   selects column vertical scrolling.
 4. **DMA fill pattern.** Fill DMA replicates the last data-port byte into both
    halves of every word.
+5. **Sprite attribute layout.** The sprite entry stores the tile index, palette,
+   priority and H/V flip flags in the `+4` word; the `+6` word only holds the X
+   coordinate. The renderer read the palette, priority and flips from `+6`, so
+   multi-palette sprites (the title-screen kanji) rendered black and flipped
+   sprites used the wrong tile. The flag word is now parsed correctly and sprite
+   tiles are addressed column-major (vertical first).
+6. **VDP priority ladder.** The compositor treated low-priority sprites as being
+   in front of high-priority planes. The hardware order is backdrop, plane B low,
+   plane A low, sprite low, plane B high, plane A high, sprite high; the renderer
+   now encodes exactly that order.
+7. **HV counter.** `readHV()` returned a constant horizontal value, so code that
+   polls an H-counter bit to synchronise with the raster (the `OPTIONS` screen
+   entry) spun forever. The H counter is now derived from the 68000 cycle position
+   inside the scanline and the V counter follows the documented `EAh→E5h` wrap.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -137,11 +155,13 @@ of emulated time) the machine no longer resets:
   and keeps counting.
 - CRAM holds a full palette (49+ non-zero entries).
 - The intro story screens render with legible text over the night-forest/moon
-  artwork. This dump is the Brazilian release, so the text is Portuguese.
+  artwork.
 - The title screen renders correctly: gold `SHINOBI` logo, `Return of the Ninja
-  Master`, `PRESSIONE START`, the ninja portrait and `1993 SEGA`.
+  Master`, `PRESS START BUTTON`, the ninja portrait and `© 1993 SEGA`.
+- The title menu (`GAME` / `OPTIONS`) and the `OPTIONS` page render correctly when
+  driven with scripted controller input.
 - The attract-mode gameplay renders correctly, including the window-plane HUD
-  (`LIFE` bar, item counters, `pts`) and the water/sky scene.
+  (`LIFE` bar, item counters, `pts`), the player, enemies and the water/sky scene.
 - The Z80 driver starts at `$0000`, runs from Z80 RAM, and receives interrupts.
 - VRAM, CRAM and VSRAM are written by both CPU and DMA.
 
@@ -152,16 +172,14 @@ match the reference renderer.
 ### Region/version register
 
 The 68000 reads `$A10001` and stores bits in `$FF0021`. The header's region string
-is `B` (Brazil). The model maps `J` to Japan (`$00`), `E` to Europe (`$40`) and
+is `U` (USA/export). The model maps `J` to Japan (`$00`), `E` to Europe (`$40`) and
 everything else to export (`$80`), which is the path that boots correctly for this
 image. `MD_VERSION` overrides it for experiments.
 
 ## Remaining compatibility issues
 
-- Controller input and title-menu interaction are implemented but not yet
-  validated interactively.
-- Shadow/highlight, interlace, per-line sprite limits, VDP FIFO stalls and exact
-  Z80/YM timing are not implemented.
+- Shadow/highlight, interlace, VDP FIFO stalls and exact Z80/YM timing are not
+  implemented.
 - Audio output is generated but has not been compared with a reference recording.
 
 ## Graphics
@@ -169,8 +187,11 @@ image. `MD_VERSION` overrides it for experiments.
 - VDP plane and sprite rendering is implemented and unit-tested in isolation.
 - The launcher's D3D11 path displays the 320×224 framebuffer at a paced 59.92 Hz.
 - The per-line renderer parses the sprite list once per scanline and composites
-  through per-line buffers. Sprite tiles are consecutive (`+1` per tile).
-- Plane A, plane B, window, all four hscroll modes and VSRAM are implemented.
+  through per-line buffers. Sprite tiles are stored column-major (vertical first),
+  the palette/priority/flip flags come from the tile-ID word, and the per-line
+  limits (20/16 sprites, 320/256 pixels) are enforced.
+- Plane A, plane B, window, all four hscroll modes, per-column vertical scroll and
+  VSRAM are implemented.
 - Title screen, intro story screens and attract-mode gameplay render correctly and
   match Kega Fusion 3.64 (USA country) frame-for-frame in structure.
 - Shadow/highlight, interlace and exact FIFO timing are not implemented.
@@ -209,14 +230,12 @@ image. `MD_VERSION` overrides it for experiments.
 | Controller input | Implemented (3/6-button; XInput and keyboard) |
 | Intro/title screens | Reached, stable and rendered correctly |
 | Attract-mode gameplay | Renders correctly (HUD + stage) |
-| Interactive play / menus | Implemented, not yet scripted/tested |
+| Interactive play / menus | Validated with scripted Start/D-pad input (`GAME`/`OPTIONS`) |
 | 60 FPS presentation | Pacing implemented and measured |
 
 ## Next steps
 
-1. Drive the title menu with scripted controller input (Start, directions) to reach
-   interactive gameplay and verify input handling.
-2. Validate sprite rendering corner cases (multi-tile, flips, link chain, per-line
-   limit) on scenes with known artwork.
-3. Validate audio against a reference recording once timing is closer.
-4. Implement shadow/highlight and interlace for full visual accuracy.
+1. Drive a full in-game stage with scripted controller input and verify collision,
+   scrolling and the game-over/continue flow.
+2. Validate audio against a reference recording once timing is closer.
+3. Implement shadow/highlight and interlace for full visual accuracy.

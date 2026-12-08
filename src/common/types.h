@@ -24,6 +24,7 @@ constexpr u32 kM68kClock = 7670453;                 // NTSC 68000 clock
 constexpr u32 kZ80Clock = 3579545;                  // NTSC Z80 clock
 constexpr u32 kLinesPerFrameNtsc = 262;
 constexpr u32 kLinesPerFramePal = 313;
+constexpr u32 kM68kFrameCycles = 128006; // 7670453 Hz / 59.922751 Hz
 constexpr u32 kActiveLinesNtsc = 224;
 constexpr u32 kScreenWidthMax = 320;
 constexpr u32 kScreenHeightMax = 240;

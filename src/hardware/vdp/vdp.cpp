@@ -241,7 +241,7 @@ void Vdp::dmaCopy(u32 source, u32 length, u32 dest) {
 void Vdp::vramWriteWord(u32 addr, u16 value) {
     addr &= 0xFFFF;
     static const bool ntTraceEnabled = std::getenv("MD_NT") != nullptr;
-    if (ntTraceEnabled && addr >= 0xE000 && value != 0) {
+    if (ntTraceEnabled && addr >= 0xC000 && value != 0) {
         const u32 pc = (bus_ && bus_->cpuState()) ? bus_->cpuState()->pc : 0;
         ++ntHist_[pc];
         if (ntTrace_ < 80) {
@@ -258,12 +258,6 @@ void Vdp::vramWriteWord(u32 addr, u16 value) {
 void Vdp::cramWrite(u32 addr, u16 value) {
     u32 index = (addr >> 1) & 0x3F;
     u16 packed = static_cast<u16>(((value & 0x0E00) >> 3) | ((value & 0x00E0) >> 2) | ((value & 0x000E) >> 1));
-    if (std::getenv("MD_DMA") && cramDebug_ < 200 && (value & 0x0EEE) != 0) {
-        std::printf("cramWrite addr=%04X idx=%02X raw=%04X packed=%03X code=%02X\n",
-                    addr, index, value, packed, code_);
-        std::fflush(stdout);
-        ++cramDebug_;
-    }
     cram_[index] = packed;
 }
 
@@ -290,11 +284,24 @@ u32 Vdp::readVsram(u32 addr) const {
 }
 
 u16 Vdp::readHV() {
-    // Approximate free-running H/V counters. The vertical counter is exact at
-    // line granularity; the horizontal value is a stable approximation.
+    // Free-running H/V counters. The V counter is exact at line granularity;
+    // the H counter is derived from the 68000 cycle position inside the line
+    // so that code polling individual H bits (raster synchronisation) makes
+    // progress instead of spinning forever on a constant value.
     if (hvLatched_) return hvLatch_;
     u32 v = static_cast<u32>(line_);
-    return static_cast<u16>((v << 8) | 0xE0);
+    if (v > 0xEA) v -= 6; // documented NTSC wrap: EAh -> E5h
+    v &= 0xFF;
+    u32 h = 0xE0;
+    const M68KState* st = (bus_ && bus_->cpuState()) ? bus_->cpuState() : nullptr;
+    if (st) {
+        const u32 lines = (displayHeight() > kActiveLinesNtsc) ? kLinesPerFramePal : kLinesPerFrameNtsc;
+        const u32 lineStart = static_cast<u32>((static_cast<u64>(kM68kFrameCycles) * static_cast<u32>(line_)) / lines);
+        const u32 cyclesPerLine = kM68kFrameCycles / lines;
+        const u32 inLine = st->cycles > lineStart ? st->cycles - lineStart : 0;
+        h = (inLine * 342u) / (cyclesPerLine ? cyclesPerLine : 1u);
+    }
+    return static_cast<u16>(((v & 0xFF) << 8) | (h & 0xFF));
 }
 
 u16 Vdp::readStatus() { return readControl(); }
@@ -422,11 +429,11 @@ int Vdp::renderLine(int line, u32* out) {
     // Horizontal scroll mode lives in register $0B bits 1-0:
     // 00 full screen, 01 every eight lines, 10 every tile, 11 every line.
     const u8 hscrollMode = static_cast<u8>(reg_[11] & 0x03);
-    auto hscrollAt = [&](int sx, int ln, int plane) -> int {
+    auto hscrollAt = [&](int ln, int plane) -> int {
         u32 index = 0;
         switch (hscrollMode) {
         case 1: index = static_cast<u32>(ln & 7); break;
-        case 2: index = static_cast<u32>((sx >> 3) & 0x3F); break;
+        case 2: index = static_cast<u32>(ln & ~7); break;
         case 3: index = static_cast<u32>(ln & 0xFF); break;
         default: break;
         }
@@ -447,6 +454,7 @@ int Vdp::renderLine(int line, u32* out) {
 
     const int vsA = vscrollAt(0);
     const int vsB = vsA;
+    const bool columnVScroll = (reg_[11] & 0x04) != 0;
 
     u32 planeColor[320];
     int planePrio[320];
@@ -467,8 +475,8 @@ int Vdp::renderLine(int line, u32* out) {
         const u32 nameBase = inWindow ? nameW : nameA;
         const u32 pwidth = inWindow ? 64 : planeAW;
         const u32 pheight = inWindow ? 32 : planeAH;
-        const int hs = inWindow ? 0 : hscrollAt(sx, line, 0);
-        const int vs = inWindow ? 0 : vsA;
+        const int hs = inWindow ? 0 : hscrollAt(line, 0);
+        const int vs = inWindow ? 0 : (columnVScroll ? vscrollAt(sx) : vsA);
         int wx = (sx - hs) & static_cast<int>(pwidth * 8 - 1);
         int wy = (line + vs) & static_cast<int>(pheight * 8 - 1);
         u16 cell = static_cast<u16>(readVramWord((nameBase + ((wy >> 3) * pwidth + (wx >> 3)) * 2) & 0xFFFF));
@@ -476,7 +484,10 @@ int Vdp::renderLine(int line, u32* out) {
                             (cell & 0x0800) != 0, (cell & 0x1000) != 0);
         if (pix && !skipA) {
             planeColor[sx] = palette[((cell >> 13) & 3) * 16 + pix];
-            planePrio[sx] = (cell & 0x8000) ? 3 : 1;
+            // VDP priority ladder (low to high): B low, A low, sprite low,
+            // B high, A high, sprite high. Low-priority sprites therefore
+            // disappear behind high-priority plane tiles.
+            planePrio[sx] = (cell & 0x8000) ? 4 : 1;
         }
         if (cellTrace && line == 112 && (sx % 8) == 0 && sx >= 192 && sx <= 208 &&
             (frameCount_ % 60) == 1) {
@@ -487,13 +498,13 @@ int Vdp::renderLine(int line, u32* out) {
 
         if (skipB) continue;
 
-        int bwx = (sx - hscrollAt(sx, line, 1)) & static_cast<int>(planeAW * 8 - 1);
-        int bwy = (line + vsB) & static_cast<int>(planeAH * 8 - 1);
+        int bwx = (sx - hscrollAt(line, 1)) & static_cast<int>(planeAW * 8 - 1);
+        int bwy = (line + (columnVScroll ? vscrollAt(sx) : vsB)) & static_cast<int>(planeAH * 8 - 1);
         u16 bcell = static_cast<u16>(readVramWord((nameB + ((bwy >> 3) * planeAW + (bwx >> 3)) * 2) & 0xFFFF));
         u32 bpix = tilePixel(vram_.data(), (bcell & 0x7FF) * 32, bwx & 7, bwy & 7,
                              (bcell & 0x0800) != 0, (bcell & 0x1000) != 0);
         if (bpix) {
-            int p = (bcell & 0x8000) ? 2 : 0;
+            int p = (bcell & 0x8000) ? 3 : 0;
             if (p > planePrio[sx]) {
                 planeColor[sx] = palette[((bcell >> 13) & 3) * 16 + bpix];
                 planePrio[sx] = p;
@@ -507,50 +518,69 @@ int Vdp::renderLine(int line, u32* out) {
 
     const bool noSprites = std::getenv("MD_NO_SPRITES") != nullptr;
     if (!noSprites && satBase < 0xFC00) {
-        struct SpriteEntry { int left, top, w, h; u16 pat, attr, ssize; };
+        struct SpriteEntry { int left, top, w, h; u16 flags, ssize; };
         SpriteEntry sprites[80];
         int spriteCount = 0;
         int link = 0;
-        const int maxSprites = (width == 320) ? 20 : 16;
+        // Hardware: up to 80 sprites on screen (64 in H32). The per-line
+        // limits (20/16 sprites and 320/256 pixels) are enforced below.
+        const int maxSprites = (width == 320) ? 80 : 64;
         for (int i = 0; i < 80 && spriteCount < maxSprites; ++i) {
             u32 sa = (satBase + link * 8) & 0xFFFF;
             u16 sy = static_cast<u16>(readVramWord(sa));
-            u16 ssize = static_cast<u16>(readVramWord(sa + 2));
-            u16 pat = static_cast<u16>(readVramWord(sa + 4));
-            u16 attr = static_cast<u16>(readVramWord(sa + 6));
+            u16 raw = static_cast<u16>(readVramWord(sa + 2));
+            u16 flags = static_cast<u16>(readVramWord(sa + 4));
+            u16 xword = static_cast<u16>(readVramWord(sa + 6));
+            // SAT entry +2 is the size byte, +3 is the link byte (low byte of
+            // the word). Treating them the other way round breaks the whole
+            // sprite chain and the sprite sizes.
+            const u8 sizeByte = static_cast<u8>(raw >> 8);
             SpriteEntry e;
             e.top = static_cast<int>(sy & 0x1FF) - 128;
-            e.left = static_cast<int>(attr & 0x1FF) - 128;
-            e.w = (((ssize >> 2) & 3) + 1) * 8;
-            e.h = ((ssize & 3) + 1) * 8;
-            e.pat = pat & 0x7FF;
-            e.attr = attr;
-            e.ssize = ssize;
+            e.left = static_cast<int>(xword & 0x1FF) - 128;
+            e.w = (((sizeByte >> 2) & 3) + 1) * 8;
+            e.h = ((sizeByte & 3) + 1) * 8;
+            // The tile index, palette, priority and flip flags all live in the
+            // +4 word; +6 only holds the X coordinate.
+            e.flags = flags;
+            e.ssize = sizeByte;
             sprites[spriteCount++] = e;
-            link = (ssize >> 8) & 0x7F;
+            link = raw & 0x7F;
             if (link == 0) break;
         }
 
+        const int maxSpritesPerLine = (width == 320) ? 20 : 16;
+        const int maxPixelsPerLine = (width == 320) ? 320 : 256;
+        int lineSprites = 0;
+        int linePixels = 0;
         for (int i = 0; i < spriteCount; ++i) {
             const SpriteEntry& e = sprites[i];
-            if (line + 128 < e.top || line + 128 >= e.top + e.h) continue;
+            if (line < e.top || line >= e.top + e.h) continue;
             if (e.left >= width || e.left + e.w <= 0) continue;
-            int py = (line + 128) - e.top;
+            if (lineSprites >= maxSpritesPerLine) break;
+            ++lineSprites;
+            int py = line - e.top;
             const int wt = ((e.ssize >> 2) & 3) + 1;
-            bool hf = (e.attr & 0x0800) != 0, vf = (e.attr & 0x1000) != 0;
+            const int ht = (e.ssize & 3) + 1;
+            bool hf = (e.flags & 0x0800) != 0, vf = (e.flags & 0x1000) != 0;
             int tileY = py >> 3;
-            if (vf) tileY = ((e.ssize & 3)) - tileY;
+            if (vf) tileY = ht - 1 - tileY;
+            if (linePixels >= maxPixelsPerLine) break;
             for (int px = 0; px < e.w; ++px) {
                 int sx = e.left + px;
                 if (sx < 0 || sx >= width) continue;
                 if (spriteColor[sx]) continue; // earlier sprite wins
                 int tileX = px >> 3;
                 if (hf) tileX = wt - 1 - tileX;
-                u32 tileAddr = (e.pat + tileY * wt + tileX) * 32;
+                // Sprite tiles are stored first vertically, then horizontally.
+                const u16 tileBase = e.flags & 0x7FF;
+                u32 tileAddr = (tileBase + tileX * ht + tileY) * 32;
                 u32 spix = tilePixel(vram_.data(), tileAddr, px & 7, py & 7, hf, vf);
                 if (!spix) continue;
-                spriteColor[sx] = palette[((e.attr >> 13) & 3) * 16 + spix];
-                spritePrio[sx] = (e.attr & 0x8000) ? 5 : 4;
+                if (linePixels >= maxPixelsPerLine) break;
+                ++linePixels;
+                spriteColor[sx] = palette[((e.flags >> 13) & 3) * 16 + spix];
+                spritePrio[sx] = (e.flags & 0x8000) ? 5 : 2;
             }
         }
     }

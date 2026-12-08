@@ -105,6 +105,124 @@ TEST(vdp_plane_render) {
     v.renderLine(0, line);
     EXPECT_EQ(line[0], 0xFFFFFFFFu);}
 
+TEST(vdp_sprite_column_major_and_y_offset) {
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 0, 0x04);
+    writeReg(v, 1, 0x44);      // display on, V28
+    writeReg(v, 2, 0x00);      // plane A table at 0 (all blank cells)
+    writeReg(v, 4, 0x07);      // plane B at 0xE000
+    writeReg(v, 5, 0x60);      // sprite table at 0xC000
+    writeReg(v, 7, 0x00);
+    writeReg(v, 12, 0x81);     // H40
+    writeReg(v, 13, 0x3F);     // hscroll at 0xFC00
+    writeReg(v, 15, 2);
+    writeReg(v, 16, 0x11);     // 64x64
+
+    // One 2x2 sprite at (0,0): SAT y/x are offset by 128, size byte 0x05
+    // (2 tiles wide, 2 tiles high), link 0.
+    setVramAddress(v, 0xC000);
+    v.writeData(0x0080);       // Y = 128 -> screen y 0
+    v.writeData(0x0500);       // size 0x05, link 0x00
+    v.writeData(0x0010);       // pattern 0x10
+    v.writeData(0x0080);       // X = 128 -> screen x 0
+
+    // Tiles are stored first vertically, then horizontally:
+    // 0x10 = column 0 top, 0x11 = column 0 bottom,
+    // 0x12 = column 1 top, 0x13 = column 1 bottom.
+    for (int t = 0; t < 4; ++t) {
+        setVramAddress(v, static_cast<u16>((0x10 + t) * 32));
+        v.writeData(static_cast<u16>(0x1111u * static_cast<u32>(t + 1)));
+        for (int i = 1; i < 16; ++i) v.writeData(0);
+    }
+    // CRAM entries 1..4: red, green, blue, white.
+    setCramAddress(v, 1 * 2); v.writeData(0x00E);
+    setCramAddress(v, 2 * 2); v.writeData(0x0E0);
+    setCramAddress(v, 3 * 2); v.writeData(0xE00);
+    setCramAddress(v, 4 * 2); v.writeData(0xEEE);
+
+    u32 row0[320]{};
+    u32 row8[320]{};
+    v.renderLine(0, row0);
+    v.renderLine(8, row8);
+    EXPECT_EQ(row0[0], 0xFFFF0000u); // column 0, top => tile 0x10
+    EXPECT_EQ(row0[8], 0xFF0000FFu); // column 1, top => tile 0x12
+    EXPECT_EQ(row8[0], 0xFF00FF00u); // column 0, bottom => tile 0x11
+    EXPECT_EQ(row8[8], 0xFFFFFFFFu); // column 1, bottom => tile 0x13
+}
+
+TEST(vdp_sprite_flags_live_in_tile_word) {
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 0, 0x04);
+    writeReg(v, 1, 0x44);      // display on, V28
+    writeReg(v, 2, 0x20);      // plane A table at 0x8000
+    writeReg(v, 4, 0x07);      // plane B at 0xE000
+    writeReg(v, 5, 0x60);      // sprite table at 0xC000
+    writeReg(v, 7, 0x00);
+    writeReg(v, 12, 0x81);     // H40
+    writeReg(v, 13, 0x3F);     // hscroll at 0xFC00
+    writeReg(v, 15, 2);
+    writeReg(v, 16, 0x11);     // 64x64
+
+    // Plane A cell (0,0): tile 0x20, palette 0, low priority. Solid pixel 1.
+    setVramAddress(v, 0x8000);
+    v.writeData(0x0020);
+    setVramAddress(v, static_cast<u16>(0x0020 * 32));
+    for (int i = 0; i < 16; ++i) v.writeData(0x1111);
+
+    // Sprite tile 0x30: pixel 1 in column 0, pixel 2 in column 7.
+    setVramAddress(v, static_cast<u16>(0x0030 * 32));
+    for (int i = 0; i < 8; ++i) {
+        v.writeData(0x1000);   // pixel 0 = colour 1
+        v.writeData(0x0002);   // pixel 7 = colour 2
+    }
+    // One 1x1 sprite at (0,0). Palette/priority/flip belong to the +4 word.
+    setVramAddress(v, 0xC000);
+    v.writeData(0x0080);       // Y
+    v.writeData(0x0000);       // 1x1, link 0
+    v.writeData(0x2030);       // tile 0x30, palette 1, low priority, no flip
+    v.writeData(0x0080);       // X
+
+    // CRAM: palette 0 entry 1 = red, palette 1 entries 1/2 = green/blue.
+    setCramAddress(v, 1 * 2); v.writeData(0x00E);
+    setCramAddress(v, (16 + 1) * 2); v.writeData(0x0E0);
+    setCramAddress(v, (16 + 2) * 2); v.writeData(0xE00);
+
+    u32 row0[320]{};
+    v.renderLine(0, row0);
+    // Low-priority sprite (2) beats low-priority plane A (1).
+    EXPECT_EQ(row0[0], 0xFF00FF00u); // palette 1, pixel 1 = green
+
+    // Flip flags also live in the +4 word: H-flip mirrors pixel 2 to x=0.
+    setVramAddress(v, 0xC004);
+    v.writeData(0x2830);       // tile 0x30 | HF | palette 1
+    v.renderLine(0, row0);
+    EXPECT_EQ(row0[0], 0xFF0000FFu); // palette 1, pixel 2 = blue
+
+    // High-priority plane A (4) now covers the low-priority sprite (2).
+    setVramAddress(v, 0x8000);
+    v.writeData(0x8020);
+    setVramAddress(v, 0xC004);
+    v.writeData(0x2030);
+    v.renderLine(0, row0);
+    EXPECT_EQ(row0[0], 0xFFFF0000u); // palette 0, pixel 1 = red
+
+    // A high-priority sprite (5) is drawn above high-priority plane A (4).
+    setVramAddress(v, 0xC004);
+    v.writeData(0xA030);       // tile 0x30 | HIPRI | palette 1
+    v.renderLine(0, row0);
+    EXPECT_EQ(row0[0], 0xFF00FF00u); // palette 1, pixel 1 = green
+}
+
 TEST(vdp_dma_from_ram) {
     Rom rom;
     rom.data.assign(0x1000, 0);

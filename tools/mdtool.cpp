@@ -400,6 +400,18 @@ int main(int argc, char** argv) {
         bool dumped = false;
         m->setBlockObserver([&](M68KState& s) {
             ++blocks;
+            if (std::getenv("MD_MAP")) {
+                static u32 lastPc = 0;
+                static int shown = 0;
+                if (s.pc == 0x6CBC && shown < 6) {
+                    ++shown;
+                    std::printf("NT prev=$%06X a0=$%06X d6=%08X bytes:", lastPc, s.a[0], s.d[6]);
+                    for (int i = 0; i < 32; ++i) std::printf(" %02X", m->bus().read8(s.a[0] + i));
+                    std::printf("\n");
+                    std::fflush(stdout);
+                }
+                lastPc = s.pc;
+            }
             if (std::getenv("MD_DCHK")) {
                 static bool active = false;
                 static u32 ea0 = 0, ea1 = 0;
@@ -415,7 +427,7 @@ int main(int argc, char** argv) {
                     std::ofstream f(name, std::ios::binary);
                     if (f) f.write(reinterpret_cast<const char*>(m->bus().ram() + (ea1 & 0xFFFF)), 0x1000);
                     const u16 hdr = static_cast<u16>((m->bus().read8(ea0) << 8) | m->bus().read8(ea0 + 1));
-                    std::printf("DCHK%d a0=$%06X a1=$%06X hdr=$%04X -> %s\n", idx, ea0, ea1, hdr, name);
+                    std::printf("DCHK%d a0=$%06X a1=$%06X hdr=$%04X -> %s endA1=$%06X len=%u\n", idx, ea0, ea1, hdr, name, s.a[1], (s.a[1] - ea1) & 0xFFFFFF);
                     ++idx;
                 }
             }
@@ -586,10 +598,22 @@ int main(int argc, char** argv) {
         int frames = argc >= 4 ? std::atoi(argv[3]) : 120;
         InputState in;
         if (std::getenv("MD_START")) in.port1 = 0x0080; // Start (active-high mask)
+        int startFrame = -1;
+        if (const char* e = std::getenv("MD_START_FRAME")) startFrame = std::atoi(e);
+        int downFrame = -1;
+        if (const char* e = std::getenv("MD_DOWN_FRAME")) downFrame = std::atoi(e);
+        int start2Frame = -1;
+        if (const char* e = std::getenv("MD_START2_FRAME")) start2Frame = std::atoi(e);
         auto t0 = std::chrono::high_resolution_clock::now();
         int shotEvery = 0;
         if (const char* e = std::getenv("MD_SHOT_EVERY")) shotEvery = std::atoi(e);
         for (int i = 0; i < frames; ++i) {
+            if (startFrame >= 0 || downFrame >= 0 || start2Frame >= 0) {
+                in.port1 = 0;
+                if (startFrame >= 0 && i >= startFrame && i < startFrame + 3) in.port1 |= 0x0080;
+                if (downFrame >= 0 && i >= downFrame && i < downFrame + 3) in.port1 |= 0x0002;
+                if (start2Frame >= 0 && i >= start2Frame && i < start2Frame + 3) in.port1 |= 0x0080;
+            }
             m.runFrame(in);
             if (shotEvery > 0 && i > 0 && (i % shotEvery) == 0) {
                 char name[512];

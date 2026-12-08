@@ -119,7 +119,6 @@ private:
     bool hintPending_ = false;
     int line_ = 0;
     int hintCounter_ = 0;
-    int cramDebug_ = 0;
     int dmaTrace_ = 0;
     int ntTrace_ = 0;
     std::map<u32, u32> ntHist_;

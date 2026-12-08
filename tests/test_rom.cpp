@@ -3,6 +3,7 @@
 #include "common/paths.h"
 #include <filesystem>
 #include <fstream>
+#include <cctype>
 
 using namespace md;
 
@@ -37,5 +38,7 @@ TEST(rom_shinobi_iii_present) {
     EXPECT_TRUE(rom.header.valid);
     EXPECT_EQ(rom.header.checksum, rom.checksumComputed);
     EXPECT_EQ(rom.read32(4), 0x00000320u);
-    EXPECT_TRUE(rom.header.internationalName.find("SHINOBI") != std::string::npos);
+    std::string both = rom.header.domesticName + " " + rom.header.internationalName;
+    for (char& c : both) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    EXPECT_TRUE(both.find("shinobi") != std::string::npos);
 }

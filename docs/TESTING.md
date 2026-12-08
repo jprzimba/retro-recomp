@@ -6,7 +6,7 @@
 build\Release\mdtests.exe
 ```
 
-36 tests are registered. A non-zero exit status indicates failures. Tests are
+38 tests are registered. A non-zero exit status indicates failures. Tests are
 self-contained and use a small in-repo framework (`tests/test_framework.h`).
 
 ## Coverage
@@ -19,7 +19,7 @@ self-contained and use a small in-repo framework (`tests/test_framework.h`).
 | `test_m68k_jit.cpp` | JIT vs. interpreter for arithmetic, shifts, memory, branches, stack |
 | `test_ir.cpp` | IR builder/optimizer, flag suppression and constant folding (shifts must invalidate tracked registers) |
 | `test_x64.cpp` | Emitter byte encodings and label fixups |
-| `test_vdp.cpp` | VRAM auto-increment, CRAM packing, VInt/VBlank status, plane render, DMA from RAM |
+| `test_vdp.cpp` | VRAM auto-increment, CRAM packing, VInt/VBlank status, plane render, sprite column-major order and Y offset, sprite palette/priority/flip flags in the tile word, DMA from RAM |
 | `test_controllers.cpp` | Active-low pad protocol (idle, pressed directions/buttons) |
 | `test_z80.cpp` | Z80 arithmetic, flags, LDIR, CALL/RET/HALT |
 | `test_cache.cpp` | Cache save/load, entry validation, corruption rejection |
@@ -142,7 +142,10 @@ These exist for development and are not required for normal use:
 | `MD_NO_SPRITES=1` | Disable sprite compositing to isolate plane rendering |
 | `MD_VERSION=0x80` | Override the console version register (`$00` Japan, `$40` Europe, `$80` USA) |
 | `MD_START=1` | Hold Start on controller port 1 in headless boot |
-| `MD_DMA=1` | Print VDP DMA and CRAM write details |
+| `MD_START_FRAME=<n>` | Press Start for 3 frames at frame `n` during `boot` |
+| `MD_DOWN_FRAME=<n>` | Press Down for 3 frames at frame `n` during `boot` |
+| `MD_START2_FRAME=<n>` | Press Start again for 3 frames at frame `n` during `boot` |
+| `MD_DMA=1` | Print VDP DMA transfers, including CRAM DMA |
 | `MD_DMA_VRAM=1` | Print large VRAM DMA transfers with source/destination |
 | `MD_DUMP=1` | Print plane cells, VSRAM, hscroll and decompressor buffers at the end of `boot` |
 | `MD_TRACE_VDP=1` | Print the VDP register state at line 112 every 30 frames |
@@ -163,7 +166,7 @@ mdtool boot "Shinobi III.bin" 900
 ## What is not tested yet
 
 - Audio golden references (spectral or sample comparison)
-- Full VDP sprite priority and window plane cases
+- Window plane overlap cases and shadow/highlight intensity
 - Exact DMA/FIFO timing
 - Sanitizer runs (MSVC ASan build)
 - Long-run cache growth and eviction (no eviction is implemented)

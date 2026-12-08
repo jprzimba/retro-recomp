@@ -16,7 +16,7 @@ namespace md {
 
 namespace {
 constexpr u32 kLines = kLinesPerFrameNtsc;
-constexpr u32 kFrameCycles = 128006; // 7670453 Hz / 59.922751 Hz
+constexpr u32 kFrameCycles = kM68kFrameCycles;
 constexpr u32 kZ80FrameCycles = 59736; // 3579545 Hz / 59.922751 Hz
 }
 

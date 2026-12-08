@@ -213,7 +213,6 @@ void Ym2612::generate(s16* outStereo, int frames) {
             sample = std::clamp(sample, -32768, 32767);
             if (ch.panL) mixL += sample;
             if (ch.panR) mixR += sample;
-            op_dummy:;
         }
         mixL /= 6;
         mixR /= 6;
