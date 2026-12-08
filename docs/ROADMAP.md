@@ -42,7 +42,7 @@
 - Settings persistence (including region-sensitive hardware behaviour documented
   in `COMPATIBILITY.md`)
 - Cache clear
-- D3D11 game window, integer scaling, VSync, fullscreen
+- D3D11 game window, integer scaling, VSync, window modes
 - WASAPI audio and XInput
 
 ## Phase 6 — Compatibility (in progress)

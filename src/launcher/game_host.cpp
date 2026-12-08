@@ -19,7 +19,8 @@ struct HostState {
     D3D11Renderer renderer;
     bool rendererReady = false;
     bool running = true;
-    bool fullscreen = false;
+    WindowMode windowMode = WindowMode::Window;
+    bool windowModeToggle = false;
     bool settingsRequested = false;
     HWND hwnd = nullptr;
     Settings settings;
@@ -45,14 +46,61 @@ void requestExit(HostState& h) {
     if (answer == IDYES) h.running = false;
 }
 
-void toggleFullscreen(HostState& h) {
-    h.fullscreen = !h.fullscreen;
-    h.renderer.fullscreen(h.fullscreen);
-    if (!h.fullscreen) {
+void setWindowMode(HostState& h, WindowMode mode) {
+    if (mode == h.windowMode) return;
+
+    // Exclusive fullscreen must be released before changing styles/sizes.
+    if (h.windowMode == WindowMode::Fullscreen) h.renderer.fullscreen(false);
+
+    switch (mode) {
+    case WindowMode::Fullscreen:
         SetWindowLongPtrW(h.hwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
-        SetWindowPos(h.hwnd, nullptr, 0, 0, h.settings.windowWidth, h.settings.windowHeight,
-                     SWP_NOZORDER | SWP_FRAMECHANGED);
+        h.renderer.fullscreen(true);
+        break;
+    case WindowMode::Borderless: {
+        SetWindowLongPtrW(h.hwnd, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+        HMONITOR monitor = MonitorFromWindow(h.hwnd, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO info{};
+        info.cbSize = sizeof(info);
+        if (GetMonitorInfoW(monitor, &info)) {
+            SetWindowPos(h.hwnd, HWND_TOP, info.rcMonitor.left, info.rcMonitor.top,
+                         info.rcMonitor.right - info.rcMonitor.left,
+                         info.rcMonitor.bottom - info.rcMonitor.top,
+                         SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        }
+        break;
     }
+    case WindowMode::Window: {
+        SetWindowLongPtrW(h.hwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+        RECT rect{0, 0, h.settings.windowWidth, h.settings.windowHeight};
+        AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
+        const int width = rect.right - rect.left;
+        const int height = rect.bottom - rect.top;
+        HMONITOR monitor = MonitorFromWindow(h.hwnd, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO info{};
+        info.cbSize = sizeof(info);
+        int x = CW_USEDEFAULT, y = CW_USEDEFAULT;
+        if (GetMonitorInfoW(monitor, &info)) {
+            x = info.rcWork.left + (info.rcWork.right - info.rcWork.left - width) / 2;
+            y = info.rcWork.top + (info.rcWork.bottom - info.rcWork.top - height) / 2;
+        }
+        SetWindowPos(h.hwnd, nullptr, x, y, width, height,
+                     SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        break;
+    }
+    }
+
+    h.windowMode = mode;
+    h.settings.windowMode = mode;
+}
+
+void cycleWindowMode(HostState& h) {
+    const WindowMode next = h.windowMode == WindowMode::Window
+                                ? WindowMode::Borderless
+                                : h.windowMode == WindowMode::Borderless
+                                      ? WindowMode::Fullscreen
+                                      : WindowMode::Window;
+    setWindowMode(h, next);
 }
 
 // Modal in-game Extras panel. Emulation is paused while the dialog runs; audio
@@ -66,7 +114,7 @@ void openExtras(HINSTANCE instance, Machine& machine, WasapiAudio& audio, HostSt
     const bool accepted = showSettings(instance, host.hwnd, edited, L"Extras");
     if (accepted) {
         host.settings = edited;
-        if (!host.fullscreen &&
+        if (host.windowMode == WindowMode::Window &&
             (edited.windowWidth != before.windowWidth ||
              edited.windowHeight != before.windowHeight)) {
             RECT r{0, 0, edited.windowWidth, edited.windowHeight};
@@ -75,7 +123,7 @@ void openExtras(HINSTANCE instance, Machine& machine, WasapiAudio& audio, HostSt
             SetWindowPos(host.hwnd, nullptr, 0, 0, r.right - r.left, r.bottom - r.top,
                          SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
-        if (edited.fullscreen != host.fullscreen) toggleFullscreen(host);
+        if (edited.windowMode != host.windowMode) setWindowMode(host, edited.windowMode);
         machine.setSoundVolumes(edited.musicVolume, edited.sfxVolume);
         machine.audioMixer().setVolume(edited.volume);
         machine.bus().controllers().setSixButton(0, edited.sixButton);
@@ -129,7 +177,7 @@ LRESULT CALLBACK GameWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return DefWindowProcW(hwnd, msg, wp, lp);
     case WM_SYSKEYDOWN:
     case WM_KEYDOWN:
-        if (wp == VK_F11 && h) toggleFullscreen(*h);
+        if (wp == VK_F11 && h && (lp & (1 << 30)) == 0) h->windowModeToggle = true;
         if (wp == VK_F2 && h) h->settingsRequested = true;
         if (wp == VK_ESCAPE && h && (lp & (1 << 30)) == 0) requestExit(*h);
         return 0;
@@ -202,7 +250,8 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
         return false;
     }
     logDebug("GameHost: D3D11 initialized");
-    if (host.settings.fullscreen) toggleFullscreen(host);
+    if (host.settings.windowMode != WindowMode::Window)
+        setWindowMode(host, host.settings.windowMode);
     WasapiAudio audio;
     if (settings.audioEnabled) {
         if (audio.start(&machine->audioMixer(), true))
@@ -240,13 +289,17 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
         if (!running || !host.running) break;
 
         GameInputResult input = pollGameInput(GetForegroundWindow() == hwnd);
+        if (host.windowModeToggle) {
+            host.windowModeToggle = false;
+            cycleWindowMode(host);
+            host.settings.save(settingsPath);
+        }
         if (input.settings || host.settingsRequested) {
             host.settingsRequested = false;
             openExtras(instance, *machine, audio, host, settingsPath);
             QueryPerformanceCounter(&now);
             continue;
         }
-        if (input.fullscreenToggle) toggleFullscreen(host);
         if (input.reset) machine->reset();
         if (input.screenshot) {
             char name[64];

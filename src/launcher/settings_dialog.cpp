@@ -26,7 +26,7 @@ struct SettingsDialog {
     HWND musicVolume = nullptr;
     HWND sfxVolume = nullptr;
     HWND antiAliasing = nullptr;
-    HWND fullscreen = nullptr;
+    HWND windowMode = nullptr;
     HWND vsync = nullptr;
     HWND integerScale = nullptr;
     HWND wideScreen = nullptr;
@@ -65,7 +65,10 @@ void readSettingsControls(SettingsDialog& dlg) {
     dlg.settings->sfxVolume = std::clamp(static_cast<int>(wcstol(buf, nullptr, 10)), 0, 100);
     int aaSel = static_cast<int>(SendMessageW(dlg.antiAliasing, CB_GETCURSEL, 0, 0));
     dlg.settings->antiAliasing = static_cast<AntiAliasing>(std::clamp(aaSel, 0, 2));
-    dlg.settings->fullscreen = SendMessageW(dlg.fullscreen, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    const WindowMode windowModes[] = {WindowMode::Borderless, WindowMode::Fullscreen,
+                                      WindowMode::Window};
+    int modeSel = static_cast<int>(SendMessageW(dlg.windowMode, CB_GETCURSEL, 0, 0));
+    dlg.settings->windowMode = windowModes[std::clamp(modeSel, 0, 2)];
     dlg.settings->vsync = SendMessageW(dlg.vsync, BM_GETCHECK, 0, 0) == BST_CHECKED;
     dlg.settings->integerScale = SendMessageW(dlg.integerScale, BM_GETCHECK, 0, 0) == BST_CHECKED;
     dlg.settings->wideScreen = SendMessageW(dlg.wideScreen, BM_GETCHECK, 0, 0) == BST_CHECKED;
@@ -191,7 +194,22 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             SetWindowTheme(h, L"DarkMode_Explorer", nullptr);
             return h;
         };
-        dlg->fullscreen = check(L"Fullscreen", 20, 196, 260, dlg->settings->fullscreen);
+        text(L"Window mode", 20, 196, 160, 22);
+        dlg->windowMode = CreateWindowExW(WS_EX_CLIENTEDGE, WC_COMBOBOXW, L"",
+                                          WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL,
+                                          180, 194, 180, 120, hwnd, nullptr, nullptr, nullptr);
+        SendMessageW(dlg->windowMode, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
+        SetWindowTheme(dlg->windowMode, L"DarkMode_Explorer", nullptr);
+        const wchar_t* windowModes[] = {L"Borderless", L"Fullscreen", L"Window"};
+        for (auto* m : windowModes)
+            SendMessageW(dlg->windowMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(m));
+        const WindowMode modeOrder[] = {WindowMode::Borderless, WindowMode::Fullscreen,
+                                        WindowMode::Window};
+        int modeSel = 2;
+        for (int i = 0; i < 3; ++i) {
+            if (modeOrder[i] == dlg->settings->windowMode) { modeSel = i; break; }
+        }
+        SendMessageW(dlg->windowMode, CB_SETCURSEL, modeSel, 0);
         dlg->vsync = check(L"VSync", 20, 224, 260, dlg->settings->vsync);
         dlg->integerScale = check(L"Integer scaling", 20, 252, 260, dlg->settings->integerScale);
         dlg->wideScreen = check(L"Wide screen (16:9)", 20, 280, 260, dlg->settings->wideScreen);

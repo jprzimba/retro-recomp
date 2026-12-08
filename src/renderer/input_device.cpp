@@ -8,7 +8,6 @@ GameInputResult pollGameInput(bool windowActive) {
     GameInputResult r;
     auto down = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
     if (down(VK_F12)) r.screenshot = true;
-    if (down(VK_F11)) r.fullscreenToggle = true;
     if (down(VK_F5)) r.reset = true;
     if (windowActive) {
         u16 b = 0;

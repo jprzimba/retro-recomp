@@ -15,6 +15,7 @@ TEST(settings_roundtrip_and_minimum_window) {
     Settings saved;
     saved.windowWidth = 800;   // Below the supported minimum: load must clamp.
     saved.windowHeight = 400;
+    saved.windowMode = WindowMode::Borderless;
     saved.wideScreen = true;
     saved.antiAliasing = AntiAliasing::FxaaSmooth;
     saved.musicVolume = 25;
@@ -26,6 +27,8 @@ TEST(settings_roundtrip_and_minimum_window) {
     EXPECT_TRUE(loaded.load(path.string()));
     EXPECT_EQ(loaded.windowWidth, kMinWindowWidth);
     EXPECT_EQ(loaded.windowHeight, kMinWindowHeight);
+    EXPECT_EQ(static_cast<int>(loaded.windowMode),
+              static_cast<int>(WindowMode::Borderless));
     EXPECT_TRUE(loaded.wideScreen);
     EXPECT_EQ(static_cast<int>(loaded.antiAliasing),
               static_cast<int>(AntiAliasing::FxaaSmooth));

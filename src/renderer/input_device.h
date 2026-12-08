@@ -7,7 +7,6 @@ namespace md {
 struct GameInputResult {
     InputState state;
     bool screenshot = false;
-    bool fullscreenToggle = false;
     bool reset = false;
     bool settings = false;
 };

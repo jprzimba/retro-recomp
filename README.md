@@ -31,7 +31,7 @@ separates what is implemented and verified from what remains.
 | Z80 | Interpreter with broad opcode coverage | Z80 unit tests; Shinobi III sound driver starts at `$0000` |
 | YM2612 / PSG / WASAPI | Functional simplified core | Builds and produces a WASAPI stream; not yet validated against the soundtrack |
 | Launcher GUI | Implemented | Native dark Win32 UI, ROM selection, progress, settings, log |
-| D3D11 game window | Implemented | 320×224 output, integer scaling, VSync, fullscreen toggle, FXAA |
+| D3D11 game window | Implemented | 320×224 output, integer scaling, VSync, window modes (Window/Borderless/Fullscreen), FXAA |
 | Shinobi III intro / title | **Rendering correctly** | Intro story screens, title screen (`SHINOBI` logo, `PRESSIONE START`, ninja) and attract gameplay match Kega Fusion 3.64. See `docs/COMPATIBILITY.md`. |
 | Stable 60 FPS game presentation | Frame pacing implemented | Headless rendering runs above real time; presentation is paced to 59.92 Hz and measured at 59.8-60.0 FPS. |
 
@@ -49,7 +49,7 @@ documented with concrete addresses and symptoms rather than hidden.
   - staged recompilation progress and a live log viewer
   - automatic generation of a self-contained `Release/` folder after recompilation
     (`<ROM>.exe` with the ROM embedded, `settings.ini`, native cache and runtime DLLs)
-  - persistent settings (resolution, fullscreen, VSync, integer scaling,
+  - persistent settings (resolution, window mode, VSync, integer scaling,
     anti-aliasing, master/music/effects volume, FPS counter, six-button
     controller, debug logging); the game window cannot be resized below 960x540
   - cache clearing
@@ -180,7 +180,7 @@ Cache locations: `cache/<sha256>.mdc` for conversion and
 | C | C | X |
 | Start | Enter | Start / Back |
 | Quit | Esc (confirmation) | — |
-| Fullscreen | F11 | — |
+| Window mode cycle | F11 | — |
 | Screenshot (BMP) | F12 | — |
 | Reset machine | F5 | — |
 | Extras / in-game settings | F2 | Back + Start |

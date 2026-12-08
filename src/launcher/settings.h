@@ -19,10 +19,16 @@ enum class AntiAliasing : int {
     FxaaSmooth = 2
 };
 
+enum class WindowMode : int {
+    Window = 0,
+    Borderless = 1,
+    Fullscreen = 2
+};
+
 struct Settings {
     int windowWidth = 1280;
     int windowHeight = 720;
-    bool fullscreen = false;
+    WindowMode windowMode = WindowMode::Window;
     bool vsync = true;
     bool integerScale = true;
     bool wideScreen = false;
@@ -52,7 +58,17 @@ struct Settings {
             auto num = [&]() { return std::atoi(v.c_str()); };
             if (k == "windowWidth") windowWidth = num();
             else if (k == "windowHeight") windowHeight = num();
-            else if (k == "fullscreen") fullscreen = num() != 0;
+            else if (k == "windowMode") {
+                int mode = num();
+                if (mode < 0) mode = 0;
+                if (mode > static_cast<int>(WindowMode::Fullscreen))
+                    mode = static_cast<int>(WindowMode::Fullscreen);
+                windowMode = static_cast<WindowMode>(mode);
+            }
+            else if (k == "fullscreen") {
+                // Legacy key from before the Window/Borderless/Fullscreen combo.
+                windowMode = num() != 0 ? WindowMode::Fullscreen : WindowMode::Window;
+            }
             else if (k == "vsync") vsync = num() != 0;
             else if (k == "integerScale") integerScale = num() != 0;
             else if (k == "wideScreen") wideScreen = num() != 0;
@@ -85,7 +101,7 @@ struct Settings {
         if (!f) return false;
         f << "windowWidth=" << windowWidth << "\n"
           << "windowHeight=" << windowHeight << "\n"
-          << "fullscreen=" << (fullscreen ? 1 : 0) << "\n"
+          << "windowMode=" << static_cast<int>(windowMode) << "\n"
           << "vsync=" << (vsync ? 1 : 0) << "\n"
           << "integerScale=" << (integerScale ? 1 : 0) << "\n"
           << "wideScreen=" << (wideScreen ? 1 : 0) << "\n"
