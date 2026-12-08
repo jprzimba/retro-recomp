@@ -4,6 +4,7 @@
 #include "common/log.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 namespace md {
 
@@ -55,6 +56,7 @@ u16 Vdp::readData() {
 
 void Vdp::writeData(u16 value) {
     ++dataWrites_;
+    dataLatch_ = value;
     fillValue_ = static_cast<u8>(value);
     switch (code_ & 0x0F) {
     case 0x01: ++vramWrites_; vramWriteWord(address_, value); break;
@@ -63,6 +65,14 @@ void Vdp::writeData(u16 value) {
     default: break;
     }
     address_ = static_cast<u16>(address_ + reg_[15]);
+}
+
+void Vdp::writeDataByte(u16 value, bool odd) {
+    ++dataByteWrites_;
+    const u16 b = static_cast<u16>(value & 0xFF);
+    const u16 merged = odd ? static_cast<u16>((dataLatch_ & 0xFF00u) | b)
+                           : static_cast<u16>((dataLatch_ & 0x00FFu) | (b << 8));
+    writeData(merged);
 }
 
 u16 Vdp::readControl() {
@@ -127,25 +137,31 @@ void Vdp::writeRegister(u8 index, u8 value) {
 void Vdp::executeDma() {
     u32 length = static_cast<u32>(reg_[19]) | (static_cast<u32>(reg_[20]) << 8);
     if (length == 0) length = 0x10000;
-    u8 type = reg_[23] >> 6;
-    u32 source = (static_cast<u32>(reg_[21]) | (static_cast<u32>(reg_[22]) << 8) |
-                  (static_cast<u32>(reg_[23] & 0x7F) << 16));
-    // The source register is 23-bit; the high nibble of register 23 selects
-    // the 68k bus region. Work RAM lives at 0xFF0000 and is addressed by the
-    // low 16 bits for RAM-region DMA transfers.
-    u32 region = (reg_[23] >> 4) & 0x0F;
-    u32 dmaSource = source;
-    if (region >= 4 && region <= 7) {
-        if (region == 5) dmaSource = 0xA00000 | (source & 0xFFFF);
-        else dmaSource = 0xFF0000 | (source & 0xFFFF);
-    } else {
-        dmaSource = source & 0x3FFFFF;
+    u8 type = static_cast<u8>((reg_[23] >> 6) & 3);
+    // The DMA source address registers hold A1-A23 (a word address). The byte
+    // address is therefore the register value shifted left by one.
+    const u32 sourceReg = static_cast<u32>(reg_[21]) | (static_cast<u32>(reg_[22]) << 8) |
+                          (static_cast<u32>(reg_[23] & 0x7F) << 16);
+    const u32 byteAddr = (sourceReg << 1) & 0xFFFFFFu;
+    u32 dmaSource = byteAddr & 0x3FFFFF;
+    if (byteAddr >= 0xE00000u) {
+        // 68k work RAM window; the low 16 bits index the 64 KB RAM.
+        dmaSource = 0xFF0000u | (byteAddr & 0xFFFFu);
+    } else if (byteAddr >= 0xA00000u && byteAddr < 0xA10000u) {
+        dmaSource = 0xA00000u | (byteAddr & 0xFFFFu);
     }
     u32 dest = address_;
     dmaBusy_ = true;
     dmaTransfers_++;
     dmaBytes_ += length * 2;
-    logDebug("VDP DMA exec: code=%02X reg23=%02X type=%u len=%u src=%06X dst=%04X", code_, reg_[23], type, length, source, dest);
+    if (std::getenv("MD_DMA") && (code_ & 0x0F) == 0x03) {
+        std::printf("CRAM DMA type=%u len=%u reg=%06X byte=%06X src=%06X dst=%04X fill=%02X\n",
+                    type, length, sourceReg, byteAddr, dmaSource, dest, fillValue_);
+        std::fflush(stdout);
+    }
+    logDebug("VDP DMA exec: code=%02X reg1=%02X reg23=%02X type=%u len=%u src=%06X dst=%04X pc=%06X",
+             code_, reg_[1], reg_[23], type, length, dmaSource, dest,
+             bus_ && bus_->cpuState() ? bus_->cpuState()->pc : 0);
     switch (type) {
     case 0: case 1:
         dmaFrom68k(dmaSource, length, dest);
@@ -154,15 +170,23 @@ void Vdp::executeDma() {
         dmaFill(length, dest, fillValue_);
         break;
     case 3:
-        dmaCopy(source & 0xFFFF, length, dest);
+        dmaCopy(sourceReg & 0xFFFF, length, dest);
         break;
     default:
         break;
     }
+    if (std::getenv("MD_DMA_VRAM") && (code_ & 0x0F) == 0x01 && length >= 0x80 && dmaTrace_ < 200 && dest != 0xBC00) {
+        ++dmaTrace_;
+        u16 expect = bus_ ? bus_->read16Dma(dmaSource) : 0;
+        u16 got = static_cast<u16>(readVramWord(dest));
+        std::printf("VRAM DMA type=%u len=%u src=%06X dst=%04X first=%04X/%04X\n",
+                    type, length, dmaSource, dest, expect, got);
+        std::fflush(stdout);
+    }
     // DMA source/length registers are advanced/zeroed by the hardware.
     reg_[19] = 0;
     reg_[20] = 0;
-    u32 end = source + length;
+    u32 end = sourceReg + length;
     reg_[21] = static_cast<u8>(end);
     reg_[22] = static_cast<u8>(end >> 8);
     dmaBusy_ = false;
@@ -184,11 +208,12 @@ void Vdp::dmaFrom68k(u32 source, u32 length, u32 dest) {
 }
 
 void Vdp::dmaFill(u32 length, u32 dest, u16 value) {
-    u8 hi = static_cast<u8>(value >> 8);
-    u8 lo = static_cast<u8>(value);
+    // Fill DMA replicates the last byte written to the data port into both
+    // halves of every word.
+    u8 b = static_cast<u8>(value & 0xFF);
+    u16 w = static_cast<u16>((b << 8) | b);
     u32 addr = dest;
     for (u32 i = 0; i < length; ++i) {
-        u16 w = (i == 0) ? static_cast<u16>((value >> 8) | (value << 8)) : static_cast<u16>((lo << 8) | hi);
         switch (code_ & 0x0F) {
         case 0x03: cramWrite(addr, w); break;
         case 0x05: vsramWrite(addr, w); break;
@@ -215,6 +240,16 @@ void Vdp::dmaCopy(u32 source, u32 length, u32 dest) {
 
 void Vdp::vramWriteWord(u32 addr, u16 value) {
     addr &= 0xFFFF;
+    static const bool ntTraceEnabled = std::getenv("MD_NT") != nullptr;
+    if (ntTraceEnabled && addr >= 0xE000 && value != 0) {
+        const u32 pc = (bus_ && bus_->cpuState()) ? bus_->cpuState()->pc : 0;
+        ++ntHist_[pc];
+        if (ntTrace_ < 80) {
+            ++ntTrace_;
+            std::printf("VRAM write %04X = %04X pc=%06X\n", addr, value, pc);
+            std::fflush(stdout);
+        }
+    }
     if (addr & 1) value = static_cast<u16>((value >> 8) | (value << 8));
     vram_[addr & 0xFFFE] = static_cast<u8>(value >> 8);
     vram_[(addr & 0xFFFE) + 1] = static_cast<u8>(value);
@@ -223,6 +258,12 @@ void Vdp::vramWriteWord(u32 addr, u16 value) {
 void Vdp::cramWrite(u32 addr, u16 value) {
     u32 index = (addr >> 1) & 0x3F;
     u16 packed = static_cast<u16>(((value & 0x0E00) >> 3) | ((value & 0x00E0) >> 2) | ((value & 0x000E) >> 1));
+    if (std::getenv("MD_DMA") && cramDebug_ < 200 && (value & 0x0EEE) != 0) {
+        std::printf("cramWrite addr=%04X idx=%02X raw=%04X packed=%03X code=%02X\n",
+                    addr, index, value, packed, code_);
+        std::fflush(stdout);
+        ++cramDebug_;
+    }
     cram_[index] = packed;
 }
 
@@ -324,34 +365,77 @@ inline u32 tilePixel(const u8* vram, u32 tileAddr, int x, int y, bool hflip, boo
 
 int Vdp::renderLine(int line, u32* out) {
     const int width = displayWidth();
-    const u32 backdrop = paletteColor(reg_[7] & 0x3F);
-    for (int i = 0; i < 320; ++i) out[i] = backdrop;
-    if (!displayEnabled()) {
-        return width;
+    static const bool winTrace = std::getenv("MD_WIN") != nullptr;
+    static const bool cellTrace = std::getenv("MD_CELL") != nullptr;
+    static const bool vdpTrace = std::getenv("MD_TRACE_VDP") != nullptr;
+    if (winTrace && (line == 0 || line == 8 || line == 24 || line == 112) &&
+        (frameCount_ % 120) == 0) {
+        std::printf("win f=%u line=%d r17=%02X r18=%02X\n",
+                    static_cast<unsigned>(frameCount_), line, reg_[17], reg_[18]);
+        std::fflush(stdout);
     }
-    const int xoff = (width == 320) ? 0 : 32;
+    if (line == 112 && vdpTrace && (frameCount_ % 30) == 0) {
+        const u32 na = static_cast<u32>(reg_[2] & 0x38) << 10;
+        const u32 nb = static_cast<u32>(reg_[4] & 0x07) << 13;
+        std::printf("f=%u r1=%02X r2=%02X r3=%02X r4=%02X r5=%02X rB=%02X rC=%02X rD=%02X r10=%02X r11=%02X r12=%02X r13=%02X r15=%02X r17=%02X r18=%02X A@%04X=%04X B@%04X=%04X\n",
+                    static_cast<unsigned>(frameCount_), reg_[1], reg_[2], reg_[3], reg_[4], reg_[5],
+                    reg_[0x0B], reg_[0x0C], reg_[0x0D], reg_[0x10], reg_[0x11], reg_[0x12],
+                    reg_[0x13], reg_[0x15], reg_[0x17], reg_[0x18],
+                    na, static_cast<unsigned>(readVramWord(na)),
+                    nb, static_cast<unsigned>(readVramWord(nb)));
+        std::fflush(stdout);
+    }
+    if (line == 112 && vdpTrace && frameCount_ == 2658) {
+        const u32 na = static_cast<u32>(reg_[2] & 0x38) << 10;
+        const u32 nb = static_cast<u32>(reg_[4] & 0x07) << 13;
+        const int row = 14;
+        std::printf("A row%d:", row);
+        for (int c = 0; c < 41; ++c)
+            std::printf(" %04X", static_cast<unsigned>(readVramWord(na + (row * 64 + c) * 2)));
+        std::printf("\nB row%d:", row);
+        for (int c = 0; c < 41; ++c)
+            std::printf(" %04X", static_cast<unsigned>(readVramWord(nb + (row * 64 + c) * 2)));
+        std::printf("\n");
+        std::fflush(stdout);
+    }
+    u32 palette[64];
+    for (u32 i = 0; i < 64; ++i) palette[i] = paletteColor(i);
+    const u32 backdrop = palette[reg_[7] & 0x3F];
+    for (int i = 0; i < 320; ++i) out[i] = backdrop;
+    if (!displayEnabled()) return width;
 
-    const u32 planeAW = (reg_[16] & 0x03) == 1 ? 64 : ((reg_[16] & 0x03) == 3 ? 128 : 32);
-    const u32 planeAH = (reg_[16] & 0x30) == 0x10 ? 64 : ((reg_[16] & 0x30) == 0x30 ? 128 : 32);
-    const u32 planeBW = (reg_[16] & 0x04) ? 64 : 32; // reg16 only affects plane B width in some docs; keep A/B same
-    const u32 planeBH = (reg_[16] & 0x20) ? 64 : 32;
-    (void)planeBW; (void)planeBH;
+    const int xoff = (width == 320) ? 0 : 32;
+    const bool skipA = std::getenv("MD_NO_PLANE_A") != nullptr;
+    const bool skipB = std::getenv("MD_NO_PLANE_B") != nullptr;
+    const bool force32 = std::getenv("MD_TEST_PLANE32") != nullptr;
+    u32 forceW = 0, forceH = 0;
+    if (const char* e = std::getenv("MD_PW")) forceW = static_cast<u32>(std::atoi(e));
+    if (const char* e = std::getenv("MD_PH")) forceH = static_cast<u32>(std::atoi(e));
+    const u32 planeAW = forceW ? forceW : (force32 ? 32 : ((reg_[16] & 0x03) == 1 ? 64 : ((reg_[16] & 0x03) == 3 ? 128 : 32)));
+    const u32 planeAH = forceH ? forceH : (force32 ? 32 : ((reg_[16] & 0x30) == 0x10 ? 64 : ((reg_[16] & 0x30) == 0x30 ? 128 : 32)));
     const u32 nameA = static_cast<u32>(reg_[2] & 0x38) << 10;
     const u32 nameB = static_cast<u32>(reg_[4] & 0x07) << 13;
     const u32 nameW = static_cast<u32>(reg_[3] & 0x3C) << 10;
     const u32 hscrollBase = static_cast<u32>(reg_[13] & 0x3F) << 10;
     const u32 satBase = static_cast<u32>(reg_[5] & 0x7F) << 9;
 
-    auto hscrollAt = [&](int ln) -> int {
-        u32 addr = hscrollBase;
-        if (!(reg_[11] & 0x08)) addr += static_cast<u32>(ln & 7) * 4;
+    // Horizontal scroll mode lives in register $0B bits 1-0:
+    // 00 full screen, 01 every eight lines, 10 every tile, 11 every line.
+    const u8 hscrollMode = static_cast<u8>(reg_[11] & 0x03);
+    auto hscrollAt = [&](int sx, int ln, int plane) -> int {
+        u32 index = 0;
+        switch (hscrollMode) {
+        case 1: index = static_cast<u32>(ln & 7); break;
+        case 2: index = static_cast<u32>((sx >> 3) & 0x3F); break;
+        case 3: index = static_cast<u32>(ln & 0xFF); break;
+        default: break;
+        }
+        u32 addr = hscrollBase + index * 4 + static_cast<u32>(plane) * 2;
         u16 v = static_cast<u16>(readVramWord(addr));
         int s = v & 0x3FF;
         if (s & 0x200) s |= ~0x3FF;
         return s;
     };
-
-    // Vertical scroll: full-screen by default, per-column in 2-cell mode.
     auto vscrollAt = [&](int column) -> int {
         u32 idx = 0;
         if (reg_[11] & 0x04) idx = static_cast<u32>((column >> 4) & 0x1F);
@@ -361,114 +445,122 @@ int Vdp::renderLine(int line, u32* out) {
         return s;
     };
 
-    const int hsA = hscrollAt(line);
-    const int hsB = hscrollAt(line + 2); // plane B table is offset by two entries
     const int vsA = vscrollAt(0);
     const int vsB = vsA;
 
-    const bool windowEnabledH = true;
-    int winH = (reg_[17] & 0x1F) * 2;
+    u32 planeColor[320];
+    int planePrio[320];
+    for (int i = 0; i < 320; ++i) { planeColor[i] = backdrop; planePrio[i] = -1; }
+
+    int winH = (reg_[17] & 0x1F) * 16; // window X split is in 16px steps
     bool winRight = (reg_[17] & 0x80) != 0;
     int winV = (reg_[18] & 0x1F) * 8;
     bool winBottom = (reg_[18] & 0x80) != 0;
 
-    // Pixel candidate selection. 3 = highest priority.
     for (int sx = 0; sx < width; ++sx) {
-        int screenX = sx;
-        // Window plane replaces plane A inside the window region.
         bool inWindow = false;
         if (winH || winV) {
-            bool hInside = winRight ? (screenX >= width - winH) : (screenX < winH);
+            bool hInside = winRight ? (sx >= width - winH) : (sx < winH);
             bool vInside = winBottom ? (line >= displayHeight() - winV) : (line < winV);
             inWindow = (winH && hInside) || (winV && vInside);
         }
         const u32 nameBase = inWindow ? nameW : nameA;
         const u32 pwidth = inWindow ? 64 : planeAW;
         const u32 pheight = inWindow ? 32 : planeAH;
-        const int hs = inWindow ? 0 : hsA;
+        const int hs = inWindow ? 0 : hscrollAt(sx, line, 0);
         const int vs = inWindow ? 0 : vsA;
-        int wx = (screenX - hs) & static_cast<int>(pwidth * 8 - 1);
+        int wx = (sx - hs) & static_cast<int>(pwidth * 8 - 1);
         int wy = (line + vs) & static_cast<int>(pheight * 8 - 1);
-        u32 cellAddr = (nameBase + ((wy >> 3) * pwidth + (wx >> 3)) * 2) & 0xFFFF;
-        u16 cell = static_cast<u16>(readVramWord(cellAddr));
-        u32 tile = cell & 0x7FF;
-        bool hflip = (cell & 0x0800) != 0;
-        bool vflip = (cell & 0x1000) != 0;
-        u32 pal = (cell >> 13) & 3;
-        bool prio = (cell & 0x8000) != 0;
-        u32 pix = tilePixel(vram_.data(), tile * 32, wx & 7, wy & 7, hflip, vflip);
-        u32 colorA = pix ? paletteColor(pal * 16 + pix) : 0;
-        int prioA = pix ? (prio ? 2 : 0) : -1;
+        u16 cell = static_cast<u16>(readVramWord((nameBase + ((wy >> 3) * pwidth + (wx >> 3)) * 2) & 0xFFFF));
+        u32 pix = tilePixel(vram_.data(), (cell & 0x7FF) * 32, wx & 7, wy & 7,
+                            (cell & 0x0800) != 0, (cell & 0x1000) != 0);
+        if (pix && !skipA) {
+            planeColor[sx] = palette[((cell >> 13) & 3) * 16 + pix];
+            planePrio[sx] = (cell & 0x8000) ? 3 : 1;
+        }
+        if (cellTrace && line == 112 && (sx % 8) == 0 && sx >= 192 && sx <= 208 &&
+            (frameCount_ % 60) == 1) {
+            std::printf("cell line112 sx=%d r2=%02X r4=%02X cellA=%04X tile=%03X\n",
+                        sx, reg_[2], reg_[4], cell, cell & 0x7FF);
+            std::fflush(stdout);
+        }
 
-        int bwx = (screenX - hsB) & static_cast<int>(planeAW * 8 - 1);
+        if (skipB) continue;
+
+        int bwx = (sx - hscrollAt(sx, line, 1)) & static_cast<int>(planeAW * 8 - 1);
         int bwy = (line + vsB) & static_cast<int>(planeAH * 8 - 1);
-        u32 bcellAddr = (nameB + ((bwy >> 3) * planeAW + (bwx >> 3)) * 2) & 0xFFFF;
-        u16 bcell = static_cast<u16>(readVramWord(bcellAddr));
-        u32 btile = bcell & 0x7FF;
-        u32 bpix = tilePixel(vram_.data(), btile * 32, bwx & 7, bwy & 7,
+        u16 bcell = static_cast<u16>(readVramWord((nameB + ((bwy >> 3) * planeAW + (bwx >> 3)) * 2) & 0xFFFF));
+        u32 bpix = tilePixel(vram_.data(), (bcell & 0x7FF) * 32, bwx & 7, bwy & 7,
                              (bcell & 0x0800) != 0, (bcell & 0x1000) != 0);
-        u32 colorB = bpix ? paletteColor(((bcell >> 13) & 3) * 16 + bpix) : 0;
-        int prioB = bpix ? ((bcell & 0x8000) ? 2 : 0) : -1;
-
-        u32 color = backdrop;
-        if (colorB) color = colorB;
-        if (colorA) color = colorA;
-
-        // Sprites are resolved by scanning the list for this pixel. This is
-        // intentionally simple but preserves per-sprite priority and limits.
-        u32 spriteColor = 0;
-        int spritePrio = -1;
-        if (satBase < 0xFC00) {
-            int maxSprites = (width == 320) ? 20 : 16;
-            int count = 0;
-            int link = 0;
-            for (int i = 0; i < 80 && count < maxSprites; ++i) {
-                u32 sa = (satBase + link * 8) & 0xFFFF;
-                u16 sy = static_cast<u16>(readVramWord(sa));
-                u16 ssize = static_cast<u16>(readVramWord(sa + 2));
-                u16 sattr = static_cast<u16>(readVramWord(sa + 6));
-                int top = static_cast<int>(sy & 0x1FF) - 128;
-                int sw = (((ssize >> 2) & 3) + 1) * 8;
-                int sh = ((ssize & 3) + 1) * 8;
-                int left = static_cast<int>(readVramWord(sa + 6) & 0x1FF) - 128;
-                // X position is in the low 9 bits of the attribute word.
-                left = static_cast<int>(sattr & 0x1FF) - 128;
-                int screenXAdjusted = screenX + xoff;
-                if (screenXAdjusted >= left && screenXAdjusted < left + sw &&
-                    line + 128 >= top && line + 128 < top + sh) {
-                    u32 pat = static_cast<u16>(readVramWord(sa + 4)) & 0x7FF;
-                    u16 attr = static_cast<u16>(readVramWord(sa + 6));
-                    bool hf = (attr & 0x0800) != 0, vf = (attr & 0x1000) != 0;
-                    u32 spal = (attr >> 13) & 3;
-                    int px = screenXAdjusted - left;
-                    int py = (line + 128) - top;
-                    int tileX = px >> 3, tileY = py >> 3;
-                    if (hf) tileX = (((ssize >> 2) & 3)) - tileX;
-                    if (vf) tileY = ((ssize & 3)) - tileY;
-                    u32 tileAddr = (pat + (tileY * (((ssize >> 2) & 3) + 1) + tileX) * 2) * 32;
-                    u32 spix = tilePixel(vram_.data(), tileAddr, px & 7, py & 7, hf, vf);
-                    if (spix) {
-                        u32 sc = paletteColor(spal * 16 + spix);
-                        int sprio = (attr & 0x8000) ? 3 : 1;
-                        if (sprio >= spritePrio) { spritePrio = sprio; spriteColor = sc; }
-                        break; // highest-priority sprite wins
-                    }
-                }
-                link = (ssize >> 8) & 0x7F;
-                if (link == 0) break;
-                count++;
+        if (bpix) {
+            int p = (bcell & 0x8000) ? 2 : 0;
+            if (p > planePrio[sx]) {
+                planeColor[sx] = palette[((bcell >> 13) & 3) * 16 + bpix];
+                planePrio[sx] = p;
             }
         }
-        if (spriteColor) {
-            // Sprite priority bit 1 (low) sits above low-priority planes but
-            // below high-priority planes; bit 3 is above everything.
-            if (spritePrio >= 3 || (spritePrio > 0 && prioA < 2 && prioB < 2) ||
-                (prioA < 0 && prioB < 0))
-                color = spriteColor;
+    }
+
+    u32 spriteColor[320]{};
+    int spritePrio[320];
+    for (int i = 0; i < 320; ++i) spritePrio[i] = -1;
+
+    const bool noSprites = std::getenv("MD_NO_SPRITES") != nullptr;
+    if (!noSprites && satBase < 0xFC00) {
+        struct SpriteEntry { int left, top, w, h; u16 pat, attr, ssize; };
+        SpriteEntry sprites[80];
+        int spriteCount = 0;
+        int link = 0;
+        const int maxSprites = (width == 320) ? 20 : 16;
+        for (int i = 0; i < 80 && spriteCount < maxSprites; ++i) {
+            u32 sa = (satBase + link * 8) & 0xFFFF;
+            u16 sy = static_cast<u16>(readVramWord(sa));
+            u16 ssize = static_cast<u16>(readVramWord(sa + 2));
+            u16 pat = static_cast<u16>(readVramWord(sa + 4));
+            u16 attr = static_cast<u16>(readVramWord(sa + 6));
+            SpriteEntry e;
+            e.top = static_cast<int>(sy & 0x1FF) - 128;
+            e.left = static_cast<int>(attr & 0x1FF) - 128;
+            e.w = (((ssize >> 2) & 3) + 1) * 8;
+            e.h = ((ssize & 3) + 1) * 8;
+            e.pat = pat & 0x7FF;
+            e.attr = attr;
+            e.ssize = ssize;
+            sprites[spriteCount++] = e;
+            link = (ssize >> 8) & 0x7F;
+            if (link == 0) break;
         }
+
+        for (int i = 0; i < spriteCount; ++i) {
+            const SpriteEntry& e = sprites[i];
+            if (line + 128 < e.top || line + 128 >= e.top + e.h) continue;
+            if (e.left >= width || e.left + e.w <= 0) continue;
+            int py = (line + 128) - e.top;
+            const int wt = ((e.ssize >> 2) & 3) + 1;
+            bool hf = (e.attr & 0x0800) != 0, vf = (e.attr & 0x1000) != 0;
+            int tileY = py >> 3;
+            if (vf) tileY = ((e.ssize & 3)) - tileY;
+            for (int px = 0; px < e.w; ++px) {
+                int sx = e.left + px;
+                if (sx < 0 || sx >= width) continue;
+                if (spriteColor[sx]) continue; // earlier sprite wins
+                int tileX = px >> 3;
+                if (hf) tileX = wt - 1 - tileX;
+                u32 tileAddr = (e.pat + tileY * wt + tileX) * 32;
+                u32 spix = tilePixel(vram_.data(), tileAddr, px & 7, py & 7, hf, vf);
+                if (!spix) continue;
+                spriteColor[sx] = palette[((e.attr >> 13) & 3) * 16 + spix];
+                spritePrio[sx] = (e.attr & 0x8000) ? 5 : 4;
+            }
+        }
+    }
+
+    for (int sx = 0; sx < width; ++sx) {
+        u32 color = planeColor[sx];
+        if (spriteColor[sx] && spritePrio[sx] > planePrio[sx]) color = spriteColor[sx];
         out[xoff + sx] = color;
     }
     return width;
 }
-
 } // namespace md
+

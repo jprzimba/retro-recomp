@@ -12,7 +12,7 @@
 namespace md {
 
 // Bump when generated code, the M68KState layout, or helper ABI changes.
-constexpr u32 kRecompilerCacheVersion = 7;
+constexpr u32 kRecompilerCacheVersion = 11;
 
 struct CompiledBlock {
     u32 start = 0;
@@ -22,6 +22,9 @@ struct CompiledBlock {
     u32 guestBytes = 0;
     u32 codeSize = 0;
     u32 irInstructions = 0;
+    bool ramCode = false;              // block was compiled from work RAM
+    u32 memBase = 0;                   // guest address of ramBytes[0]
+    std::vector<u8> ramBytes;          // copy of the guest bytes for SMC checks
     std::vector<u8> codeCopy; // kept only when loaded from/saved to cache
     void* code = nullptr;
     using Fn = void (*)(M68KState*);

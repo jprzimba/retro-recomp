@@ -20,6 +20,26 @@ TEST(ir_builder_and_optimizer) {
     EXPECT_TRUE(stats.constantsFolded > 0 || stats.flagsRemoved > 0 || stats.movesFolded > 0);
 }
 
+TEST(ir_constant_fold_must_not_cross_shifts) {
+    testutil::Env env;
+    // MOVEQ #1,D2 ; LSL.W D1,D2 ; SUBQ.W #1,D2 ; RTS
+    // The shift writes D2, so the constant tracker must forget D2=1. Folding
+    // SUBQ into MOVE #0 would clobber the shift result (a real bug that broke
+    // the tile decompressor).
+    testutil::setCode(env.rom, 0x200, {
+        0x74, 0x01,
+        0xE3, 0x6A,
+        0x53, 0x42,
+        0x4E, 0x75
+    });
+    env.state.d[1] = 4;
+    env.state.d[2] = 0xFFFF;
+    auto b = ir::buildBlock(env.rom.data.data(), env.rom.data.size(), 0x200);
+    ir::optimize(b.block);
+    ir::executeBlock(env.state, b.block);
+    EXPECT_EQ(env.state.d[2], 15u); // (1 << 4) - 1
+}
+
 TEST(ir_flag_suppression_is_exact) {
     testutil::Env env;
     testutil::setCode(env.rom, 0x200, {

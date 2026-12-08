@@ -6,7 +6,7 @@
 build\Release\mdtests.exe
 ```
 
-28 tests are registered. A non-zero exit status indicates failures. Tests are
+36 tests are registered. A non-zero exit status indicates failures. Tests are
 self-contained and use a small in-repo framework (`tests/test_framework.h`).
 
 ## Coverage
@@ -14,12 +14,13 @@ self-contained and use a small in-repo framework (`tests/test_framework.h`).
 | File | Contents |
 |---|---|
 | `test_rom.cpp` | Synthetic header validation; actual Shinobi III header/hash/checksum/entry |
-| `test_m68k_decoder.cpp` | Instruction encodings, branch targets, EXG, MOVE to SR, MOVEM direction, line-A rejection |
-| `test_m68k_interp.cpp` | Arithmetic and flags, branch, DBcc loop, shifts/bit operations, MOVEM |
+| `test_m68k_decoder.cpp` | Instruction encodings, branch targets, EXG, MOVE to SR, MOVEM direction and extension-word order, ADDA/SUBA/CMPA vs ADDX/SUBX/CMPM, register-indexed bit ops, line-A rejection |
+| `test_m68k_interp.cpp` | Arithmetic and flags, branch, DBcc loop, shifts/bit operations, MOVEM (predecrement and absolute-long), ADDA.L, ORI to SR/CCR |
 | `test_m68k_jit.cpp` | JIT vs. interpreter for arithmetic, shifts, memory, branches, stack |
-| `test_ir.cpp` | IR builder/optimizer and flag suppression correctness |
+| `test_ir.cpp` | IR builder/optimizer, flag suppression and constant folding (shifts must invalidate tracked registers) |
 | `test_x64.cpp` | Emitter byte encodings and label fixups |
 | `test_vdp.cpp` | VRAM auto-increment, CRAM packing, VInt/VBlank status, plane render, DMA from RAM |
+| `test_controllers.cpp` | Active-low pad protocol (idle, pressed directions/buttons) |
 | `test_z80.cpp` | Z80 arithmetic, flags, LDIR, CALL/RET/HALT |
 | `test_cache.cpp` | Cache save/load, entry validation, corruption rejection |
 
@@ -39,13 +40,58 @@ These tools found and verified fixes for:
 
 - 68000 indexed addressing `.W` sign extension
 - MOVEM contiguous slot layout
+- MOVEM mask/EA extension-word order
+- ADDX/SUBX/CMPM aliasing onto ADDA/SUBA/CMPA.L
+- register-indexed BTST/BSET/BCLR/BCHG
+- ORI/ANDI/EORI to SR/CCR lowering
 - flag materialization clobbering AL
 - MOVEA flag behavior
 - CMP X-flag handling in the interpreter
 - Z80 reset/start-at-zero behavior
+- optimizer constant tracking across shifts/rotates (the corrupted-artwork root
+  cause: it folded `SUBQ #1,D2` after `LSL.W D1,D2` into `MOVE #0,D2`)
 
-Current result: no JIT/interpreter divergence through 700+ frames of Shinobi III
-boot, including the decompression/sound-init phase.
+Current result: no JIT/interpreter divergence through 3,000+ frames of Shinobi III
+(CPU state, SR/flags and all 64 KB of work RAM compared every frame).
+
+## Reference-emulator comparison
+
+Kega Fusion 3.64 is used as an independent video reference. The same ROM is loaded
+with `-gen`-style command-line loading, the country set to USA (the Brazilian
+header otherwise triggers Fusion's PAL warning screen), and frames are captured
+with its native screenshot command (menu id 40238, `Shift+F12`). The intro story,
+title and attract gameplay frames match our renderer. `tools/tga2png.py` converts
+Fusion's TGA captures for comparison.
+
+## Decompressor cross-checks
+
+- `tools/decomp68000.py` is an independent simulation of the LZ routine at
+  `$003FE2`; it reproduces the emulator's output byte-for-byte.
+- `tools/decomp3f8a.py` does the same for the planar LZ routine at `$003F8A` used
+  for tiles. Its first ~1,200 output bytes match the emulator; the tail is still
+  being compared.
+
+## Decoder cross-check
+
+`mdtool scan <rom> <frames> <out.txt>` records every instruction site of every
+compiled block. `tools/capcheck.py` decodes the same sites with Capstone 5.0 and
+reports instruction-length or base-mnemonic differences:
+
+```bat
+mdtool scan "Shinobi III.bin" 4000 build\scan.txt
+python tools\capcheck.py "Shinobi III.bin" build\scan.txt
+```
+
+The current image reports 0 length differences and 0 base-mnemonic differences
+over ~5,700 executed instruction sites.
+
+## Renderer diagnostics
+
+- `mdtool vrampng <rom> <frames> <out.ppm>` writes the 1,024 VRAM tiles as an
+  unshaded atlas, which distinguishes bad tile uploads from bad plane/name-table
+  rendering.
+- `MD_DUMP=1` makes `mdtool boot` print plane A/B cells, VSRAM, the hscroll table
+  and the decompressor RAM buffers.
 
 ## How to add a test
 
@@ -83,6 +129,35 @@ mdtool steps "Shinobi III.bin" 10000
 mdtool interp "Shinobi III.bin" 200000
 mdtool boot "Shinobi III.bin" 600 boot.ppm
 mdtool diffboot "Shinobi III.bin" 700
+```
+
+## Diagnostic environment variables
+
+These exist for development and are not required for normal use:
+
+| Variable | Effect |
+|---|---|
+| `MD_DEBUG=1` | Enable debug-level logging (helper calls, VDP DMA details, Z80 resets) |
+| `MD_NO_RENDER=1` | Skip VDP line rendering (faster CPU/boot diagnostics) |
+| `MD_NO_SPRITES=1` | Disable sprite compositing to isolate plane rendering |
+| `MD_VERSION=0x80` | Override the console version register (`$00` Japan, `$40` Europe, `$80` USA) |
+| `MD_START=1` | Hold Start on controller port 1 in headless boot |
+| `MD_DMA=1` | Print VDP DMA and CRAM write details |
+| `MD_DMA_VRAM=1` | Print large VRAM DMA transfers with source/destination |
+| `MD_DUMP=1` | Print plane cells, VSRAM, hscroll and decompressor buffers at the end of `boot` |
+| `MD_TRACE_VDP=1` | Print the VDP register state at line 112 every 30 frames |
+| `MD_NT=1` | Record name-table writers (PC histogram) and the first writes |
+| `MD_CELL=1` | Print the plane-A cell used at line 112 near x=200 |
+| `MD_WIN=1` | Print window registers (r17/r18) at selected scanlines |
+| `MD_DCHK=1` | Log `$003F8A` decompressor calls and dump their output buffers |
+| `MD_INTERP=1` | Run `boot` through the reference IR interpreter instead of the JIT |
+| `MD_SHOT_EVERY=<n>` | Save `build/shot_<frame>.bmp` every `n` frames during `boot` |
+
+Example:
+
+```bat
+set MD_VERSION=0x00
+mdtool boot "Shinobi III.bin" 900
 ```
 
 ## What is not tested yet

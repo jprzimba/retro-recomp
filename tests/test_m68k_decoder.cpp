@@ -43,6 +43,71 @@ TEST(decoder_basic_opcodes) {
     EXPECT_EQ(f.insn.regMask, 0x0206);
 }
 
+TEST(decoder_movem_mask_precedes_ea_extension) {
+    // MC68000 MOVEM encoding: the register-list mask is the first extension
+    // word and the effective-address extension words follow it.
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    auto dec = [&](std::initializer_list<u8> bytes) {
+        testutil::setCode(rom, 0x200, bytes);
+        return m68k::decode(rom.data.data(), rom.data.size(), 0x200);
+    };
+
+    auto load = dec({0x4C, 0xF9, 0x00, 0xFF, 0x00, 0x00, 0xFD, 0x3A});
+    EXPECT_TRUE(load.insn.mnemonic == m68k::Mnemonic::MoveM);
+    EXPECT_FALSE(load.insn.toMemory);
+    EXPECT_EQ(load.insn.regMask, 0x00FF);
+    EXPECT_TRUE(load.insn.a.kind == m68k::EaKind::AbsL);
+    EXPECT_EQ(load.insn.a.value, 0x0000FD3Au);
+    EXPECT_EQ(load.insn.length, 8);
+
+    auto store = dec({0x48, 0xF8, 0x00, 0xFF, 0xF0, 0x20});
+    EXPECT_TRUE(store.insn.mnemonic == m68k::Mnemonic::MoveM);
+    EXPECT_TRUE(store.insn.toMemory);
+    EXPECT_EQ(store.insn.regMask, 0x00FF);
+    EXPECT_TRUE(store.insn.a.kind == m68k::EaKind::AbsW);
+    EXPECT_EQ(store.insn.a.value, 0xFFFFF020u);
+    EXPECT_EQ(store.insn.length, 6);
+}
+
+TEST(decoder_adda_suba_cmpa_long_not_addx_subx_cmpm) {
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    auto dec = [&](std::initializer_list<u8> bytes) {
+        testutil::setCode(rom, 0x200, bytes);
+        return m68k::decode(rom.data.data(), rom.data.size(), 0x200);
+    };
+
+    auto adda = dec({0xD1, 0xCE});
+    EXPECT_TRUE(adda.insn.mnemonic == m68k::Mnemonic::AddA);
+    EXPECT_EQ(adda.insn.size, 4);
+    EXPECT_EQ(adda.insn.b.reg, 0);
+
+    auto suba = dec({0x91, 0xCE});
+    EXPECT_TRUE(suba.insn.mnemonic == m68k::Mnemonic::SubA);
+    EXPECT_EQ(suba.insn.size, 4);
+
+    auto cmpa = dec({0xB1, 0xCE});
+    EXPECT_TRUE(cmpa.insn.mnemonic == m68k::Mnemonic::CmpA);
+    EXPECT_EQ(cmpa.insn.size, 4);
+
+    // ADDX only exists in byte/word/long opmodes, never opmode 7.
+    auto addx = dec({0xD1, 0x86});
+    EXPECT_TRUE(addx.insn.mnemonic == m68k::Mnemonic::AddX);
+    EXPECT_EQ(addx.insn.size, 4);
+}
+
+TEST(decoder_dynamic_bitop_register_index) {
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    testutil::setCode(rom, 0x200, {0x07, 0x06}); // BTST D3,D6
+    auto d = m68k::decode(rom.data.data(), rom.data.size(), 0x200);
+    EXPECT_TRUE(d.insn.mnemonic == m68k::Mnemonic::Btst);
+    EXPECT_EQ(d.insn.reg, 3);
+    EXPECT_TRUE(d.insn.a.kind == m68k::EaKind::Dn);
+    EXPECT_EQ(d.insn.a.reg, 6);
+}
+
 TEST(decoder_control_flow_and_exg) {
     Rom rom;
     rom.data.assign(0x400, 0);

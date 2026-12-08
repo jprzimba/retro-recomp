@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cctype>
 
 namespace md {
 
@@ -38,6 +39,22 @@ bool Machine::loadRom(const std::string& path, std::string& error) {
 bool Machine::start(std::string& error) {
     if (!rom_.size()) { error = "No ROM loaded"; return false; }
     bus_.init(&rom_);
+    {
+        // Console version register (0xA10001): Japan = 0x00, USA = 0x80,
+        // Europe/PAL = 0x40. Non-standard region strings default to Japan,
+        // which is correct for the supplied Japanese Shinobi III dump and
+        // avoids its export-only broken boot path.
+        std::string region = rom_.header.region;
+        for (char& ch : region) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+        u8 version = 0x80;
+        bool hasJ = region.find('J') != std::string::npos;
+        bool hasU = region.find('U') != std::string::npos;
+        bool hasE = region.find('E') != std::string::npos;
+        if (hasJ && !hasU && !hasE) version = 0x00;
+        else if (hasE && !hasJ && !hasU) version = 0x40;
+        bus_.setVersion(version);
+        bus_.vdp().setPal(version == 0x40);
+    }
 
     z80_ = std::make_unique<Z80>();
     z80_->init(&bus_);
@@ -101,7 +118,15 @@ bool Machine::runCpuInterpreted(u32 targetCycles, int pendingLevel, u32 pendingV
         if (pendingLevel > 0) {
             if (m68k_take_interrupt(state_, pendingLevel, pendingVector)) pendingLevel = 0;
         }
-        auto built = ir::buildBlock(rom_.data.data(), rom_.data.size(), state_.pc);
+        const u8* image = rom_.data.data();
+        size_t imageSize = rom_.data.size();
+        u32 memBase = 0;
+        if (state_.pc >= rom_.size() && state_.pc >= 0xE00000u && state_.pc <= 0xFFFFFFu) {
+            image = bus_.ram();
+            imageSize = bus_.ramSize();
+            memBase = state_.pc & 0xFFFF0000u;
+        }
+        auto built = ir::buildBlock(image, imageSize, state_.pc, {}, memBase);
         if (!built.ok) {
             state_.exc = 4;
             if (++guard > 1000) return false;
@@ -124,8 +149,8 @@ void Machine::runFrame(const InputState& input) {
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&begin);
 
-    bus_.controllers().setButtons(0, input.port1 ? input.port1 : 0x0FFF);
-    bus_.controllers().setButtons(1, input.port2 ? input.port2 : 0x0FFF);
+    bus_.controllers().setButtons(0, input.port1);
+    bus_.controllers().setButtons(1, input.port2);
     bus_.vdp().beginFrame();
 
     auto* z80 = bus_.z80();
@@ -163,7 +188,7 @@ void Machine::runFrame(const InputState& input) {
             if (remaining) z80->run(static_cast<int>(remaining));
         }
 
-        if (line < kLinesPerFrameNtsc) {
+        if (line < kLinesPerFrameNtsc && !std::getenv("MD_NO_RENDER")) {
             int activeWidth = bus_.vdp().renderLine(static_cast<int>(line),
                                                     framebuffer_.row(std::min<int>(static_cast<int>(line), FrameBuffer::Height - 1)));
             (void)activeWidth;

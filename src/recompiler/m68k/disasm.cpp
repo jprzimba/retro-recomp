@@ -43,8 +43,8 @@ std::string eaText(const Insn& in, const Ea& ea) {
 }
 } // namespace
 
-std::string disassemble(const u8* rom, size_t size, u32 addr, u8* lengthOut) {
-    DecodeOutcome o = decode(rom, size, addr);
+std::string disassemble(const u8* rom, size_t size, u32 addr, u8* lengthOut, u32 memBase) {
+    DecodeOutcome o = decode(rom, size, addr, memBase);
     if (lengthOut) *lengthOut = o.insn.length ? o.insn.length : 2;
     if (o.status != DecodeStatus::Ok && o.status != DecodeStatus::Unsupported)
         return o.status == DecodeStatus::Truncated ? "(truncated)" : "(unknown)";
@@ -90,8 +90,9 @@ std::string disassemble(const u8* rom, size_t size, u32 addr, u8* lengthOut) {
         return s + buf;
     }
     if (in.mnemonic == Mnemonic::MoveM) {
-        char buf[16]; std::snprintf(buf, sizeof buf, "$%04X", in.regMask);
-        return s + " " + eaText(in, in.a) + ",#" + buf;
+        char buf[16]; std::snprintf(buf, sizeof buf, "#$%04X", in.regMask);
+        if (in.toMemory) return s + " " + buf + "," + eaText(in, in.a);
+        return s + " " + eaText(in, in.a) + "," + buf;
     }
     if (in.mnemonic == Mnemonic::MoveP) {
         char buf[64];
@@ -148,8 +149,26 @@ std::string disassemble(const u8* rom, size_t size, u32 addr, u8* lengthOut) {
         return s + " " + eaText(in, in.a);
     if (in.mnemonic == Mnemonic::Chk)
         return s + " " + eaText(in, in.a) + "," + eaText(in, in.b);
-    if (in.mnemonic == Mnemonic::MoveFromSR || in.mnemonic == Mnemonic::MoveToSR)
-        return s + " " + eaText(in, in.a);
+    if (in.mnemonic == Mnemonic::MoveFromSR)
+        return "MOVE.W SR," + eaText(in, in.a);
+    if (in.mnemonic == Mnemonic::MoveToSR)
+        return "MOVE.W " + eaText(in, in.a) + ",SR";
+    if (in.mnemonic == Mnemonic::MoveFromCCR)
+        return "MOVE.W CCR," + eaText(in, in.a);
+    if (in.mnemonic == Mnemonic::MoveToCCR)
+        return "MOVE.W " + eaText(in, in.a) + ",CCR";
+    if (in.mnemonic == Mnemonic::OrIToSR || in.mnemonic == Mnemonic::AndIToSR ||
+        in.mnemonic == Mnemonic::EorIToSR) {
+        char buf[24];
+        std::snprintf(buf, sizeof buf, " #$%04X,SR", in.immediate & 0xFFFF);
+        return s + buf;
+    }
+    if (in.mnemonic == Mnemonic::OrIToCCR || in.mnemonic == Mnemonic::AndIToCCR ||
+        in.mnemonic == Mnemonic::EorIToCCR) {
+        char buf[24];
+        std::snprintf(buf, sizeof buf, " #$%02X,CCR", in.immediate & 0xFF);
+        return s + buf;
+    }
     return s;
 }
 } // namespace md::m68k

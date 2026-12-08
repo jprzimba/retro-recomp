@@ -63,6 +63,39 @@ TEST(interp_shift_and_bitops) {
     EXPECT_EQ(env.state.d[0], 1u);
 }
 
+TEST(interp_movem_absolute_long_mask_order) {
+    testutil::Env env;
+    // RAM[$FF0100..] = two longs; MOVEM.L $FF0100,D0-D1 must load them.
+    env.bus.write32(0xFF0100, 0x11111111);
+    env.bus.write32(0xFF0104, 0x22222222);
+    testutil::setCode(env.rom, 0x200, {
+        0x4C, 0xF9, 0x00, 0x03, 0x00, 0xFF, 0x01, 0x00 // MOVEM.L $FF0100,D0-D1
+    });
+    auto block = env.build();
+    ir::executeBlock(env.state, block);
+    EXPECT_EQ(env.state.d[0], 0x11111111u);
+    EXPECT_EQ(env.state.d[1], 0x22222222u);
+}
+
+TEST(interp_adda_long_and_ori_sr) {
+    testutil::Env env;
+    // MOVEA.L #$1000,A6 ; LEA $20,A0 ; ADDA.L A6,A0
+    // MOVE.W #$2000,SR ; ORI.B #$10,CCR ; ORI.W #$0100,SR ; RTS
+    testutil::setCode(env.rom, 0x200, {
+        0x2C, 0x7C, 0x00, 0x00, 0x10, 0x00,
+        0x41, 0xF8, 0x00, 0x20,
+        0xD1, 0xCE,
+        0x46, 0xFC, 0x20, 0x00,
+        0x00, 0x3C, 0x00, 0x10,
+        0x00, 0x7C, 0x01, 0x00,
+        0x4E, 0x75
+    });
+    testutil::runProgram(env);
+    EXPECT_EQ(env.state.a[0], 0x1020u);
+    EXPECT_EQ(getSR(env.state) & 0x0700u, 0x0100u);
+    EXPECT_EQ(env.state.flagX, 1u);
+}
+
 TEST(interp_movem_roundtrip) {
     testutil::Env env;
     env.state.d[1] = 0x11111111;

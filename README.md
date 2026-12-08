@@ -25,15 +25,15 @@ separates what is implemented and verified from what remains.
 | Static control-flow analysis | Implemented | 1,664 instructions / 298 blocks discovered in the ROM |
 | IR + optimizer | Implemented | IR tests, constant folding, dead-flag suppression |
 | x86-64 code generation | Implemented | Byte-level emitter tests; JIT vs. interpreter differential tests |
-| Native execution runtime | Implemented | Shinobi III executes thousands of frames natively |
+| Native execution runtime | Implemented | Shinobi III executes 40,000+ frames natively without resetting |
 | Recompilation cache | Implemented | Save/load/CRC validation test; Shinobi III cache (~64 KB static) |
-| VDP (VRAM/CRAM/VSRAM/DMA/planes/sprites) | Implemented, simplified timing | VDP unit tests, isolated plane-render test |
+| VDP (VRAM/CRAM/VSRAM/DMA/planes/sprites) | Implemented, simplified timing | VDP unit tests, isolated plane-render test, correct DMA source addressing |
 | Z80 | Interpreter with broad opcode coverage | Z80 unit tests; Shinobi III sound driver starts at `$0000` |
 | YM2612 / PSG / WASAPI | Functional simplified core | Builds and produces a WASAPI stream; not yet validated against the soundtrack |
 | Launcher GUI | Implemented | Native dark Win32 UI, ROM selection, progress, settings, log |
 | D3D11 game window | Implemented | 320×224 output, integer scaling, VSync, fullscreen toggle |
-| Shinobi III title screen | **Not yet reached reliably** | The game boots, decompresses assets and uploads partial CRAM, then hits a remaining CPU/hardware compatibility issue during a context-restore path (`$00FDF2`) and reboots. See `docs/COMPATIBILITY.md`. |
-| Stable 60 FPS game presentation | Frame pacing implemented | Headless emulation runs far above real time; presentation is paced to 59.92 Hz. Game rendering is currently black because the scene never reaches palette/display completion. |
+| Shinobi III intro / title | **Rendering correctly** | Intro story screens, title screen (`SHINOBI` logo, `PRESSIONE START`, ninja) and attract gameplay match Kega Fusion 3.64. See `docs/COMPATIBILITY.md`. |
+| Stable 60 FPS game presentation | Frame pacing implemented | Headless rendering runs above real time; presentation is paced to 59.92 Hz and measured at 59.8-60.0 FPS. |
 
 No claim of full compatibility is made. The remaining compatibility work is
 documented with concrete addresses and symptoms rather than hidden.
@@ -180,7 +180,7 @@ src/
   runtime/                 Machine loop, framebuffer, input
   renderer/                Direct3D 11, WASAPI, input device
   launcher/                Win32 launcher and game host
-tests/                     Automated tests (28 tests)
+tests/                     Automated tests (33 tests)
 tools/mdtool.cpp           Headless analysis / differential diagnostics
 docs/                      Technical documentation
 ```

@@ -724,6 +724,13 @@ private:
             emitHelper(reinterpret_cast<void*>(&m68k_set_ccr));
             break;
         }
+        case ir::Op::LogicalStatus: {
+            e_.movRegImm32(RDX, in.imm);
+            e_.movRegImm32(R8, in.subop);
+            emitStateArg();
+            emitHelper(reinterpret_cast<void*>(&m68k_logical_status));
+            break;
+        }
         case ir::Op::MoveUSP: {
             e_.movRegImm32(RDX, in.a.reg);
             e_.movRegImm32(R8, in.toMemory ? 1 : 0);

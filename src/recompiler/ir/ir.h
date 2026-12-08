@@ -27,7 +27,7 @@ enum class Op : u8 {
     Bcc, Bra, Jmp, Jsr, Rts, Rte, Rtr,
     DBcc, Scc, Link, Unlk,
     MoveM, MoveP,
-    MoveFromSR, MoveToSR, MoveFromCCR, MoveToCCR,
+    MoveFromSR, MoveToSR, MoveFromCCR, MoveToCCR, LogicalStatus,
     MoveUSP, Exg,
     Chk, Trap, TrapV, Stop, Reset, Illegal
 };
@@ -66,6 +66,7 @@ struct Insn {
     m68k::Condition cond = m68k::Condition::T;
     u32 target = 0;
     u16 mask = 0;
+    u8 subop = 0;         // LogicalStatus operation selector
     bool toMemory = false;
     bool suppressFlags = false;
     u32 guestAddress = 0; // for diagnostics

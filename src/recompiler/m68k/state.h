@@ -80,6 +80,9 @@ u32 m68k_get_sr(M68KState* s);
 void m68k_set_sr(M68KState* s, u32 value);
 u32 m68k_get_ccr(M68KState* s);
 void m68k_set_ccr(M68KState* s, u32 value);
+// ORI/ANDI/EORI to CCR or SR. mode bits 0-1 select OR/AND/EOR, bit 2 selects
+// the CCR (byte) form instead of the SR (word) form.
+void m68k_logical_status(M68KState* s, u32 value, u32 mode);
 u32 m68k_divu(M68KState* s, u32 dividend, u32 divisor);
 u32 m68k_divs(M68KState* s, u32 dividend, u32 divisor);
 u32 m68k_abcd(M68KState* s, u32 dst, u32 src, bool subtract);

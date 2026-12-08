@@ -68,30 +68,64 @@ struct SettingsDialog {
     HWND fps = nullptr;
     HWND audio = nullptr;
     HWND sixButton = nullptr;
+    HFONT font = nullptr;
     bool ok = false;
 };
+
+HBRUSH g_settingsBackground = nullptr;
+HBRUSH g_settingsEditBackground = nullptr;
 
 LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     auto* dlg = reinterpret_cast<SettingsDialog*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     switch (msg) {
+    case WM_CTLCOLORSTATIC: {
+        HDC dc = reinterpret_cast<HDC>(wp);
+        SetTextColor(dc, RGB(218, 224, 238));
+        SetBkColor(dc, RGB(24, 27, 36));
+        return reinterpret_cast<LRESULT>(g_settingsBackground);
+    }
+    case WM_CTLCOLOREDIT: {
+        HDC dc = reinterpret_cast<HDC>(wp);
+        SetTextColor(dc, RGB(218, 224, 238));
+        SetBkColor(dc, RGB(12, 14, 19));
+        return reinterpret_cast<LRESULT>(g_settingsEditBackground);
+    }
+    case WM_CTLCOLORLISTBOX: {
+        HDC dc = reinterpret_cast<HDC>(wp);
+        SetTextColor(dc, RGB(218, 224, 238));
+        SetBkColor(dc, RGB(12, 14, 19));
+        return reinterpret_cast<LRESULT>(g_settingsEditBackground);
+    }
+    case WM_CTLCOLORBTN: {
+        HDC dc = reinterpret_cast<HDC>(wp);
+        SetTextColor(dc, RGB(218, 224, 238));
+        SetBkColor(dc, RGB(24, 27, 36));
+        return reinterpret_cast<LRESULT>(g_settingsBackground);
+    }
     case WM_CREATE: {
         CREATESTRUCTW* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
         dlg = reinterpret_cast<SettingsDialog*>(cs->lpCreateParams);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(dlg));
         dlg->hwnd = hwnd;
-        HFONT font = CreateFontW(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-                                 OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                                 DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        logDebug("Settings: WM_CREATE");
+        dlg->font = CreateFontW(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                                OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                                DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        BOOL dark = TRUE;
+        DwmSetWindowAttribute(hwnd, 20, &dark, sizeof(dark));
+        SetWindowTheme(hwnd, L"DarkMode_Explorer", nullptr);
         auto text = [&](const wchar_t* t, int x, int y, int cw, int ch) {
             HWND h = CreateWindowExW(0, L"STATIC", t, WS_CHILD | WS_VISIBLE,
                                      x, y, cw, ch, hwnd, nullptr, nullptr, nullptr);
-            SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+            SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
             return h;
         };
         text(L"Resolution", 20, 20, 160, 22);
         dlg->resolution = CreateWindowExW(WS_EX_CLIENTEDGE, WC_COMBOBOXW, L"",
                                           WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST | WS_VSCROLL,
                                           180, 18, 180, 200, hwnd, nullptr, nullptr, nullptr);
+        SendMessageW(dlg->resolution, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
+        SetWindowTheme(dlg->resolution, L"DarkMode_Explorer", nullptr);
         const wchar_t* modes[] = {L"960x540", L"1024x768", L"1280x720", L"1600x900", L"1920x1080"};
         for (auto* m : modes) SendMessageW(dlg->resolution, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(m));
         char current[32];
@@ -108,6 +142,8 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         dlg->volume = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
                                       WS_CHILD | WS_VISIBLE | ES_NUMBER, 180, 58, 80, 24,
                                       hwnd, nullptr, nullptr, nullptr);
+        SendMessageW(dlg->volume, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
+        SendMessageW(dlg->volume, EM_SETBKGNDCOLOR, 0, RGB(12, 14, 19));
         wchar_t vol[16];
         swprintf_s(vol, L"%d", static_cast<int>(dlg->settings->volume * 100.0f));
         SetWindowTextW(dlg->volume, vol);
@@ -115,8 +151,9 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         auto check = [&](const wchar_t* t, int x, int y, bool v) {
             HWND h = CreateWindowExW(0, L"BUTTON", t, WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
                                      x, y, 260, 24, hwnd, nullptr, nullptr, nullptr);
-            SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+            SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
             SendMessageW(h, BM_SETCHECK, v ? BST_CHECKED : BST_UNCHECKED, 0);
+            SetWindowTheme(h, L"DarkMode_Explorer", nullptr);
             return h;
         };
         dlg->fullscreen = check(L"Fullscreen", 20, 100, dlg->settings->fullscreen);
@@ -130,8 +167,10 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                                      150, 285, 100, 30, hwnd, reinterpret_cast<HMENU>(1), nullptr, nullptr);
         HWND cancelBtn = CreateWindowExW(0, L"BUTTON", L"Cancel", WS_CHILD | WS_VISIBLE,
                                          260, 285, 100, 30, hwnd, reinterpret_cast<HMENU>(2), nullptr, nullptr);
-        SendMessageW(okBtn, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
-        SendMessageW(cancelBtn, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
+        SendMessageW(okBtn, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
+        SendMessageW(cancelBtn, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
+        SetWindowTheme(okBtn, L"DarkMode_Explorer", nullptr);
+        SetWindowTheme(cancelBtn, L"DarkMode_Explorer", nullptr);
         return 0;
     }
     case WM_COMMAND:
@@ -151,12 +190,15 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 bool showSettings(HINSTANCE instance, HWND owner, Settings& settings) {
+    logDebug("Settings: opening");
+    if (!g_settingsBackground) g_settingsBackground = CreateSolidBrush(RGB(24, 27, 36));
+    if (!g_settingsEditBackground) g_settingsEditBackground = CreateSolidBrush(RGB(12, 14, 19));
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
     wc.lpfnWndProc = SettingsProc;
     wc.hInstance = instance;
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
-    wc.hbrBackground = reinterpret_cast<HBRUSH>(GetStockObject(WHITE_BRUSH));
+    wc.hbrBackground = g_settingsBackground;
     wc.lpszClassName = L"MDLauncherSettings";
     RegisterClassExW(&wc);
 
@@ -169,6 +211,7 @@ bool showSettings(HINSTANCE instance, HWND owner, Settings& settings) {
                                 CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top,
                                 owner, nullptr, instance, &dlg);
     if (!hwnd) return false;
+    logDebug("Settings: window created hwnd=%p", hwnd);
     EnableWindow(owner, FALSE);
     ShowWindow(hwnd, SW_SHOW);
     MSG msg;
@@ -672,5 +715,6 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 } // namespace md
+
 
 

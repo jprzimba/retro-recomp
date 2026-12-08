@@ -34,12 +34,13 @@
 - Remaining: exact VDP timing/FIFO, shadow/highlight, interlace, accurate FM,
   Z80 bus timing, I/O edge cases
 
-## Phase 5 — Launcher (complete)
+## Launcher GUI
 
-- Native dark Win32 UI
+- Native dark Win32 launcher and matching dark settings dialog
 - ROM browse/validation/info
 - Staged recompilation + progress + log
-- Settings persistence
+- Settings persistence (including region-sensitive hardware behaviour documented
+  in `COMPATIBILITY.md`)
 - Cache clear
 - D3D11 game window, integer scaling, VSync, fullscreen
 - WASAPI audio and XInput

@@ -86,7 +86,7 @@ Operand addressOf(const m68k::Ea& e) {
 
 } // namespace
 
-BuildResult buildBlock(const u8* rom, size_t romSize, u32 start, const BuildOptions& opts) {
+BuildResult buildBlock(const u8* rom, size_t romSize, u32 start, const BuildOptions& opts, u32 memBase) {
     BuildResult result;
     Block& b = result.block;
     b.start = start;
@@ -96,8 +96,11 @@ BuildResult buildBlock(const u8* rom, size_t romSize, u32 start, const BuildOpti
     bool terminated = false;
 
     for (u32 n = 0; n < opts.maxInstructions; ++n) {
-        if (pc + 2 > romSize) { result.error = "block runs past end of ROM"; return result; }
-        m68k::DecodeOutcome d = m68k::decode(rom, romSize, pc);
+        if (pc < memBase || pc + 2 - memBase > romSize) {
+            result.error = "block runs past end of code image";
+            return result;
+        }
+        m68k::DecodeOutcome d = m68k::decode(rom, romSize, pc, memBase);
         if (d.status != m68k::DecodeStatus::Ok) {
             result.error = d.message.empty() ? "undecodable instruction" : d.message;
             return result;
@@ -385,6 +388,27 @@ BuildResult buildBlock(const u8* rom, size_t romSize, u32 start, const BuildOpti
             t.op = Op::MoveFromCCR; t.size = 2; t.b = fromEa(in.a, 2); push(t); break;
         case m68k::Mnemonic::MoveToCCR:
             t.op = Op::MoveToCCR; t.size = 2; t.a = fromEa(in.a, 2); push(t); break;
+        case m68k::Mnemonic::OrIToSR:
+        case m68k::Mnemonic::AndIToSR:
+        case m68k::Mnemonic::EorIToSR:
+        case m68k::Mnemonic::OrIToCCR:
+        case m68k::Mnemonic::AndIToCCR:
+        case m68k::Mnemonic::EorIToCCR: {
+            const bool ccr = in.mnemonic == m68k::Mnemonic::OrIToCCR ||
+                             in.mnemonic == m68k::Mnemonic::AndIToCCR ||
+                             in.mnemonic == m68k::Mnemonic::EorIToCCR;
+            u8 sub = 0;
+            if (in.mnemonic == m68k::Mnemonic::AndIToSR || in.mnemonic == m68k::Mnemonic::AndIToCCR) sub = 1;
+            else if (in.mnemonic == m68k::Mnemonic::EorIToSR || in.mnemonic == m68k::Mnemonic::EorIToCCR) sub = 2;
+            t.op = Op::LogicalStatus;
+            t.subop = static_cast<u8>(sub | (ccr ? 4 : 0));
+            t.size = ccr ? 1 : 2;
+            t.imm = in.immediate & (ccr ? 0xFFu : 0xFFFFu);
+            t.a.kind = Operand::Kind::Imm;
+            t.a.imm = t.imm;
+            push(t);
+            break;
+        }
         case m68k::Mnemonic::MoveUSP:
             t.op = Op::MoveUSP; t.toMemory = in.toMemory;
             t.a.kind = Operand::Kind::An; t.a.reg = in.reg; push(t); break;

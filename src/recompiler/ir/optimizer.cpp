@@ -46,22 +46,30 @@ bool suppressible(Op op) {
 }
 
 bool writesDn(const Insn& in, int& reg) {
-    if ((in.op == Op::Mov || in.op == Op::Add || in.op == Op::Sub ||
-         in.op == Op::And || in.op == Op::Or || in.op == Op::Eor ||
-         in.op == Op::AddQ || in.op == Op::SubQ || in.op == Op::Neg ||
-         in.op == Op::NegX || in.op == Op::Not || in.op == Op::Clr ||
-         in.op == Op::Tst || in.op == Op::Ext || in.op == Op::Swap ||
-         in.op == Op::MulU || in.op == Op::MulS || in.op == Op::DivU ||
-         in.op == Op::DivS || in.op == Op::Abcd || in.op == Op::Sbcd ||
-         in.op == Op::Nbcd || in.op == Op::Tas)
-        && in.b.kind == Operand::Kind::Dn) {
-        reg = in.b.reg;
-        return true;
-    }
-    if (in.op == Op::AddX || in.op == Op::SubX) {
+    switch (in.op) {
+    case Op::Mov: case Op::Add: case Op::Sub: case Op::And: case Op::Or: case Op::Eor:
+    case Op::AddQ: case Op::SubQ: case Op::Neg: case Op::NegX: case Op::Not: case Op::Clr:
+    case Op::Ext: case Op::Swap: case Op::MulU: case Op::MulS: case Op::DivU:
+    case Op::DivS: case Op::Abcd: case Op::Sbcd: case Op::Nbcd: case Op::Tas:
+    // Shifts/rotates write their destination too; leaving them out made the
+    // constant tracker believe a stale value survived and fold later ALU ops
+    // incorrectly (which corrupted the tile decompressor).
+    case Op::Asl: case Op::Asr: case Op::Lsl: case Op::Lsr:
+    case Op::Rol: case Op::Ror: case Op::Roxl: case Op::Roxr:
+    case Op::Bset: case Op::Bclr: case Op::Bchg:
+    case Op::Scc: case Op::MoveFromSR: case Op::MoveFromCCR:
         if (in.b.kind == Operand::Kind::Dn) { reg = in.b.reg; return true; }
+        return false;
+    case Op::AddX: case Op::SubX:
+        if (in.b.kind == Operand::Kind::Dn) { reg = in.b.reg; return true; }
+        return false;
+    case Op::Exg:
+        if (in.b.kind == Operand::Kind::Dn) { reg = in.b.reg; return true; }
+        if (in.a.kind == Operand::Kind::Dn) { reg = in.a.reg; return true; }
+        return false;
+    default:
+        return false;
     }
-    return false;
 }
 
 bool readsRegister(const Insn& in, Operand::Kind kind, int reg) {
@@ -107,6 +115,15 @@ OptimizeStats optimize(Block& block) {
     //    condition-code update is dead.
     std::array<std::optional<u32>, 8> known{};
     for (auto& in : block.code) {
+        if (in.op == Op::MoveM && !in.toMemory) {
+            for (int i = 0; i < 8; ++i)
+                if (in.mask & (1u << i)) known[i].reset();
+            continue;
+        }
+        if (in.op == Op::MoveP && !in.toMemory && in.a.kind == Operand::Kind::Dn) {
+            known[in.a.reg].reset();
+            continue;
+        }
         int reg = -1;
         if (in.op == Op::Mov && in.b.kind == Operand::Kind::Dn) {
             reg = in.b.reg;

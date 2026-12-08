@@ -105,9 +105,12 @@ struct DecodeOutcome {
     Insn insn;
 };
 
-// Decode one instruction at `addr` from `rom` (big-endian image).
-DecodeOutcome decode(const u8* rom, size_t size, u32 addr);
-DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 opcode);
+// Decode one instruction at `addr` from `rom` (big-endian image). `memBase`
+// is the guest address of byte 0 of the image; ROM images use 0, while code
+// executing from work RAM passes the RAM window base so that absolute target
+// computation still sees real 68000 addresses.
+DecodeOutcome decode(const u8* rom, size_t size, u32 addr, u32 memBase = 0);
+DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 opcode, u32 memBase = 0);
 
 const char* mnemonicName(Mnemonic m);
 const char* conditionName(Condition c);

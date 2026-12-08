@@ -68,10 +68,30 @@ void Jit::reset() {
 }
 
 CompiledBlock* Jit::compile(u32 pc) {
-    if (!rom_ || !state_ || pc >= rom_->size()) return nullptr;
+    if (!rom_ || !state_) return nullptr;
+    const u8* image = nullptr;
+    size_t imageSize = 0;
+    u32 memBase = 0;
+    bool ramCode = false;
+    if (pc < rom_->size()) {
+        image = rom_->data.data();
+        imageSize = rom_->data.size();
+    } else if (state_->bus && pc >= 0xE00000u && pc <= 0xFFFFFFu) {
+        // The 68000 can execute code placed in work RAM (interrupt trampolines,
+        // decompression stubs). Work RAM mirrors every 64 KB, so the low 16
+        // bits index it and memBase keeps absolute addresses intact.
+        image = state_->bus->ram();
+        imageSize = state_->bus->ramSize();
+        memBase = pc & 0xFFFF0000u;
+        ramCode = true;
+    } else {
+        lastError_ = "code address outside ROM or work RAM";
+        ++stats_.compileFailures;
+        return nullptr;
+    }
     auto start = std::chrono::high_resolution_clock::now();
 
-    ir::BuildResult built = ir::buildBlock(rom_->data.data(), rom_->data.size(), pc);
+    ir::BuildResult built = ir::buildBlock(image, imageSize, pc, {}, memBase);
     if (!built.ok) {
         lastError_ = built.error;
         ++stats_.compileFailures;
@@ -102,6 +122,12 @@ CompiledBlock* Jit::compile(u32 pc) {
     blk->codeSize = static_cast<u32>(gen.code.size());
     blk->irInstructions = static_cast<u32>(built.block.code.size());
     blk->code = mem;
+    blk->ramCode = ramCode;
+    blk->memBase = memBase;
+    if (ramCode) {
+        const u8* src = image + (pc - memBase);
+        blk->ramBytes.assign(src, src + built.block.guestBytes);
+    }
 
     CompiledBlock* raw = blk.get();
     blocks_[pc] = std::move(blk);
@@ -115,7 +141,21 @@ CompiledBlock* Jit::compile(u32 pc) {
 
 CompiledBlock* Jit::get(u32 pc) {
     auto it = blocks_.find(pc);
-    if (it != blocks_.end()) return it->second.get();
+    if (it != blocks_.end()) {
+        CompiledBlock* blk = it->second.get();
+        if (blk->ramCode && state_ && state_->bus && !blk->ramBytes.empty()) {
+            const u8* ram = state_->bus->ram();
+            const u32 size = state_->bus->ramSize();
+            const u32 off = pc & 0xFFFFu;
+            if (off + blk->ramBytes.size() <= size &&
+                std::memcmp(ram + off, blk->ramBytes.data(), blk->ramBytes.size()) != 0) {
+                // Self-modifying code: the previous translation is stale.
+                blocks_.erase(it);
+                return compile(pc);
+            }
+        }
+        return blk;
+    }
     return compile(pc);
 }
 

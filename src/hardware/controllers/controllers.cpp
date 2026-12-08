@@ -8,7 +8,7 @@ void Controllers::reset() {
 }
 
 void Controllers::setButtons(int port, u16 buttons) {
-    if (port >= 0 && port < 3) ports_[port].buttons = buttons | 0x0FFF; // active-low idle high
+    if (port >= 0 && port < 3) ports_[port].buttons = static_cast<u16>(buttons & 0x0FFF); // active-high pressed mask
 }
 
 void Controllers::setSixButton(int port, bool enabled) {
@@ -19,17 +19,20 @@ u8 Controllers::readData(int port) {
     if (port < 0 || port >= 3) return 0xFF;
     Port& p = ports_[port];
     u16 b = p.buttons;
-    u8 v = 0x3F;
+    // Active-low outputs: a pressed button reads as 0.
+    u8 v = 0x30;
     if (p.th) {
-        // TH=1: C B Right Left Down Up
-        v = static_cast<u8>(0x30 | (b & 0x0F)); // 0x30 = C/B idle high
-        if (b & B) v &= static_cast<u8>(~0x10);
-        if (b & C) v &= static_cast<u8>(~0x20);
+        // TH=1: bits 5-4 = C/B, bits 3-0 = Right/Left/Down/Up.
+        v |= 0x0F;
+        v = static_cast<u8>(v & ~(b & 0x0F));
+        if (b & B) v = static_cast<u8>(v & ~0x10);
+        if (b & C) v = static_cast<u8>(v & ~0x20);
     } else {
-        // TH=0: Start A 0 0 Down Up
-        v = static_cast<u8>(0x30 | (b & 0x0F));
-        if (b & A) v &= static_cast<u8>(~0x10);
-        if (b & Start) v &= static_cast<u8>(~0x20);
+        // TH=0: bits 5-4 = Start/A, bits 1-0 = Down/Up, bits 3-2 = 0.
+        v |= 0x03;
+        v = static_cast<u8>(v & ~(b & 0x03));
+        if (b & A) v = static_cast<u8>(v & ~0x10);
+        if (b & Start) v = static_cast<u8>(v & ~0x20);
     }
     return static_cast<u8>(v | (p.th ? 0x40 : 0x00));
 }

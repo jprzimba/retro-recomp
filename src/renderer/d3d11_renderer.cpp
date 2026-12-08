@@ -58,7 +58,7 @@ bool D3D11Renderer::init(HWND hwnd, int width, int height, bool vsync) {
     HRESULT hr = D3D11CreateDeviceAndSwapChain(
         nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, levels, 2,
         D3D11_SDK_VERSION, &sc, &swapChain_, &device_, &level, &context_);
-    logInfo("Renderer: device hr=0x%08lX", static_cast<unsigned long>(hr));
+    logDebug("Renderer: device hr=0x%08lX", static_cast<unsigned long>(hr));
     if (FAILED(hr)) {
         // Retry without 11.1, then with WARP.
         hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0,
@@ -106,7 +106,7 @@ bool D3D11Renderer::createShaders() {
     sd.MaxLOD = D3D11_FLOAT32_MAX;
     sd.MaxAnisotropy = 1;
     HRESULT samplerHr = device_->CreateSamplerState(&sd, &sampler_);
-    logInfo("Renderer: sampler hr=0x%08lX", static_cast<unsigned long>(samplerHr));
+    logDebug("Renderer: sampler hr=0x%08lX", static_cast<unsigned long>(samplerHr));
     if (FAILED(samplerHr)) return false;
 
     D3D11_RASTERIZER_DESC rd{};
@@ -114,7 +114,7 @@ bool D3D11Renderer::createShaders() {
     rd.CullMode = D3D11_CULL_NONE;
     rd.DepthClipEnable = TRUE;
     HRESULT rasterHr = device_->CreateRasterizerState(&rd, &raster_);
-    logInfo("Renderer: rasterizer hr=0x%08lX", static_cast<unsigned long>(rasterHr));
+    logDebug("Renderer: rasterizer hr=0x%08lX", static_cast<unsigned long>(rasterHr));
     if (FAILED(rasterHr)) return false;
     logDebug("Renderer: rasterizer created");
 
@@ -122,7 +122,7 @@ bool D3D11Renderer::createShaders() {
     dd.DepthEnable = FALSE;
     dd.StencilEnable = FALSE;
     HRESULT depthHr = device_->CreateDepthStencilState(&dd, &depth_);
-    logInfo("Renderer: depth hr=0x%08lX", static_cast<unsigned long>(depthHr));
+    logDebug("Renderer: depth hr=0x%08lX", static_cast<unsigned long>(depthHr));
     if (FAILED(depthHr)) return false;
     logDebug("Renderer: depth state created");
 
@@ -229,4 +229,5 @@ bool D3D11Renderer::fullscreen(bool enabled) {
 }
 
 } // namespace md
+
 

@@ -481,4 +481,19 @@ void m68k_set_sr(M68KState* s, u32 value) { m68k_move_to_sr(s, value); }
 u32 m68k_get_ccr(M68KState* s) { return ccrFromFlags(*s); }
 void m68k_set_ccr(M68KState* s, u32 value) { setCCRFromSR(*s, static_cast<u16>(value)); }
 
+void m68k_logical_status(M68KState* s, u32 value, u32 mode) {
+    const bool ccrOnly = (mode & 4) != 0;
+    const u16 mask = ccrOnly ? 0x00FFu : 0xFFFFu;
+    const u16 v = static_cast<u16>(value) & mask;
+    const u16 cur = ccrOnly ? ccrFromFlags(*s) : composeSR(*s);
+    u16 r = cur;
+    switch (mode & 3) {
+    case 0: r = static_cast<u16>(cur | v); break;
+    case 1: r = static_cast<u16>(cur & v); break;
+    default: r = static_cast<u16>(cur ^ v); break;
+    }
+    if (ccrOnly) setCCRFromSR(*s, r);
+    else setSR(*s, r);
+}
+
 } // namespace md

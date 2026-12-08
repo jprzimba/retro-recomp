@@ -100,14 +100,14 @@ bool saveNativeCache(const Jit& jit, const Rom& rom, const std::string& path, st
     writeU64(f, rom.size());
     u32 count = 0;
     for (const auto& [pc, blk] : jit.blocks()) {
-        if (blk && blk->code && blk->codeSize) ++count;
+        if (blk && blk->code && blk->codeSize && !blk->ramCode) ++count;
     }
     writeU32(f, count);
     char hash[65]{};
     std::strncpy(hash, rom.sha256.c_str(), 64);
     f.write(hash, 64);
     for (const auto& [pc, blk] : jit.blocks()) {
-        if (!blk || !blk->code || !blk->codeSize) continue;
+        if (!blk || !blk->code || !blk->codeSize || blk->ramCode) continue;
         writeU32(f, blk->start);
         writeU32(f, blk->fallthrough);
         writeU32(f, blk->fallsThrough ? 1 : 0);

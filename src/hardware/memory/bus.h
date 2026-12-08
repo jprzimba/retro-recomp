@@ -49,6 +49,8 @@ public:
     void requestZ80Bus(bool request);
     bool z80ResetReleased() const { return z80ResetReleased_; }
     void setZ80Reset(bool released);
+    void setVersion(u8 version) { version_ = version; }
+    u8 version() const { return version_; }
 
     // Z80 address space.
     u8 z80Read(u16 addr);
@@ -81,6 +83,7 @@ private:
     std::array<u8, 8> bankRegs_{};
     bool z80BusRequested_ = false;
     bool z80ResetReleased_ = true;
+    u8 version_ = 0x80;
     u64 z80Accesses_ = 0;
     u64 ioWrites_ = 0;
     M68KState* cpu_ = nullptr;

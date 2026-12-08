@@ -113,10 +113,11 @@ void Bus::write8(u32 addr, u8 value) {
     if (addr >= 0xC00000 && addr < 0xC00010) {
         switch (addr & 0x0F) {
         case 0x00: case 0x02: {
-            // Byte writes to VDP data: preserve the other byte.
-            u16 old = vdp_.readData();
-            (void)old;
-            vdp_.writeData(static_cast<u16>(value) * 0x0101);
+            // Byte writes to the VDP data port perform a read-modify-write of
+            // the addressed word and then advance the address. Reading the
+            // port to "preserve the other byte" would advance the address a
+            // second time and corrupt the stream.
+            vdp_.writeDataByte(value, (addr & 1) != 0);
             return;
         }
         case 0x04: case 0x06:
@@ -173,7 +174,14 @@ void Bus::write32(u32 addr, u32 value) {
 
 u8 Bus::readIo(u32 addr) {
     switch (addr & 0x1F) {
-    case 0x01: return 0x80; // version: export, NTSC
+    case 0x01: {
+        static int envVersion = -1;
+        if (envVersion < 0) {
+            const char* env = std::getenv("MD_VERSION");
+            envVersion = env ? static_cast<int>(std::strtol(env, nullptr, 0)) : -2;
+        }
+        return static_cast<u8>(envVersion >= 0 ? envVersion : version_);
+    }
     case 0x03: return pads_.readData(0);
     case 0x05: return pads_.readData(1);
     case 0x07: return pads_.readData(2);

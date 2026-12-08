@@ -13,13 +13,14 @@ Environment: Windows 11 x64, Visual Studio 2026 Release, no profiler attached.
 
 | Workload | Result | Notes |
 |---|---|---|
-| Headless Shinobi III, 700 frames | ~455 frames/s host | Includes VDP rendering, Z80 and audio generation, JIT warm-up |
-| Headless Shinobi III, 3000 frames | ~900 frames/s in earlier runs | Depends on phase and JIT warmth; current blocker causes reboot loops |
+| Headless Shinobi III, 12,000 frames with rendering | ~238 frames/s host | Intro/title/gameplay; 3,535 blocks, ~663 KB x64 |
+| Headless Shinobi III, 2,000 frames with rendering | ~370-420 frames/s host | Text/menu scenes; JIT warm |
+| Headless Shinobi III, 16,000 frames without rendering | ~1,700 frames/s | CPU/hardware only (`MD_NO_RENDER`) |
 | Static recompilation | 298 blocks, ~54 KB x64 code | From recursive-descent analysis |
-| Runtime discovery | 682 blocks, ~139 KB x64 code | After several emulated seconds |
+| Runtime discovery | 3,535 blocks, ~663 KB x64 code | After ~12,000 frames |
 | Cache file | ~64 KB for 298 static blocks | `cache/<sha256>.mdc` |
 | Game window before pacing fix | ~66.9 FPS reported | Present loop lacked correct pacing |
-| Game window after pacing fix | 59.8–60.0 FPS measured | Title bar counter; paced to 59.92 Hz |
+| Game window after pacing fix | 59.8-60.0 FPS measured | Title bar counter; paced to 59.92 Hz |
 
 The 66.9 FPS observation was a pacing defect: presentation was not limited to the
 guest frame time. The corrected loop schedules frames against an absolute
@@ -37,10 +38,11 @@ guest frame time. The corrected loop schedules frames against an absolute
 
 ## Bottlenecks and remaining work
 
-1. **Compatibility before speed.** The current limit is the unresolved Shinobi III
-   context-restore/reboot issue, not host throughput.
-2. **VDP rendering.** Sprites are parsed per pixel in the current line renderer.
-   A per-line sprite list cache would reduce work on sprite-heavy scenes.
+1. **Compatibility before speed.** The current limit is the garbled compressed
+   background artwork, not host throughput.
+2. **VDP rendering.** The line renderer is already ~2-4x faster than the guest
+   frame budget. It still evaluates the window and hscroll per pixel; those can be
+   hoisted when needed.
 3. **Flags.** Materializing every flag byte after every operation is simple but
    costs host instructions. Keeping flags in host registers is the next large JIT
    optimization.

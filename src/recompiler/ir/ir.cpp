@@ -69,6 +69,7 @@ const char* opName(Op op) {
     case Op::MoveToSR: return "move-to-sr";
     case Op::MoveFromCCR: return "move-from-ccr";
     case Op::MoveToCCR: return "move-to-ccr";
+    case Op::LogicalStatus: return "logical-status";
     case Op::MoveUSP: return "move-usp";
     case Op::Exg: return "exg";
     case Op::Chk: return "chk";

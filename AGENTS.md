@@ -119,13 +119,22 @@ must never be modified, moved into the repository, or committed.
 - VSync presentation is optional; frame pacing must be independent of the host
   refresh rate.
 
-## 10. Current known blocker
+## 10. Current status
 
-Shinobi III boots, initializes the VDP and Z80, decompresses assets and uploads
-partial CRAM, but has not yet reached a stable title screen. The observed reboot
-occurs after the sprite/state routine at `$00FDDC`, at the register-context restore
-`MOVEM.L $00FF0000,<mask>` (`$00FDF2`), followed by `RTS` from an unexpected
-stack pointer. The `$00FF00F8` sound/sequence command counter reaches the `$71`
-path here; the exact dependency on sound-driver acknowledgment is still under
-investigation. Do not paper over this by skipping code, faking success, or
-hard-coding game state. See `docs/COMPATIBILITY.md` for traces.
+Shinobi III boots, initializes the VDP and Z80, loads assets, renders its intro
+story screens, the title screen and attract-mode gameplay, and runs for 40,000+
+frames without resetting. The earlier reboot was caused by decoder bugs, not a
+game/sound-driver dependency: MOVEM had its mask and EA extension words reversed,
+ADDA/SUBA/CMPA.L were decoded as ADDX/SUBX/CMPM, register-indexed bit operations
+were undecodable, and ORI/ANDI/EORI to SR were not lowered to IR.
+
+The garbled artwork was finally traced to the **IR optimizer**: its constant
+tracker did not invalidate a register written by a shift/rotate, so it folded
+`SUBQ #1,D2` after `LSL.W D1,D2` into `MOVE #0,D2` and destroyed the tile
+decompressor's mask. Keep that invariant in mind when touching the optimizer.
+Video now matches Kega Fusion 3.64 for the title, intro and attract gameplay.
+
+Remaining work is interactive validation (scripted controller input/menus),
+audio accuracy against a reference recording, and optional visual accuracy
+features (shadow/highlight, interlace). Do not paper over issues by skipping
+code, faking success, or hard-coding game state. See `docs/COMPATIBILITY.md`.

@@ -452,6 +452,9 @@ void executeInsn(M68KState& s, const Insn& in, u32 fallthrough) {
     case Op::MoveToCCR:
         m68k_move_to_ccr(&s, readOperand(s, in.a, 2));
         break;
+    case Op::LogicalStatus:
+        m68k_logical_status(&s, in.imm, in.subop);
+        break;
     case Op::MoveUSP:
         m68k_move_usp(&s, in.a.reg, in.toMemory);
         break;

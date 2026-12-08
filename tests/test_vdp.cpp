@@ -116,9 +116,9 @@ TEST(vdp_dma_from_ram) {
     writeReg(v, 15, 2);
     writeReg(v, 19, 2);     // length 2 words
     writeReg(v, 20, 0);
-    writeReg(v, 21, 0x00);  // RAM low = 0x1000 -> 0xFF1000
-    writeReg(v, 22, 0x10);
-    writeReg(v, 23, 0x7F);
+    writeReg(v, 21, 0x00);  // source register holds byte address >> 1
+    writeReg(v, 22, 0x88);
+    writeReg(v, 23, 0x7F);  // -> byte address 0xFF1000 (work RAM offset 0x1000)
     bus.write16(0xFF1000, 0xCAFE);
     bus.write16(0xFF1002, 0xBEEF);
     // DMA command: destination 0x2000, second word with CD5 set.

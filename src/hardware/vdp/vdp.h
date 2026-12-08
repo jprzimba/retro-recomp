@@ -2,6 +2,7 @@
 #include "common/types.h"
 #include <array>
 #include <cstring>
+#include <map>
 
 namespace md {
 class Bus;
@@ -26,6 +27,9 @@ public:
     // 68k interface (0xC00000..0xC0000F).
     u16 readData();
     void writeData(u16 value);
+    // Byte write to the data port: merges with the last word written and
+    // performs a single word write (one address increment).
+    void writeDataByte(u16 value, bool odd);
     u16 readControl();
     void writeControl(u16 value);
     u16 readHV();
@@ -68,6 +72,7 @@ public:
     u32 dataWrites() const { return dataWrites_; }
     u32 vramWrites() const { return vramWrites_; }
     u32 cramWrites() const { return cramWrites_; }
+    u32 dataByteWrites() const { return dataByteWrites_; }
     u32 vsramWrites() const { return vsramWrites_; }
     u32 registerWrites() const { return registerWrites_; }
     u32 dmaRequests() const { return dmaRequests_; }
@@ -77,6 +82,8 @@ public:
     // Debug/access helpers.
     u8 peekVram(u32 addr) const { return vram_[addr & 0xFFFF]; }
     u16 peekCram(u32 index) const { return cram_[index & 0x3F]; }
+    u16 peekVsram(u32 index) const { return vsram_[index % vsram_.size()]; }
+    const std::map<u32, u32>& nametableWriters() const { return ntHist_; }
     const u8* registers() const { return reg_.data(); }
 
 private:
@@ -99,7 +106,7 @@ private:
     Bus* bus_ = nullptr;
     std::array<u8, kVramSize> vram_{};
     std::array<u16, 64> cram_{};
-    std::array<u16, 40> vsram_{};
+    std::array<u16, 64> vsram_{};
     std::array<u8, 32> reg_{};
     u16 address_ = 0;
     u8 code_ = 0;
@@ -112,6 +119,10 @@ private:
     bool hintPending_ = false;
     int line_ = 0;
     int hintCounter_ = 0;
+    int cramDebug_ = 0;
+    int dmaTrace_ = 0;
+    int ntTrace_ = 0;
+    std::map<u32, u32> ntHist_;
     bool dmaBusy_ = false;
     u8 fillValue_ = 0;
     u32 frameCount_ = 0;
@@ -121,6 +132,8 @@ private:
     u32 dataWrites_ = 0;
     u32 vramWrites_ = 0;
     u32 cramWrites_ = 0;
+    u32 dataByteWrites_ = 0;
+    u16 dataLatch_ = 0;
     u32 vsramWrites_ = 0;
     u32 registerWrites_ = 0;
     u32 dmaRequests_ = 0;

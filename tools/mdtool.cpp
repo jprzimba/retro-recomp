@@ -21,6 +21,8 @@
 #include <cstring>
 #include <windows.h>
 #include <vector>
+#include <deque>
+#include <set>
 
 using namespace md;
 
@@ -99,7 +101,10 @@ static void usage() {
         "  mdtool diff [rom] <blocks>\n"
         "  mdtool diffboot [rom] <frames>\n"
         "  mdtool blockdiff [rom] <frame>\n"
-        "  mdtool boot [rom] [frames] [screenshot.ppm]\n");
+        "  mdtool boot [rom] [frames] [screenshot.ppm]\n"
+        "  mdtool trace [rom] [frames]\n"
+        "  mdtool scan [rom] [frames] [out.txt]\n"
+        "  mdtool vrampng [rom] [frames] [out.ppm]\n");
 }
 
 // POD-only helper so MSVC permits SEH around the native block calls.
@@ -379,17 +384,220 @@ int main(int argc, char** argv) {
         std::printf("diffboot: no divergence in %d frames, final pc=$%06X\n", frames, a->cpu().pc);
         return 0;
     }
+    if (cmd == "trace") {
+        Log::instance().setFile(joinPath(findProjectRoot(), "build/mdtool.log"));
+        auto m = std::make_unique<Machine>();
+        std::string err;
+        if (!m->loadRom(romPath, err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
+        if (!m->start(err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
+        int frames = argc >= 4 ? std::atoi(argv[3]) : 600;
+        struct Ev { u32 pc, a7, d0; u16 sr; };
+        std::deque<Ev> ring;
+        bool faulted = false;
+        bool seen = false;
+        u64 blocks = 0;
+        u32 lastTick = 0;
+        bool dumped = false;
+        m->setBlockObserver([&](M68KState& s) {
+            ++blocks;
+            if (std::getenv("MD_DCHK")) {
+                static bool active = false;
+                static u32 ea0 = 0, ea1 = 0;
+                static int idx = 0;
+                if (s.pc == 0x3F8A) {
+                    active = true;
+                    ea0 = s.a[0];
+                    ea1 = s.a[1];
+                } else if (active && (s.pc < 0x3F8A || s.pc > 0x3FE0)) {
+                    active = false;
+                    char name[64];
+                    std::snprintf(name, sizeof name, "build/dchk_%d.bin", idx);
+                    std::ofstream f(name, std::ios::binary);
+                    if (f) f.write(reinterpret_cast<const char*>(m->bus().ram() + (ea1 & 0xFFFF)), 0x1000);
+                    const u16 hdr = static_cast<u16>((m->bus().read8(ea0) << 8) | m->bus().read8(ea0 + 1));
+                    std::printf("DCHK%d a0=$%06X a1=$%06X hdr=$%04X -> %s\n", idx, ea0, ea1, hdr, name);
+                    ++idx;
+                }
+            }
+            if (std::getenv("MD_DECOMP_TRACE")) {
+                static int entries = 0;
+                if (s.pc == 0x3FE2 && entries < 12) {
+                    ++entries;
+                    std::printf("DECOMP entry a0=$%06X a1=$%06X\n", s.a[0], s.a[1]);
+                    if (entries == 3) {
+                        std::ofstream f("build/chunk1_emu.bin", std::ios::binary);
+                        if (f) f.write(reinterpret_cast<const char*>(m->bus().ram() + 0x7714), 0x2000);
+                    }
+                }
+                static u32 prev0 = 0, prev1 = 0;
+                static int shown = 0;
+                const u32 v0 = m->bus().ram()[0x7714];
+                const u32 v1 = m->bus().ram()[0x7804];
+                if ((v0 != prev0 || v1 != prev1) && shown < 24) {
+                    prev0 = v0; prev1 = v1;
+                    ++shown;
+                    std::printf("RAM7714 change pc=$%06X a0=$%06X a1=$%06X bytes:", s.pc, s.a[0], s.a[1]);
+                    for (int i = 0x7714; i < 0x7724; ++i) std::printf(" %02X", m->bus().ram()[i]);
+                    std::printf("\n");
+                    std::fflush(stdout);
+                }
+            }
+            if (!dumped && (s.pc == 0x6E22 || s.pc == 0x470E)) {
+                const u16 off = (s.pc == 0x6E22) ? 0x9C10 : 0x7710;
+                const char* name = (s.pc == 0x6E22) ? "build/decomp_emu_6e.bin" : "build/decomp_emu_47.bin";
+                std::ofstream f(name, std::ios::binary);
+                if (f) f.write(reinterpret_cast<const char*>(m->bus().ram() + off), 0x800);
+                std::printf("dumped decompressor output at pc=$%06X to %s (a0=$%06X)\n", s.pc, name, s.a[0]);
+                dumped = true;
+            }
+            if (std::getenv("MD_DECOMP_TRACE") && s.pc >= 0x3FE2 && s.pc <= 0x4090) {
+                std::printf("E %06X %08X %08X %08X %08X %08X %08X %08X %06X %06X %06X %d%d%d%d%d\n",
+                            s.pc, s.d[0], s.d[1], s.d[2], s.d[3], s.d[4], s.d[5], s.d[6],
+                            s.a[0], s.a[1], s.a[7],
+                            s.flagX, s.flagZ, s.flagN, s.flagV, s.flagC);
+            }
+            Ev e{ s.pc, s.a[7], s.d[0], getSR(s) };
+            ring.push_back(e);
+            if (ring.size() > 120) ring.pop_front();
+            if (s.pc != 0x32E) seen = true;
+            const u32 tick = m->bus().read16(0xFF0022);
+            const bool restarted = seen && blocks > 2000000 &&
+                (s.pc == 0x41A || s.pc == 0x44C || s.pc == 0x452 || s.pc == 0x454 ||
+                 s.pc == 0x458 || s.pc == 0x464 || s.pc == 0x46A || s.pc == 0x490);
+            if (!faulted && restarted) {
+                faulted = true;
+                std::printf("--- reboot entry reached at block %llu, A7=%08X SR=%04X D0=%08X\n",
+                            (unsigned long long)blocks, e.a7, e.sr, e.d0);
+                for (size_t i = 0; i < ring.size(); ++i) {
+                    const Ev& q = ring[i];
+                    std::printf("%3zu pc=$%06X A7=%08X D0=%08X SR=%04X\n",
+                                i, q.pc, q.a7, q.d0, q.sr);
+                }
+                std::fflush(stdout);
+            }
+            if (tick > lastTick) lastTick = tick;
+        });
+        std::printf("trace start pc=$%06X A7=%08X SR=%04X\n", m->cpu().pc, m->cpu().a[7], (unsigned)getSR(m->cpu()));
+        InputState in;
+        for (int i = 0; i < frames; ++i) m->runFrame(in);
+        std::printf("trace done frames=%d blocks=%llu faulted=%d final pc=$%06X A7=%08X\n",
+                    frames, (unsigned long long)blocks, faulted ? 1 : 0, m->cpu().pc, m->cpu().a[7]);
+        return 0;
+    }
+    if (cmd == "scan") {
+        auto m = std::make_unique<Machine>();
+        std::string err;
+        if (!m->loadRom(romPath, err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
+        if (!m->start(err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
+        int frames = argc >= 4 ? std::atoi(argv[3]) : 3000;
+        InputState in;
+        for (int i = 0; i < frames; ++i) m->runFrame(in);
+        std::set<u32> pcs;
+        for (auto& entry : m->jit().blocks()) {
+            const CompiledBlock& blk = *entry.second;
+            u32 pc = blk.start;
+            const u32 end = blk.start + (blk.guestBytes ? blk.guestBytes : 2);
+            while (pc < end) {
+                u8 len = 2;
+                (void)m68k::disassemble(rom.data.data(), rom.data.size(), pc, &len);
+                pcs.insert(pc);
+                if (len == 0) break;
+                pc += len;
+            }
+        }
+        std::string outPath = argc >= 5 ? argv[4] : joinPath(findProjectRoot(), "build/scan.txt");
+        std::ofstream out(toWide(outPath), std::ios::binary);
+        if (!out) { std::fprintf(stderr, "cannot write %s\n", outPath.c_str()); return 2; }
+        for (u32 pc : pcs) {
+            u8 len = 2;
+            std::string text = m68k::disassemble(rom.data.data(), rom.data.size(), pc, &len);
+            out << std::hex << pc << std::dec << ' ' << static_cast<unsigned>(len) << ' ' << text << '\n';
+        }
+        std::printf("scan: %zu instruction sites written to %s\n", pcs.size(), outPath.c_str());
+        return 0;
+    }
+    if (cmd == "vrampng") {
+        auto m = std::make_unique<Machine>();
+        std::string err;
+        if (!m->loadRom(romPath, err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
+        if (!m->start(err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
+        int frames = argc >= 4 ? std::atoi(argv[3]) : 3000;
+        InputState in;
+        for (int i = 0; i < frames; ++i) m->runFrame(in);
+        const int cols = 64, rows = 32;
+        const int w = cols * 8, h = rows * 8;
+        std::vector<u8> img(static_cast<size_t>(w) * h, 0);
+        for (int t = 0; t < cols * rows; ++t) {
+            for (int y = 0; y < 8; ++y) {
+                for (int x = 0; x < 8; ++x) {
+                    u32 addr = (static_cast<u32>(t) * 32 + y * 4 + (x >> 1)) & 0xFFFF;
+                    u8 b = m->bus().vdp().peekVram(addr);
+                    u8 pix = (x & 1) ? (b & 0x0F) : (b >> 4);
+                    img[static_cast<size_t>(t / cols * 8 + y) * w + (t % cols) * 8 + x] =
+                        static_cast<u8>(pix * 17);
+                }
+            }
+        }
+        std::string outPath = argc >= 5 ? argv[4] : joinPath(findProjectRoot(), "build/vram.ppm");
+        std::ofstream out(toWide(outPath), std::ios::binary);
+        if (!out) { std::fprintf(stderr, "cannot write %s\n", outPath.c_str()); return 2; }
+        out << "P5\n" << w << " " << h << "\n255\n";
+        out.write(reinterpret_cast<const char*>(img.data()), static_cast<std::streamsize>(img.size()));
+        std::printf("vrampng: %s (%dx%d) at frame %d\n", outPath.c_str(), w, h, frames);
+        return 0;
+    }
+    if (cmd == "dumpmem") {
+        auto m = std::make_unique<Machine>();
+        std::string err;
+        if (!m->loadRom(romPath, err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
+        if (!m->start(err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
+        int frames = argc >= 4 ? std::atoi(argv[3]) : 3000;
+        InputState in;
+        for (int i = 0; i < frames; ++i) m->runFrame(in);
+        std::string prefix = argc >= 5 ? argv[4] : joinPath(findProjectRoot(), "build/mem");
+        {
+            std::ofstream f(prefix + "_vram.bin", std::ios::binary);
+            for (u32 i = 0; i < 0x10000; ++i) { char c = static_cast<char>(m->bus().vdp().peekVram(i)); f.write(&c, 1); }
+        }
+        {
+            std::ofstream f(prefix + "_cram.bin", std::ios::binary);
+            for (u32 i = 0; i < 64; ++i) { u16 v = m->bus().vdp().peekCram(i); char c[2] = { char(v >> 8), char(v) }; f.write(c, 2); }
+        }
+        {
+            std::ofstream f(prefix + "_ram.bin", std::ios::binary);
+            f.write(reinterpret_cast<const char*>(m->bus().ram()), 0x10000);
+        }
+        {
+            std::ofstream f(prefix + "_fb.bin", std::ios::binary);
+            f.write(reinterpret_cast<const char*>(m->framebuffer().pixels.data()),
+                    static_cast<std::streamsize>(m->framebuffer().pixels.size() * 4));
+        }
+        std::printf("dumpmem: wrote %s_{vram,cram,ram,fb}.bin at frame %d\n", prefix.c_str(), frames);
+        return 0;
+    }
     if (cmd == "boot") {
         Log::instance().setFile(joinPath(findProjectRoot(), "build/mdtool.log"));
-        Log::instance().setDebugEnabled(true);
+        Log::instance().setDebugEnabled(std::getenv("MD_DEBUG") != nullptr);
         Machine m;
         std::string err;
         if (!m.loadRom(romPath, err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
         if (!m.start(err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
+        if (std::getenv("MD_INTERP")) m.setInterpreted(true);
         int frames = argc >= 4 ? std::atoi(argv[3]) : 120;
         InputState in;
+        if (std::getenv("MD_START")) in.port1 = 0x0080; // Start (active-high mask)
         auto t0 = std::chrono::high_resolution_clock::now();
-        for (int i = 0; i < frames; ++i) m.runFrame(in);
+        int shotEvery = 0;
+        if (const char* e = std::getenv("MD_SHOT_EVERY")) shotEvery = std::atoi(e);
+        for (int i = 0; i < frames; ++i) {
+            m.runFrame(in);
+            if (shotEvery > 0 && i > 0 && (i % shotEvery) == 0) {
+                char name[512];
+                std::snprintf(name, sizeof name, "%s_%05d.bmp",
+                              joinPath(findProjectRoot(), "build/shot").c_str(), i);
+                m.framebuffer().saveBmp(name);
+            }
+        }
         auto t1 = std::chrono::high_resolution_clock::now();
         double sec = std::chrono::duration<double>(t1 - t0).count();
         std::printf("frames=%d time=%.3fs fps=%.2f blocks=%llu x64=%llu bytes pc=$%06X\n",
@@ -400,8 +608,9 @@ int main(int argc, char** argv) {
         std::printf("vdp frame=%u dma=%u/%u audio_dropped=%llu\n",
                     m.bus().vdp().frameCount(), m.bus().vdp().dmaTransfers(),
                     m.bus().vdp().dmaBytes(), (unsigned long long)m.droppedAudioSamples());
-        std::printf("vdp access: ctrl=%u dat=%u vram=%u cram=%u vsram=%u reg=%u dma_req=%u rej=%u code=%02X\n",
+        std::printf("vdp access: ctrl=%u dat=%u byte=%u vram=%u cram=%u vsram=%u reg=%u dma_req=%u rej=%u code=%02X\n",
                     m.bus().vdp().controlWrites(), m.bus().vdp().dataWrites(),
+                    m.bus().vdp().dataByteWrites(),
                     m.bus().vdp().vramWrites(), m.bus().vdp().cramWrites(),
                     m.bus().vdp().vsramWrites(), m.bus().vdp().registerWrites(),
                     m.bus().vdp().dmaRequests(), m.bus().vdp().dmaRejected(),
@@ -418,6 +627,10 @@ int main(int argc, char** argv) {
                     m.bus().read16(0xFF0020), m.bus().read16(0xFF0022),
                     m.bus().read16(0xFF001C), m.bus().read32(0xFF002A),
                     m.bus().read16(0xFF0032));
+        std::printf("timers: ff00F6=%04X ff00F8=%04X ff00FA=%04X ff00FC=%04X ff00FE=%04X\n",
+                    m.bus().read16(0xFF00F6), m.bus().read16(0xFF00F8),
+                    m.bus().read16(0xFF00FA), m.bus().read16(0xFF00FC),
+                    m.bus().read16(0xFF00FE));
         if (m.bus().z80()) {
             std::printf("z80: pc=%04X sp=%04X a=%02X f=%02X cycles=%llu insns=%llu halted=%d irq=%d\n",
                         m.bus().z80()->pc(), m.bus().z80()->sp(), m.bus().z80()->a(), m.bus().z80()->f(),
@@ -426,11 +639,12 @@ int main(int argc, char** argv) {
                         m.bus().z80()->halted() ? 1 : 0,
                         m.bus().z80()->interruptPending() ? 1 : 0);
             std::printf("z80 ram[0..15]:"); for (int i = 0; i < 16; ++i) std::printf(" %02X", m.bus().z80Ram()[i]); std::printf("\n");
+            std::printf("z80 ram[16..95]:"); for (int i = 16; i < 96; ++i) std::printf(" %02X", m.bus().z80Ram()[i]); std::printf("\n");
             std::printf("z80 ram[1FF0..1FFF]:"); for (int i = 0x1FF0; i < 0x2000; ++i) std::printf(" %02X", m.bus().z80Ram()[i]); std::printf("\n");
         }
-        std::printf("vdp regs: 0=%02X 1=%02X 2=%02X 3=%02X 4=%02X 5=%02X 7=%02X 10=%02X 12=%02X 15=%02X 16=%02X 17=%02X 18=%02X\n",
+        std::printf("vdp regs: 0=%02X 1=%02X 2=%02X 3=%02X 4=%02X 5=%02X 7=%02X 10=%02X 11=%02X 12=%02X 13=%02X 15=%02X 16=%02X 17=%02X 18=%02X\n",
                     vregs[0], vregs[1], vregs[2], vregs[3], vregs[4], vregs[5], vregs[7],
-                    vregs[10], vregs[12], vregs[15], vregs[16], vregs[17], vregs[18]);
+                    vregs[10], vregs[11], vregs[12], vregs[13], vregs[15], vregs[16], vregs[17], vregs[18]);
         u32 vramNZ = 0, cramNZ = 0, ramNZ = 0;
         for (u32 i = 0; i < 0x10000; ++i) if (m.bus().vdp().peekVram(i)) ++vramNZ;
         for (u32 i = 0; i < 64; ++i) if (m.bus().vdp().peekCram(i)) ++cramNZ;
@@ -439,11 +653,42 @@ int main(int argc, char** argv) {
         for (u32 p : m.framebuffer().pixels) if (p != 0xFF000000u) ++fbNZ;
         std::printf("vram_nonzero=%u cram_nonzero=%u ram_nonzero=%u framebuffer_nonblack=%u\n",
                     vramNZ, cramNZ, ramNZ, fbNZ);
+        std::printf("vram A:"); for (int i = 0; i < 8; ++i) std::printf(" %02X%02X", m.bus().vdp().peekVram(0xC000 + i*2), m.bus().vdp().peekVram(0xC001 + i*2)); std::printf("\n");
+        std::printf("vram B:"); for (int i = 0; i < 8; ++i) std::printf(" %02X%02X", m.bus().vdp().peekVram(0xE000 + i*2), m.bus().vdp().peekVram(0xE001 + i*2)); std::printf("\n");
+        std::printf("vram S:"); for (int i = 0; i < 8; ++i) std::printf(" %02X%02X", m.bus().vdp().peekVram(0xBC00 + i*2), m.bus().vdp().peekVram(0xBC01 + i*2)); std::printf("\n");
+        std::printf("cram:"); for (int i = 0; i < 64; ++i) std::printf(" %03X", m.bus().vdp().peekCram(i)); std::printf("\n");
+        if (std::getenv("MD_DUMP")) {
+            std::printf("reg11=%02X reg13=%02X vsram:", vregs[11], vregs[13]);
+            for (int i = 0; i < 8; ++i) std::printf(" %04X", m.bus().vdp().peekVsram(i));
+            std::printf("\nplane A cells:");
+            for (int i = 0; i < 16; ++i) std::printf(" %04X", m.bus().vdp().peekVram(0xC000 + i * 2) << 8 | m.bus().vdp().peekVram(0xC001 + i * 2));
+            std::printf("\nplane B cells:");
+            for (int i = 0; i < 16; ++i) std::printf(" %04X", m.bus().vdp().peekVram(0xE000 + i * 2) << 8 | m.bus().vdp().peekVram(0xE001 + i * 2));
+            std::printf("\nhscroll:");
+            for (int i = 0; i < 8; ++i) std::printf(" %04X", m.bus().vdp().peekVram(0xB800 + i * 4) << 8 | m.bus().vdp().peekVram(0xB801 + i * 4));
+            std::printf("\nram 9C10:");
+            for (int i = 0x9C10; i < 0x9C50; ++i) std::printf(" %02X", m.bus().ram()[i & 0xFFFF]);
+            std::printf("\nram A410:");
+            for (int i = 0xA410; i < 0xA450; ++i) std::printf(" %02X", m.bus().ram()[i & 0xFFFF]);
+            std::printf("\n");
+        }
+        if (std::getenv("MD_NT")) {
+            std::printf("nametable writers:");
+            for (const auto& [pc, n] : m.bus().vdp().nametableWriters())
+                std::printf(" %06X:%u", pc, n);
+            std::printf("\n");
+        }
         std::string shot = argc >= 5 ? argv[4] : joinPath(findProjectRoot(), "build/boot.ppm");
-        if (m.saveScreenshot(shot)) std::printf("screenshot: %s\n", shot.c_str());
+        bool shotOk = false;
+        if (shot.size() > 4 && shot.substr(shot.size() - 4) == ".bmp")
+            shotOk = m.framebuffer().saveBmp(shot);
+        else
+            shotOk = m.framebuffer().savePpm(shot);
+        if (shotOk) std::printf("screenshot: %s\n", shot.c_str());
         return 0;
     }
     if (cmd == "info") return 0;
     usage();
     return 1;
 }
+
