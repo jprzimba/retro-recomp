@@ -10,6 +10,15 @@ namespace md {
 inline constexpr int kMinWindowWidth = 960;
 inline constexpr int kMinWindowHeight = 540;
 
+// Post-processing anti-aliasing applied after the 320x224 image is scaled to
+// the window. Fxaa uses nearest upscaling; FxaaSmooth pre-filters with linear
+// sampling for a softer image.
+enum class AntiAliasing : int {
+    Off = 0,
+    Fxaa = 1,
+    FxaaSmooth = 2
+};
+
 struct Settings {
     int windowWidth = 1280;
     int windowHeight = 720;
@@ -20,6 +29,7 @@ struct Settings {
     bool fillWindow = false;
     bool showFps = true;
     bool audioEnabled = true;
+    AntiAliasing antiAliasing = AntiAliasing::Fxaa;
     float volume = 0.8f;
     int musicVolume = 100;
     int sfxVolume = 100;
@@ -50,6 +60,13 @@ struct Settings {
             else if (k == "fillWindow") fillWindow = num() != 0;
             else if (k == "showFps") showFps = num() != 0;
             else if (k == "audioEnabled") audioEnabled = num() != 0;
+            else if (k == "antiAliasing") {
+                int aa = num();
+                if (aa < 0) aa = 0;
+                if (aa > static_cast<int>(AntiAliasing::FxaaSmooth))
+                    aa = static_cast<int>(AntiAliasing::FxaaSmooth);
+                antiAliasing = static_cast<AntiAliasing>(aa);
+            }
             else if (k == "volume") volume = static_cast<float>(std::atof(v.c_str()));
             else if (k == "musicVolume") musicVolume = num();
             else if (k == "sfxVolume") sfxVolume = num();
@@ -77,6 +94,7 @@ struct Settings {
           << "fillWindow=" << (fillWindow ? 1 : 0) << "\n"
           << "showFps=" << (showFps ? 1 : 0) << "\n"
           << "audioEnabled=" << (audioEnabled ? 1 : 0) << "\n"
+          << "antiAliasing=" << static_cast<int>(antiAliasing) << "\n"
           << "volume=" << volume << "\n"
           << "musicVolume=" << musicVolume << "\n"
           << "sfxVolume=" << sfxVolume << "\n"

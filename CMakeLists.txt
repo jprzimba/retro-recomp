@@ -74,6 +74,7 @@ add_executable(mdtests
     tests/test_ir.cpp
     tests/test_x64.cpp
     tests/test_vdp.cpp
+    tests/test_settings.cpp
     tests/test_controllers.cpp
     tests/test_z80.cpp
     tests/test_cache.cpp

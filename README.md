@@ -31,7 +31,7 @@ separates what is implemented and verified from what remains.
 | Z80 | Interpreter with broad opcode coverage | Z80 unit tests; Shinobi III sound driver starts at `$0000` |
 | YM2612 / PSG / WASAPI | Functional simplified core | Builds and produces a WASAPI stream; not yet validated against the soundtrack |
 | Launcher GUI | Implemented | Native dark Win32 UI, ROM selection, progress, settings, log |
-| D3D11 game window | Implemented | 320×224 output, integer scaling, VSync, fullscreen toggle |
+| D3D11 game window | Implemented | 320×224 output, integer scaling, VSync, fullscreen toggle, FXAA |
 | Shinobi III intro / title | **Rendering correctly** | Intro story screens, title screen (`SHINOBI` logo, `PRESSIONE START`, ninja) and attract gameplay match Kega Fusion 3.64. See `docs/COMPATIBILITY.md`. |
 | Stable 60 FPS game presentation | Frame pacing implemented | Headless rendering runs above real time; presentation is paced to 59.92 Hz and measured at 59.8-60.0 FPS. |
 
@@ -48,8 +48,8 @@ documented with concrete addresses and symptoms rather than hidden.
   - validation, size, checksum, SHA-256, reset entry display
   - staged recompilation progress and a live log viewer
   - persistent settings (resolution, fullscreen, VSync, integer scaling,
-    master/music/effects volume, FPS counter, six-button controller, debug
-    logging); the game window cannot be resized below 960x540
+    anti-aliasing, master/music/effects volume, FPS counter, six-button
+    controller, debug logging); the game window cannot be resized below 960x540
   - cache clearing
 - Static recursive-descent analysis of 68000 code from the reset and exception vectors
 - 68000 → IR → optimized IR → x86-64 machine code pipeline
@@ -57,7 +57,8 @@ documented with concrete addresses and symptoms rather than hidden.
 - Persistent cache keyed by ROM SHA-256, validated with CRC-32 and structural checks
 - Reference IR interpreter used for differential testing and diagnostics
 - Mega Drive bus, VDP, DMA, controllers, interrupts, Z80 and audio model
-- Direct3D 11 renderer with nearest-neighbour scaling
+- Direct3D 11 renderer with nearest-neighbour scaling and optional FXAA
+  post-processing (crisp FXAA or FXAA with a linear pre-filter)
 - WASAPI shared-mode audio output
 - Keyboard and XInput controller input
 - Headless developer tool (`mdtool`) and automated tests (`mdtests`)
