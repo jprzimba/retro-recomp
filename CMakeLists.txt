@@ -101,6 +101,7 @@ add_test(NAME mdtests COMMAND mdtests)
 add_executable(mdlauncher WIN32
     src/launcher/main.cpp
     src/launcher/launcher_ui.cpp
+    src/launcher/settings_dialog.cpp
     src/launcher/game_host.cpp
     src/renderer/d3d11_renderer.cpp
     src/renderer/wasapi_audio.cpp
@@ -115,13 +116,15 @@ target_compile_definitions(mdlauncher PRIVATE MD_PROJECT_ROOT="${CMAKE_SOURCE_DI
 # launcher/recompiler UI: it reads game.ini and settings.ini from its own folder.
 add_executable(mdgame WIN32
     src/game/main.cpp
+    src/launcher/settings_dialog.cpp
     src/launcher/game_host.cpp
     src/renderer/d3d11_renderer.cpp
     src/renderer/wasapi_audio.cpp
     src/renderer/input_device.cpp
     resources/mdgame.rc
 )
-target_link_libraries(mdgame PRIVATE mdcore d3d11 dxgi d3dcompiler xinput ole32 uuid)
+target_link_libraries(mdgame PRIVATE mdcore d3d11 dxgi d3dcompiler xinput ole32 uuid
+    comctl32 uxtheme dwmapi)
 target_compile_definitions(mdgame PRIVATE MD_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
 
 set_property(TARGET mdlauncher PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

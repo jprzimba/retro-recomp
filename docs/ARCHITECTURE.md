@@ -90,16 +90,17 @@ ROM loading and validation, SHA-256, CRC-32, path helpers, logging.
 
 ### renderer / launcher
 - Direct3D 11 full-screen textured triangle, nearest sampling, integer scaling,
-  optional FXAA, bloom, CAS sharpening and CRT/LCD post-processing at
-  back-buffer resolution.
+  optional FXAA post-processing at back-buffer resolution.
 - WASAPI shared-mode event-driven audio thread.
 - Win32 launcher with owner-drawn dark controls and a recompilation log.
 - After recompilation the launcher packages `<projectRoot>/Release`:
   `<ROM stem>.exe` (a copy of `mdgame.exe` with the ROM added as an `MDROM1`
   trailer), `settings.ini`, the native cache and `d3dcompiler_47.dll` when
-  available. No metadata file is generated. `mdgame.exe` has no launcher UI; it
-  reads the embedded ROM (falling back to legacy `game.ini` for old builds) and
-  uses its own folder as the cache and screenshot base.
+  available. `settings.ini` is created only when missing; existing user changes
+  are preserved across recompiles. No metadata file is generated. `mdgame.exe`
+  has no launcher UI; it reads the embedded ROM (falling back to legacy
+  `game.ini` for old builds) and uses its own folder as the cache and screenshot
+  base.
 - The launcher's **Start Game** launches the packaged executable as a child
   process and waits for it, so the generated build is exactly what the user
   plays. Reopening the launcher verifies the embedded ROM hash and cache and
@@ -107,6 +108,13 @@ ROM loading and validation, SHA-256, CRC-32, path helpers, logging.
 - The generated executable is self-contained for the ROM: the original ROM file
   and any metadata file are not required to play. The embedded image is
   user-supplied data and must not be redistributed; `Release/` is gitignored.
+- The launcher and `mdgame` share the same native Settings dialog. In-game,
+  **F2** (or controller Back+Start, or the window system menu's **Extras...**)
+  opens it as an Extras panel. The frame loop is blocked while the modal dialog
+  runs (emulation paused), audio is stopped and restarted, and accepted changes
+  are applied live and saved to the build's `settings.ini`.
+- A literal third title-menu item is not generated: that menu is 68000 ROM code,
+  and patching it would violate the project's no-ROM-modification rule.
 
 ## Threading
 

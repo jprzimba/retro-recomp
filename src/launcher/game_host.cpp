@@ -1,4 +1,5 @@
 #include "launcher/game_host.h"
+#include "launcher/settings_dialog.h"
 #include "renderer/d3d11_renderer.h"
 #include "renderer/wasapi_audio.h"
 #include "renderer/input_device.h"
@@ -19,10 +20,13 @@ struct HostState {
     bool rendererReady = false;
     bool running = true;
     bool fullscreen = false;
+    bool settingsRequested = false;
     HWND hwnd = nullptr;
     Settings settings;
     GameInputResult lastInput;
 };
+
+constexpr UINT kExtrasCommand = 0x9000;
 
 LONG CALLBACK crashLogger(EXCEPTION_POINTERS* info) {
     if (info && info->ExceptionRecord && info->ExceptionRecord->ExceptionCode != 0x406D1388) {
@@ -35,6 +39,12 @@ LONG CALLBACK crashLogger(EXCEPTION_POINTERS* info) {
 
 HostState* g_host = nullptr;
 
+void requestExit(HostState& h) {
+    const int answer = MessageBoxW(h.hwnd, L"Exit the game?", L"Shinobi III - Native Recompiler",
+                                   MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2);
+    if (answer == IDYES) h.running = false;
+}
+
 void toggleFullscreen(HostState& h) {
     h.fullscreen = !h.fullscreen;
     h.renderer.fullscreen(h.fullscreen);
@@ -45,11 +55,51 @@ void toggleFullscreen(HostState& h) {
     }
 }
 
+// Modal in-game Extras panel. Emulation is paused while the dialog runs; audio
+// is stopped and restarted so the mixer does not underrun.
+void openExtras(HINSTANCE instance, Machine& machine, WasapiAudio& audio, HostState& host,
+                const std::string& settingsPath) {
+    const Settings before = host.settings;
+    if (host.settings.audioEnabled) audio.stop();
+
+    Settings edited = host.settings;
+    const bool accepted = showSettings(instance, host.hwnd, edited, L"Extras");
+    if (accepted) {
+        host.settings = edited;
+        if (!host.fullscreen &&
+            (edited.windowWidth != before.windowWidth ||
+             edited.windowHeight != before.windowHeight)) {
+            RECT r{0, 0, edited.windowWidth, edited.windowHeight};
+            AdjustWindowRectEx(&r, static_cast<DWORD>(GetWindowLongPtrW(host.hwnd, GWL_STYLE)),
+                               FALSE, static_cast<DWORD>(GetWindowLongPtrW(host.hwnd, GWL_EXSTYLE)));
+            SetWindowPos(host.hwnd, nullptr, 0, 0, r.right - r.left, r.bottom - r.top,
+                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        if (edited.fullscreen != host.fullscreen) toggleFullscreen(host);
+        machine.setSoundVolumes(edited.musicVolume, edited.sfxVolume);
+        machine.audioMixer().setVolume(edited.volume);
+        machine.bus().controllers().setSixButton(0, edited.sixButton);
+        machine.bus().controllers().setSixButton(1, edited.sixButton);
+        Log::instance().setDebugEnabled(edited.debugLogging);
+        if (!host.settings.save(settingsPath))
+            logWarn("Could not save in-game settings to %s", settingsPath.c_str());
+        logInfo("Extras: settings applied");
+    }
+
+    if (host.settings.audioEnabled) {
+        if (audio.start(&machine.audioMixer(), true))
+            machine.audioMixer().setVolume(host.settings.volume);
+        else
+            logWarn("Audio restart failed: %s", audio.error().c_str());
+    }
+    machine.setSoundVolumes(host.settings.musicVolume, host.settings.sfxVolume);
+}
+
 LRESULT CALLBACK GameWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     HostState* h = g_host;
     switch (msg) {
     case WM_CLOSE:
-        if (h) h->running = false;
+        if (h) requestExit(*h);
         return 0;
     case WM_DESTROY:
         PostQuitMessage(0);
@@ -71,10 +121,17 @@ LRESULT CALLBACK GameWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         mmi->ptMinTrackSize.y = r.bottom - r.top;
         return 0;
     }
+    case WM_SYSCOMMAND:
+        if ((wp & 0xFFF0) == kExtrasCommand) {
+            if (h) h->settingsRequested = true;
+            return 0;
+        }
+        return DefWindowProcW(hwnd, msg, wp, lp);
     case WM_SYSKEYDOWN:
     case WM_KEYDOWN:
         if (wp == VK_F11 && h) toggleFullscreen(*h);
-        if (wp == VK_ESCAPE && h) h->running = false;
+        if (wp == VK_F2 && h) h->settingsRequested = true;
+        if (wp == VK_ESCAPE && h && (lp & (1 << 30)) == 0) requestExit(*h);
         return 0;
     default:
         return DefWindowProcW(hwnd, msg, wp, lp);
@@ -93,6 +150,7 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
         return false;
     }
     const std::string base = baseDirectory.empty() ? findProjectRoot() : baseDirectory;
+    const std::string settingsPath = joinPath(base, "settings.ini");
     if (!machine->start(error)) return false;
     logDebug("GameHost: machine started");
     machine->bus().controllers().setSixButton(0, settings.sixButton);
@@ -125,6 +183,11 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
                                 nullptr, nullptr, instance, nullptr);
     if (!hwnd) { error = "Failed to create game window"; return false; }
     logDebug("GameHost: window created");
+    HMENU sysMenu = GetSystemMenu(hwnd, FALSE);
+    if (sysMenu) {
+        AppendMenuW(sysMenu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(sysMenu, MF_STRING, kExtrasCommand, L"Extras...\tF2");
+    }
 
     HostState host;
     host.hwnd = hwnd;
@@ -139,6 +202,7 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
         return false;
     }
     logDebug("GameHost: D3D11 initialized");
+    if (host.settings.fullscreen) toggleFullscreen(host);
     WasapiAudio audio;
     if (settings.audioEnabled) {
         if (audio.start(&machine->audioMixer(), true))
@@ -176,7 +240,12 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
         if (!running || !host.running) break;
 
         GameInputResult input = pollGameInput(GetForegroundWindow() == hwnd);
-        if (input.quit) break;
+        if (input.settings || host.settingsRequested) {
+            host.settingsRequested = false;
+            openExtras(instance, *machine, audio, host, settingsPath);
+            QueryPerformanceCounter(&now);
+            continue;
+        }
         if (input.fullscreenToggle) toggleFullscreen(host);
         if (input.reset) machine->reset();
         if (input.screenshot) {
@@ -196,11 +265,11 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
         }
         host.renderer.upload(machine->framebuffer().pixels.data(),
                              FrameBuffer::Width, FrameBuffer::Height);
-        host.renderer.present(settings.vsync, settings.integerScale,
-                              settings.wideScreen, settings.fillWindow,
-                              settings.windowWidth, settings.windowHeight,
-                              static_cast<int>(settings.antiAliasing),
-                              settings.bloom, settings.crt, settings.sharpen);
+        host.renderer.present(host.settings.vsync, host.settings.integerScale,
+                              host.settings.wideScreen, host.settings.fillWindow,
+                              host.settings.windowWidth, host.settings.windowHeight,
+                              static_cast<int>(host.settings.antiAliasing),
+                              false, false, false);
 
         ++totalFrames;
         ++fpsFrames;
@@ -211,12 +280,12 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
             fpsFrames = 0;
             lastFpsTime = elapsed;
             wchar_t title[192];
-            if (settings.showFps)
-                swprintf_s(title, L"Shinobi III - Native Recompiler | %.1f FPS | %ux%u | frame %llu",
+            if (host.settings.showFps)
+                swprintf_s(title, L"Shinobi III - Native Recompiler | %.1f FPS | %ux%u | frame %llu | F2 Extras",
                            displayedFps, FrameBuffer::Width, FrameBuffer::Height,
                            static_cast<unsigned long long>(totalFrames));
             else
-                swprintf_s(title, L"Shinobi III - Native Recompiler | %ux%u",
+                swprintf_s(title, L"Shinobi III - Native Recompiler | %ux%u | F2 Extras",
                            FrameBuffer::Width, FrameBuffer::Height);
             SetWindowTextW(hwnd, title);
         }

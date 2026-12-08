@@ -204,25 +204,24 @@ image. `MD_VERSION` overrides it for experiments.
 - The launcher's D3D11 path displays the 320×224 framebuffer at a paced 59.92 Hz.
 - The viewport is derived from the actual swap-chain size every frame, so resizing
   and maximizing scale the picture. Presentation options: integer scaling, Wide
-  screen (16:9), Fill window (stretch, no bars), anti-aliasing (Off, FXAA or
-  FXAA with a linear pre-filter), bloom, CRT/LCD and CAS sharpening.
+  screen (16:9), Fill window (stretch, no bars) and anti-aliasing (Off, FXAA or
+  FXAA with a linear pre-filter).
 - FXAA is a post-process pass over an off-screen copy of the scaled scene at
   back-buffer resolution; the filter is skipped on flat areas so pixel art and
   text keep their shape.
-- Bloom uses a half-resolution bright pass and a two-pass gaussian blur; CAS
-  sharpening is contrast-adaptive and runs in the final composite. The CRT/LCD
-  filter adds subtle scanlines, an RGB phosphor mask, barrel curvature and
-  vignette.
 - The per-line renderer parses the sprite list once per scanline and composites
   through per-line buffers. Sprite tiles are stored column-major (vertical first),
   the palette/priority/flip flags come from the tile-ID word, and the per-line
   limits (20/16 sprites, 320/256 pixels) are enforced.
-- Recompilation packages `<projectRoot>/Release` with the standalone game host
-  (ROM embedded in an `MDROM1` trailer), `settings.ini`, the native cache and
-  `d3dcompiler_47.dll` when available. No `game.ini` is generated, and the
-  generated executable runs without the external ROM or any metadata file.
-  **Start Game** launches that executable, and a matching embedded hash/cache
-  re-enables Play after restarting the launcher without recompiling.
+- `game.ini` metadata is not generated. The game's own title menu is ROM code;
+  an extra literal menu item would require patching the ROM. Instead, **F2**
+  (Back+Start on a controller, or the window system menu's **Extras...** entry)
+  opens a host-side Extras panel with all launcher settings. It pauses emulation,
+  applies changes live and saves them to the build's `settings.ini`.
+- The launch flow is: recompile to create `Release`, then play the generated
+  executable. In-game settings changes persist in `Release\settings.ini`; the
+  launcher does not overwrite them on Play and recompiles only create the file
+  when it is missing.
 - Plane A, plane B, window, all four hscroll modes, per-column vertical scroll and
   the A/B-interleaved VSRAM are implemented; the forest stage now renders the
   midground trunks that were previously scrolled off-screen.

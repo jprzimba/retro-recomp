@@ -5,6 +5,7 @@
 #include "common/log.h"
 #include "common/paths.h"
 #include <windows.h>
+#include <commctrl.h>
 #include <objbase.h>
 #include <filesystem>
 #include <string>
@@ -24,6 +25,10 @@ int showError(const wchar_t* text) {
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     SetProcessDPIAware();
+    INITCOMMONCONTROLSEX icc{};
+    icc.dwSize = sizeof(icc);
+    icc.dwICC = ICC_STANDARD_CLASSES | ICC_BAR_CLASSES;
+    InitCommonControlsEx(&icc);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
     const std::string exeDir = md::executableDirectory();

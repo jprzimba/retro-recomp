@@ -7,7 +7,6 @@ namespace md {
 GameInputResult pollGameInput(bool windowActive) {
     GameInputResult r;
     auto down = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
-    if (down(VK_ESCAPE)) r.quit = true;
     if (down(VK_F12)) r.screenshot = true;
     if (down(VK_F11)) r.fullscreenToggle = true;
     if (down(VK_F5)) r.reset = true;
@@ -35,6 +34,13 @@ GameInputResult pollGameInput(bool windowActive) {
         if (xi.Gamepad.wButtons & XINPUT_GAMEPAD_X) b |= Controllers::C;
         if (xi.Gamepad.wButtons & XINPUT_GAMEPAD_START) b |= Controllers::Start;
         if (xi.Gamepad.wButtons & XINPUT_GAMEPAD_BACK) b |= Controllers::Start;
+        // Back+Start opens the in-game Extras panel; do not also send Start to
+        // the emulated pad on that frame.
+        if ((xi.Gamepad.wButtons & (XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_START)) ==
+            (XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_START)) {
+            r.settings = true;
+            b = 0;
+        }
         r.state.port1 = b;
     }
     return r;

@@ -20,7 +20,7 @@ self-contained and use a small in-repo framework (`tests/test_framework.h`).
 | `test_ir.cpp` | IR builder/optimizer, flag suppression and constant folding (shifts must invalidate tracked registers) |
 | `test_x64.cpp` | Emitter byte encodings and label fixups |
 | `test_vdp.cpp` | VRAM auto-increment, CRAM packing, VInt/VBlank status, plane render, sprite column-major order and Y offset, sprite palette/priority/flip flags in the tile word, shadow/highlight operator sense (3Eh highlights, 3Fh shadows), VSRAM A/B interleaving, DMA from RAM |
-| `test_settings.cpp` | Settings save/load round-trip, anti-aliasing and post-processing (bloom/CRT/CAS) persistence, minimum window clamping, and ensuring `settings.ini` never contains a ROM path |
+| `test_settings.cpp` | Settings save/load round-trip, anti-aliasing persistence, minimum window clamping, and ensuring `settings.ini` never contains a ROM path |
 | `test_game_release.cpp` | Release folder packaging with embedded ROM, legacy `game.ini` removal, cache copy and hash-based release validation without metadata |
 | `test_embedded_rom.cpp` | Embedded ROM trailer round-trip, hash reader, host bytes preserved, and too-small trailer rejection |
 | `test_controllers.cpp` | Active-low pad protocol (idle, pressed directions/buttons) |
@@ -134,6 +134,14 @@ mdtool interp "Shinobi III.bin" 200000
 mdtool boot "Shinobi III.bin" 600 boot.ppm
 mdtool diffboot "Shinobi III.bin" 700
 ```
+
+In-game Extras smoke test: launch `Release\Shinobi III.exe`, press **F2** (or
+Back+Start on a controller), confirm the **Extras** dialog opens, use
+**Tab/Shift+Tab** to move between controls, toggle an option, press **F2** again
+to apply/save/close, and verify the new value is written to
+`Release\settings.ini` and the game resumes. Cancelling must close the panel
+without changing the settings. Pressing **Esc** or closing the window must show a
+Yes/No confirmation; **No** keeps the game running and **Yes** exits.
 
 ## Diagnostic environment variables
 

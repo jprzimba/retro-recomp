@@ -6,10 +6,10 @@ namespace md {
 
 struct GameInputResult {
     InputState state;
-    bool quit = false;
     bool screenshot = false;
     bool fullscreenToggle = false;
     bool reset = false;
+    bool settings = false;
 };
 
 // Polls keyboard and the first XInput controller. Keyboard is always active.
