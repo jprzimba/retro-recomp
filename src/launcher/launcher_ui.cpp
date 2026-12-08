@@ -75,6 +75,58 @@ struct SettingsDialog {
 HBRUSH g_settingsBackground = nullptr;
 HBRUSH g_settingsEditBackground = nullptr;
 
+// Shared owner-draw painting so the modal Settings buttons match the launcher.
+void drawDarkButton(const DRAWITEMSTRUCT* dis) {
+    bool pressed = (dis->itemState & ODS_SELECTED) != 0;
+    bool disabled = (dis->itemState & ODS_DISABLED) != 0;
+    COLORREF bg = disabled ? RGB(40, 43, 52) : pressed ? RGB(45, 75, 140) : RGB(34, 39, 52);
+    COLORREF fg = disabled ? RGB(110, 115, 128) : RGB(235, 240, 250);
+    HBRUSH brush = CreateSolidBrush(bg);
+    FillRect(dis->hDC, &dis->rcItem, brush);
+    DeleteObject(brush);
+    HPEN pen = CreatePen(PS_SOLID, 1, disabled ? RGB(50, 54, 64) : RGB(70, 90, 130));
+    HGDIOBJ oldPen = SelectObject(dis->hDC, pen);
+    HGDIOBJ oldBrush = SelectObject(dis->hDC, GetStockObject(NULL_BRUSH));
+    Rectangle(dis->hDC, dis->rcItem.left, dis->rcItem.top, dis->rcItem.right, dis->rcItem.bottom);
+    SelectObject(dis->hDC, oldBrush);
+    SelectObject(dis->hDC, oldPen);
+    DeleteObject(pen);
+    wchar_t text[128]{};
+    GetWindowTextW(dis->hwndItem, text, 128);
+    HFONT font = reinterpret_cast<HFONT>(SendMessageW(dis->hwndItem, WM_GETFONT, 0, 0));
+    HGDIOBJ oldFont = font ? SelectObject(dis->hDC, font) : nullptr;
+    SetBkMode(dis->hDC, TRANSPARENT);
+    SetTextColor(dis->hDC, fg);
+    DrawTextW(dis->hDC, text, -1, const_cast<RECT*>(&dis->rcItem),
+              DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    if (oldFont) SelectObject(dis->hDC, oldFont);
+}
+
+// Reads the live controls into the pending settings. Must be called before the
+// dialog window (and its children) is destroyed.
+void readSettingsControls(SettingsDialog& dlg) {
+    wchar_t buf[32]{};
+    int sel = static_cast<int>(SendMessageW(dlg.resolution, CB_GETCURSEL, 0, 0));
+    if (sel >= 0) {
+        SendMessageW(dlg.resolution, CB_GETLBTEXT, sel, reinterpret_cast<LPARAM>(buf));
+        std::string res = u(buf);
+        auto x = res.find('x');
+        if (x != std::string::npos) {
+            dlg.settings->windowWidth = std::atoi(res.substr(0, x).c_str());
+            dlg.settings->windowHeight = std::atoi(res.substr(x + 1).c_str());
+        }
+    }
+    buf[0] = 0;
+    GetWindowTextW(dlg.volume, buf, 32);
+    dlg.settings->volume = std::clamp(static_cast<int>(wcstol(buf, nullptr, 10)), 0, 100) / 100.0f;
+    dlg.settings->fullscreen = SendMessageW(dlg.fullscreen, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    dlg.settings->vsync = SendMessageW(dlg.vsync, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    dlg.settings->integerScale = SendMessageW(dlg.integerScale, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    dlg.settings->showFps = SendMessageW(dlg.fps, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    dlg.settings->audioEnabled = SendMessageW(dlg.audio, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    dlg.settings->sixButton = SendMessageW(dlg.sixButton, BM_GETCHECK, 0, 0) == BST_CHECKED;
+}
+
 LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     auto* dlg = reinterpret_cast<SettingsDialog*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     switch (msg) {
@@ -101,6 +153,14 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         SetTextColor(dc, RGB(218, 224, 238));
         SetBkColor(dc, RGB(24, 27, 36));
         return reinterpret_cast<LRESULT>(g_settingsBackground);
+    }
+    case WM_DRAWITEM: {
+        auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lp);
+        if (dis && dis->CtlType == ODT_BUTTON) {
+            drawDarkButton(dis);
+            return TRUE;
+        }
+        return FALSE;
     }
     case WM_CREATE: {
         CREATESTRUCTW* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
@@ -163,19 +223,18 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         dlg->audio = check(L"Enable audio", 20, 212, dlg->settings->audioEnabled);
         dlg->sixButton = check(L"Six-button controller", 20, 240, dlg->settings->sixButton);
 
-        HWND okBtn = CreateWindowExW(0, L"BUTTON", L"OK", WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON,
+        HWND okBtn = CreateWindowExW(0, L"BUTTON", L"OK", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
                                      150, 285, 100, 30, hwnd, reinterpret_cast<HMENU>(1), nullptr, nullptr);
-        HWND cancelBtn = CreateWindowExW(0, L"BUTTON", L"Cancel", WS_CHILD | WS_VISIBLE,
+        HWND cancelBtn = CreateWindowExW(0, L"BUTTON", L"Cancel", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
                                          260, 285, 100, 30, hwnd, reinterpret_cast<HMENU>(2), nullptr, nullptr);
         SendMessageW(okBtn, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
         SendMessageW(cancelBtn, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
-        SetWindowTheme(okBtn, L"DarkMode_Explorer", nullptr);
-        SetWindowTheme(cancelBtn, L"DarkMode_Explorer", nullptr);
         return 0;
     }
     case WM_COMMAND:
         if (LOWORD(wp) == 1) {
-            dlg->ok = true;
+            if (dlg) readSettingsControls(*dlg);
+            if (dlg) dlg->ok = true;
             DestroyWindow(hwnd);
         } else if (LOWORD(wp) == 2) {
             DestroyWindow(hwnd);
@@ -222,26 +281,7 @@ bool showSettings(HINSTANCE instance, HWND owner, Settings& settings) {
     }
     EnableWindow(owner, TRUE);
     SetForegroundWindow(owner);
-    if (!dlg.ok) return false;
-
-    wchar_t buf[32]{};
-    int sel = static_cast<int>(SendMessageW(dlg.resolution, CB_GETCURSEL, 0, 0));
-    SendMessageW(dlg.resolution, CB_GETLBTEXT, sel, reinterpret_cast<LPARAM>(buf));
-    std::string res = u(buf);
-    auto x = res.find('x');
-    if (x != std::string::npos) {
-        settings.windowWidth = std::atoi(res.substr(0, x).c_str());
-        settings.windowHeight = std::atoi(res.substr(x + 1).c_str());
-    }
-    GetWindowTextW(dlg.volume, buf, 32);
-    settings.volume = std::clamp(static_cast<int>(wcstol(buf, nullptr, 10)), 0, 100) / 100.0f;
-    settings.fullscreen = SendMessageW(dlg.fullscreen, BM_GETCHECK, 0, 0) == BST_CHECKED;
-    settings.vsync = SendMessageW(dlg.vsync, BM_GETCHECK, 0, 0) == BST_CHECKED;
-    settings.integerScale = SendMessageW(dlg.integerScale, BM_GETCHECK, 0, 0) == BST_CHECKED;
-    settings.showFps = SendMessageW(dlg.fps, BM_GETCHECK, 0, 0) == BST_CHECKED;
-    settings.audioEnabled = SendMessageW(dlg.audio, BM_GETCHECK, 0, 0) == BST_CHECKED;
-    settings.sixButton = SendMessageW(dlg.sixButton, BM_GETCHECK, 0, 0) == BST_CHECKED;
-    return true;
+    return dlg.ok;
 }
 } // namespace
 
@@ -608,25 +648,7 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_DRAWITEM: {
         auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lp);
-        bool pressed = (dis->itemState & ODS_SELECTED) != 0;
-        bool disabled = (dis->itemState & ODS_DISABLED) != 0;
-        COLORREF bg = disabled ? RGB(40, 43, 52) : pressed ? RGB(45, 75, 140) : RGB(34, 39, 52);
-        COLORREF fg = disabled ? RGB(110, 115, 128) : RGB(235, 240, 250);
-        HBRUSH brush = CreateSolidBrush(bg);
-        FillRect(dis->hDC, &dis->rcItem, brush);
-        DeleteObject(brush);
-        HPEN pen = CreatePen(PS_SOLID, 1, disabled ? RGB(50, 54, 64) : RGB(70, 90, 130));
-        HGDIOBJ oldPen = SelectObject(dis->hDC, pen);
-        HGDIOBJ oldBrush = SelectObject(dis->hDC, GetStockObject(NULL_BRUSH));
-        Rectangle(dis->hDC, dis->rcItem.left, dis->rcItem.top, dis->rcItem.right, dis->rcItem.bottom);
-        SelectObject(dis->hDC, oldBrush);
-        SelectObject(dis->hDC, oldPen);
-        DeleteObject(pen);
-        wchar_t text[128]{};
-        GetWindowTextW(dis->hwndItem, text, 128);
-        SetBkMode(dis->hDC, TRANSPARENT);
-        SetTextColor(dis->hDC, fg);
-        DrawTextW(dis->hDC, text, -1, &dis->rcItem, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        drawDarkButton(dis);
         return TRUE;
     }
     case WM_COMMAND:
