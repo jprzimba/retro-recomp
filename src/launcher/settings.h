@@ -6,6 +6,10 @@
 
 namespace md {
 
+// Smallest supported game resolution (client area of the game window).
+inline constexpr int kMinWindowWidth = 960;
+inline constexpr int kMinWindowHeight = 540;
+
 struct Settings {
     int windowWidth = 1280;
     int windowHeight = 720;
@@ -53,6 +57,10 @@ struct Settings {
             else if (k == "sixButton") sixButton = num() != 0;
             else if (k == "lastRomPath") lastRomPath = v;
         }
+        // The settings dialog only offers 960x540 and above, but an older or
+        // hand-edited settings.ini must not produce an undersized game window.
+        if (windowWidth < kMinWindowWidth) windowWidth = kMinWindowWidth;
+        if (windowHeight < kMinWindowHeight) windowHeight = kMinWindowHeight;
         return true;
     }
 

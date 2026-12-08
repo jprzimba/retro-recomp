@@ -57,6 +57,19 @@ LRESULT CALLBACK GameWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (h && h->rendererReady && wp != SIZE_MINIMIZED)
             h->renderer.resize(LOWORD(lp), HIWORD(lp));
         return 0;
+    case WM_GETMINMAXINFO: {
+        // Never let the user shrink the game window below the minimum render
+        // resolution (960x540), regardless of the current aspect mode.
+        auto* mmi = reinterpret_cast<MINMAXINFO*>(lp);
+        RECT r{0, 0, kMinWindowWidth, kMinWindowHeight};
+        AdjustWindowRectEx(&r,
+                           static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_STYLE)),
+                           FALSE,
+                           static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_EXSTYLE)));
+        mmi->ptMinTrackSize.x = r.right - r.left;
+        mmi->ptMinTrackSize.y = r.bottom - r.top;
+        return 0;
+    }
     case WM_SYSKEYDOWN:
     case WM_KEYDOWN:
         if (wp == VK_F11 && h) toggleFullscreen(*h);

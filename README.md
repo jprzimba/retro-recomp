@@ -48,7 +48,8 @@ documented with concrete addresses and symptoms rather than hidden.
   - validation, size, checksum, SHA-256, reset entry display
   - staged recompilation progress and a live log viewer
   - persistent settings (resolution, fullscreen, VSync, integer scaling,
-    volume, FPS counter, six-button controller, debug logging)
+    master/music/effects volume, FPS counter, six-button controller, debug
+    logging); the game window cannot be resized below 960x540
   - cache clearing
 - Static recursive-descent analysis of 68000 code from the reset and exception vectors
 - 68000 → IR → optimized IR → x86-64 machine code pipeline
