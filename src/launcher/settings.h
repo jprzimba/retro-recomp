@@ -12,6 +12,8 @@ struct Settings {
     bool fullscreen = false;
     bool vsync = true;
     bool integerScale = true;
+    bool wideScreen = false;
+    bool fillWindow = false;
     bool showFps = true;
     bool audioEnabled = true;
     float volume = 0.8f;
@@ -38,6 +40,8 @@ struct Settings {
             else if (k == "fullscreen") fullscreen = num() != 0;
             else if (k == "vsync") vsync = num() != 0;
             else if (k == "integerScale") integerScale = num() != 0;
+            else if (k == "wideScreen") wideScreen = num() != 0;
+            else if (k == "fillWindow") fillWindow = num() != 0;
             else if (k == "showFps") showFps = num() != 0;
             else if (k == "audioEnabled") audioEnabled = num() != 0;
             else if (k == "volume") volume = static_cast<float>(std::atof(v.c_str()));
@@ -57,6 +61,8 @@ struct Settings {
           << "fullscreen=" << (fullscreen ? 1 : 0) << "\n"
           << "vsync=" << (vsync ? 1 : 0) << "\n"
           << "integerScale=" << (integerScale ? 1 : 0) << "\n"
+          << "wideScreen=" << (wideScreen ? 1 : 0) << "\n"
+          << "fillWindow=" << (fillWindow ? 1 : 0) << "\n"
           << "showFps=" << (showFps ? 1 : 0) << "\n"
           << "audioEnabled=" << (audioEnabled ? 1 : 0) << "\n"
           << "volume=" << volume << "\n"

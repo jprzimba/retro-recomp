@@ -13,7 +13,8 @@ public:
     void shutdown();
     bool resize(int width, int height);
     bool upload(const u32* pixels, int width, int height);
-    void present(bool vsync, bool integerScale, int windowWidth, int windowHeight);
+    void present(bool vsync, bool integerScale, bool wideScreen, bool fillWindow,
+                 int windowWidth, int windowHeight);
     bool fullscreen(bool enabled);
     bool valid() const { return device_ && swapChain_ && texture_; }
 

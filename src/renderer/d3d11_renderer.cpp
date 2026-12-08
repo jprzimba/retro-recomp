@@ -189,7 +189,8 @@ bool D3D11Renderer::upload(const u32* pixels, int width, int height) {
     return true;
 }
 
-void D3D11Renderer::present(bool vsync, bool integerScale, int windowWidth, int windowHeight) {
+void D3D11Renderer::present(bool vsync, bool integerScale, bool wideScreen, bool fillWindow,
+                            int windowWidth, int windowHeight) {
     if (!rtv_ || !swapChain_) return;
     const float clear[4] = {0.02f, 0.02f, 0.03f, 1.0f};
     context_->ClearRenderTargetView(rtv_.Get(), clear);
@@ -213,17 +214,33 @@ void D3D11Renderer::present(bool vsync, bool integerScale, int windowWidth, int 
         w = static_cast<int>(scd.BufferDesc.Width);
         h = static_cast<int>(scd.BufferDesc.Height);
     }
+
     float vpWidth = 0.0f, vpHeight = 0.0f;
-    if (integerScale) {
-        int scale = std::max(1, std::min(w / 320, h / 224));
-        vpWidth = static_cast<float>(320 * scale);
-        vpHeight = static_cast<float>(224 * scale);
+    // Wide screen fills a 16:9 (or wider) window completely; on a narrower
+    // window it letterboxes the 16:9 image. Fill window always fills.
+    const bool wideFill = wideScreen &&
+        (static_cast<float>(w) / static_cast<float>(h) >= (16.0f / 9.0f) - 0.001f);
+    if (fillWindow || wideFill) {
+        vpWidth = static_cast<float>(w);
+        vpHeight = static_cast<float>(h);
     } else {
-        float scale = std::min(static_cast<float>(w) / 320.0f,
-                               static_cast<float>(h) / 224.0f);
-        if (scale <= 0.0f) scale = 1.0f;
-        vpWidth = 320.0f * scale;
-        vpHeight = 224.0f * scale;
+        // 320x224 (10:7) is the native pixel grid; Wide screen presents it at
+        // 16:9 so it fills a 16:9 window instead of leaving side bars.
+        const float targetAspect = wideScreen ? (16.0f / 9.0f) : (320.0f / 224.0f);
+        const float baseWidth = 320.0f;
+        const float baseHeight = baseWidth / targetAspect; // 224 native, 180 wide
+        if (integerScale) {
+            int scale = std::max(1, std::min(static_cast<int>(w / baseWidth),
+                                             static_cast<int>(h / baseHeight)));
+            vpWidth = baseWidth * static_cast<float>(scale);
+            vpHeight = baseHeight * static_cast<float>(scale);
+        } else if (static_cast<float>(w) / static_cast<float>(h) > targetAspect) {
+            vpHeight = static_cast<float>(h);
+            vpWidth = vpHeight * targetAspect;
+        } else {
+            vpWidth = static_cast<float>(w);
+            vpHeight = vpWidth / targetAspect;
+        }
     }
     D3D11_VIEWPORT vp{};
     vp.Width = vpWidth;

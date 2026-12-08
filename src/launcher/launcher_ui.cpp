@@ -65,6 +65,8 @@ struct SettingsDialog {
     HWND fullscreen = nullptr;
     HWND vsync = nullptr;
     HWND integerScale = nullptr;
+    HWND wideScreen = nullptr;
+    HWND fillWindow = nullptr;
     HWND fps = nullptr;
     HWND audio = nullptr;
     HWND sixButton = nullptr;
@@ -122,6 +124,8 @@ void readSettingsControls(SettingsDialog& dlg) {
     dlg.settings->fullscreen = SendMessageW(dlg.fullscreen, BM_GETCHECK, 0, 0) == BST_CHECKED;
     dlg.settings->vsync = SendMessageW(dlg.vsync, BM_GETCHECK, 0, 0) == BST_CHECKED;
     dlg.settings->integerScale = SendMessageW(dlg.integerScale, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    dlg.settings->wideScreen = SendMessageW(dlg.wideScreen, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    dlg.settings->fillWindow = SendMessageW(dlg.fillWindow, BM_GETCHECK, 0, 0) == BST_CHECKED;
     dlg.settings->showFps = SendMessageW(dlg.fps, BM_GETCHECK, 0, 0) == BST_CHECKED;
     dlg.settings->audioEnabled = SendMessageW(dlg.audio, BM_GETCHECK, 0, 0) == BST_CHECKED;
     dlg.settings->sixButton = SendMessageW(dlg.sixButton, BM_GETCHECK, 0, 0) == BST_CHECKED;
@@ -219,14 +223,16 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         dlg->fullscreen = check(L"Fullscreen", 20, 100, dlg->settings->fullscreen);
         dlg->vsync = check(L"VSync", 20, 128, dlg->settings->vsync);
         dlg->integerScale = check(L"Integer scaling", 20, 156, dlg->settings->integerScale);
-        dlg->fps = check(L"Show FPS counter", 20, 184, dlg->settings->showFps);
-        dlg->audio = check(L"Enable audio", 20, 212, dlg->settings->audioEnabled);
-        dlg->sixButton = check(L"Six-button controller", 20, 240, dlg->settings->sixButton);
+        dlg->wideScreen = check(L"Wide screen (16:9)", 20, 184, dlg->settings->wideScreen);
+        dlg->fillWindow = check(L"Fill window (stretch)", 20, 212, dlg->settings->fillWindow);
+        dlg->fps = check(L"Show FPS counter", 20, 240, dlg->settings->showFps);
+        dlg->audio = check(L"Enable audio", 20, 268, dlg->settings->audioEnabled);
+        dlg->sixButton = check(L"Six-button controller", 20, 296, dlg->settings->sixButton);
 
         HWND okBtn = CreateWindowExW(0, L"BUTTON", L"OK", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-                                     150, 285, 100, 30, hwnd, reinterpret_cast<HMENU>(1), nullptr, nullptr);
+                                     150, 336, 100, 30, hwnd, reinterpret_cast<HMENU>(1), nullptr, nullptr);
         HWND cancelBtn = CreateWindowExW(0, L"BUTTON", L"Cancel", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-                                         260, 285, 100, 30, hwnd, reinterpret_cast<HMENU>(2), nullptr, nullptr);
+                                         260, 336, 100, 30, hwnd, reinterpret_cast<HMENU>(2), nullptr, nullptr);
         SendMessageW(okBtn, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
         SendMessageW(cancelBtn, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
         return 0;
@@ -263,7 +269,7 @@ bool showSettings(HINSTANCE instance, HWND owner, Settings& settings) {
 
     SettingsDialog dlg;
     dlg.settings = &settings;
-    RECT r{0, 0, 400, 340};
+    RECT r{0, 0, 400, 386};
     AdjustWindowRect(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, FALSE);
     HWND hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME, L"MDLauncherSettings", L"Settings",
                                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,

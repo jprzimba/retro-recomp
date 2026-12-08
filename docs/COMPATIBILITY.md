@@ -186,6 +186,9 @@ image. `MD_VERSION` overrides it for experiments.
 
 - VDP plane and sprite rendering is implemented and unit-tested in isolation.
 - The launcher's D3D11 path displays the 320×224 framebuffer at a paced 59.92 Hz.
+- The viewport is derived from the actual swap-chain size every frame, so resizing
+  and maximizing scale the picture. Presentation options: integer scaling, Wide
+  screen (16:9) and Fill window (stretch, no bars).
 - The per-line renderer parses the sprite list once per scanline and composites
   through per-line buffers. Sprite tiles are stored column-major (vertical first),
   the palette/priority/flip flags come from the tile-ID word, and the per-line
