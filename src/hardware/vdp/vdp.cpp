@@ -443,18 +443,24 @@ int Vdp::renderLine(int line, u32* out) {
         if (s & 0x200) s |= ~0x3FF;
         return s;
     };
-    auto vscrollAt = [&](int column) -> int {
-        u32 idx = 0;
-        if (reg_[11] & 0x04) idx = static_cast<u32>((column >> 4) & 0x1F);
+    // VSRAM is interleaved per plane: word 0 = plane A, word 1 = plane B for
+    // full-screen scroll, or (column * 2 + plane) for 2-cell column scroll.
+    auto vscrollAt = [&](int column, int plane) -> int {
+        u32 idx;
+        if (reg_[11] & 0x04) {
+            idx = static_cast<u32>(((column >> 4) & 0x1F) * 2 + (plane & 1));
+        } else {
+            idx = static_cast<u32>(plane & 1);
+        }
         if (idx >= vsram_.size()) idx = 0;
         int s = vsram_[idx] & 0x3FF;
         if (s & 0x200) s |= ~0x3FF;
         return s;
     };
 
-    const int vsA = vscrollAt(0);
-    const int vsB = vsA;
     const bool columnVScroll = (reg_[11] & 0x04) != 0;
+    const int vsA0 = vscrollAt(0, 0);
+    const int vsB0 = vscrollAt(0, 1);
 
     u32 planeColor[320];
     int planePrio[320];
@@ -476,7 +482,7 @@ int Vdp::renderLine(int line, u32* out) {
         const u32 pwidth = inWindow ? 64 : planeAW;
         const u32 pheight = inWindow ? 32 : planeAH;
         const int hs = inWindow ? 0 : hscrollAt(line, 0);
-        const int vs = inWindow ? 0 : (columnVScroll ? vscrollAt(sx) : vsA);
+        const int vs = inWindow ? 0 : (columnVScroll ? vscrollAt(sx, 0) : vsA0);
         int wx = (sx - hs) & static_cast<int>(pwidth * 8 - 1);
         int wy = (line + vs) & static_cast<int>(pheight * 8 - 1);
         u16 cell = static_cast<u16>(readVramWord((nameBase + ((wy >> 3) * pwidth + (wx >> 3)) * 2) & 0xFFFF));
@@ -499,7 +505,7 @@ int Vdp::renderLine(int line, u32* out) {
         if (skipB) continue;
 
         int bwx = (sx - hscrollAt(line, 1)) & static_cast<int>(planeAW * 8 - 1);
-        int bwy = (line + (columnVScroll ? vscrollAt(sx) : vsB)) & static_cast<int>(planeAH * 8 - 1);
+        int bwy = (line + (columnVScroll ? vscrollAt(sx, 1) : vsB0)) & static_cast<int>(planeAH * 8 - 1);
         u16 bcell = static_cast<u16>(readVramWord((nameB + ((bwy >> 3) * planeAW + (bwx >> 3)) * 2) & 0xFFFF));
         u32 bpix = tilePixel(vram_.data(), (bcell & 0x7FF) * 32, bwx & 7, bwy & 7,
                              (bcell & 0x0800) != 0, (bcell & 0x1000) != 0);

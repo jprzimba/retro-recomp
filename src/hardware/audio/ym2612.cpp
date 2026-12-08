@@ -14,7 +14,7 @@ constexpr float kMul[16] = {
 };
 
 // Algorithm routing: bit 1 = op2, bit 2 = op3, bit 3 = op4.
-constexpr u8 kMod1[8] = {0x2, 0x8, 0x8, 0x2, 0x2, 0xE, 0x2, 0x0};
+constexpr u8 kMod1[8] = {0x2, 0x4, 0x8, 0x2, 0x2, 0xE, 0x2, 0x0};
 constexpr u8 kMod2[8] = {0x4, 0x4, 0x4, 0x8, 0x0, 0x0, 0x0, 0x0};
 constexpr u8 kMod3[8] = {0x8, 0x8, 0x8, 0x8, 0x8, 0x0, 0x0, 0x0};
 constexpr u8 kCarry1[8] = {0, 0, 0, 0, 0, 0, 0, 1};
@@ -54,8 +54,9 @@ void Ym2612::reset() {
 
 u8 Ym2612::opReg(u32 channel, u32 op, u8 base) const {
     const u32 bank = (channel >= 3) ? 1u : 0u;
-    const u32 offset = (op << 2) | (channel % 3);
-    return reg_[bank][static_cast<size_t>(base) + offset];
+    // Register order is S1, S3, S2, S4: operator offsets 0, 8, 4, 12.
+    const u32 offset = ((op & 1u) << 3) | ((op >> 1) << 2);
+    return reg_[bank][static_cast<size_t>(base) + offset + (channel % 3)];
 }
 
 void Ym2612::write(u32 port, u8 value) {
@@ -65,9 +66,9 @@ void Ym2612::write(u32 port, u8 value) {
         return;
     }
     const u8 addr = address_[bank];
-    // 0x30-0x9F are banked operator registers; everything else is global and
-    // is readable through either address port.
-    if (addr >= 0x30 && addr <= 0x9F) {
+    // 0x30-0x9F are banked operator registers and 0xA0-0xB6 are banked
+    // per-channel registers; 0x00-0x2F are globals that only exist in bank 0.
+    if (addr >= 0x30) {
         reg_[bank][addr] = value;
     } else {
         reg_[0][addr] = value;
@@ -102,14 +103,12 @@ void Ym2612::write(u32 port, u8 value) {
         dacFifo_[dacCount_++] = value;
     }
 
-    // Frequency / block / algorithm / pan registers.
+    // Frequency / block / algorithm / pan registers (banked per channel).
     int channel = -1;
-    if (addr >= 0xA0 && addr <= 0xA2) channel = addr - 0xA0;
-    else if (addr >= 0xA4 && addr <= 0xA6) channel = addr - 0xA4 + 3;
-    else if (addr >= 0xA8 && addr <= 0xAA) channel = addr - 0xA8;
-    else if (addr >= 0xAC && addr <= 0xAE) channel = addr - 0xAC + 3;
-    else if (addr >= 0xB0 && addr <= 0xB2) channel = addr - 0xB0;
-    else if (addr >= 0xB4 && addr <= 0xB6) channel = addr - 0xB4 + 3;
+    if (addr >= 0xA0 && addr <= 0xA2) channel = static_cast<int>(bank) * 3 + (addr - 0xA0);
+    else if (addr >= 0xA4 && addr <= 0xA6) channel = static_cast<int>(bank) * 3 + (addr - 0xA4);
+    else if (addr >= 0xB0 && addr <= 0xB2) channel = static_cast<int>(bank) * 3 + (addr - 0xB0);
+    else if (addr >= 0xB4 && addr <= 0xB6) channel = static_cast<int>(bank) * 3 + (addr - 0xB4);
     if (channel >= 0) updateChannel(static_cast<u32>(channel));
 }
 
@@ -126,25 +125,16 @@ int Ym2612::activeChannels() const {
 void Ym2612::updateChannel(u32 channel) {
     if (channel >= 6) return;
     Channel& c = ch_[channel];
-    u32 fnumLow = 0, fnumHigh = 0;
-    if (channel < 3) {
-        fnumLow = reg_[0][0xA0 + channel];
-        fnumHigh = reg_[0][0xA8 + channel];
-        const u8 b = reg_[0][0xB0 + channel];
-        c.algorithm = b & 0x07;
-        c.feedback = (b >> 3) & 0x07;
-        c.panL = (b & 0x80) ? 1 : 0;
-        c.panR = (b & 0x40) ? 1 : 0;
-    } else {
-        const u32 k = channel - 3;
-        fnumLow = reg_[0][0xA4 + k];
-        fnumHigh = reg_[0][0xAC + k];
-        const u8 b = reg_[0][0xB4 + k];
-        c.algorithm = b & 0x07;
-        c.feedback = (b >> 3) & 0x07;
-        c.panL = (b & 0x80) ? 1 : 0;
-        c.panR = (b & 0x40) ? 1 : 0;
-    }
+    const u32 bank = (channel >= 3) ? 1u : 0u;
+    const u32 k = channel % 3;
+    const u32 fnumLow = reg_[bank][0xA0 + k];
+    const u32 fnumHigh = reg_[bank][0xA4 + k];
+    const u8 bAlg = reg_[bank][0xB0 + k];
+    const u8 bPan = reg_[bank][0xB4 + k];
+    c.algorithm = bAlg & 0x07;
+    c.feedback = (bAlg >> 3) & 0x07;
+    c.panL = (bPan & 0x80) ? 1 : 0;
+    c.panR = (bPan & 0x40) ? 1 : 0;
     c.fnum = (fnumLow & 0xFF) | ((fnumHigh & 0x07) << 8);
     c.block = static_cast<u8>((fnumHigh >> 3) & 0x07);
     const double clock = static_cast<double>(clock_);
@@ -307,10 +297,8 @@ void Ym2612::generate(s16* outStereo, int frames) {
             if (ch.panL) mixL += carrier;
             if (ch.panR) mixR += carrier;
         }
-        // Make-up gain so the 13-bit operator output reaches a normal listening
-        // level; the soft limiter still prevents hard clipping on loud patches.
-        mixL = mixL * 5 / 2;
-        mixR = mixR * 5 / 2;
+        // No extra make-up gain: the corrected banked register mapping now
+        // produces full-level carriers, so the raw sum already has headroom.
         outStereo[i * 2] = softLimit(mixL);
         outStereo[i * 2 + 1] = softLimit(mixR);
         tickTimers();

@@ -9,7 +9,7 @@ Z80 sound driver ── writes YM2612 registers / PSG
                          ▼
                   YM2612 + PSG
                          │
-                  AudioMixer ring (48 kHz stereo s16)
+                  AudioMixer ring (44.1 kHz stereo s16)
                          │
                     WASAPI thread
                          ▼
@@ -21,19 +21,20 @@ Z80 sound driver ── writes YM2612 registers / PSG
 Implemented register interface and a simplified six-channel, four-operator FM
 engine:
 
-- banked operator registers: bank 0 (ports `$4000/$4001`) for channels 1-3 and
-  bank 1 (ports `$4002/$4003`) for channels 4-6, using the real
-  `(operator * 4 + channel_in_bank)` offset layout
+- banked register file: bank 0 (ports `$4000/$4001`) for channels 1-3 and bank 1
+  (ports `$4002/$4003`) for channels 4-6. Operator registers use the hardware
+  `S1, S3, S2, S4` order (offsets 0, 8, 4, 12 within each `$10` block) and the
+  frequency/algorithm/pan registers are also banked per channel.
 - channel frequency/block, algorithm, feedback, stereo pan
 - the eight FM operator connections (phase modulation) with operator 1 feedback
 - operator total level and envelope approximation (13-bit operator output)
 - key on/off with the documented channel field in register `$28`
 - DAC mode on channel 6 (register `$2A`/`$2B`)
 - timer A/B counters and status bits
-- sine waveform, 48 kHz phase increment (a 440 Hz test tone is checked by
+- sine waveform, 44.1 kHz phase increment (a 440 Hz test tone is checked by
   `test_audio.cpp`)
-- soft-knee output limiter and make-up gain to avoid the hard clipping that made
-  dense passages sound distorted
+- soft-knee output limiter to avoid the hard clipping that made dense passages
+  sound distorted
 - key retrigger keeps the operator phase and envelope if the operator is already
   sounding, so repeated notes do not click
 - DAC register `$2A` writes are captured per line in a small FIFO and distributed
@@ -41,9 +42,11 @@ engine:
   0x80 is treated as the unsigned midpoint and key-off mutes the channel
 
 The register layout and key-on mapping were previously wrong (single register
-bank, off-by-one key-on channel), which made the driver's writes land on the
-wrong operators and left the mixer silent. That is fixed; the audio probe now
-reports non-zero peak/RMS for the story, title and attract scenes.
+bank, operator and per-channel registers read from bank 0, and `S2`/`S3`
+swapped), which made the driver's writes land on the wrong operators and left
+channels detuned, silent or harsh. That is fixed; the audio probe reports
+non-zero peak/RMS with a tonal spectrum (zero-crossing rate around 3-6 kHz) for
+the story, title and gameplay scenes.
 
 Not implemented or approximate:
 
@@ -75,8 +78,9 @@ If the consumer underruns, silence is inserted.
 
 ## WASAPI
 
-- Shared mode, 48 kHz, 16-bit stereo
-- Event-driven rendering with a 100 ms requested buffer
+- Shared mode, 44.1 kHz, 16-bit stereo
+- Event-driven rendering with a 100 ms requested buffer; `AUTOCONVERTPCM` lets the
+  audio engine resample 44.1 kHz to the device mix rate when they differ
 - The mixer ring is primed with an 8192-frame cushion so the first callbacks do
   not starve while the emulation thread is producing its first frames
 - Default endpoint, COM initialized on the audio thread
@@ -86,7 +90,7 @@ If the consumer underruns, silence is inserted.
 
 ## Current status
 
-- WASAPI shared-mode output starts at 48 kHz and the mixer is drained without
+- WASAPI shared-mode output starts at 44.1 kHz and the mixer is drained without
   underruns (`audio_dropped=0` in the game stats).
 - The Z80 driver is uploaded and starts successfully.
 - YM/PSG output is audible and non-silent, but has not been compared against

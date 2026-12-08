@@ -20,7 +20,8 @@ void setupYmChannel(md::Ym2612& ym, int channel, md::u16 fnum, md::u8 block, boo
     const md::u32 portData = bank1 ? 3 : 1;
     const md::u32 chInBank = channel % 3;
     for (md::u32 op = 0; op < 4; ++op) {
-        const md::u8 off = static_cast<md::u8>((op << 2) | chInBank);
+        // Register order is S1, S3, S2, S4: offsets 0, 8, 4, 12.
+        const md::u8 off = static_cast<md::u8>(((op & 1u) << 3) | ((op >> 1) << 2));
         auto wr = [&](md::u8 reg, md::u8 val) {
             ym.write(portAddr, reg);
             ym.write(portData, val);
@@ -36,12 +37,14 @@ void setupYmChannel(md::Ym2612& ym, int channel, md::u16 fnum, md::u8 block, boo
         ym.write(portAddr, reg);
         ym.write(portData, val);
     };
-    const md::u8 lowReg = static_cast<md::u8>((channel < 3 ? 0xA0 : 0xA4) + chInBank);
-    const md::u8 highReg = static_cast<md::u8>((channel < 3 ? 0xA8 : 0xAC) + chInBank);
-    const md::u8 panReg = static_cast<md::u8>((channel < 3 ? 0xB0 : 0xB4) + chInBank);
+    const md::u8 lowReg = static_cast<md::u8>(0xA0 + chInBank);
+    const md::u8 highReg = static_cast<md::u8>(0xA4 + chInBank);
+    const md::u8 algReg = static_cast<md::u8>(0xB0 + chInBank);
+    const md::u8 panReg = static_cast<md::u8>(0xB4 + chInBank);
     wrGlobal(lowReg, static_cast<md::u8>(fnum & 0xFF));
     wrGlobal(highReg, static_cast<md::u8>(((fnum >> 8) & 0x07) | ((block & 0x07) << 3)));
-    wrGlobal(panReg, 0xC7); // both speakers, algorithm 7
+    wrGlobal(algReg, 0x07); // algorithm 7, no feedback
+    wrGlobal(panReg, 0xC0); // both speakers, no LFO
     ym.write(0, 0x28);
     ym.write(1, static_cast<md::u8>(0xF0 | (channel & 0x07)));
 }

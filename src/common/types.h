@@ -28,7 +28,7 @@ constexpr u32 kM68kFrameCycles = 128006; // 7670453 Hz / 59.922751 Hz
 constexpr u32 kActiveLinesNtsc = 224;
 constexpr u32 kScreenWidthMax = 320;
 constexpr u32 kScreenHeightMax = 240;
-constexpr u32 kAudioSampleRate = 48000;
+constexpr u32 kAudioSampleRate = 44100;
 constexpr double kTargetFrameRate = 59.922751;
 
 constexpr u32 alignUp(u32 v, u32 a) { return (v + a - 1) & ~(a - 1); }

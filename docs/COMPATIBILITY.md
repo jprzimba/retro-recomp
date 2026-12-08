@@ -128,6 +128,16 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
    polls an H-counter bit to synchronise with the raster (the `OPTIONS` screen
    entry) spun forever. The H counter is now derived from the 68000 cycle position
    inside the scanline and the V counter follows the documented `EAh→E5h` wrap.
+8. **VSRAM plane interleaving.** VSRAM words are interleaved per plane (`word 0 =
+   plane A, word 1 = plane B`, or `column * 2 + plane` in 2-cell mode). The
+   renderer used word 0 for both planes, so the plane B midground was scrolled
+   off-screen and the forest trunks were missing. Both planes now read their own
+   scroll words.
+9. **YM2612 register map.** Frequency/algorithm/pan registers are banked per
+   channel, and per-operator registers are stored in `S1, S3, S2, S4` order. The
+   synth read them from bank 0 and in operator order, so channels were detuned,
+   muted or modulated by the wrong operator. The register file is now banked and
+   the operator offsets match the hardware.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -194,7 +204,8 @@ image. `MD_VERSION` overrides it for experiments.
   the palette/priority/flip flags come from the tile-ID word, and the per-line
   limits (20/16 sprites, 320/256 pixels) are enforced.
 - Plane A, plane B, window, all four hscroll modes, per-column vertical scroll and
-  VSRAM are implemented.
+  the A/B-interleaved VSRAM are implemented; the forest stage now renders the
+  midground trunks that were previously scrolled off-screen.
 - Title screen, intro story screens and attract-mode gameplay render correctly and
   match Kega Fusion 3.64 (USA country) frame-for-frame in structure.
 - Shadow/highlight, interlace and exact FIFO timing are not implemented.
@@ -206,14 +217,14 @@ image. `MD_VERSION` overrides it for experiments.
   bank 1 for channels 4-6), correct key-on channel mapping, the eight FM
   algorithm connections with operator feedback, per-operator total-level/envelope
   synthesis, pan and DAC channel 6.
-- YM pitch is generated directly at 48 kHz; a 440 Hz test tone is checked by
+- YM pitch is generated directly at 44.1 kHz; a 440 Hz test tone is checked by
   `test_audio.cpp`.
-- A soft-knee limiter and make-up gain keep loud passages below full scale instead
+- A soft-knee limiter keeps loud passages below full scale instead
   of hard clipping; note retriggers keep the operator phase/envelope so they do
   not click, and DAC writes are captured per line instead of collapsing to the
   last value.
 - PSG uses the SN76489 latch format and correct per-sample pitch timing.
-- WASAPI shared-mode output starts at 48 kHz and the mixer is drained without
+- WASAPI shared-mode output starts at 44.1 kHz and the mixer is drained without
   underruns (`audio_dropped=0`).
 - `MD_AUDIO_PROBE=1` reports non-zero peak/RMS on the story, title and attract
   scenes.

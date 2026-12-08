@@ -81,7 +81,9 @@ void WasapiAudio::threadProc() {
     wfx.nAvgBytesPerSec = wfx.nSamplesPerSec * wfx.nBlockAlign;
 
     hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED,
-                            AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+                            AUDCLNT_STREAMFLAGS_EVENTCALLBACK |
+                                AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
+                                AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
                             1000000, 0, &wfx, nullptr);
     if (FAILED(hr)) { fail("IAudioClient::Initialize failed", hr); return; }
     hr = client->SetEventHandle(event);

@@ -566,7 +566,20 @@ int main(int argc, char** argv) {
         if (!m->start(err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
         int frames = argc >= 4 ? std::atoi(argv[3]) : 3000;
         InputState in;
-        for (int i = 0; i < frames; ++i) m->runFrame(in);
+        if (std::getenv("MD_START")) in.port1 = 0x0080;
+        int startFrame = -1, downFrame = -1, start2Frame = -1;
+        if (const char* e = std::getenv("MD_START_FRAME")) startFrame = std::atoi(e);
+        if (const char* e = std::getenv("MD_DOWN_FRAME")) downFrame = std::atoi(e);
+        if (const char* e = std::getenv("MD_START2_FRAME")) start2Frame = std::atoi(e);
+        for (int i = 0; i < frames; ++i) {
+            if (startFrame >= 0 || downFrame >= 0 || start2Frame >= 0) {
+                in.port1 = 0;
+                if (startFrame >= 0 && i >= startFrame && i < startFrame + 3) in.port1 |= 0x0080;
+                if (downFrame >= 0 && i >= downFrame && i < downFrame + 3) in.port1 |= 0x0002;
+                if (start2Frame >= 0 && i >= start2Frame && i < start2Frame + 3) in.port1 |= 0x0080;
+            }
+            m->runFrame(in);
+        }
         std::string prefix = argc >= 5 ? argv[4] : joinPath(findProjectRoot(), "build/mem");
         {
             std::ofstream f(prefix + "_vram.bin", std::ios::binary);
@@ -577,6 +590,10 @@ int main(int argc, char** argv) {
             for (u32 i = 0; i < 64; ++i) { u16 v = m->bus().vdp().peekCram(i); char c[2] = { char(v >> 8), char(v) }; f.write(c, 2); }
         }
         {
+            std::ofstream f(prefix + "_vsram.bin", std::ios::binary);
+            for (u32 i = 0; i < 64; ++i) { u16 v = m->bus().vdp().peekVsram(i); char c[2] = { char(v >> 8), char(v) }; f.write(c, 2); }
+        }
+        {
             std::ofstream f(prefix + "_ram.bin", std::ios::binary);
             f.write(reinterpret_cast<const char*>(m->bus().ram()), 0x10000);
         }
@@ -585,7 +602,7 @@ int main(int argc, char** argv) {
             f.write(reinterpret_cast<const char*>(m->framebuffer().pixels.data()),
                     static_cast<std::streamsize>(m->framebuffer().pixels.size() * 4));
         }
-        std::printf("dumpmem: wrote %s_{vram,cram,ram,fb}.bin at frame %d\n", prefix.c_str(), frames);
+        std::printf("dumpmem: wrote %s_{vram,cram,vsram,ram,fb}.bin at frame %d\n", prefix.c_str(), frames);
         return 0;
     }
     if (cmd == "boot") {
@@ -616,6 +633,12 @@ int main(int argc, char** argv) {
         int audioMaxDelta = 0;
         unsigned long long audioClicks = 0;
         int audioPrevL = 0;
+        unsigned long long audioZeroCross = 0;
+        std::ofstream audioWav;
+        if (const char* e = std::getenv("MD_AUDIO_WAV")) {
+            audioWav.open(e, std::ios::binary | std::ios::trunc);
+            if (audioWav) { char hdr[44]{}; audioWav.write(hdr, sizeof hdr); }
+        }
         for (int i = 0; i < frames; ++i) {
             if (startFrame >= 0 || downFrame >= 0 || start2Frame >= 0) {
                 in.port1 = 0;
@@ -624,24 +647,30 @@ int main(int argc, char** argv) {
                 if (start2Frame >= 0 && i >= start2Frame && i < start2Frame + 3) in.port1 |= 0x0080;
             }
             m.runFrame(in);
-            if (audioProbe) {
+            if (audioProbe || audioWav.is_open()) {
                 s16 abuf[2048 * 2];
                 u32 got = m.audioMixer().pull(abuf, 2048, true);
-                for (u32 k = 0; k < got * 2; ++k) {
-                    int v = abuf[k];
-                    int a = v < 0 ? -v : v;
-                    if (a > audioPeak) audioPeak = a;
-                    audioSumSq += static_cast<double>(v) * static_cast<double>(v);
-                    if (v != 0) ++audioNonZero;
-                    if ((k & 1) == 0) {
-                        int d = v - audioPrevL;
-                        if (d < 0) d = -d;
-                        if (d > audioMaxDelta) audioMaxDelta = d;
-                        if (d > 12000) ++audioClicks;
-                        audioPrevL = v;
+                if (audioWav.is_open())
+                    audioWav.write(reinterpret_cast<const char*>(abuf),
+                                   static_cast<std::streamsize>(got) * 2 * sizeof(s16));
+                if (audioProbe) {
+                    for (u32 k = 0; k < got * 2; ++k) {
+                        int v = abuf[k];
+                        int a = v < 0 ? -v : v;
+                        if (a > audioPeak) audioPeak = a;
+                        audioSumSq += static_cast<double>(v) * static_cast<double>(v);
+                        if (v != 0) ++audioNonZero;
+                        if ((k & 1) == 0) {
+                            int d = v - audioPrevL;
+                            if (d < 0) d = -d;
+                            if (d > audioMaxDelta) audioMaxDelta = d;
+                            if (d > 12000) ++audioClicks;
+                            if ((audioPrevL < 0 && v >= 0) || (audioPrevL >= 0 && v < 0)) ++audioZeroCross;
+                            audioPrevL = v;
+                        }
                     }
+                    audioFramesProbe += got;
                 }
-                audioFramesProbe += got;
             }
             if (shotEvery > 0 && i > 0 && (i % shotEvery) == 0) {
                 char name[512];
@@ -650,13 +679,25 @@ int main(int argc, char** argv) {
                 m.framebuffer().saveBmp(name);
             }
         }
+        if (audioWav.is_open()) {
+            const auto dataBytes = static_cast<u32>(static_cast<std::streamoff>(audioWav.tellp()) - 44);
+            audioWav.seekp(0);
+            auto w32 = [&](u32 v) { char b[4] = {char(v), char(v >> 8), char(v >> 16), char(v >> 24)}; audioWav.write(b, 4); };
+            auto w16 = [&](u16 v) { char b[2] = {char(v), char(v >> 8)}; audioWav.write(b, 2); };
+            audioWav.write("RIFF", 4); w32(36 + dataBytes); audioWav.write("WAVE", 4);
+            audioWav.write("fmt ", 4); w32(16); w16(1); w16(2); w32(kAudioSampleRate);
+            w32(kAudioSampleRate * 4); w16(4); w16(16);
+            audioWav.write("data", 4); w32(dataBytes);
+            audioWav.close();
+            std::printf("audio wav: %u bytes at %u Hz\n", dataBytes, kAudioSampleRate);
+        }
         auto t1 = std::chrono::high_resolution_clock::now();
         double sec = std::chrono::duration<double>(t1 - t0).count();
         if (audioProbe) {
             double rms = audioFramesProbe ? std::sqrt(audioSumSq / (static_cast<double>(audioFramesProbe) * 2.0)) : 0.0;
-            std::printf("audio probe: frames=%llu samples=%llu peak=%d rms=%.1f nonzero=%llu maxdelta=%d clicks=%llu dropped=%llu\n",
+            std::printf("audio probe: frames=%llu samples=%llu peak=%d rms=%.1f nonzero=%llu zc=%llu maxdelta=%d clicks=%llu dropped=%llu\n",
                         audioFramesProbe, audioFramesProbe * 2, audioPeak, rms, audioNonZero,
-                        audioMaxDelta, audioClicks,
+                        audioZeroCross, audioMaxDelta, audioClicks,
                         static_cast<unsigned long long>(m.droppedAudioSamples()));
         }
         std::printf("frames=%d time=%.3fs fps=%.2f blocks=%llu x64=%llu bytes pc=$%06X\n",

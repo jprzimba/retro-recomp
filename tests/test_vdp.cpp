@@ -17,6 +17,10 @@ void setCramAddress(Vdp& v, u16 addr) {
     v.writeControl(static_cast<u16>(0xC000 | (addr & 0x3F)));
     v.writeControl(0x0000);
 }
+void setVsramAddress(Vdp& v, u16 addr) {
+    v.writeControl(static_cast<u16>(0x4000 | (addr & 0x3FFF)));
+    v.writeControl(static_cast<u16>(0x0010 | ((addr >> 14) & 3)));
+}
 }
 
 TEST(vdp_vram_autoincrement) {
@@ -221,6 +225,50 @@ TEST(vdp_sprite_flags_live_in_tile_word) {
     v.writeData(0xA030);       // tile 0x30 | HIPRI | palette 1
     v.renderLine(0, row0);
     EXPECT_EQ(row0[0], 0xFF00FF00u); // palette 1, pixel 1 = green
+}
+
+TEST(vdp_vsram_is_interleaved_per_plane) {
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 0, 0x04);
+    writeReg(v, 1, 0x44);      // display on, V28
+    writeReg(v, 2, 0x00);      // plane A at 0 (all cells transparent)
+    writeReg(v, 4, 0x07);      // plane B at 0xE000
+    writeReg(v, 5, 0x00);      // no sprites
+    writeReg(v, 7, 0x00);
+    writeReg(v, 12, 0x81);     // H40
+    writeReg(v, 13, 0x3F);     // hscroll at 0xFC00
+    writeReg(v, 15, 2);
+    writeReg(v, 16, 0x00);     // 32x32 planes
+
+    // Plane B row 0 uses tile 0x20 (red) and row 1 uses tile 0x21 (green).
+    setVramAddress(v, 0xE000);
+    v.writeData(0x0020);
+    setVramAddress(v, static_cast<u16>(0xE000 + 32 * 2));
+    v.writeData(0x0021);
+    setVramAddress(v, static_cast<u16>(0x20 * 32));
+    for (int i = 0; i < 2; ++i) v.writeData(0x1111); // tile 0x20 row 0 = colour 1
+    for (int i = 0; i < 14; ++i) v.writeData(0x0000);
+    setVramAddress(v, static_cast<u16>(0x21 * 32));
+    for (int i = 0; i < 2; ++i) v.writeData(0x2222); // tile 0x21 row 0 = colour 2
+    for (int i = 0; i < 14; ++i) v.writeData(0x0000);
+
+    setCramAddress(v, 1 * 2); v.writeData(0x00E); // red
+    setCramAddress(v, 2 * 2); v.writeData(0x0E0); // green
+
+    // VSRAM word 0 is plane A and word 1 is plane B. Scroll plane B by one
+    // name-table row (8 pixels): line 0 must sample row 1 (tile 0x21, green).
+    setVsramAddress(v, 0);
+    v.writeData(0);   // A
+    v.writeData(8);   // B
+
+    u32 row0[320]{};
+    v.renderLine(0, row0);
+    EXPECT_EQ(row0[0], 0xFF00FF00u); // green: plane B used its own VSRAM word
 }
 
 TEST(vdp_dma_from_ram) {
