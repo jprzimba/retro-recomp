@@ -19,6 +19,7 @@
 #include <fstream>
 #include <chrono>
 #include <cstring>
+#include <cmath>
 #include <windows.h>
 #include <vector>
 #include <deque>
@@ -607,6 +608,14 @@ int main(int argc, char** argv) {
         auto t0 = std::chrono::high_resolution_clock::now();
         int shotEvery = 0;
         if (const char* e = std::getenv("MD_SHOT_EVERY")) shotEvery = std::atoi(e);
+        const bool audioProbe = std::getenv("MD_AUDIO_PROBE") != nullptr;
+        double audioSumSq = 0.0;
+        int audioPeak = 0;
+        unsigned long long audioFramesProbe = 0;
+        unsigned long long audioNonZero = 0;
+        int audioMaxDelta = 0;
+        unsigned long long audioClicks = 0;
+        int audioPrevL = 0;
         for (int i = 0; i < frames; ++i) {
             if (startFrame >= 0 || downFrame >= 0 || start2Frame >= 0) {
                 in.port1 = 0;
@@ -615,6 +624,25 @@ int main(int argc, char** argv) {
                 if (start2Frame >= 0 && i >= start2Frame && i < start2Frame + 3) in.port1 |= 0x0080;
             }
             m.runFrame(in);
+            if (audioProbe) {
+                s16 abuf[2048 * 2];
+                u32 got = m.audioMixer().pull(abuf, 2048, true);
+                for (u32 k = 0; k < got * 2; ++k) {
+                    int v = abuf[k];
+                    int a = v < 0 ? -v : v;
+                    if (a > audioPeak) audioPeak = a;
+                    audioSumSq += static_cast<double>(v) * static_cast<double>(v);
+                    if (v != 0) ++audioNonZero;
+                    if ((k & 1) == 0) {
+                        int d = v - audioPrevL;
+                        if (d < 0) d = -d;
+                        if (d > audioMaxDelta) audioMaxDelta = d;
+                        if (d > 12000) ++audioClicks;
+                        audioPrevL = v;
+                    }
+                }
+                audioFramesProbe += got;
+            }
             if (shotEvery > 0 && i > 0 && (i % shotEvery) == 0) {
                 char name[512];
                 std::snprintf(name, sizeof name, "%s_%05d.bmp",
@@ -624,6 +652,13 @@ int main(int argc, char** argv) {
         }
         auto t1 = std::chrono::high_resolution_clock::now();
         double sec = std::chrono::duration<double>(t1 - t0).count();
+        if (audioProbe) {
+            double rms = audioFramesProbe ? std::sqrt(audioSumSq / (static_cast<double>(audioFramesProbe) * 2.0)) : 0.0;
+            std::printf("audio probe: frames=%llu samples=%llu peak=%d rms=%.1f nonzero=%llu maxdelta=%d clicks=%llu dropped=%llu\n",
+                        audioFramesProbe, audioFramesProbe * 2, audioPeak, rms, audioNonZero,
+                        audioMaxDelta, audioClicks,
+                        static_cast<unsigned long long>(m.droppedAudioSamples()));
+        }
         std::printf("frames=%d time=%.3fs fps=%.2f blocks=%llu x64=%llu bytes pc=$%06X\n",
                     frames, sec, frames / sec,
                     (unsigned long long)m.jit().stats().blocksCompiled,

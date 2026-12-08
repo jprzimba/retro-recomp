@@ -19,6 +19,13 @@ bool WasapiAudio::start(AudioMixer* mixer, bool enabled) {
     if (!enabled) return false;
     mixer_ = mixer;
     stop_.store(false);
+    underrunFrames_.store(0);
+    // Prime the ring with a small cushion so the first callbacks never find it
+    // empty while the emulation thread is still producing its first frames.
+    if (mixer_) {
+        static const s16 kSilence[2048 * 2]{};
+        for (int i = 0; i < 4; ++i) mixer_->push(kSilence, 2048);
+    }
     thread_ = std::thread([this] { threadProc(); });
     for (int i = 0; i < 200 && !running_.load() && error_.empty(); ++i) Sleep(5);
     if (!error_.empty()) {
@@ -75,7 +82,7 @@ void WasapiAudio::threadProc() {
 
     hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED,
                             AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
-                            200000, 0, &wfx, nullptr);
+                            1000000, 0, &wfx, nullptr);
     if (FAILED(hr)) { fail("IAudioClient::Initialize failed", hr); return; }
     hr = client->SetEventHandle(event);
     if (FAILED(hr)) { fail("SetEventHandle failed", hr); return; }
@@ -105,6 +112,7 @@ void WasapiAudio::threadProc() {
         if (!avail) continue;
         UINT32 got = mixer_ ? mixer_->pull(scratch.data(), avail, true) : 0;
         if (got < avail) {
+            underrunFrames_.fetch_add(avail - got);
             std::memset(scratch.data() + got * 2, 0, (avail - got) * 2 * sizeof(s16));
         }
         if (SUCCEEDED(render->GetBuffer(avail, &data)) && data) {

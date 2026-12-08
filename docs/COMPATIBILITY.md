@@ -202,10 +202,24 @@ image. `MD_VERSION` overrides it for experiments.
 ## Audio
 
 - The Z80 driver is uploaded and executed.
-- YM2612 and PSG produce samples, and WASAPI output is initialized.
+- YM2612 has the real banked operator register layout (bank 0 for channels 1-3,
+  bank 1 for channels 4-6), correct key-on channel mapping, the eight FM
+  algorithm connections with operator feedback, per-operator total-level/envelope
+  synthesis, pan and DAC channel 6.
+- YM pitch is generated directly at 48 kHz; a 440 Hz test tone is checked by
+  `test_audio.cpp`.
+- A soft-knee limiter and make-up gain keep loud passages below full scale instead
+  of hard clipping; note retriggers keep the operator phase/envelope so they do
+  not click, and DAC writes are captured per line instead of collapsing to the
+  last value.
+- PSG uses the SN76489 latch format and correct per-sample pitch timing.
+- WASAPI shared-mode output starts at 48 kHz and the mixer is drained without
+  underruns (`audio_dropped=0`).
+- `MD_AUDIO_PROBE=1` reports non-zero peak/RMS on the story, title and attract
+  scenes.
 - No reference recording comparison has been performed, so soundtrack accuracy is
-  **not claimed**.
-- YM timers/envelopes are simplified.
+  **not claimed**; envelopes, LFO and the internal DAC/filter response are
+  simplified.
 
 ## Performance
 

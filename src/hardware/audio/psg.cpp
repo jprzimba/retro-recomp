@@ -16,31 +16,36 @@ void Psg::reset() {
     noiseCounter_ = 0;
     latchedChannel_ = 0;
     isNoise_ = false;
+    isFreq_ = false;
 }
 
 void Psg::write(u8 value) {
+    // SN76489 latch byte: 1 cc t dddd (cc = channel, t = freq/noise-control
+    // when 1 and volume when 0). Data byte: 0 dddddd.
     if (value & 0x80) {
-        latchedChannel_ = static_cast<u8>((value >> 4) & 3);
-        isNoise_ = (value & 0x10) != 0;
-        if (latchedChannel_ == 3) {
-            noiseControl_ = static_cast<u8>(value & 0x07);
-        }
-    }
-    switch (latchedChannel_) {
-    case 0: case 1: case 2:
-        if (value & 0x10) {
-            u16 p = static_cast<u16>((tones_[latchedChannel_].period & 0x3F0) | (value & 0x0F));
-            tones_[latchedChannel_].period = p;
+        latchedChannel_ = static_cast<u8>((value >> 5) & 3);
+        isNoise_ = latchedChannel_ == 3;
+        isFreq_ = (value & 0x10) != 0;
+        if (isNoise_) {
+            if (isFreq_) noiseControl_ = static_cast<u8>(value & 0x07);
+            else noise_.volume = static_cast<u8>(value & 0x0F);
         } else {
-            u16 p = static_cast<u16>((tones_[latchedChannel_].period & 0x00F) | ((value & 0x3F) << 4));
-            tones_[latchedChannel_].period = p;
-            tones_[latchedChannel_].volume = static_cast<u8>(value & 0x0F);
+            Tone& t = tones_[latchedChannel_];
+            if (isFreq_) t.period = static_cast<u16>((t.period & 0x3F0) | (value & 0x0F));
+            else t.volume = static_cast<u8>(value & 0x0F);
         }
-        break;
-    default:
-        if (value & 0x10) noiseControl_ = static_cast<u8>(value & 0x07);
-        else noise_.volume = static_cast<u8>(value & 0x0F);
-        break;
+        return;
+    }
+
+    if (isNoise_) {
+        if (!isFreq_) noise_.volume = static_cast<u8>(value & 0x0F);
+        return;
+    }
+    Tone& t = tones_[latchedChannel_];
+    if (isFreq_) {
+        t.period = static_cast<u16>((t.period & 0x00F) | ((value & 0x3F) << 4));
+    } else {
+        t.volume = static_cast<u8>(value & 0x0F);
     }
 }
 
@@ -51,9 +56,9 @@ void Psg::generate(s16* outStereo, int frames) {
         for (int c = 0; c < 3; ++c) {
             Tone& t = tones_[c];
             if (t.period < 2) t.period = 2;
-            t.counter = static_cast<u16>(t.counter + 1);
+            t.counter += cyclesPerSample;
             if (t.counter >= t.period) {
-                t.counter = 0;
+                t.counter -= t.period;
                 t.output = !t.output;
             }
             if (t.output && t.volume < 15) {
@@ -63,9 +68,9 @@ void Psg::generate(s16* outStereo, int frames) {
         }
         // Noise channel.
         u32 period = (noiseControl_ & 3) == 3 ? 32 : (32u << (noiseControl_ & 3));
-        noiseCounter_++;
+        noiseCounter_ += cyclesPerSample;
         if (noiseCounter_ >= period) {
-            noiseCounter_ = 0;
+            noiseCounter_ -= period;
             u32 bit = ((noiseLfsr_ & 1) ^ ((noiseLfsr_ >> 3) & 1)) & 1;
             noiseLfsr_ = (noiseLfsr_ >> 1) | (bit << 15);
         }

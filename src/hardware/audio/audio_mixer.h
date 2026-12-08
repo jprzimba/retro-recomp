@@ -9,7 +9,7 @@ namespace md {
 
 class AudioMixer {
 public:
-    static constexpr u32 kRingFrames = 8192;
+    static constexpr u32 kRingFrames = 16384;
     void reset();
     // Push interleaved stereo samples; returns false if the ring is full.
     bool push(const s16* samples, u32 frames);

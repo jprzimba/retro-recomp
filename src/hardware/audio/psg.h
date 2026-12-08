@@ -17,7 +17,7 @@ public:
 private:
     struct Tone {
         u16 period = 0;
-        u16 counter = 0;
+        double counter = 0.0;
         bool output = false;
         u8 volume = 0x0F;
     };
@@ -27,9 +27,10 @@ private:
     Tone noise_{};
     u8 noiseControl_ = 0;
     u32 noiseLfsr_ = 0x8000;
-    u32 noiseCounter_ = 0;
+    double noiseCounter_ = 0.0;
     u8 latchedChannel_ = 0;
     bool isNoise_ = false;
+    bool isFreq_ = false;
 };
 
 } // namespace md

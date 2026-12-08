@@ -1,7 +1,36 @@
 #include "hardware/audio/ym2612.h"
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
 
 namespace md {
+
+namespace {
+// YM2612 operator multiply factors (0 means 0.5).
+constexpr float kMul[16] = {
+    0.5f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f,
+    8.0f, 9.0f, 10.0f, 10.0f, 12.0f, 12.0f, 15.0f, 15.0f
+};
+
+// Algorithm routing: bit 1 = op2, bit 2 = op3, bit 3 = op4.
+constexpr u8 kMod1[8] = {0x2, 0x8, 0x8, 0x2, 0x2, 0xE, 0x2, 0x0};
+constexpr u8 kMod2[8] = {0x4, 0x4, 0x4, 0x8, 0x0, 0x0, 0x0, 0x0};
+constexpr u8 kMod3[8] = {0x8, 0x8, 0x8, 0x8, 0x8, 0x0, 0x0, 0x0};
+constexpr u8 kCarry1[8] = {0, 0, 0, 0, 0, 0, 0, 1};
+constexpr u8 kCarry2[8] = {0, 0, 0, 0, 1, 1, 1, 1};
+constexpr u8 kCarry3[8] = {0, 0, 0, 0, 0, 1, 1, 1};
+constexpr s32 kModScale = 512; // modulator output -> phase offset (~0.25 cycle at full scale)
+
+// Soft-knee limiter: keeps loud passages below full scale instead of hard
+// clipping (which is audible as "estouro" on dense FM chords).
+inline s16 softLimit(s32 x) {
+    constexpr s32 knee = 20000;
+    if (x > knee) x = knee + (x - knee) / 3;
+    else if (x < -knee) x = -knee + (x + knee) / 3;
+    return static_cast<s16>(std::clamp(x, -32767, 32767));
+}
+}
 
 void Ym2612::init(u32 clock) {
     clock_ = clock;
@@ -9,95 +38,83 @@ void Ym2612::init(u32 clock) {
 }
 
 void Ym2612::reset() {
-    reg_.fill(0);
+    for (auto& bank : reg_) bank.fill(0);
+    address_[0] = address_[1] = 0;
+    dacCount_ = 0;
+    dacLast_ = 0x80;
     ch_ = {};
     ops_ = {};
-    address_ = 0;
     status_ = 0;
     timerACounter_ = timerBCounter_ = 0;
     timerAPeriod_ = timerBPeriod_ = 0;
     timerAEnabled_ = timerBEnabled_ = false;
     irq_ = false;
-    lfoPhase_ = 0;
     sampleCounter_ = 0;
 }
 
+u8 Ym2612::opReg(u32 channel, u32 op, u8 base) const {
+    const u32 bank = (channel >= 3) ? 1u : 0u;
+    const u32 offset = (op << 2) | (channel % 3);
+    return reg_[bank][static_cast<size_t>(base) + offset];
+}
+
 void Ym2612::write(u32 port, u8 value) {
-    if (port == 0) {
-        address_ = value;
+    const u32 bank = (port >> 1) & 1u;
+    if ((port & 1u) == 0) {
+        address_[bank] = value;
         return;
     }
-    if (address_ >= reg_.size()) return;
-    reg_[address_] = value;
-    if (address_ == 0x27) {
+    const u8 addr = address_[bank];
+    // 0x30-0x9F are banked operator registers; everything else is global and
+    // is readable through either address port.
+    if (addr >= 0x30 && addr <= 0x9F) {
+        reg_[bank][addr] = value;
+    } else {
+        reg_[0][addr] = value;
+    }
+
+    switch (addr) {
+    case 0x24:
+        timerAPeriod_ = (timerAPeriod_ & 0x003) | (static_cast<u32>(value) << 2);
+        break;
+    case 0x25:
+        timerAPeriod_ = (timerAPeriod_ & 0x3FC) | (value & 0x03);
+        break;
+    case 0x26:
+        timerBPeriod_ = value;
+        break;
+    case 0x27:
         timerAEnabled_ = (value & 0x01) != 0;
         timerBEnabled_ = (value & 0x02) != 0;
         if (value & 0x10) status_ &= static_cast<u8>(~0x01);
         if (value & 0x20) status_ &= static_cast<u8>(~0x02);
-    } else if (address_ == 0x24) {
-        timerAPeriod_ = (timerAPeriod_ & 0x03) | (value << 2);
-    } else if (address_ == 0x25) {
-        timerAPeriod_ = (timerAPeriod_ & 0x3FC) | (value & 0x03);
-    } else if (address_ == 0x26) {
-        timerBPeriod_ = value;
-    } else if (address_ == 0x28) {
-        u32 ch = value & 7;
-        if (ch >= 1 && ch <= 6) keyOn(ch - 1, (value & 0xF0) != 0);
-    } else if (address_ >= 0x30 && address_ <= 0x9F) {
-        // Operator parameter registers are read directly in the synth.
-    } else if (address_ >= 0xA0 && address_ <= 0xA6) {
-        u32 ch = (address_ & 7);
-        if (ch < 3) ch_ [ch].fnum = (ch_[ch].fnum & 0x700) | value;
-    } else if (address_ >= 0xA4 && address_ <= 0xA6) {
-        // handled above for channels 3-6 mapping
-    } else if (address_ >= 0xA8 && address_ <= 0xAE) {
-        u32 ch = (address_ & 7) - 1;
-        if (ch < 3) ch_ [ch + 3].fnum = (ch_[ch + 3].fnum & 0xFF) | ((value & 0x07) << 8);
+        break;
+    case 0x28: {
+        const u32 channel = value & 0x07;
+        if (channel < 6) keyOn(channel, (value & 0xF0) != 0);
+        break;
     }
-    if (address_ >= 0xA4 && address_ <= 0xA6) {
-        u32 ch = (address_ & 3);
-        if (ch < 3) {
-            ch_[ch].fnum = (ch_[ch].fnum & 0xFF) | ((value & 0x07) << 8);
-            ch_[ch].block = (value >> 3) & 0x07;
-        }
+    default:
+        break;
     }
-    if (address_ >= 0xAC && address_ <= 0xAE) {
-        u32 ch = (address_ & 3) + 3;
-        if (ch < 6) {
-            ch_[ch].fnum = (ch_[ch].fnum & 0xFF) | ((value & 0x07) << 8);
-            ch_[ch].block = (value >> 3) & 0x07;
-        }
+
+    if (addr == 0x2A && dacCount_ < dacFifo_.size()) {
+        dacFifo_[dacCount_++] = value;
     }
-    if (address_ >= 0xB0 && address_ <= 0xB3) {
-        u32 ch = address_ & 3;
-        if (ch < 3) {
-            ch_[ch].algorithm = value & 7;
-            ch_[ch].feedback = (value >> 3) & 7;
-            ch_[ch].panL = (value & 0x80) ? 1 : 0;
-            ch_[ch].panR = (value & 0x40) ? 1 : 0;
-        }
-    }
-    if (address_ >= 0xB4 && address_ <= 0xB6) {
-        u32 ch = (address_ & 3) + 3;
-        if (ch < 6) {
-            ch_[ch].algorithm = value & 7;
-            ch_[ch].feedback = (value >> 3) & 7;
-            ch_[ch].panL = (value & 0x80) ? 1 : 0;
-            ch_[ch].panR = (value & 0x40) ? 1 : 0;
-        }
-    }
-    if (address_ == 0x2B) {
-        // DAC mode is enabled by bit 7; channel 6 output is then taken from
-        // the DAC register (0x2A) rather than FM.
-    }
-    if (address_ == 0x2A) {
-        // DAC sample; rendered in generate().
-    }
+
+    // Frequency / block / algorithm / pan registers.
+    int channel = -1;
+    if (addr >= 0xA0 && addr <= 0xA2) channel = addr - 0xA0;
+    else if (addr >= 0xA4 && addr <= 0xA6) channel = addr - 0xA4 + 3;
+    else if (addr >= 0xA8 && addr <= 0xAA) channel = addr - 0xA8;
+    else if (addr >= 0xAC && addr <= 0xAE) channel = addr - 0xAC + 3;
+    else if (addr >= 0xB0 && addr <= 0xB2) channel = addr - 0xB0;
+    else if (addr >= 0xB4 && addr <= 0xB6) channel = addr - 0xB4 + 3;
+    if (channel >= 0) updateChannel(static_cast<u32>(channel));
 }
 
-u8 Ym2612::read(u32 port) {
-    if (port == 0) return status_ | 0x00;
-    return 0;
+u8 Ym2612::read(u32) {
+    return status_;
 }
 
 int Ym2612::activeChannels() const {
@@ -106,26 +123,205 @@ int Ym2612::activeChannels() const {
     return n;
 }
 
+void Ym2612::updateChannel(u32 channel) {
+    if (channel >= 6) return;
+    Channel& c = ch_[channel];
+    u32 fnumLow = 0, fnumHigh = 0;
+    if (channel < 3) {
+        fnumLow = reg_[0][0xA0 + channel];
+        fnumHigh = reg_[0][0xA8 + channel];
+        const u8 b = reg_[0][0xB0 + channel];
+        c.algorithm = b & 0x07;
+        c.feedback = (b >> 3) & 0x07;
+        c.panL = (b & 0x80) ? 1 : 0;
+        c.panR = (b & 0x40) ? 1 : 0;
+    } else {
+        const u32 k = channel - 3;
+        fnumLow = reg_[0][0xA4 + k];
+        fnumHigh = reg_[0][0xAC + k];
+        const u8 b = reg_[0][0xB4 + k];
+        c.algorithm = b & 0x07;
+        c.feedback = (b >> 3) & 0x07;
+        c.panL = (b & 0x80) ? 1 : 0;
+        c.panR = (b & 0x40) ? 1 : 0;
+    }
+    c.fnum = (fnumLow & 0xFF) | ((fnumHigh & 0x07) << 8);
+    c.block = static_cast<u8>((fnumHigh >> 3) & 0x07);
+    const double clock = static_cast<double>(clock_);
+    const double freq = static_cast<double>(c.fnum) * clock /
+                        (144.0 * std::pow(2.0, 20.0 - static_cast<double>(c.block)));
+    c.baseInc = static_cast<u32>(std::max(0.0, freq) * 16777216.0 /
+                                 static_cast<double>(sampleRate_ ? sampleRate_ : 48000));
+}
+
 void Ym2612::keyOn(u32 channel, bool on) {
     if (channel >= 6) return;
     Channel& c = ch_[channel];
     c.keyOn = on ? 0x0F : 0;
-    for (int i = 0; i < 4; ++i) {
-        Operator& op = ops_[channel * 4 + i];
+    if (on) { c.fbPrev[0] = c.fbPrev[1] = 0; }
+    for (u32 o = 0; o < 4; ++o) {
+        Operator& op = ops_[opIndex(channel, o)];
         if (on) {
-            op.state = 0;
-            op.env = 0x7F;
-            op.phase = 0;
+            // Only a silent (idle) operator starts from zero phase and maximum
+            // attenuation. Retriggering a sounding operator keeps its phase and
+            // envelope so it does not click.
+            if (op.state == 0) {
+                op.phase = 0;
+                op.env = 127;
+                op.out = 0;
+            }
+            op.state = 1;      // attack
             op.key = 1;
         } else {
-            op.state = 3;
+            op.state = 3;      // release
             op.key = 0;
         }
     }
 }
 
+s32 Ym2612::renderOperator(u32 channel, u32 opIndexValue, s32 phaseMod) {
+    Operator& op = ops_[opIndex(channel, opIndexValue)];
+    if (op.state == 0) return 0;
+    updateEnvelope(op, channel, opIndexValue);
+    if (op.state == 0) return 0;
+    const int mul = opReg(channel, opIndexValue, 0x30) & 0x0F;
+    op.phase += static_cast<u32>(static_cast<double>(ch_[channel].baseInc) * kMul[mul]);
+    const int tl = opReg(channel, opIndexValue, 0x40) & 0x7F;
+    int att = op.env + tl;
+    if (att > 127) att = 127;
+    const s32 phase = static_cast<s32>(op.phase) + phaseMod;
+    s32 wave = sine(phase);
+    wave = wave * (127 - att) / 127;
+    wave /= 4; // operator output is ~13-bit like the real chip
+    op.out = wave;
+    return wave;
+}
+
+void Ym2612::updateEnvelope(Operator& op, u32 channel, u32 opIndexValue) {
+    switch (op.state) {
+    case 1: { // attack
+        const int ar = opReg(channel, opIndexValue, 0x50) & 0x1F;
+        op.env -= 1 + (ar >> 4);
+        if (op.env <= 0) { op.env = 0; op.state = 2; }
+        break;
+    }
+    case 2: { // decay to sustain
+        const int dr = opReg(channel, opIndexValue, 0x60) & 0x1F;
+        const int sl = (opReg(channel, opIndexValue, 0x80) >> 4) & 0x0F;
+        const int sustain = (sl >= 15) ? 127 : sl * 8;
+        if (op.env < sustain) {
+            op.env += 1 + (dr >> 4);
+            if (op.env > sustain) op.env = sustain;
+        }
+        break;
+    }
+    case 3: { // release
+        const int rr = opReg(channel, opIndexValue, 0x80) & 0x0F;
+        op.env += 1 + (rr >> 3);
+        if (op.env >= 127) { op.env = 127; op.state = 0; }
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+void Ym2612::tickTimers() {
+    if (timerAEnabled_) {
+        timerACounter_++;
+        if (timerACounter_ >= (timerAPeriod_ + 1) * 16) {
+            timerACounter_ = 0;
+            status_ |= 0x01;
+            irq_ = true;
+        }
+    }
+    if (timerBEnabled_) {
+        timerBCounter_++;
+        if (timerBCounter_ >= (timerBPeriod_ + 1) * 256) {
+            timerBCounter_ = 0;
+            status_ |= 0x02;
+            irq_ = true;
+        }
+    }
+}
+
+void Ym2612::generate(s16* outStereo, int frames) {
+    static const bool noDac = std::getenv("MD_NO_DAC") != nullptr;
+    const u32 dacWrites = dacCount_;
+    auto dacAt = [&](int index) -> u8 {
+        if (dacWrites == 0) return dacLast_;
+        u32 idx = static_cast<u32>((static_cast<u64>(static_cast<u32>(index)) * dacWrites) /
+                                   static_cast<u32>(frames));
+        if (idx >= dacWrites) idx = dacWrites - 1;
+        return dacFifo_[idx];
+    };
+    for (int i = 0; i < frames; ++i) {
+        s32 mixL = 0, mixR = 0;
+        for (u32 c = 0; c < 6; ++c) {
+            Channel& ch = ch_[c];
+            bool anyActive = ch.keyOn != 0;
+            if (!anyActive) {
+                for (u32 o = 0; o < 4; ++o) {
+                    if (ops_[opIndex(c, o)].state != 0) { anyActive = true; break; }
+                }
+            }
+            if (!anyActive) continue;
+
+            // Channel 6 in DAC mode outputs the DAC signal captured during this
+            // line instead of the FM operators. The DAC is unsigned 8-bit with
+            // 0x80 as midpoint; key-off mutes it so it cannot latch as DC.
+            if (c == 5 && dacEnabled() && !noDac) {
+                if (ch.keyOn) {
+                    const s32 dac = (static_cast<s32>(dacAt(i)) - 128) * 64;
+                    if (ch.panL) mixL += dac;
+                    if (ch.panR) mixR += dac;
+                }
+                continue;
+            }
+
+            const u32 alg = ch.algorithm & 0x07;
+            s32 modIn[4] = {0, 0, 0, 0};
+            s32 carrier = 0;
+
+            // Operator 1 (with self-feedback) and the algorithm routing.
+            const s32 fb = (ch.fbPrev[0] + ch.fbPrev[1]) / 2;
+            const s32 fbMod = ch.feedback ? fb * static_cast<s32>(ch.feedback) * 48 : 0;
+            const s32 o1 = renderOperator(c, 0, modIn[0] + fbMod);
+            ch.fbPrev[0] = ch.fbPrev[1];
+            ch.fbPrev[1] = o1;
+            if (kMod1[alg] & 0x2) modIn[1] += o1 * kModScale;
+            if (kMod1[alg] & 0x4) modIn[2] += o1 * kModScale;
+            if (kMod1[alg] & 0x8) modIn[3] += o1 * kModScale;
+            if (kCarry1[alg]) carrier += o1;
+
+            const s32 o2 = renderOperator(c, 1, modIn[1]);
+            if (kMod2[alg] & 0x4) modIn[2] += o2 * kModScale;
+            if (kMod2[alg] & 0x8) modIn[3] += o2 * kModScale;
+            if (kCarry2[alg]) carrier += o2;
+
+            const s32 o3 = renderOperator(c, 2, modIn[2]);
+            if (kMod3[alg] & 0x8) modIn[3] += o3 * kModScale;
+            if (kCarry3[alg]) carrier += o3;
+
+            carrier += renderOperator(c, 3, modIn[3]);
+            if (ch.panL) mixL += carrier;
+            if (ch.panR) mixR += carrier;
+        }
+        // Make-up gain so the 13-bit operator output reaches a normal listening
+        // level; the soft limiter still prevents hard clipping on loud patches.
+        mixL = mixL * 5 / 2;
+        mixR = mixR * 5 / 2;
+        outStereo[i * 2] = softLimit(mixL);
+        outStereo[i * 2 + 1] = softLimit(mixR);
+        tickTimers();
+    }
+    if (dacWrites > 0) {
+        dacLast_ = dacFifo_[dacWrites - 1];
+        dacCount_ = 0;
+    }
+}
+
 int Ym2612::sine(s32 phase) const {
-    // 256-entry quarter-wave table is enough for the current accuracy level.
     static const s16 table[256] = {
         0,804,1608,2410,3212,4011,4808,5602,6393,7179,7962,8739,9512,10278,11039,11793,
         12540,13279,14010,14732,15447,16151,16846,17530,18205,18868,19520,20160,20787,21403,22005,22595,
@@ -144,86 +340,7 @@ int Ym2612::sine(s32 phase) const {
         -22595,-22005,-21403,-20787,-20160,-19520,-18868,-18205,-17530,-16846,-16151,-15447,-14732,-14010,-13279,-12540,
         -11793,-11039,-10278,-9512,-8739,-7962,-7179,-6393,-5602,-4808,-4011,-3212,-2410,-1608,-804,0
     };
-    s32 idx = (phase >> 16) & 0xFF;
-    return table[idx];
+    return table[(phase >> 16) & 0xFF];
 }
-
-void Ym2612::tickTimers() {
-    if (timerAEnabled_) {
-        timerACounter_++;
-        if (timerACounter_ >= (timerAPeriod_ + 1) * 16) {
-            timerACounter_ = 0;
-            status_ |= 0x01;
-            irq_ = true;
-        }
-    }
-    if (timerBEnabled_) {
-        timerBCounter_++;
-        if (timerBCounter_ >= (timerBPeriod_ + 1) * 16 * 16) {
-            timerBCounter_ = 0;
-            status_ |= 0x02;
-            irq_ = true;
-        }
-    }
-}
-
-void Ym2612::generate(s16* outStereo, int frames) {
-    for (int i = 0; i < frames; ++i) {
-        s32 mixL = 0, mixR = 0;
-        for (u32 c = 0; c < 6; ++c) {
-            Channel& ch = ch_[c];
-            if (!ch.keyOn) continue;
-            s32 opsOut[4] = {0, 0, 0, 0};
-            for (u32 o = 0; o < 4; ++o) {
-                Operator& op = ops_[c * 4 + o];
-                // Envelope approximation.
-                if (op.state == 0) {
-                    op.env -= std::max(1, 127 / 8);
-                    if (op.env <= 0) { op.env = 0; op.state = 2; }
-                } else if (op.state == 3) {
-                    op.env += std::max(1, 127 / 16);
-                    if (op.env > 127) op.env = 127;
-                }
-                // Phase increment.
-                u32 inc = (ch.fnum << (ch.block + 2)) >> 2;
-                op.phase += (inc * (1 + (o == 3 ? 0 : 0))) & 0xFFFFFF;
-                s32 wave = sine(static_cast<s32>(op.phase));
-                // Total level attenuation.
-                u8 tl = reg_[0x40 + c * 4 + o] & 0x7F;
-                wave = (wave * (127 - tl)) / 127;
-                wave = (wave * (127 - op.env)) / 127;
-                op.out = wave;
-                opsOut[o] = wave;
-            }
-            s32 sample = 0;
-            switch (ch.algorithm) {
-            case 0: sample = opsOut[0] + opsOut[1] + opsOut[2] + opsOut[3]; break;
-            case 1: sample = opsOut[0] + opsOut[1] + opsOut[2]; break;
-            case 2: sample = opsOut[0] + (opsOut[1] * 2); break;
-            case 3: sample = opsOut[0] + opsOut[1]; break;
-            case 4: sample = opsOut[0] * 2; break;
-            case 5: sample = opsOut[0] + opsOut[2]; break;
-            case 6: sample = opsOut[0] + opsOut[1] + opsOut[2]; break;
-            default: sample = opsOut[0]; break;
-            }
-            if (reg_[0x2B] & 0x80 && c == 5) {
-                sample = static_cast<s8>(reg_[0x2A]) * 256;
-                ch.panL = 1; ch.panR = 1;
-            }
-            sample = std::clamp(sample, -32768, 32767);
-            if (ch.panL) mixL += sample;
-            if (ch.panR) mixR += sample;
-        }
-        mixL /= 6;
-        mixR /= 6;
-        outStereo[i * 2] = static_cast<s16>(std::clamp(mixL, -32768, 32767));
-        outStereo[i * 2 + 1] = static_cast<s16>(std::clamp(mixR, -32768, 32767));
-        tickTimers();
-    }
-}
-
-void Ym2612::updateEnvelope(Operator&, u32, u32) {}
-void Ym2612::updatePhase(Operator&, u32, u32) {}
-s32 Ym2612::operatorOutput(u32, u32, s32) { return 0; }
 
 } // namespace md

@@ -77,6 +77,7 @@ add_executable(mdtests
     tests/test_controllers.cpp
     tests/test_z80.cpp
     tests/test_cache.cpp
+    tests/test_audio.cpp
     tests/test_rom.cpp
 )
 target_link_libraries(mdtests PRIVATE mdcore)

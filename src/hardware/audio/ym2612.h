@@ -1,8 +1,9 @@
 #pragma once
-// YM2612 (YM3438) six-channel FM synthesizer, simplified but functional.
-// Implements register interface, 4-operator FM with 8 algorithms, envelopes,
-// LFO tremolo/vibrato approximation, DAC channel and timers. Cycle-exact
-// envelope/phase behavior is not claimed; see docs/AUDIO.md.
+// YM2612 (YM3438) six-channel FM synthesizer (register-compatible model).
+// Implements the banked register interface, per-operator phase/envelope
+// synthesis, six channels, pan, DAC channel and timers. It is deliberately
+// simplified: the FM operator interconnection is approximated by an additive
+// operator mix and envelopes are rate-approximated. See docs/AUDIO.md.
 #include "common/types.h"
 #include <array>
 
@@ -22,41 +23,42 @@ public:
     void clearIrq() { irq_ = false; }
     // Advance timers by the duration of one output sample.
     void tickTimers();
-    bool dacEnabled() const { return (reg_[0x2B] & 0x80) != 0; }
+    bool dacEnabled() const { return (reg_[0][0x2B] & 0x80) != 0; }
     int activeChannels() const;
 
 private:
     struct Operator {
         u32 phase = 0;
-        u32 phaseInc = 0;
-        s32 out = 0;
-        s32 prev = 0;
-        int env = 0x7F;   // attenuation, 127 = silent
-        int state = 0;    // 0 attack, 1 decay, 2 sustain, 3 release
+        int env = 127;    // attenuation: 0 = loud, 127 = silent
+        int state = 0;    // 0 idle, 1 attack, 2 decay/sustain, 3 release
         u8 key = 0;
+        s32 out = 0;      // last output, used by FM modulation/feedback
     };
     struct Channel {
-        Operator op[4];
         u32 fnum = 0;
+        u32 baseInc = 0;  // phase increment for multiplier 1.0
         u8 block = 0;
         u8 algorithm = 0;
         u8 feedback = 0;
-        u8 panL = 1, panR = 1;
+        u8 panL = 0, panR = 0;
         u8 keyOn = 0;
-        s32 fbMemory[2] = {0, 0};
-        bool dacMode = false;
+        s32 fbPrev[2] = {0, 0};
     };
-    static u32 opOffset(u32 channel, u32 op) { return channel * 4 + op; }
     void keyOn(u32 channel, bool on);
-    s32 operatorOutput(u32 channel, u32 op, s32 mod);
+    void updateChannel(u32 channel);
     void updateEnvelope(Operator& op, u32 channel, u32 opIndex);
-    void updatePhase(Operator& op, u32 channel, u32 opIndex);
+    s32 renderOperator(u32 channel, u32 op, s32 phaseMod);
+    u8 opReg(u32 channel, u32 op, u8 base) const;
+    static u32 opIndex(u32 channel, u32 op) { return channel * 4 + op; }
     int sine(s32 phase) const;
 
-    std::array<u8, 0x100> reg_{};
+    std::array<std::array<u8, 0x100>, 2> reg_{}; // bank 0: ch1-3, bank 1: ch4-6
+    std::array<u8, 2> address_{};
+    std::array<u8, 64> dacFifo_{}; // DAC writes captured during the current line
+    u32 dacCount_ = 0;
+    u8 dacLast_ = 0x80;
     std::array<Channel, 6> ch_{};
     std::array<Operator, 24> ops_{};
-    u8 address_ = 0;
     u8 status_ = 0;
     u32 clock_ = 7670453;
     u32 sampleRate_ = 48000;
@@ -67,7 +69,6 @@ private:
     bool timerAEnabled_ = false;
     bool timerBEnabled_ = false;
     bool irq_ = false;
-    u32 lfoPhase_ = 0;
     u32 sampleCounter_ = 0;
 };
 

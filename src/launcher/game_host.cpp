@@ -113,9 +113,13 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
     logDebug("GameHost: D3D11 initialized");
     WasapiAudio audio;
     if (settings.audioEnabled) {
-        if (!audio.start(&machine->audioMixer(), true))
+        if (audio.start(&machine->audioMixer(), true))
+            logInfo("Audio: WASAPI output started at %u Hz", kAudioSampleRate);
+        else
             logWarn("Audio initialization failed: %s", audio.error().c_str());
         machine->audioMixer().setVolume(settings.volume);
+    } else {
+        logInfo("Audio: disabled in settings");
     }
     logDebug("GameHost: entering frame loop");
 
@@ -198,11 +202,13 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
     }
 
     if (!error.empty()) logError("Game ended with error: %s", error.c_str());
-    logInfo("Game stats: frames=%llu jit_blocks=%llu x64_bytes=%llu guest_blocks=%llu",
+    logInfo("Game stats: frames=%llu jit_blocks=%llu x64_bytes=%llu guest_blocks=%llu audio_dropped=%llu audio_underrun=%llu",
             static_cast<unsigned long long>(totalFrames),
             static_cast<unsigned long long>(machine->jit().stats().blocksCompiled),
             static_cast<unsigned long long>(machine->jit().stats().x64Bytes),
-            static_cast<unsigned long long>(machine->jit().stats().blocksExecuted));
+            static_cast<unsigned long long>(machine->jit().stats().blocksExecuted),
+            static_cast<unsigned long long>(machine->droppedAudioSamples()),
+            static_cast<unsigned long long>(audio.underrunFrames()));
 
     audio.stop();
     std::string cacheDir = joinPath(findProjectRoot(), "cache");

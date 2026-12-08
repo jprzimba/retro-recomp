@@ -6,7 +6,7 @@
 build\Release\mdtests.exe
 ```
 
-38 tests are registered. A non-zero exit status indicates failures. Tests are
+42 tests are registered. A non-zero exit status indicates failures. Tests are
 self-contained and use a small in-repo framework (`tests/test_framework.h`).
 
 ## Coverage
@@ -23,6 +23,7 @@ self-contained and use a small in-repo framework (`tests/test_framework.h`).
 | `test_controllers.cpp` | Active-low pad protocol (idle, pressed directions/buttons) |
 | `test_z80.cpp` | Z80 arithmetic, flags, LDIR, CALL/RET/HALT |
 | `test_cache.cpp` | Cache save/load, entry validation, corruption rejection |
+| `test_audio.cpp` | YM2612 banked operator registers/key-on, 440 Hz pitch at 48 kHz, and PSG tone/volume produce audio |
 
 ## Differential testing
 
@@ -155,6 +156,8 @@ These exist for development and are not required for normal use:
 | `MD_DCHK=1` | Log `$003F8A` decompressor calls and dump their output buffers |
 | `MD_INTERP=1` | Run `boot` through the reference IR interpreter instead of the JIT |
 | `MD_SHOT_EVERY=<n>` | Save `build/shot_<frame>.bmp` every `n` frames during `boot` |
+| `MD_AUDIO_PROBE=1` | Drain the audio mixer each frame and print peak/RMS/non-zero sample counts, max sample delta and click count |
+| `MD_NO_DAC=1` | Mute the YM2612 channel-6 DAC path (A/B audio diagnostics) |
 
 Example:
 
