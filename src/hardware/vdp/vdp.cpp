@@ -407,6 +407,19 @@ int Vdp::renderLine(int line, u32* out) {
     }
     u32 palette[64];
     for (u32 i = 0; i < 64; ++i) palette[i] = paletteColor(i);
+    auto halfColor = [](u32 c) -> u32 {
+        u32 r = ((c >> 16) & 0xFF) >> 1;
+        u32 g = ((c >> 8) & 0xFF) >> 1;
+        u32 b = (c & 0xFF) >> 1;
+        return 0xFF000000u | (r << 16) | (g << 8) | b;
+    };
+    auto doubleColor = [](u32 c) -> u32 {
+        u32 r = std::min(0xFFu, ((c >> 16) & 0xFF) << 1);
+        u32 g = std::min(0xFFu, ((c >> 8) & 0xFF) << 1);
+        u32 b = std::min(0xFFu, (c & 0xFF) << 1);
+        return 0xFF000000u | (r << 16) | (g << 8) | b;
+    };
+    const bool shadowHighlight = (reg_[12] & 0x08) != 0;
     const u32 backdrop = palette[reg_[7] & 0x3F];
     for (int i = 0; i < 320; ++i) out[i] = backdrop;
     if (!displayEnabled()) return width;
@@ -464,7 +477,14 @@ int Vdp::renderLine(int line, u32* out) {
 
     u32 planeColor[320];
     int planePrio[320];
-    for (int i = 0; i < 320; ++i) { planeColor[i] = backdrop; planePrio[i] = -1; }
+    bool planeHalf[320];
+    bool blockNormal[320];
+    for (int i = 0; i < 320; ++i) {
+        planeColor[i] = backdrop;
+        planePrio[i] = -1;
+        planeHalf[i] = false;
+        blockNormal[i] = false;
+    }
 
     int winH = (reg_[17] & 0x1F) * 16; // window X split is in 16px steps
     bool winRight = (reg_[17] & 0x80) != 0;
@@ -489,12 +509,17 @@ int Vdp::renderLine(int line, u32* out) {
         u32 pix = tilePixel(vram_.data(), (cell & 0x7FF) * 32, wx & 7, wy & 7,
                             (cell & 0x0800) != 0, (cell & 0x1000) != 0);
         if (pix && !skipA) {
-            planeColor[sx] = palette[((cell >> 13) & 3) * 16 + pix];
+            const int palIdx = ((cell >> 13) & 3) * 16 + static_cast<int>(pix);
+            const bool exempt = palIdx == 0x0E || palIdx == 0x1E || palIdx == 0x2E;
+            const bool normal = !shadowHighlight || (cell & 0x8000) || exempt;
+            planeColor[sx] = normal ? palette[palIdx] : halfColor(palette[palIdx]);
+            planeHalf[sx] = !normal;
             // VDP priority ladder (low to high): B low, A low, sprite low,
             // B high, A high, sprite high. Low-priority sprites therefore
             // disappear behind high-priority plane tiles.
             planePrio[sx] = (cell & 0x8000) ? 4 : 1;
         }
+        if (shadowHighlight && (cell & 0x8000)) blockNormal[sx] = true;
         if (cellTrace && line == 112 && (sx % 8) == 0 && sx >= 192 && sx <= 208 &&
             (frameCount_ % 60) == 1) {
             std::printf("cell line112 sx=%d r2=%02X r4=%02X cellA=%04X tile=%03X\n",
@@ -512,14 +537,31 @@ int Vdp::renderLine(int line, u32* out) {
         if (bpix) {
             int p = (bcell & 0x8000) ? 3 : 0;
             if (p > planePrio[sx]) {
-                planeColor[sx] = palette[((bcell >> 13) & 3) * 16 + bpix];
+                const int palIdx = ((bcell >> 13) & 3) * 16 + static_cast<int>(bpix);
+                const bool exempt = palIdx == 0x0E || palIdx == 0x1E || palIdx == 0x2E;
+                const bool normal = !shadowHighlight || (bcell & 0x8000) || blockNormal[sx] || exempt;
+                planeColor[sx] = normal ? palette[palIdx] : halfColor(palette[palIdx]);
+                planeHalf[sx] = !normal;
                 planePrio[sx] = p;
+            }
+        }
+        if (shadowHighlight && (bcell & 0x8000)) blockNormal[sx] = true;
+    }
+
+    if (shadowHighlight) {
+        for (int sx = 0; sx < width; ++sx) {
+            // Backdrop is halved unless a high-priority tile covers the block.
+            if (planePrio[sx] < 0 && !blockNormal[sx]) {
+                planeColor[sx] = halfColor(planeColor[sx]);
+                planeHalf[sx] = true;
             }
         }
     }
 
     u32 spriteColor[320]{};
     int spritePrio[320];
+    u8 spriteOp[320]{};
+    bool spriteAny[320]{};
     for (int i = 0; i < 320; ++i) spritePrio[i] = -1;
 
     const bool noSprites = std::getenv("MD_NO_SPRITES") != nullptr;
@@ -575,7 +617,7 @@ int Vdp::renderLine(int line, u32* out) {
             for (int px = 0; px < e.w; ++px) {
                 int sx = e.left + px;
                 if (sx < 0 || sx >= width) continue;
-                if (spriteColor[sx]) continue; // earlier sprite wins
+                if (spriteAny[sx]) continue; // earlier sprite wins
                 int tileX = px >> 3;
                 if (hf) tileX = wt - 1 - tileX;
                 // Sprite tiles are stored first vertically, then horizontally.
@@ -585,15 +627,43 @@ int Vdp::renderLine(int line, u32* out) {
                 if (!spix) continue;
                 if (linePixels >= maxPixelsPerLine) break;
                 ++linePixels;
-                spriteColor[sx] = palette[((e.flags >> 13) & 3) * 16 + spix];
-                spritePrio[sx] = (e.flags & 0x8000) ? 5 : 2;
+                const int palLine = static_cast<int>((e.flags >> 13) & 3);
+                const int palIdx = palLine * 16 + static_cast<int>(spix);
+                const int prio = (e.flags & 0x8000) ? 5 : 2;
+                if (palLine == 3 && (spix == 14 || spix == 15)) {
+                    // 3Eh/3Fh are shadow/highlight operator pixels: they do
+                    // not draw a colour, they change the underlying intensity.
+                    // 3Eh highlights, 3Fh shadows.
+                    spriteOp[sx] = (spix == 14) ? 1 : 2;
+                    spritePrio[sx] = prio;
+                } else {
+                    const bool exempt = palIdx == 0x0E || palIdx == 0x1E || palIdx == 0x2E;
+                    const bool normal = !shadowHighlight || (e.flags & 0x8000) ||
+                                        blockNormal[sx] || exempt;
+                    spriteColor[sx] = normal ? palette[palIdx] : halfColor(palette[palIdx]);
+                    spritePrio[sx] = prio;
+                }
+                spriteAny[sx] = true;
             }
         }
     }
 
     for (int sx = 0; sx < width; ++sx) {
         u32 color = planeColor[sx];
-        if (spriteColor[sx] && spritePrio[sx] > planePrio[sx]) color = spriteColor[sx];
+        if (spritePrio[sx] > planePrio[sx]) {
+            if (spriteOp[sx] == 1) {
+                // 3Eh: highlight the underlying pixel. A shadowed pixel becomes
+                // normal, a normal pixel becomes bright (the sprite itself is
+                // not drawn).
+                color = doubleColor(color);
+            } else if (spriteOp[sx] == 2) {
+                // 3Fh: shadow the underlying pixel. Shadow + shadow stays
+                // shadow; it is not darkened twice.
+                if (!planeHalf[sx]) color = halfColor(color);
+            } else if (spriteColor[sx]) {
+                color = spriteColor[sx];
+            }
+        }
         out[xoff + sx] = color;
     }
     return width;

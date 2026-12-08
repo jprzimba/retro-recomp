@@ -14,6 +14,7 @@ public:
     void setSampleRate(u32 rate) { sampleRate_ = rate; }
     u32 sampleRate() const { return sampleRate_; }
     unsigned long long writes() const { return writes_; }
+    void setVolume(int percent) { gain_ = percent < 0 ? 0 : (percent > 100 ? 100 : percent); }
 
 private:
     struct Tone {
@@ -33,6 +34,7 @@ private:
     bool isNoise_ = false;
     bool isFreq_ = false;
     unsigned long long writes_ = 0;
+    int gain_ = 100;
 };
 
 } // namespace md

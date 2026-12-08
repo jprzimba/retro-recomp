@@ -80,6 +80,7 @@ void Psg::generate(s16* outStereo, int frames) {
             mix += (15 - noise_.volume) * 256;
         }
         mix = std::clamp(mix, -32768, 32767);
+        if (gain_ != 100) mix = mix * gain_ / 100;
         outStereo[i * 2] = static_cast<s16>(mix);
         outStereo[i * 2 + 1] = static_cast<s16>(mix);
         (void)cyclesPerSample;

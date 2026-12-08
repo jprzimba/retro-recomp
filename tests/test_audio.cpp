@@ -98,6 +98,36 @@ TEST(ym2612_tone_frequency_is_correct_at_48k) {
     EXPECT_TRUE(crossings >= 380 && crossings <= 520);
 }
 
+TEST(ym2612_and_psg_volume_groups) {
+    md::Ym2612 ym;
+    ym.init();
+    ym.setSampleRate(48000);
+    setupYmChannel(ym, 0, 0x21D, 4, false, 0x00); // music group (channel 1)
+    setupYmChannel(ym, 4, 0x21D, 4, true, 0x00);  // effects group (channel 5)
+
+    std::vector<md::s16> out(1024 * 2);
+    ym.setVolumes(0, 0);
+    ym.generate(out.data(), 1024);
+    EXPECT_TRUE(peakOf(out) == 0);
+    ym.setVolumes(100, 100);
+    ym.generate(out.data(), 1024);
+    EXPECT_TRUE(peakOf(out) > 0);
+
+    md::Psg psg;
+    psg.init();
+    psg.setSampleRate(48000);
+    psg.write(0x90);
+    psg.write(0x08);
+    psg.write(0x8F);
+    psg.write(0x00);
+    psg.setVolume(0);
+    psg.generate(out.data(), 1024);
+    EXPECT_TRUE(peakOf(out) == 0);
+    psg.setVolume(100);
+    psg.generate(out.data(), 1024);
+    EXPECT_TRUE(peakOf(out) > 0);
+}
+
 TEST(psg_tone_period_and_volume_produce_audio) {
     md::Psg psg;
     psg.init();

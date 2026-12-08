@@ -6,7 +6,7 @@
 build\Release\mdtests.exe
 ```
 
-44 tests are registered. A non-zero exit status indicates failures. Tests are
+46 tests are registered. A non-zero exit status indicates failures. Tests are
 self-contained and use a small in-repo framework (`tests/test_framework.h`).
 
 ## Coverage
@@ -19,11 +19,11 @@ self-contained and use a small in-repo framework (`tests/test_framework.h`).
 | `test_m68k_jit.cpp` | JIT vs. interpreter for arithmetic, shifts, memory, branches, stack |
 | `test_ir.cpp` | IR builder/optimizer, flag suppression and constant folding (shifts must invalidate tracked registers) |
 | `test_x64.cpp` | Emitter byte encodings and label fixups |
-| `test_vdp.cpp` | VRAM auto-increment, CRAM packing, VInt/VBlank status, plane render, sprite column-major order and Y offset, sprite palette/priority/flip flags in the tile word, VSRAM A/B interleaving, DMA from RAM |
+| `test_vdp.cpp` | VRAM auto-increment, CRAM packing, VInt/VBlank status, plane render, sprite column-major order and Y offset, sprite palette/priority/flip flags in the tile word, shadow/highlight operator sense (3Eh highlights, 3Fh shadows), VSRAM A/B interleaving, DMA from RAM |
 | `test_controllers.cpp` | Active-low pad protocol (idle, pressed directions/buttons) |
 | `test_z80.cpp` | Z80 arithmetic, flags, LDIR, CALL/RET/HALT, 68k-to-Z80 bank window |
 | `test_cache.cpp` | Cache save/load, entry validation, corruption rejection |
-| `test_audio.cpp` | YM2612 banked operator registers/key-on, 440 Hz pitch at 48 kHz, and PSG tone/volume produce audio |
+| `test_audio.cpp` | YM2612 banked operator registers/key-on, 440 Hz pitch at 44.1 kHz, music/effects volume groups, and PSG tone/volume produce audio |
 
 ## Differential testing
 
@@ -148,6 +148,7 @@ These exist for development and are not required for normal use:
 | `MD_START2_FRAME=<n>` | Press Start again for 3 frames at frame `n` during `boot` |
 | `MD_BTN_FRAME=<n>` / `MD_BTN_MASK=<m>` | Press an arbitrary controller mask starting at frame `n` |
 | `MD_BTN_EVERY=<n>` / `MD_BTN_HOLD=<n>` | Repeat the button press every `n` frames for `n` held frames |
+| `MD_BTN_END=<n>` / `MD_BTN2_END=<n>` | Stop the corresponding button phase after frame `n` |
 | `MD_BTN2_FRAME=<n>` / `MD_BTN2_MASK=<m>` | Second independent button phase (same options with `MD_BTN2_*`) |
 | `MD_DMA=1` | Print VDP DMA transfers, including CRAM DMA |
 | `MD_DMA_VRAM=1` | Print large VRAM DMA transfers with source/destination |

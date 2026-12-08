@@ -628,17 +628,19 @@ int main(int argc, char** argv) {
         if (const char* e = std::getenv("MD_DOWN_FRAME")) downFrame = std::atoi(e);
         int start2Frame = -1;
         if (const char* e = std::getenv("MD_START2_FRAME")) start2Frame = std::atoi(e);
-        int buttonFrame = -1, buttonEvery = 0, buttonHold = 6;
+        int buttonFrame = -1, buttonEvery = 0, buttonHold = 6, buttonEnd = 0x7FFFFFFF;
         unsigned buttonMask = 0;
         if (const char* e = std::getenv("MD_BTN_FRAME")) buttonFrame = std::atoi(e);
         if (const char* e = std::getenv("MD_BTN_EVERY")) buttonEvery = std::atoi(e);
         if (const char* e = std::getenv("MD_BTN_HOLD")) buttonHold = std::atoi(e);
+        if (const char* e = std::getenv("MD_BTN_END")) buttonEnd = std::atoi(e);
         if (const char* e = std::getenv("MD_BTN_MASK")) buttonMask = static_cast<unsigned>(std::strtoul(e, nullptr, 0));
-        int button2Frame = -1, button2Every = 0, button2Hold = 6;
+        int button2Frame = -1, button2Every = 0, button2Hold = 6, button2End = 0x7FFFFFFF;
         unsigned button2Mask = 0;
         if (const char* e = std::getenv("MD_BTN2_FRAME")) button2Frame = std::atoi(e);
         if (const char* e = std::getenv("MD_BTN2_EVERY")) button2Every = std::atoi(e);
         if (const char* e = std::getenv("MD_BTN2_HOLD")) button2Hold = std::atoi(e);
+        if (const char* e = std::getenv("MD_BTN2_END")) button2End = std::atoi(e);
         if (const char* e = std::getenv("MD_BTN2_MASK")) button2Mask = static_cast<unsigned>(std::strtoul(e, nullptr, 0));
         auto t0 = std::chrono::high_resolution_clock::now();
         int shotEvery = 0;
@@ -664,13 +666,13 @@ int main(int argc, char** argv) {
                 if (startFrame >= 0 && i >= startFrame && i < startFrame + 3) in.port1 |= 0x0080;
                 if (downFrame >= 0 && i >= downFrame && i < downFrame + 3) in.port1 |= 0x0002;
                 if (start2Frame >= 0 && i >= start2Frame && i < start2Frame + 3) in.port1 |= 0x0080;
-                if (buttonFrame >= 0 && i >= buttonFrame && buttonMask) {
+                if (buttonFrame >= 0 && i >= buttonFrame && i < buttonEnd && buttonMask) {
                     bool press = buttonEvery > 0
                         ? ((i - buttonFrame) % buttonEvery) < buttonHold
                         : (i < buttonFrame + buttonHold);
                     if (press) in.port1 |= static_cast<u16>(buttonMask);
                 }
-                if (button2Frame >= 0 && i >= button2Frame && button2Mask) {
+                if (button2Frame >= 0 && i >= button2Frame && i < button2End && button2Mask) {
                     bool press = button2Every > 0
                         ? ((i - button2Frame) % button2Every) < button2Hold
                         : (i < button2Frame + button2Hold);
@@ -730,10 +732,13 @@ int main(int argc, char** argv) {
                         audioFramesProbe, audioFramesProbe * 2, audioPeak, rms, audioNonZero,
                         audioZeroCross, audioMaxDelta, audioClicks,
                         static_cast<unsigned long long>(m.droppedAudioSamples()));
-            if (m.bus().ym2612()) std::printf(" ym_dac_writes=%llu ym_writes=%llu ym_keyon=%llu",
-                                               m.bus().ym2612()->dacWrites(),
-                                               m.bus().ym2612()->writes(),
-                                               m.bus().ym2612()->keyOnWrites());
+            if (m.bus().ym2612()) {
+                std::printf(" ym_dac_writes=%llu ym_writes=%llu ym_keyon=%llu keyon_ch=",
+                            m.bus().ym2612()->dacWrites(), m.bus().ym2612()->writes(),
+                            m.bus().ym2612()->keyOnWrites());
+                for (u32 ch = 0; ch < 6; ++ch)
+                    std::printf("%llu%s", m.bus().ym2612()->keyOnChannel(ch), ch < 5 ? "," : "");
+            }
             if (m.bus().psg()) std::printf(" psg_writes=%llu", m.bus().psg()->writes());
             std::printf(" z80_ram_writes=%llu", static_cast<unsigned long long>(m.bus().z80RamWrites()));
             std::printf(" z80_bank=%06X", m.bus().z80Bank());

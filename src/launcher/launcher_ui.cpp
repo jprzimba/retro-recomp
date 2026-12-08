@@ -62,6 +62,8 @@ struct SettingsDialog {
     HWND hwnd = nullptr;
     HWND resolution = nullptr;
     HWND volume = nullptr;
+    HWND musicVolume = nullptr;
+    HWND sfxVolume = nullptr;
     HWND fullscreen = nullptr;
     HWND vsync = nullptr;
     HWND integerScale = nullptr;
@@ -121,6 +123,12 @@ void readSettingsControls(SettingsDialog& dlg) {
     buf[0] = 0;
     GetWindowTextW(dlg.volume, buf, 32);
     dlg.settings->volume = std::clamp(static_cast<int>(wcstol(buf, nullptr, 10)), 0, 100) / 100.0f;
+    buf[0] = 0;
+    GetWindowTextW(dlg.musicVolume, buf, 32);
+    dlg.settings->musicVolume = std::clamp(static_cast<int>(wcstol(buf, nullptr, 10)), 0, 100);
+    buf[0] = 0;
+    GetWindowTextW(dlg.sfxVolume, buf, 32);
+    dlg.settings->sfxVolume = std::clamp(static_cast<int>(wcstol(buf, nullptr, 10)), 0, 100);
     dlg.settings->fullscreen = SendMessageW(dlg.fullscreen, BM_GETCHECK, 0, 0) == BST_CHECKED;
     dlg.settings->vsync = SendMessageW(dlg.vsync, BM_GETCHECK, 0, 0) == BST_CHECKED;
     dlg.settings->integerScale = SendMessageW(dlg.integerScale, BM_GETCHECK, 0, 0) == BST_CHECKED;
@@ -202,15 +210,23 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         SendMessageW(dlg->resolution, CB_SETCURSEL, sel, 0);
 
-        text(L"Volume (0-100)", 20, 60, 160, 22);
-        dlg->volume = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
-                                      WS_CHILD | WS_VISIBLE | ES_NUMBER, 180, 58, 80, 24,
-                                      hwnd, nullptr, nullptr, nullptr);
-        SendMessageW(dlg->volume, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
-        SendMessageW(dlg->volume, EM_SETBKGNDCOLOR, 0, RGB(12, 14, 19));
-        wchar_t vol[16];
-        swprintf_s(vol, L"%d", static_cast<int>(dlg->settings->volume * 100.0f));
-        SetWindowTextW(dlg->volume, vol);
+        auto volEdit = [&](int y, int value) -> HWND {
+            HWND h = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
+                                     WS_CHILD | WS_VISIBLE | ES_NUMBER, 180, y, 80, 24,
+                                     hwnd, nullptr, nullptr, nullptr);
+            SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
+            SendMessageW(h, EM_SETBKGNDCOLOR, 0, RGB(12, 14, 19));
+            wchar_t buf[16];
+            swprintf_s(buf, L"%d", value);
+            SetWindowTextW(h, buf);
+            return h;
+        };
+        text(L"Master volume (0-100)", 20, 60, 160, 22);
+        dlg->volume = volEdit(58, static_cast<int>(dlg->settings->volume * 100.0f));
+        text(L"Music volume (0-100)", 20, 94, 160, 22);
+        dlg->musicVolume = volEdit(92, dlg->settings->musicVolume);
+        text(L"Effects volume (0-100)", 20, 128, 160, 22);
+        dlg->sfxVolume = volEdit(126, dlg->settings->sfxVolume);
 
         auto check = [&](const wchar_t* t, int x, int y, bool v) {
             HWND h = CreateWindowExW(0, L"BUTTON", t, WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX,
@@ -220,19 +236,19 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             SetWindowTheme(h, L"DarkMode_Explorer", nullptr);
             return h;
         };
-        dlg->fullscreen = check(L"Fullscreen", 20, 100, dlg->settings->fullscreen);
-        dlg->vsync = check(L"VSync", 20, 128, dlg->settings->vsync);
-        dlg->integerScale = check(L"Integer scaling", 20, 156, dlg->settings->integerScale);
-        dlg->wideScreen = check(L"Wide screen (16:9)", 20, 184, dlg->settings->wideScreen);
-        dlg->fillWindow = check(L"Fill window (stretch)", 20, 212, dlg->settings->fillWindow);
-        dlg->fps = check(L"Show FPS counter", 20, 240, dlg->settings->showFps);
-        dlg->audio = check(L"Enable audio", 20, 268, dlg->settings->audioEnabled);
-        dlg->sixButton = check(L"Six-button controller", 20, 296, dlg->settings->sixButton);
+        dlg->fullscreen = check(L"Fullscreen", 20, 164, dlg->settings->fullscreen);
+        dlg->vsync = check(L"VSync", 20, 192, dlg->settings->vsync);
+        dlg->integerScale = check(L"Integer scaling", 20, 220, dlg->settings->integerScale);
+        dlg->wideScreen = check(L"Wide screen (16:9)", 20, 248, dlg->settings->wideScreen);
+        dlg->fillWindow = check(L"Fill window (stretch)", 20, 276, dlg->settings->fillWindow);
+        dlg->fps = check(L"Show FPS counter", 20, 304, dlg->settings->showFps);
+        dlg->audio = check(L"Enable audio", 20, 332, dlg->settings->audioEnabled);
+        dlg->sixButton = check(L"Six-button controller", 20, 360, dlg->settings->sixButton);
 
         HWND okBtn = CreateWindowExW(0, L"BUTTON", L"OK", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-                                     150, 336, 100, 30, hwnd, reinterpret_cast<HMENU>(1), nullptr, nullptr);
+                                     150, 400, 100, 30, hwnd, reinterpret_cast<HMENU>(1), nullptr, nullptr);
         HWND cancelBtn = CreateWindowExW(0, L"BUTTON", L"Cancel", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
-                                         260, 336, 100, 30, hwnd, reinterpret_cast<HMENU>(2), nullptr, nullptr);
+                                         260, 400, 100, 30, hwnd, reinterpret_cast<HMENU>(2), nullptr, nullptr);
         SendMessageW(okBtn, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
         SendMessageW(cancelBtn, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
         return 0;
@@ -269,7 +285,7 @@ bool showSettings(HINSTANCE instance, HWND owner, Settings& settings) {
 
     SettingsDialog dlg;
     dlg.settings = &settings;
-    RECT r{0, 0, 400, 386};
+    RECT r{0, 0, 400, 454};
     AdjustWindowRect(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, FALSE);
     HWND hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME, L"MDLauncherSettings", L"Settings",
                                 WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,

@@ -195,8 +195,7 @@ image. `MD_VERSION` overrides it for experiments.
 
 ## Remaining compatibility issues
 
-- Shadow/highlight, interlace, VDP FIFO stalls and exact Z80/YM timing are not
-  implemented.
+- Interlace, VDP FIFO stalls and exact Z80/YM timing are not implemented.
 - Audio output is generated but has not been compared with a reference recording.
 
 ## Graphics
@@ -213,9 +212,13 @@ image. `MD_VERSION` overrides it for experiments.
 - Plane A, plane B, window, all four hscroll modes, per-column vertical scroll and
   the A/B-interleaved VSRAM are implemented; the forest stage now renders the
   midground trunks that were previously scrolled off-screen.
+- Shadow/highlight mode is implemented, including sprite colour `3Eh`/`3Fh`
+  operator pixels (`3Eh` highlights, `3Fh` shadows, and shadow over shadow does
+  not darken twice) and low-priority tile/backdrop dimming; the `OPTIONS` screen
+  now matches the Fusion layout instead of showing bright operator-pixel blocks.
 - Title screen, intro story screens and attract-mode gameplay render correctly and
   match Kega Fusion 3.64 (USA country) frame-for-frame in structure.
-- Shadow/highlight, interlace and exact FIFO timing are not implemented.
+- Interlace and exact FIFO timing are not implemented.
 
 ## Audio
 
@@ -231,6 +234,9 @@ image. `MD_VERSION` overrides it for experiments.
   not click, and DAC writes are captured per line instead of collapsing to the
   last value.
 - PSG uses the SN76489 latch format and correct per-sample pitch timing.
+- The launcher exposes master, music and effects volume. Music scales FM channels
+  1-4; effects scales FM channels 5-6, the DAC and the PSG (the Shinobi III driver
+  adds its effect key-ons on the last two FM channels).
 - WASAPI shared-mode output starts at 44.1 kHz and the mixer is drained without
   underruns (`audio_dropped=0`).
 - `MD_AUDIO_PROBE=1` reports non-zero peak/RMS on the story, title and attract
@@ -273,4 +279,4 @@ image. `MD_VERSION` overrides it for experiments.
 1. Drive a full in-game stage with scripted controller input and verify collision,
    scrolling and the game-over/continue flow.
 2. Validate audio against a reference recording once timing is closer.
-3. Implement shadow/highlight and interlace for full visual accuracy.
+3. Implement interlace for full visual accuracy.

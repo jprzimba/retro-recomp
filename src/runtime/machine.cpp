@@ -143,6 +143,11 @@ bool Machine::runCpuInterpreted(u32 targetCycles, int pendingLevel, u32 pendingV
     return true;
 }
 
+void Machine::setSoundVolumes(int musicPercent, int sfxPercent) {
+    if (ym2612_) ym2612_->setVolumes(musicPercent, sfxPercent);
+    if (psg_) psg_->setVolume(sfxPercent);
+}
+
 void Machine::runFrame(const InputState& input) {
     if (!started_ || !running_) return;
     LARGE_INTEGER freq, begin, end;

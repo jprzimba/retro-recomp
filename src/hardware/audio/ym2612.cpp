@@ -45,6 +45,7 @@ void Ym2612::reset() {
     dacWrites_ = 0;
     writes_ = 0;
     keyOnWrites_ = 0;
+    keyOnChannel_.fill(0);
     ch_ = {};
     ops_ = {};
     status_ = 0;
@@ -154,7 +155,7 @@ void Ym2612::keyOn(u32 channel, bool on) {
     if (channel >= 6) return;
     Channel& c = ch_[channel];
     c.keyOn = on ? 0x0F : 0;
-    if (on) { c.fbPrev[0] = c.fbPrev[1] = 0; }
+    if (on) { c.fbPrev[0] = c.fbPrev[1] = 0; ++keyOnChannel_[channel]; }
     for (u32 o = 0; o < 4; ++o) {
         Operator& op = ops_[opIndex(channel, o)];
         if (on) {
@@ -268,7 +269,7 @@ void Ym2612::generate(s16* outStereo, int frames) {
             // 0x80 as midpoint; key-off mutes it so it cannot latch as DC.
             if (c == 5 && dacEnabled() && !noDac) {
                 if (ch.keyOn) {
-                    const s32 dac = (static_cast<s32>(dacAt(i)) - 128) * 64;
+                    const s32 dac = (static_cast<s32>(dacAt(i)) - 128) * 64 * sfxGain_ / 100;
                     if (ch.panL) mixL += dac;
                     if (ch.panR) mixR += dac;
                 }
@@ -300,6 +301,8 @@ void Ym2612::generate(s16* outStereo, int frames) {
             if (kCarry3[alg]) carrier += o3;
 
             carrier += renderOperator(c, 3, modIn[3]);
+            const int groupGain = (c < 4) ? musicGain_ : sfxGain_;
+            if (groupGain != 100) carrier = carrier * groupGain / 100;
             if (ch.panL) mixL += carrier;
             if (ch.panR) mixR += carrier;
         }

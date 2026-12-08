@@ -74,6 +74,11 @@ the original hardware (the PSG is mono).
 read/write indices. The emulation thread pushes per-scanline samples; the WASAPI
 thread pulls and applies master volume. If the ring is full, samples are dropped
 and counted.
+
+The launcher also exposes separate music and effects volumes. Music scales FM
+channels 1-4; effects scales FM channels 5-6, the DAC and the PSG. Shinobi III's
+driver adds its effect key-ons to the last two FM channels, so this split follows
+the driver's channel usage.
 If the consumer underruns, silence is inserted.
 
 ## WASAPI

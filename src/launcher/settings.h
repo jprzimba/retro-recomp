@@ -17,6 +17,8 @@ struct Settings {
     bool showFps = true;
     bool audioEnabled = true;
     float volume = 0.8f;
+    int musicVolume = 100;
+    int sfxVolume = 100;
     bool debugLogging = false;
     bool sixButton = true;
     std::string lastRomPath;
@@ -45,6 +47,8 @@ struct Settings {
             else if (k == "showFps") showFps = num() != 0;
             else if (k == "audioEnabled") audioEnabled = num() != 0;
             else if (k == "volume") volume = static_cast<float>(std::atof(v.c_str()));
+            else if (k == "musicVolume") musicVolume = num();
+            else if (k == "sfxVolume") sfxVolume = num();
             else if (k == "debugLogging") debugLogging = num() != 0;
             else if (k == "sixButton") sixButton = num() != 0;
             else if (k == "lastRomPath") lastRomPath = v;
@@ -66,6 +70,8 @@ struct Settings {
           << "showFps=" << (showFps ? 1 : 0) << "\n"
           << "audioEnabled=" << (audioEnabled ? 1 : 0) << "\n"
           << "volume=" << volume << "\n"
+          << "musicVolume=" << musicVolume << "\n"
+          << "sfxVolume=" << sfxVolume << "\n"
           << "debugLogging=" << (debugLogging ? 1 : 0) << "\n"
           << "sixButton=" << (sixButton ? 1 : 0) << "\n"
           << "lastRomPath=" << lastRomPath << "\n";

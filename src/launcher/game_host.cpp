@@ -76,6 +76,7 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
     logDebug("GameHost: machine started");
     machine->bus().controllers().setSixButton(0, settings.sixButton);
     machine->bus().controllers().setSixButton(1, settings.sixButton);
+    machine->setSoundVolumes(settings.musicVolume, settings.sfxVolume);
 
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
@@ -114,7 +115,8 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
     WasapiAudio audio;
     if (settings.audioEnabled) {
         if (audio.start(&machine->audioMixer(), true))
-            logInfo("Audio: WASAPI output started at %u Hz", kAudioSampleRate);
+            logInfo("Audio: WASAPI output started at %u Hz (music %d%%, effects %d%%)",
+                    kAudioSampleRate, settings.musicVolume, settings.sfxVolume);
         else
             logWarn("Audio initialization failed: %s", audio.error().c_str());
         machine->audioMixer().setVolume(settings.volume);

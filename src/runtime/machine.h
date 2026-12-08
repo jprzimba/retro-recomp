@@ -29,6 +29,9 @@ public:
     bool running() const { return running_; }
     void setInterpreted(bool v) { interpreted_ = v; }
     bool interpreted() const { return interpreted_; }
+    // Launcher audio balance: music group (FM channels 1-4) and effects group
+    // (FM channels 5-6, DAC and PSG), both 0-100.
+    void setSoundVolumes(int musicPercent, int sfxPercent);
     void setBlockObserver(std::function<void(M68KState&)> fn) {
         blockObserver_ = std::move(fn);
         jit_.blockObserver = [this](M68KState* s) { if (blockObserver_) blockObserver_(*s); };

@@ -5,6 +5,7 @@
 // simplified: the FM operator interconnection is approximated by an additive
 // operator mix and envelopes are rate-approximated. See docs/AUDIO.md.
 #include "common/types.h"
+#include <algorithm>
 #include <array>
 
 namespace md {
@@ -28,6 +29,14 @@ public:
     unsigned long long dacWrites() const { return dacWrites_; }
     unsigned long long writes() const { return writes_; }
     unsigned long long keyOnWrites() const { return keyOnWrites_; }
+    unsigned long long keyOnChannel(u32 ch) const { return ch < 6 ? keyOnChannel_[ch] : 0; }
+    // Per-group gains (0-100). Channels 1-4 are treated as music, channels 5-6
+    // and the DAC as the effects group (the Shinobi III driver adds effect
+    // key-ons on the last two FM channels).
+    void setVolumes(int musicPercent, int sfxPercent) {
+        musicGain_ = std::clamp(musicPercent, 0, 100);
+        sfxGain_ = std::clamp(sfxPercent, 0, 100);
+    }
 
 private:
     struct Operator {
@@ -63,6 +72,9 @@ private:
     unsigned long long dacWrites_ = 0;
     unsigned long long writes_ = 0;
     unsigned long long keyOnWrites_ = 0;
+    std::array<unsigned long long, 6> keyOnChannel_{};
+    int musicGain_ = 100;
+    int sfxGain_ = 100;
     std::array<Channel, 6> ch_{};
     std::array<Operator, 24> ops_{};
     u8 status_ = 0;

@@ -109,6 +109,58 @@ TEST(vdp_plane_render) {
     v.renderLine(0, line);
     EXPECT_EQ(line[0], 0xFFFFFFFFu);}
 
+TEST(vdp_shadow_highlight_operator_sense) {
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 0, 0x04);
+    writeReg(v, 1, 0x44);      // display on, mode 5, no VInt
+    writeReg(v, 2, 0x00);      // plane A at 0 (all transparent, low priority)
+    writeReg(v, 4, 0x07);      // plane B at 0xE000
+    writeReg(v, 5, 0x60);      // sprite table at 0xC000
+    writeReg(v, 7, 0x00);
+    writeReg(v, 12, 0x89);     // H40 + shadow/highlight enable
+    writeReg(v, 13, 0x3F);     // hscroll at 0xFC00
+    writeReg(v, 15, 2);
+    writeReg(v, 16, 0x11);     // 64x64
+
+    // Clear hscroll entries for A and B.
+    setVramAddress(v, 0xFC00);
+    for (int i = 0; i < 8; ++i) v.writeData(0);
+
+    // Backdrop color 0 = (2,2,2): normal 0x484848, shadowed 0x242424.
+    setCramAddress(v, 0);
+    v.writeData(0x0444);
+
+    // Two 1x1 operator sprites: palette 3 color 14 (0x3E) at x=0 and
+    // palette 3 color 15 (0x3F) at x=8. SAT coordinates are offset by 128.
+    setVramAddress(v, 0xC000);
+    v.writeData(0x0080);       // Y = 128 -> screen y 0
+    v.writeData(0x0001);       // size 1x1, link to sprite 1
+    v.writeData(0x6040);       // palette 3, tile 0x40, low priority
+    v.writeData(0x0080);       // X = 128 -> screen x 0
+    v.writeData(0x0080);       // Y = 128
+    v.writeData(0x0000);       // size 1x1, end of chain
+    v.writeData(0x6041);       // palette 3, tile 0x41, low priority
+    v.writeData(0x0088);       // X = 136 -> screen x 8
+
+    // Tile 0x40 = all 0xE (highlight operator), tile 0x41 = all 0xF
+    // (shadow operator).
+    setVramAddress(v, 0x40 * 32);
+    for (int i = 0; i < 16; ++i) v.writeData(0xEEEE);
+    setVramAddress(v, 0x41 * 32);
+    for (int i = 0; i < 16; ++i) v.writeData(0xFFFF);
+
+    u32 line[320]{};
+    v.renderLine(0, line);
+    EXPECT_EQ(line[0], 0xFF484848u);  // 3Eh highlights the shadowed backdrop
+    EXPECT_EQ(line[8], 0xFF242424u);  // 3Fh shadows; shadow + shadow stays shadow
+    EXPECT_EQ(line[16], 0xFF242424u); // plain backdrop is shadowed by default
+}
+
 TEST(vdp_sprite_column_major_and_y_offset) {
     Rom rom;
     rom.data.assign(0x1000, 0);
