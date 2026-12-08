@@ -20,6 +20,8 @@ public:
     ~Machine();
 
     bool loadRom(const std::string& path, std::string& error);
+    bool loadRomFromMemory(std::vector<u8> data, const std::string& sourceName,
+                           std::string& error);
     bool hasRom() const { return rom_.size() > 0; }
     Rom& rom() { return rom_; }
 

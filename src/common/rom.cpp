@@ -86,4 +86,18 @@ bool Rom::load(const std::string& p) {
     validateRom(data, header, err);
     return true;
 }
+
+bool Rom::loadFromMemory(std::vector<u8> bytes, const std::string& sourceName) {
+    if (bytes.size() < 0x200 || bytes.size() > 32 * 1024 * 1024) return false;
+    data = std::move(bytes);
+    path = sourceName;
+    fileName = sourceName;
+    size_t slash = fileName.find_last_of("\\/");
+    if (slash != std::string::npos) fileName = fileName.substr(slash + 1);
+    sha256 = sha256Hex(data.data(), data.size());
+    checksumComputed = computeRomChecksum(data);
+    std::string err;
+    validateRom(data, header, err);
+    return true;
+}
 } // namespace md

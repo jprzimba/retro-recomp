@@ -33,6 +33,7 @@ cmake_install.cmake
 # Runtime output: generated recompilation caches, screenshots, diagnostics
 /cache/
 /screenshots/
+/Release/
 *.mdc
 *.ppm
 *.wav
@@ -54,3 +55,4 @@ tests/artifacts/
 *.bin
 
 /settings.ini
+/last_rom.txt

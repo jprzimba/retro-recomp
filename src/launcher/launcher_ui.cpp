@@ -1,7 +1,8 @@
 #include "launcher/launcher_ui.h"
-#include "launcher/game_host.h"
 #include "common/log.h"
 #include "common/paths.h"
+#include "common/game_release.h"
+#include "common/resource_ids.h"
 #include "recompiler/cache.h"
 #include <commdlg.h>
 #include <commctrl.h>
@@ -12,6 +13,7 @@
 #define EM_SETBKGNDCOLOR (WM_USER + 67)
 #endif
 #include <filesystem>
+#include <fstream>
 #include <sstream>
 #include <iomanip>
 #include <cstdio>
@@ -40,22 +42,60 @@ LauncherWindow* g_launcher = nullptr;
 
 struct GameLaunchContext {
     HWND launcher = nullptr;
-    std::string romPath;
-    Settings settings;
+    std::string exePath;
+    std::string workingDirectory;
 };
 
 unsigned __stdcall gameThreadProc(void* param) {
     auto* ctx = static_cast<GameLaunchContext*>(param);
     std::string error;
-    GameHost::run(GetModuleHandleW(nullptr), ctx->romPath, ctx->settings, error);
-    auto* message = new std::string(error);
-    PostMessageW(ctx->launcher, WM_APP_GAME_DONE, 0, reinterpret_cast<LPARAM>(message));
+    std::wstring exe = toWide(ctx->exePath);
+    std::wstring directory = toWide(ctx->workingDirectory);
+    std::wstring command = L"\"" + exe + L"\"";
+    STARTUPINFOW si{};
+    si.cb = sizeof(si);
+    PROCESS_INFORMATION pi{};
+    if (CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, 0,
+                       nullptr, directory.empty() ? nullptr : directory.c_str(),
+                       &si, &pi)) {
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        DWORD code = 0;
+        GetExitCodeProcess(pi.hProcess, &code);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        if (code != 0) error = "Game exited with code " + std::to_string(code);
+    } else {
+        error = "Could not launch " + ctx->exePath;
+    }
+    PostMessageW(ctx->launcher, WM_APP_GAME_DONE, 0,
+                 reinterpret_cast<LPARAM>(new std::string(error)));
     delete ctx;
     return 0;
 }
 
 std::wstring w(const std::string& s) { return toWide(s); }
 std::string u(const std::wstring& s) { return toUtf8(s); }
+
+// The launcher remembers the last ROM in a small state file so settings.ini
+// contains only game settings. The packaged game embeds its ROM and does not
+// need this file.
+std::string lastRomStatePath() {
+    return joinPath(findProjectRoot(), "last_rom.txt");
+}
+
+std::string readLastRomPath() {
+    std::ifstream f(toWide(lastRomStatePath()));
+    if (!f) return {};
+    std::string line;
+    std::getline(f, line);
+    while (!line.empty() && (line.back() == '\r' || line.back() == '\n')) line.pop_back();
+    return line;
+}
+
+void writeLastRomPath(const std::string& path) {
+    std::ofstream f(toWide(lastRomStatePath()), std::ios::trunc);
+    if (f) f << path << "\n";
+}
 
 struct SettingsDialog {
     Settings* settings = nullptr;
@@ -345,7 +385,12 @@ bool LauncherWindow::create(HINSTANCE instance, int showCommand) {
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     wc.hbrBackground = nullptr;
     wc.lpszClassName = L"MDRecompilerLauncher";
-    wc.hIcon = LoadIcon(nullptr, IDI_APPLICATION);
+    wc.hIcon = LoadIconW(instance_, MAKEINTRESOURCEW(MD_ICON_LAUNCHER));
+    if (!wc.hIcon) wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    wc.hIconSm = reinterpret_cast<HICON>(
+        LoadImageW(instance_, MAKEINTRESOURCEW(MD_ICON_LAUNCHER), IMAGE_ICON, 16, 16,
+                   LR_DEFAULTCOLOR));
+    if (!wc.hIconSm) wc.hIconSm = wc.hIcon;
     RegisterClassExW(&wc);
 
     RECT work{};
@@ -397,8 +442,9 @@ bool LauncherWindow::create(HINSTANCE instance, int showCommand) {
     });
 
     std::string defaultRom;
-    if (!settings_.lastRomPath.empty() && std::filesystem::exists(toWide(settings_.lastRomPath)))
-        defaultRom = settings_.lastRomPath;
+    const std::string lastRom = readLastRomPath();
+    if (!lastRom.empty() && std::filesystem::exists(toWide(lastRom)))
+        defaultRom = lastRom;
     else {
         std::string root = findProjectRoot();
         std::string candidate = joinPath(root, "Shinobi III.bin");
@@ -532,15 +578,22 @@ void LauncherWindow::loadRom(const std::string& path) {
     compiled_ = false;
     report_ = {};
     SetWindowTextW(romEdit_, w(rom_.path).c_str());
-    settings_.lastRomPath = rom_.path;
-    settings_.save();
+    writeLastRomPath(rom_.path);
     updateRomInfo();
+    const std::string releaseDir = joinPath(findProjectRoot(), "Release");
+    compiled_ = releaseBuildMatches(releaseDir, rom_.path, rom_.sha256);
     updateButtons();
     appendLog("[ROM] Loaded " + rom_.fileName + " (" + std::to_string(rom_.size()) + " bytes)");
     if (!rom_.header.valid)
         appendLog("[ROM] Validation: " + rom_.header.validationMessage);
     else
         appendLog("[ROM] Valid Mega Drive ROM: " + rom_.header.internationalName);
+    if (compiled_) {
+        appendLog("[Release] Existing build ready: " + releaseExePath(rom_.path, releaseDir));
+        setStatus("Ready to play. Start Game is enabled.");
+    } else {
+        setStatus("ROM loaded. Recompile ROM to create the Release build.");
+    }
 }
 
 void LauncherWindow::updateRomInfo() {
@@ -597,22 +650,38 @@ void LauncherWindow::startRecompile() {
 
 void LauncherWindow::startGame() {
     if (!compiled_ || gameRunning_) return;
+    const std::string root = findProjectRoot();
+    const std::string releaseDir = joinPath(root, "Release");
+    if (!releaseBuildMatches(releaseDir, rom_.path, rom_.sha256)) {
+        compiled_ = false;
+        updateButtons();
+        setStatus("Recompile ROM to create the Release build.");
+        return;
+    }
+
+    // Apply the current launcher options without requiring a recompilation.
+    // The packaged game embeds its ROM; settings.ini contains game options only.
+    if (!settings_.save(joinPath(releaseDir, "settings.ini")))
+        appendLog("[Release] Could not update settings.ini.");
+    std::error_code legacyEc;
+    std::filesystem::remove(toWide(joinPath(releaseDir, "game.ini")), legacyEc);
+
+    const std::string exe = releaseExePath(rom_.path, releaseDir);
     working_ = true;
     gameRunning_ = true;
     updateButtons();
-    setStatus("Starting game...");
-    appendLog("[Game] Launching native execution.");
+    setStatus("Launching game...");
+    appendLog("[Game] Launching " + exe);
     ShowWindow(hwnd_, SW_HIDE);
-    auto* ctx = new GameLaunchContext{hwnd_, rom_.path, settings_};
-    gameThread_ = reinterpret_cast<HANDLE>(_beginthreadex(nullptr, 16 * 1024 * 1024,
-                                                          gameThreadProc, ctx, 0, nullptr));
+    auto* ctx = new GameLaunchContext{hwnd_, exe, releaseDir};
+    gameThread_ = reinterpret_cast<HANDLE>(_beginthreadex(nullptr, 0, gameThreadProc, ctx, 0, nullptr));
     if (!gameThread_) {
         delete ctx;
         gameRunning_ = false;
         working_ = false;
         ShowWindow(hwnd_, SW_SHOW);
         updateButtons();
-        setStatus("Could not start the game thread.");
+        setStatus("Could not start the game process.");
     }
 }
 
@@ -628,11 +697,13 @@ void LauncherWindow::clearCache() {
             }
         }
     }
+    const std::string releaseDir = joinPath(findProjectRoot(), "Release");
     appendLog("[Cache] Removed " + std::to_string(removed) + " cache file(s).");
-    compiled_ = false;
+    compiled_ = releaseBuildMatches(releaseDir, rom_.path, rom_.sha256);
     report_ = {};
     updateButtons();
-    setStatus("Recompilation cache cleared.");
+    setStatus(compiled_ ? "Cache cleared. Release build is still ready."
+                        : "Recompilation cache cleared.");
 }
 
 void LauncherWindow::openSettings() {
@@ -734,7 +805,28 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
                           " blocks generated, " + std::to_string(report_.blocksFromCache) +
                           " cache hits, " + std::to_string(report_.nativeCodeBytes) + " bytes of x64 code.");
                 appendLog("[Recompile] Cache: " + report_.cachePath);
-                setStatus("Native code ready. Start Game is enabled.");
+
+                // Package a self-contained playable folder at <root>/Release.
+                const std::string releaseDir = joinPath(findProjectRoot(), "Release");
+                const std::string gameExe = joinPath(executableDirectory(), "mdgame.exe");
+                settings_.save();
+                std::string buildError;
+                const bool packaged =
+                    writeReleaseBuild(gameExe, releaseDir, rom_.path, rom_.sha256, rom_.data,
+                                      report_.cachePath, buildError);
+                if (packaged) {
+                    settings_.save(joinPath(releaseDir, "settings.ini"));
+                    appendLog("[Recompile] Release build: " +
+                              releaseExePath(rom_.path, releaseDir));
+                } else {
+                    appendLog("[Recompile] Release build failed: " + buildError);
+                }
+
+                compiled_ = releaseBuildMatches(releaseDir, rom_.path, rom_.sha256);
+                if (compiled_)
+                    setStatus("Release build ready. Start Game is enabled.");
+                else
+                    setStatus("Recompiled, but the Release build is not ready: " + buildError);
                 SendMessageW(progress_, PBM_SETPOS, 100, 0);
             } else {
                 appendLog("[Recompile] FAILED: " + report_.error);

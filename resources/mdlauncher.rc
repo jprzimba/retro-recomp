@@ -1,0 +1,6 @@
+#include <windows.h>
+
+// Explorer uses the first (lowest-id) icon: the launcher.
+// The game window and --play mode use icon id 2.
+1 ICON "icons/launcher.ico"
+2 ICON "icons/game.ico"

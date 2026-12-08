@@ -42,14 +42,25 @@ ctest --test-dir build -C Release --output-on-failure
 |---|---|
 | `mdcore` | Recompiler, hardware, runtime |
 | `mdlauncher` | Win32 launcher + game host (D3D11/WASAPI/XInput) |
+| `mdgame` | Standalone game host copied into the generated `Release/` folder |
 | `mdtool` | Headless analysis and diagnostics |
 | `mdtests` | Automated tests |
+
+Windows resource scripts in `resources/` embed `launcher.ico` into `mdlauncher`
+and `game.ico` into `mdgame` (and therefore into the generated release exe).
+Regenerate both icons with `python tools/make_icons.py`.
 
 ## Linking
 
 `mdlauncher` links only Windows system libraries:
 
 `d3d11 dxgi d3dcompiler xinput ole32 uuid comctl32 comdlg32 shell32 uxtheme dwmapi bcrypt`
+
+`mdgame` uses the same renderer/audio/runtime with the static MSVC runtime and
+links `d3d11 dxgi d3dcompiler xinput ole32 uuid bcrypt`. Recompilation copies it
+to `<project root>/Release/<ROM>.exe` with the ROM embedded in an `MDROM1`
+trailer, together with `settings.ini`, the cache and `d3dcompiler_47.dll` when
+available. No `game.ini` or `lastRomPath` is written into the release folder.
 
 No DLLs need to be copied. The launcher uses the static MSVC runtime
 (`MultiThreaded`), so the VC++ redistributable is not required.
@@ -58,6 +69,7 @@ No DLLs need to be copied. The launcher uses the static MSVC runtime
 
 - Default ROM: `<project root>/Shinobi III.bin`
 - Settings: `<project root>/settings.ini`
+- Launcher ROM state: `<project root>/last_rom.txt` (gitignored; never contains ROM data)
 - Cache: `<project root>/cache/<sha256>.mdc`
 - Launcher log: `<project root>/build/launcher.log`
 - Developer log: `<project root>/build/mdtool.log`

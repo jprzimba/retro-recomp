@@ -36,6 +36,20 @@ bool Machine::loadRom(const std::string& path, std::string& error) {
     return true;
 }
 
+bool Machine::loadRomFromMemory(std::vector<u8> data, const std::string& sourceName,
+                                std::string& error) {
+    if (!rom_.loadFromMemory(std::move(data), sourceName)) {
+        error = "Failed to read embedded ROM";
+        return false;
+    }
+    if (!rom_.header.valid) {
+        error = "ROM validation failed: " + rom_.header.validationMessage;
+        return false;
+    }
+    error.clear();
+    return true;
+}
+
 bool Machine::start(std::string& error) {
     if (!rom_.size()) { error = "No ROM loaded"; return false; }
     bus_.init(&rom_);

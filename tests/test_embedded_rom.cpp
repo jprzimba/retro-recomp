@@ -1,0 +1,53 @@
+#include "test_framework.h"
+#include "common/embedded_rom.h"
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+using namespace md;
+
+TEST(embedded_rom_trailer_roundtrip) {
+    const auto dir = std::filesystem::temp_directory_path() / "mdtests_embedded_rom";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir, ec);
+
+    const auto host = dir / "mdgame.exe";
+    const auto dest = dir / "Game.exe";
+    std::vector<u8> hostBytes(4096);
+    for (size_t i = 0; i < hostBytes.size(); ++i)
+        hostBytes[i] = static_cast<u8>((i * 29) & 0xFF);
+    std::vector<u8> romData(2048);
+    for (size_t i = 0; i < romData.size(); ++i)
+        romData[i] = static_cast<u8>((i * 7) & 0xFF);
+    {
+        std::ofstream f(host, std::ios::binary);
+        f.write(reinterpret_cast<const char*>(hostBytes.data()),
+                static_cast<std::streamsize>(hostBytes.size()));
+    }
+
+    const std::string sha(64, 'a');
+    std::string error;
+    EXPECT_TRUE(appendEmbeddedRom(host.string(), dest.string(), romData, sha, error));
+    EXPECT_EQ(std::filesystem::file_size(dest), hostBytes.size() + romData.size() + 80u);
+    EXPECT_TRUE(readEmbeddedRomHash(dest.string()) == sha);
+
+    const EmbeddedRom rom = readEmbeddedRom(dest.string());
+    EXPECT_TRUE(rom.present);
+    EXPECT_TRUE(rom.data == romData);
+    EXPECT_TRUE(rom.sha256 == sha);
+
+    std::vector<u8> copied(hostBytes.size());
+    {
+        std::ifstream f(dest, std::ios::binary);
+        f.read(reinterpret_cast<char*>(copied.data()), static_cast<std::streamsize>(copied.size()));
+    }
+    EXPECT_TRUE(copied == hostBytes);
+    EXPECT_TRUE(readEmbeddedRom(host.string()).present == false);
+
+    EXPECT_TRUE(!appendEmbeddedRom(host.string(), dest.string(), {}, sha, error));
+
+    std::filesystem::remove_all(dir, ec);
+}

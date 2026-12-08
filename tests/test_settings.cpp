@@ -1,6 +1,9 @@
 #include "test_framework.h"
 #include "launcher/settings.h"
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
 
 using namespace md;
 
@@ -35,6 +38,24 @@ TEST(settings_roundtrip_and_minimum_window) {
     EXPECT_EQ(loaded.musicVolume, 25);
     EXPECT_EQ(loaded.sfxVolume, 75);
     EXPECT_TRUE(!loaded.sixButton);
+
+    std::filesystem::remove(path, ec);
+}
+
+TEST(settings_never_write_last_rom_path) {
+    const auto path = std::filesystem::temp_directory_path() / "mdtests_settings_release.ini";
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+
+    Settings settings;
+    EXPECT_TRUE(settings.save(path.string()));
+    {
+        std::ifstream f(path, std::ios::binary);
+        const std::string content((std::istreambuf_iterator<char>(f)),
+                                  std::istreambuf_iterator<char>());
+        EXPECT_TRUE(content.find("lastRomPath=") == std::string::npos);
+        EXPECT_TRUE(content.find("windowWidth=") != std::string::npos);
+    }
 
     std::filesystem::remove(path, ec);
 }

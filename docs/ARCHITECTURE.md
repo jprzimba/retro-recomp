@@ -94,6 +94,19 @@ ROM loading and validation, SHA-256, CRC-32, path helpers, logging.
   back-buffer resolution.
 - WASAPI shared-mode event-driven audio thread.
 - Win32 launcher with owner-drawn dark controls and a recompilation log.
+- After recompilation the launcher packages `<projectRoot>/Release`:
+  `<ROM stem>.exe` (a copy of `mdgame.exe` with the ROM added as an `MDROM1`
+  trailer), `settings.ini`, the native cache and `d3dcompiler_47.dll` when
+  available. No metadata file is generated. `mdgame.exe` has no launcher UI; it
+  reads the embedded ROM (falling back to legacy `game.ini` for old builds) and
+  uses its own folder as the cache and screenshot base.
+- The launcher's **Start Game** launches the packaged executable as a child
+  process and waits for it, so the generated build is exactly what the user
+  plays. Reopening the launcher verifies the embedded ROM hash and cache and
+  enables Play without recompilation.
+- The generated executable is self-contained for the ROM: the original ROM file
+  and any metadata file are not required to play. The embedded image is
+  user-supplied data and must not be redistributed; `Release/` is gitignored.
 
 ## Threading
 

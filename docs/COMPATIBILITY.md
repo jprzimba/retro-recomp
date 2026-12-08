@@ -217,6 +217,12 @@ image. `MD_VERSION` overrides it for experiments.
   through per-line buffers. Sprite tiles are stored column-major (vertical first),
   the palette/priority/flip flags come from the tile-ID word, and the per-line
   limits (20/16 sprites, 320/256 pixels) are enforced.
+- Recompilation packages `<projectRoot>/Release` with the standalone game host
+  (ROM embedded in an `MDROM1` trailer), `settings.ini`, the native cache and
+  `d3dcompiler_47.dll` when available. No `game.ini` is generated, and the
+  generated executable runs without the external ROM or any metadata file.
+  **Start Game** launches that executable, and a matching embedded hash/cache
+  re-enables Play after restarting the launcher without recompiling.
 - Plane A, plane B, window, all four hscroll modes, per-column vertical scroll and
   the A/B-interleaved VSRAM are implemented; the forest stage now renders the
   midground trunks that were previously scrolled off-screen.

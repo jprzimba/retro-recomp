@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.25)
 project(MegaDriveNativeRecompilerLauncher VERSION 0.1.0 LANGUAGES CXX)
 
+if(WIN32)
+    enable_language(RC)
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -21,6 +25,8 @@ add_library(mdcore STATIC
     src/common/crc32.cpp
     src/common/log.cpp
     src/common/paths.cpp
+    src/common/embedded_rom.cpp
+    src/common/game_release.cpp
     src/common/rom.cpp
     src/common/sha256.cpp
 
@@ -75,6 +81,8 @@ add_executable(mdtests
     tests/test_x64.cpp
     tests/test_vdp.cpp
     tests/test_settings.cpp
+    tests/test_game_release.cpp
+    tests/test_embedded_rom.cpp
     tests/test_controllers.cpp
     tests/test_z80.cpp
     tests/test_cache.cpp
@@ -97,12 +105,27 @@ add_executable(mdlauncher WIN32
     src/renderer/d3d11_renderer.cpp
     src/renderer/wasapi_audio.cpp
     src/renderer/input_device.cpp
+    resources/mdlauncher.rc
 )
 target_link_libraries(mdlauncher PRIVATE mdcore d3d11 dxgi d3dcompiler
     xinput ole32 uuid comctl32 comdlg32 shell32 uxtheme dwmapi)
 target_compile_definitions(mdlauncher PRIVATE MD_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
 
+# Standalone game executable copied into the per-ROM Release folder. It has no
+# launcher/recompiler UI: it reads game.ini and settings.ini from its own folder.
+add_executable(mdgame WIN32
+    src/game/main.cpp
+    src/launcher/game_host.cpp
+    src/renderer/d3d11_renderer.cpp
+    src/renderer/wasapi_audio.cpp
+    src/renderer/input_device.cpp
+    resources/mdgame.rc
+)
+target_link_libraries(mdgame PRIVATE mdcore d3d11 dxgi d3dcompiler xinput ole32 uuid)
+target_compile_definitions(mdgame PRIVATE MD_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
+
 set_property(TARGET mdlauncher PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set_property(TARGET mdgame PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set_property(TARGET mdtool PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set_property(TARGET mdtests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set_property(TARGET mdcore PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

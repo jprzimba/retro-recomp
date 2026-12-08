@@ -6,6 +6,7 @@
 #include "recompiler/cache.h"
 #include "common/log.h"
 #include "common/paths.h"
+#include "common/resource_ids.h"
 #include <memory>
 #include <chrono>
 #include <cstdio>
@@ -82,9 +83,16 @@ LRESULT CALLBACK GameWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 } // namespace
 
 bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Settings& settings,
-                   std::string& error) {
+                   std::string& error, const std::string& baseDirectory,
+                   const std::vector<u8>* embeddedRom, const std::string& embeddedName) {
     auto machine = std::make_unique<Machine>();
-    if (!machine->loadRom(romPath, error)) return false;
+    if (embeddedRom) {
+        const std::string name = embeddedName.empty() ? "embedded ROM" : embeddedName;
+        if (!machine->loadRomFromMemory(*embeddedRom, name, error)) return false;
+    } else if (!machine->loadRom(romPath, error)) {
+        return false;
+    }
+    const std::string base = baseDirectory.empty() ? findProjectRoot() : baseDirectory;
     if (!machine->start(error)) return false;
     logDebug("GameHost: machine started");
     machine->bus().controllers().setSixButton(0, settings.sixButton);
@@ -99,6 +107,12 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     wc.hbrBackground = reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
     wc.lpszClassName = L"MDNativeGameWindow";
+    wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(MD_ICON_GAME));
+    if (!wc.hIcon) wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    wc.hIconSm = reinterpret_cast<HICON>(
+        LoadImageW(instance, MAKEINTRESOURCEW(MD_ICON_GAME), IMAGE_ICON, 16, 16,
+                   LR_DEFAULTCOLOR));
+    if (!wc.hIconSm) wc.hIconSm = wc.hIcon;
     RegisterClassExW(&wc);
 
     RECT rect{0, 0, settings.windowWidth, settings.windowHeight};
@@ -138,7 +152,7 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
     }
     logDebug("GameHost: entering frame loop");
 
-    std::string shotDir = joinPath(findProjectRoot(), "screenshots");
+    std::string shotDir = joinPath(base, "screenshots");
     ensureDirectory(shotDir);
 
     LARGE_INTEGER freq, start, now;
@@ -228,7 +242,7 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
             static_cast<unsigned long long>(audio.underrunFrames()));
 
     audio.stop();
-    std::string cacheDir = joinPath(findProjectRoot(), "cache");
+    std::string cacheDir = joinPath(base, "cache");
     ensureDirectory(cacheDir);
     std::string cacheErr;
     if (!saveNativeCache(machine->jit(), machine->rom(),

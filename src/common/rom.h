@@ -30,6 +30,7 @@ struct Rom {
     RomHeader header;
 
     bool load(const std::string& path);
+    bool loadFromMemory(std::vector<u8> bytes, const std::string& sourceName);
     u32 read8(u32 addr) const { return addr < data.size() ? data[addr] : 0xFF; }
     u32 read16(u32 addr) const {
         if (addr + 1 < data.size()) return (u32(data[addr]) << 8) | data[addr + 1];

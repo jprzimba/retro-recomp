@@ -1,0 +1,4 @@
+#include <windows.h>
+
+// The standalone game executable uses the game icon.
+2 ICON "icons/game.ico"
