@@ -203,18 +203,33 @@ void D3D11Renderer::present(bool vsync, bool integerScale, int windowWidth, int 
     context_->PSSetShaderResources(0, 1, textureView_.GetAddressOf());
     context_->PSSetSamplers(0, 1, sampler_.GetAddressOf());
 
-    int w = windowWidth, h = windowHeight;
-    int scale = 1;
+    // Always size the viewport from the actual back buffer, which WM_SIZE keeps
+    // in sync with the client area, so maximizing/resizing scales the picture.
+    int w = width_ > 0 ? width_ : windowWidth;
+    int h = height_ > 0 ? height_ : windowHeight;
+    DXGI_SWAP_CHAIN_DESC scd{};
+    if (SUCCEEDED(swapChain_->GetDesc(&scd)) &&
+        scd.BufferDesc.Width > 0 && scd.BufferDesc.Height > 0) {
+        w = static_cast<int>(scd.BufferDesc.Width);
+        h = static_cast<int>(scd.BufferDesc.Height);
+    }
+    float vpWidth = 0.0f, vpHeight = 0.0f;
     if (integerScale) {
-        scale = std::max(1, std::min(w / 320, h / 224));
+        int scale = std::max(1, std::min(w / 320, h / 224));
+        vpWidth = static_cast<float>(320 * scale);
+        vpHeight = static_cast<float>(224 * scale);
     } else {
-        scale = std::max(1, std::min(w / 320, h / 224));
+        float scale = std::min(static_cast<float>(w) / 320.0f,
+                               static_cast<float>(h) / 224.0f);
+        if (scale <= 0.0f) scale = 1.0f;
+        vpWidth = 320.0f * scale;
+        vpHeight = 224.0f * scale;
     }
     D3D11_VIEWPORT vp{};
-    vp.Width = static_cast<float>(320 * scale);
-    vp.Height = static_cast<float>(224 * scale);
-    vp.TopLeftX = std::max(0.0f, (w - vp.Width) * 0.5f);
-    vp.TopLeftY = std::max(0.0f, (h - vp.Height) * 0.5f);
+    vp.Width = vpWidth;
+    vp.Height = vpHeight;
+    vp.TopLeftX = std::max(0.0f, (static_cast<float>(w) - vp.Width) * 0.5f);
+    vp.TopLeftY = std::max(0.0f, (static_cast<float>(h) - vp.Height) * 0.5f);
     vp.MaxDepth = 1.0f;
     context_->RSSetViewports(1, &vp);
     context_->Draw(3, 0);
