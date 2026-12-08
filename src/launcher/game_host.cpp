@@ -185,7 +185,8 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
         host.renderer.present(settings.vsync, settings.integerScale,
                               settings.wideScreen, settings.fillWindow,
                               settings.windowWidth, settings.windowHeight,
-                              static_cast<int>(settings.antiAliasing));
+                              static_cast<int>(settings.antiAliasing),
+                              settings.bloom, settings.crt, settings.sharpen);
 
         ++totalFrames;
         ++fpsFrames;

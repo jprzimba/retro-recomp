@@ -14,6 +14,9 @@ TEST(settings_roundtrip_and_minimum_window) {
     saved.windowHeight = 400;
     saved.wideScreen = true;
     saved.antiAliasing = AntiAliasing::FxaaSmooth;
+    saved.bloom = false;
+    saved.crt = true;
+    saved.sharpen = false;
     saved.musicVolume = 25;
     saved.sfxVolume = 75;
     saved.sixButton = false;
@@ -26,6 +29,9 @@ TEST(settings_roundtrip_and_minimum_window) {
     EXPECT_TRUE(loaded.wideScreen);
     EXPECT_EQ(static_cast<int>(loaded.antiAliasing),
               static_cast<int>(AntiAliasing::FxaaSmooth));
+    EXPECT_TRUE(!loaded.bloom);
+    EXPECT_TRUE(loaded.crt);
+    EXPECT_TRUE(!loaded.sharpen);
     EXPECT_EQ(loaded.musicVolume, 25);
     EXPECT_EQ(loaded.sfxVolume, 75);
     EXPECT_TRUE(!loaded.sixButton);

@@ -30,6 +30,9 @@ struct Settings {
     bool showFps = true;
     bool audioEnabled = true;
     AntiAliasing antiAliasing = AntiAliasing::Fxaa;
+    bool bloom = true;
+    bool crt = false;
+    bool sharpen = true;
     float volume = 0.8f;
     int musicVolume = 100;
     int sfxVolume = 100;
@@ -67,6 +70,9 @@ struct Settings {
                     aa = static_cast<int>(AntiAliasing::FxaaSmooth);
                 antiAliasing = static_cast<AntiAliasing>(aa);
             }
+            else if (k == "bloom") bloom = num() != 0;
+            else if (k == "crt") crt = num() != 0;
+            else if (k == "sharpen") sharpen = num() != 0;
             else if (k == "volume") volume = static_cast<float>(std::atof(v.c_str()));
             else if (k == "musicVolume") musicVolume = num();
             else if (k == "sfxVolume") sfxVolume = num();
@@ -95,6 +101,9 @@ struct Settings {
           << "showFps=" << (showFps ? 1 : 0) << "\n"
           << "audioEnabled=" << (audioEnabled ? 1 : 0) << "\n"
           << "antiAliasing=" << static_cast<int>(antiAliasing) << "\n"
+          << "bloom=" << (bloom ? 1 : 0) << "\n"
+          << "crt=" << (crt ? 1 : 0) << "\n"
+          << "sharpen=" << (sharpen ? 1 : 0) << "\n"
           << "volume=" << volume << "\n"
           << "musicVolume=" << musicVolume << "\n"
           << "sfxVolume=" << sfxVolume << "\n"

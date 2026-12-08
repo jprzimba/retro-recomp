@@ -204,11 +204,15 @@ image. `MD_VERSION` overrides it for experiments.
 - The launcher's D3D11 path displays the 320×224 framebuffer at a paced 59.92 Hz.
 - The viewport is derived from the actual swap-chain size every frame, so resizing
   and maximizing scale the picture. Presentation options: integer scaling, Wide
-  screen (16:9), Fill window (stretch, no bars) and anti-aliasing (Off, FXAA or
-  FXAA with a linear pre-filter).
+  screen (16:9), Fill window (stretch, no bars), anti-aliasing (Off, FXAA or
+  FXAA with a linear pre-filter), bloom, CRT/LCD and CAS sharpening.
 - FXAA is a post-process pass over an off-screen copy of the scaled scene at
   back-buffer resolution; the filter is skipped on flat areas so pixel art and
   text keep their shape.
+- Bloom uses a half-resolution bright pass and a two-pass gaussian blur; CAS
+  sharpening is contrast-adaptive and runs in the final composite. The CRT/LCD
+  filter adds subtle scanlines, an RGB phosphor mask, barrel curvature and
+  vignette.
 - The per-line renderer parses the sprite list once per scanline and composites
   through per-line buffers. Sprite tiles are stored column-major (vertical first),
   the palette/priority/flip flags come from the tile-ID word, and the per-line

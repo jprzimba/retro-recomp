@@ -20,7 +20,7 @@ self-contained and use a small in-repo framework (`tests/test_framework.h`).
 | `test_ir.cpp` | IR builder/optimizer, flag suppression and constant folding (shifts must invalidate tracked registers) |
 | `test_x64.cpp` | Emitter byte encodings and label fixups |
 | `test_vdp.cpp` | VRAM auto-increment, CRAM packing, VInt/VBlank status, plane render, sprite column-major order and Y offset, sprite palette/priority/flip flags in the tile word, shadow/highlight operator sense (3Eh highlights, 3Fh shadows), VSRAM A/B interleaving, DMA from RAM |
-| `test_settings.cpp` | Settings save/load round-trip, anti-aliasing mode persistence, and minimum window size clamping |
+| `test_settings.cpp` | Settings save/load round-trip, anti-aliasing mode and post-processing (bloom/CRT/CAS) persistence, and minimum window size clamping |
 | `test_controllers.cpp` | Active-low pad protocol (idle, pressed directions/buttons) |
 | `test_z80.cpp` | Z80 arithmetic, flags, LDIR, CALL/RET/HALT, 68k-to-Z80 bank window |
 | `test_cache.cpp` | Cache save/load, entry validation, corruption rejection |

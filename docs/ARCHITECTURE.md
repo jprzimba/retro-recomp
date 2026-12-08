@@ -90,7 +90,8 @@ ROM loading and validation, SHA-256, CRC-32, path helpers, logging.
 
 ### renderer / launcher
 - Direct3D 11 full-screen textured triangle, nearest sampling, integer scaling,
-  optional FXAA post-process pass at back-buffer resolution.
+  optional FXAA, bloom, CAS sharpening and CRT/LCD post-processing at
+  back-buffer resolution.
 - WASAPI shared-mode event-driven audio thread.
 - Win32 launcher with owner-drawn dark controls and a recompilation log.
 

@@ -74,6 +74,107 @@ float4 FxaaPS(VSOut i) : SV_TARGET {
     return float4((lB < lMin || lB > lMax) ? rgbA : rgbB, 1.0);
 }
 )";
+
+// Bloom, FidelityFX CAS sharpening and a CRT/LCD presentation filter. All three
+// share one constant buffer and run at back-buffer resolution; bloom uses a
+// half-resolution float target so highlights can exceed 1.0 without clipping.
+const char* kPostShaderSource = R"(
+struct VSOut {
+    float4 pos : SV_POSITION;
+    float2 uv : TEXCOORD0;
+};
+Texture2D mainTex : register(t0);
+Texture2D bloomTex : register(t1);
+SamplerState smp : register(s0);
+cbuffer PostParams : register(b0) {
+    float2 rcpFrame;        // 1 / back-buffer size
+    float2 bloomTexel;      // 1 / bloom target size
+    float bloomThreshold;
+    float bloomIntensity;
+    float sharpenAmount;
+    float crtAmount;
+    float bloomEnabled;
+    float sharpenEnabled;
+    float crtEnabled;
+    float pad0;
+    float2 screenSize;
+    float2 pad1;
+};
+float luma(float3 c) {
+    return dot(c, float3(0.299, 0.587, 0.114));
+}
+float4 BrightPS(VSOut i) : SV_TARGET {
+    float3 c = mainTex.Sample(smp, i.uv).rgb;
+    float l = luma(c);
+    float k = max(l - bloomThreshold, 0.0);
+    return float4(c * (k / max(l, 1e-4)), 1.0);
+}
+float3 blur9(float2 uv, float2 dir) {
+    float3 s = mainTex.Sample(smp, uv).rgb * 0.2270270270;
+    s += (mainTex.Sample(smp, uv + dir * 1.0).rgb +
+          mainTex.Sample(smp, uv - dir * 1.0).rgb) * 0.1945945946;
+    s += (mainTex.Sample(smp, uv + dir * 2.0).rgb +
+          mainTex.Sample(smp, uv - dir * 2.0).rgb) * 0.1216216216;
+    s += (mainTex.Sample(smp, uv + dir * 3.0).rgb +
+          mainTex.Sample(smp, uv - dir * 3.0).rgb) * 0.0540540541;
+    s += (mainTex.Sample(smp, uv + dir * 4.0).rgb +
+          mainTex.Sample(smp, uv - dir * 4.0).rgb) * 0.0162162162;
+    return s;
+}
+float4 BlurHPS(VSOut i) : SV_TARGET {
+    return float4(blur9(i.uv, float2(bloomTexel.x, 0.0)), 1.0);
+}
+float4 BlurVPS(VSOut i) : SV_TARGET {
+    return float4(blur9(i.uv, float2(0.0, bloomTexel.y)), 1.0);
+}
+// FidelityFX CAS (default 5-tap kernel, per-channel weights). Sharpening is
+// reduced where local contrast is already high, so flat pixel-art areas and
+// text stay clean while scaled edges regain definition.
+float3 casSharpen(float2 uv) {
+    float2 px = rcpFrame;
+    float3 b = mainTex.Sample(smp, uv + float2(0.0, -1.0) * px).rgb;
+    float3 d = mainTex.Sample(smp, uv + float2(-1.0, 0.0) * px).rgb;
+    float3 e = mainTex.Sample(smp, uv).rgb;
+    float3 f = mainTex.Sample(smp, uv + float2(1.0, 0.0) * px).rgb;
+    float3 h = mainTex.Sample(smp, uv + float2(0.0, 1.0) * px).rgb;
+    float3 mn = min(min(min(d, e), min(f, b)), h);
+    float3 mx = max(max(max(d, e), max(f, b)), h);
+    float3 amp = saturate(min(mn, 1.0 - mx) / max(mx, 1e-5));
+    amp = sqrt(amp);
+    float3 w = amp * (-1.0 / 8.0);
+    float3 rcpWeight = 1.0 / (1.0 + 4.0 * w);
+    float3 sharp = ((b + d + f + h) * w + e) * rcpWeight;
+    return saturate(sharp);
+}
+float4 CompositePS(VSOut i) : SV_TARGET {
+    float2 screenUV = i.uv;
+    float2 cc = screenUV * 2.0 - 1.0;
+    float2 srcUV = screenUV;
+    if (crtEnabled > 0.5) {
+        // Slight barrel distortion with softly rounded corners.
+        float2 warped = cc * (1.0 + 0.020 * dot(cc, cc));
+        srcUV = warped * 0.5 + 0.5;
+        if (srcUV.x < 0.0 || srcUV.x > 1.0 || srcUV.y < 0.0 || srcUV.y > 1.0)
+            return float4(0.0, 0.0, 0.0, 1.0);
+    }
+    float3 color = (sharpenEnabled > 0.5) ? casSharpen(srcUV)
+                                          : mainTex.Sample(smp, srcUV).rgb;
+    if (bloomEnabled > 0.5)
+        color += bloomTex.Sample(smp, srcUV).rgb * bloomIntensity;
+    color = saturate(color);
+    if (crtEnabled > 0.5) {
+        // Subtle scanlines, RGB phosphor mask and vignette.
+        float scan = 0.96 + 0.04 * cos(screenUV.y * screenSize.y * 2.0943951);
+        float m = fmod(floor(screenUV.x * screenSize.x), 3.0);
+        float3 mask = (m < 1.0) ? float3(1.0, 0.93, 0.93)
+                    : ((m < 2.0) ? float3(0.93, 1.0, 0.93)
+                                 : float3(0.93, 0.93, 1.0));
+        float vig = 1.0 - 0.10 * dot(cc, cc);
+        color *= scan * mask * vig;
+    }
+    return float4(color, 1.0);
+}
+)";
 }
 
 bool D3D11Renderer::init(HWND hwnd, int width, int height, bool vsync) {
@@ -150,6 +251,25 @@ bool D3D11Renderer::createShaders() {
         return false;
     }
     logDebug("Renderer: FXAA PS compiled");
+    auto compilePostPs = [&](const char* entry, ComPtr<ID3D11PixelShader>& out) -> bool {
+        ComPtr<ID3DBlob> blob;
+        ComPtr<ID3DBlob> compileErr;
+        HRESULT r = D3DCompile(kPostShaderSource, std::strlen(kPostShaderSource),
+                               nullptr, nullptr, nullptr, entry, "ps_4_0", flags, 0,
+                               &blob, &compileErr);
+        if (FAILED(r)) {
+            logError("%s compile failed: %s", entry,
+                     compileErr ? static_cast<const char*>(compileErr->GetBufferPointer()) : "?");
+            return false;
+        }
+        return SUCCEEDED(device_->CreatePixelShader(blob->GetBufferPointer(),
+                                                    blob->GetBufferSize(), nullptr, &out));
+    };
+    if (!compilePostPs("BrightPS", brightPs_)) return false;
+    if (!compilePostPs("BlurHPS", blurHPs_)) return false;
+    if (!compilePostPs("BlurVPS", blurVPs_)) return false;
+    if (!compilePostPs("CompositePS", compositePs_)) return false;
+    logDebug("Renderer: post-processing shaders compiled");
     if (FAILED(device_->CreateVertexShader(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), nullptr, &vs_))) return false;
     if (FAILED(device_->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(), nullptr, &ps_))) return false;
     if (FAILED(device_->CreatePixelShader(fxaaBlob->GetBufferPointer(), fxaaBlob->GetBufferSize(), nullptr, &fxaaPs_))) return false;
@@ -174,7 +294,9 @@ bool D3D11Renderer::createShaders() {
     fb.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
     fb.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
     if (FAILED(device_->CreateBuffer(&fb, nullptr, &fxaaCb_))) return false;
-    logDebug("Renderer: FXAA resources created");
+    fb.ByteWidth = 64;
+    if (FAILED(device_->CreateBuffer(&fb, nullptr, &postCb_))) return false;
+    logDebug("Renderer: FXAA/post-processing resources created");
 
     D3D11_RASTERIZER_DESC rd{};
     rd.FillMode = D3D11_FILL_SOLID;
@@ -230,20 +352,41 @@ bool D3D11Renderer::resize(int width, int height) {
     if (FAILED(swapChain_->GetBuffer(0, IID_PPV_ARGS(&back)))) return false;
     if (FAILED(device_->CreateRenderTargetView(back.Get(), nullptr, &rtv_))) return false;
 
-    // Off-screen target used by the FXAA path. Keeping it at back-buffer
-    // resolution lets the filter work on final-scale pixels.
-    D3D11_TEXTURE2D_DESC st{};
-    st.Width = static_cast<UINT>(width);
-    st.Height = static_cast<UINT>(height);
-    st.MipLevels = 1;
-    st.ArraySize = 1;
-    st.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-    st.SampleDesc.Count = 1;
-    st.Usage = D3D11_USAGE_DEFAULT;
-    st.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
-    if (FAILED(device_->CreateTexture2D(&st, nullptr, &sceneTexture_))) return false;
-    if (FAILED(device_->CreateRenderTargetView(sceneTexture_.Get(), nullptr, &sceneRtv_))) return false;
-    if (FAILED(device_->CreateShaderResourceView(sceneTexture_.Get(), nullptr, &sceneView_))) return false;
+    // Size-dependent targets: the scaled game image, the optional FXAA output,
+    // and two half-resolution float targets for the separable bloom blur.
+    auto makeTarget = [&](UINT tw, UINT th, DXGI_FORMAT format,
+                          ComPtr<ID3D11Texture2D>& tex,
+                          ComPtr<ID3D11RenderTargetView>& rtv,
+                          ComPtr<ID3D11ShaderResourceView>& srv) -> bool {
+        D3D11_TEXTURE2D_DESC d{};
+        d.Width = tw;
+        d.Height = th;
+        d.MipLevels = 1;
+        d.ArraySize = 1;
+        d.Format = format;
+        d.SampleDesc.Count = 1;
+        d.Usage = D3D11_USAGE_DEFAULT;
+        d.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(device_->CreateTexture2D(&d, nullptr, &tex))) return false;
+        if (FAILED(device_->CreateRenderTargetView(tex.Get(), nullptr, &rtv))) return false;
+        if (FAILED(device_->CreateShaderResourceView(tex.Get(), nullptr, &srv))) return false;
+        return true;
+    };
+
+    if (!makeTarget(static_cast<UINT>(width), static_cast<UINT>(height),
+                    DXGI_FORMAT_B8G8R8A8_UNORM, sceneTexture_, sceneRtv_, sceneView_))
+        return false;
+    if (!makeTarget(static_cast<UINT>(width), static_cast<UINT>(height),
+                    DXGI_FORMAT_B8G8R8A8_UNORM, aaTexture_, aaRtv_, aaView_))
+        return false;
+    const UINT bloomW = std::max(1u, static_cast<UINT>(width) / 2);
+    const UINT bloomH = std::max(1u, static_cast<UINT>(height) / 2);
+    if (!makeTarget(bloomW, bloomH, DXGI_FORMAT_R16G16B16A16_FLOAT,
+                    bloomTextureA_, bloomRtvA_, bloomViewA_))
+        return false;
+    if (!makeTarget(bloomW, bloomH, DXGI_FORMAT_R16G16B16A16_FLOAT,
+                    bloomTextureB_, bloomRtvB_, bloomViewB_))
+        return false;
     return true;
 }
 
@@ -252,14 +395,25 @@ void D3D11Renderer::releaseSizeDependent() {
     sceneRtv_.Reset();
     sceneView_.Reset();
     sceneTexture_.Reset();
+    aaRtv_.Reset();
+    aaView_.Reset();
+    aaTexture_.Reset();
+    bloomRtvA_.Reset();
+    bloomRtvB_.Reset();
+    bloomViewA_.Reset();
+    bloomViewB_.Reset();
+    bloomTextureA_.Reset();
+    bloomTextureB_.Reset();
 }
 
 void D3D11Renderer::shutdown() {
     if (context_) context_->ClearState();
     releaseSizeDependent();
     textureView_.Reset(); texture_.Reset(); sampler_.Reset();
-    linearSampler_.Reset(); fxaaCb_.Reset();
-    vs_.Reset(); ps_.Reset(); fxaaPs_.Reset(); raster_.Reset(); depth_.Reset();
+    linearSampler_.Reset(); fxaaCb_.Reset(); postCb_.Reset();
+    vs_.Reset(); ps_.Reset(); fxaaPs_.Reset();
+    brightPs_.Reset(); blurHPs_.Reset(); blurVPs_.Reset(); compositePs_.Reset();
+    raster_.Reset(); depth_.Reset();
     swapChain_.Reset(); context_.Reset(); device_.Reset();
 }
 
@@ -276,7 +430,8 @@ bool D3D11Renderer::upload(const u32* pixels, int width, int height) {
 }
 
 void D3D11Renderer::present(bool vsync, bool integerScale, bool wideScreen, bool fillWindow,
-                            int windowWidth, int windowHeight, int antiAliasing) {
+                            int windowWidth, int windowHeight, int antiAliasing,
+                            bool bloomOn, bool crtOn, bool sharpenOn) {
     if (!rtv_ || !swapChain_) return;
 
     // Always size the viewport from the actual back buffer, which WM_SIZE keeps
@@ -289,20 +444,26 @@ void D3D11Renderer::present(bool vsync, bool integerScale, bool wideScreen, bool
         w = static_cast<int>(scd.BufferDesc.Width);
         h = static_cast<int>(scd.BufferDesc.Height);
     }
-    if (w <= 0 || h <= 0) return;
+    if (w <= 0 || h <= 0 || !sceneRtv_ || !sceneView_) return;
 
-    const bool fxaa = antiAliasing > 0 && fxaaPs_ && sceneRtv_ && sceneView_ && fxaaCb_;
+    const bool fxaa = antiAliasing > 0 && fxaaPs_ && aaRtv_ && aaView_ && fxaaCb_;
+    const bool bloom = bloomOn && brightPs_ && blurHPs_ && blurVPs_ &&
+                       bloomRtvA_ && bloomRtvB_ && bloomViewA_ && bloomViewB_;
+    const bool sharpen = sharpenOn && compositePs_;
+    const bool crt = crtOn && compositePs_;
     const bool smoothPrefilter = antiAliasing == 2;
 
     const float clear[4] = {0.02f, 0.02f, 0.03f, 1.0f};
-    ID3D11RenderTargetView* target = fxaa ? sceneRtv_.Get() : rtv_.Get();
-    context_->ClearRenderTargetView(target, clear);
-    context_->OMSetRenderTargets(1, &target, nullptr);
     context_->RSSetState(raster_.Get());
     context_->OMSetDepthStencilState(depth_.Get(), 0);
     context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     context_->IASetInputLayout(nullptr);
     context_->VSSetShader(vs_.Get(), nullptr, 0);
+
+    // Pass 1: scale the 320x224 image into the window-sized scene target.
+    ID3D11RenderTargetView* scene = sceneRtv_.Get();
+    context_->ClearRenderTargetView(scene, clear);
+    context_->OMSetRenderTargets(1, &scene, nullptr);
     context_->PSSetShader(ps_.Get(), nullptr, 0);
     context_->PSSetShaderResources(0, 1, textureView_.GetAddressOf());
     context_->PSSetSamplers(0, 1,
@@ -344,13 +505,14 @@ void D3D11Renderer::present(bool vsync, bool integerScale, bool wideScreen, bool
     context_->RSSetViewports(1, &vp);
     context_->Draw(3, 0);
 
+    ID3D11ShaderResourceView* mainView = sceneView_.Get();
+
+    // Pass 2: optional FXAA into a separate target so later passes can read it.
     if (fxaa) {
-        // Second pass: filter the scaled scene at window resolution into the
-        // real back buffer. The full-screen triangle covers the letterbox too.
         struct FxaaParams { float rcpX, rcpY, pad0, pad1; };
-        ID3D11RenderTargetView* back = rtv_.Get();
-        context_->OMSetRenderTargets(1, &back, nullptr);
-        context_->ClearRenderTargetView(back, clear);
+        ID3D11RenderTargetView* aa = aaRtv_.Get();
+        context_->OMSetRenderTargets(1, &aa, nullptr);
+        context_->ClearRenderTargetView(aa, clear);
         D3D11_VIEWPORT full{};
         full.Width = static_cast<float>(w);
         full.Height = static_cast<float>(h);
@@ -369,11 +531,89 @@ void D3D11Renderer::present(bool vsync, bool integerScale, bool wideScreen, bool
         context_->PSSetShaderResources(0, 1, &srv);
         context_->PSSetSamplers(0, 1, linearSampler_.GetAddressOf());
         context_->Draw(3, 0);
-
-        // Unbind the scene SRV so the next frame can bind it as a render target.
-        ID3D11ShaderResourceView* nullSrv = nullptr;
-        context_->PSSetShaderResources(0, 1, &nullSrv);
+        mainView = aaView_.Get();
     }
+
+    const UINT bloomW = std::max(1u, static_cast<UINT>(w) / 2);
+    const UINT bloomH = std::max(1u, static_cast<UINT>(h) / 2);
+    struct PostConstants {
+        float rcpFrameX, rcpFrameY;
+        float bloomTexelX, bloomTexelY;
+        float bloomThreshold;
+        float bloomIntensity;
+        float sharpenAmount;
+        float crtAmount;
+        float bloomEnabled;
+        float sharpenEnabled;
+        float crtEnabled;
+        float pad0;
+        float screenWidth, screenHeight;
+        float pad1, pad2;
+    } pc{
+        1.0f / static_cast<float>(w), 1.0f / static_cast<float>(h),
+        1.0f / static_cast<float>(bloomW), 1.0f / static_cast<float>(bloomH),
+        0.65f, 0.60f, 1.0f, crt ? 1.0f : 0.0f,
+        bloom ? 1.0f : 0.0f, sharpen ? 1.0f : 0.0f, crt ? 1.0f : 0.0f, 0.0f,
+        static_cast<float>(w), static_cast<float>(h), 0.0f, 0.0f};
+    D3D11_MAPPED_SUBRESOURCE postMapped{};
+    if (SUCCEEDED(context_->Map(postCb_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &postMapped))) {
+        std::memcpy(postMapped.pData, &pc, sizeof(pc));
+        context_->Unmap(postCb_.Get(), 0);
+    }
+
+    // Pass 3: bloom bright-pass and separable Gaussian blur (half resolution).
+    if (bloom) {
+        D3D11_VIEWPORT bvp{};
+        bvp.Width = static_cast<float>(bloomW);
+        bvp.Height = static_cast<float>(bloomH);
+        bvp.MaxDepth = 1.0f;
+        context_->RSSetViewports(1, &bvp);
+        context_->PSSetConstantBuffers(0, 1, postCb_.GetAddressOf());
+        context_->PSSetSamplers(0, 1, linearSampler_.GetAddressOf());
+
+        ID3D11RenderTargetView* bA = bloomRtvA_.Get();
+        context_->OMSetRenderTargets(1, &bA, nullptr);
+        context_->PSSetShader(brightPs_.Get(), nullptr, 0);
+        ID3D11ShaderResourceView* srv = mainView;
+        context_->PSSetShaderResources(0, 1, &srv);
+        context_->Draw(3, 0);
+
+        ID3D11RenderTargetView* bB = bloomRtvB_.Get();
+        context_->OMSetRenderTargets(1, &bB, nullptr);
+        context_->PSSetShader(blurHPs_.Get(), nullptr, 0);
+        srv = bloomViewA_.Get();
+        context_->PSSetShaderResources(0, 1, &srv);
+        context_->Draw(3, 0);
+
+        context_->OMSetRenderTargets(1, &bA, nullptr);
+        context_->PSSetShader(blurVPs_.Get(), nullptr, 0);
+        srv = bloomViewB_.Get();
+        context_->PSSetShaderResources(0, 1, &srv);
+        context_->Draw(3, 0);
+    }
+
+    // Pass 4: composite bloom + CAS + CRT into the real back buffer.
+    ID3D11RenderTargetView* back = rtv_.Get();
+    context_->OMSetRenderTargets(1, &back, nullptr);
+    context_->ClearRenderTargetView(back, clear);
+    D3D11_VIEWPORT full{};
+    full.Width = static_cast<float>(w);
+    full.Height = static_cast<float>(h);
+    full.MaxDepth = 1.0f;
+    context_->RSSetViewports(1, &full);
+    context_->PSSetShader(compositePs_.Get(), nullptr, 0);
+    context_->PSSetConstantBuffers(0, 1, postCb_.GetAddressOf());
+    ID3D11ShaderResourceView* srvs[2] = {
+        mainView,
+        bloom ? bloomViewA_.Get() : sceneView_.Get()
+    };
+    context_->PSSetShaderResources(0, 2, srvs);
+    context_->PSSetSamplers(0, 1, linearSampler_.GetAddressOf());
+    context_->Draw(3, 0);
+
+    // Unbind the SRVs so the next frame can bind them as render targets.
+    ID3D11ShaderResourceView* nullSrvs[2] = {nullptr, nullptr};
+    context_->PSSetShaderResources(0, 2, nullSrvs);
     swapChain_->Present(vsync ? 1 : 0, 0);
 }
 
