@@ -304,6 +304,19 @@ private:
             }
         } else {
             u32 slot = 0;
+            // Postincrement with the base register inside the mask: hardware
+            // leaves the *incremented address* in the register and ignores the
+            // value read from memory. The load of A7 overwrites the state field,
+            // so the final address is computed up front and parked in R12
+            // (callee-saved, so the read helpers preserve it). Re-reading the
+            // register afterwards would return the loaded value and add the
+            // increment on top of it, which walks the stack off into space.
+            const bool baseInList = in.a.mem.postInc && in.a.mem.baseReg != 0xFF &&
+                                    (in.mask & (1u << (8 + in.a.mem.baseReg))) != 0;
+            if (baseInList) {
+                e_.movRegMem(R12, R15, offA(in.a.mem.baseReg), D);
+                e_.aluRegImm(0, R12, count * size, D);
+            }
             for (int bit = 0; bit < 16; ++bit) {
                 if (!(in.mask & (1u << bit))) continue;
                 addressFor(slot * size, RDX);
@@ -315,6 +328,10 @@ private:
                     e_.movMemReg(R15, offA(bit - 8), RAX, D);
                 }
                 ++slot;
+            }
+            if (baseInList) {
+                e_.movMemReg(R15, offA(in.a.mem.baseReg), R12, D);
+                return;
             }
         }
         if (in.a.mem.baseReg != 0xFF) {

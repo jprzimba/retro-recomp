@@ -7,7 +7,8 @@
 - Data port reads/writes with auto-increment from register 15
 - Control port command words and register writes
 - CRAM packing/unpacking (BGR 9-bit)
-- Status register: PAL, DMA busy, HBlank, VBlank, VInt flag
+- Status register: PAL, DMA busy, FIFO empty, VBlank, VInt flag; the hardwired
+  d13/d12/d10 bits read as 1 (see "Status register" below)
 - VInt and HInt lines, line counter reload
 - 68k→VDP DMA (VRAM, CRAM, VSRAM), VRAM fill, VRAM copy
 - Plane A, plane B, window plane
@@ -16,6 +17,8 @@
 - 32/64-cell plane sizes
 - Sprites: linked list, sizes up to 4×4 cells, flips, palette, priority,
   per-line limits and priority composition
+- Shadow/highlight mode (S/TE): half-intensity tiles/sprites, `3Eh`/`3Fh`
+  operator pixels, backdrop dimming, high-priority block lifting
 - Backdrop color
 - Per-scanline rendering with 320×224 output
 
@@ -59,13 +62,22 @@ For each scanline:
 4. Sample 4bpp tiles with flips and palette selection.
 5. Parse the sprite list, apply 20/16 sprite and per-line limits, and composite
    using sprite/plane priority.
-6. Write 320 ARGB pixels (32-pixel horizontal offset in H32 mode).
+6. Apply shadow/highlight intensity when register `$0C` bit 3 is set.
+7. Write 320 ARGB pixels (32-pixel horizontal offset in H32 mode).
 
-Priority ordering is approximated as: backdrop < low B < low A < low sprite <
-high B < high A < high sprite, with per-tile/sprite priority bits.
+Priority ordering is: backdrop < low B < low A < low sprite < high B < high A <
+high sprite, with per-tile/sprite priority bits. Palette-3 colours `3Eh`/`3Fh`
+are only intensity operators while shadow/highlight is enabled; otherwise they
+are ordinary colours (sprites that use them as white/yellow would otherwise
+disappear).
 
 ## Status and interrupts
 
+- The status word always returns `0x3600 | flags`: d13, d12 and d10 are hardwired
+  to 1, d9 (FIFO empty) stays asserted because the FIFO is not simulated, and
+  d1 reflects an in-progress fill/copy DMA. Code that polls the port for
+  "VDP ready" therefore makes progress instead of spinning with the display
+  already blanked.
 - VBlank status is set from line 224 to the end of the frame.
 - VInt is requested at line 224 when register 1 bit 5 is set.
 - HInt decrements the line counter; when it expires and register 0 bit 4 is set,
@@ -76,17 +88,19 @@ high B < high A < high sprite, with per-tile/sprite priority bits.
 ## Tests
 
 - VRAM write + auto-increment byte order
-- CRAM write and backdrop packing
-- VBlank/VInt status behavior
+- CRAM write and backdrop packing, including palettes 2/3 (`A6` address bit)
+- VBlank/VInt status behavior and the hardwired status bits / FIFO-empty flag
 - Plane A tile rendering to a single pixel using CRAM
+- Sprite column-major tile order, Y offset, palette/priority/flip flags
+- Shadow/highlight operator sense (`3Eh` highlight, `3Fh` shadow) and palette-3
+  `3Eh`/`3Fh` drawn as plain colours when S/TE is clear
+- VSRAM A/B interleaving and per-column vertical scroll
 - 68k→VRAM DMA from work RAM
 
 ## Limitations
 
-- Shadow/highlight mode is not implemented.
 - Interlace modes are not rendered correctly.
-- VDP FIFO, exact status bit 8/9 timing, and write stalls are not modeled.
+- Exact FIFO timing and write stalls are not modeled (the FIFO reports empty).
 - Sprite collision and overflow flags are not maintained.
-- Horizontal scroll mode selection and per-column VSRAM are simplified.
 - 128-cell playfields are not fully supported.
 - HV counter is approximate.

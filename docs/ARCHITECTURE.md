@@ -147,5 +147,5 @@ Audio output is decoupled only through the ring buffer.
 - Static analysis sees 298 blocks; runtime discovery is required for gameplay.
 - VDP timing is line-granular; FIFO and exact DMA stalls are not modeled.
 - YM2612/PSG are simplified and not yet validated against the soundtrack.
-- The current Shinobi III compatibility blocker is documented in
-  `COMPATIBILITY.md`.
+- Compatibility coverage past Round 1 is still being validated; current evidence
+  and known issues are in `COMPATIBILITY.md`.

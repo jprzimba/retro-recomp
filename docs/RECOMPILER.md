@@ -116,6 +116,14 @@ CompiledBlock {
 `mdtool diffboot` compares complete machines, including VDP state and RAM, at frame
 boundaries (and `blockdiff` can localize the first differing block).
 
+`diff`/`diffboot` drive both machines from reset with no controller input, so they
+only reach the attract demo. Gameplay paths that need specific input (bosses,
+menus) are reached by replaying a recorded session with `MD_MOVIE=`; the PC,
+block and exception traces documented in `TESTING.md` then localize the guilty
+instruction. The Round 1 boss reset was exactly such a divergence
+(`MOVEM.L (A7)+` with A7 inside the mask) and is now covered by a dedicated JIT
+vs. interpreter test.
+
 ## 8. Current limitations
 
 - Static analysis cannot follow computed jumps/tables; runtime JIT fills the gap.

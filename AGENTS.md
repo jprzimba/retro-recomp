@@ -132,9 +132,24 @@ The garbled artwork was finally traced to the **IR optimizer**: its constant
 tracker did not invalidate a register written by a shift/rotate, so it folded
 `SUBQ #1,D2` after `LSL.W D1,D2` into `MOVE #0,D2` and destroyed the tile
 decompressor's mask. Keep that invariant in mind when touching the optimizer.
-Video now matches Kega Fusion 3.64 for the title, intro and attract gameplay.
 
-Remaining work is interactive validation (scripted controller input/menus),
-audio accuracy against a reference recording, and optional visual accuracy
-features (shadow/highlight, interlace). Do not paper over issues by skipping
-code, faking success, or hard-coding game state. See `docs/COMPATIBILITY.md`.
+The game is playable from the title screen through Round 1 (forest, lava cavern,
+waterfall cavern) to the Round 1 boss. Three late defects were found by replaying
+a human-recorded input movie (`Release\input_movie.bin`, `mdtool MD_MOVIE=`):
+
+- **JIT `MOVEM.L (An)+` with An inside the mask** added the post-increment to the
+  value loaded from memory instead of using the incremented base, which walked
+  `A7` to `$00000030`. The following `RTS` read `$00000320` and jumped to the boot
+  code, so attacking the Round 1 boss blanked the screen. The interpreter was
+  already correct; the x64 generator is now fixed and `kRecompilerCacheVersion`
+  was bumped. Differential JIT/interpreter tests guard it.
+- **Palette-3 colours `3Eh`/`3Fh`** were treated as shadow/highlight operators even
+  with S/TE disabled, which erased the stage-end `GO` marker and hit effects.
+- **VDP status register** did not return the hardwired d13/d12/d10 bits or the
+  FIFO-empty flag, so code polling "VDP ready" could spin forever with the display
+  blanked.
+
+Remaining work is compatibility evidence for the later rounds, audio accuracy
+against a reference recording, and optional visual accuracy features (interlace,
+exact FIFO timing). Do not paper over issues by skipping code, faking success, or
+hard-coding game state. See `docs/COMPATIBILITY.md`.

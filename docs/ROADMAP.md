@@ -27,12 +27,12 @@
 ## Phase 4 — Hardware (substantial, not complete)
 
 - Bus, work RAM, bank registers
-- VDP registers, VRAM/CRAM/VSRAM, DMA, planes, window, sprites
+- VDP registers, VRAM/CRAM/VSRAM, DMA, planes, window, sprites, shadow/highlight
 - Interrupts, controllers
 - Z80 interpreter and reset/bus behavior
 - YM2612/PSG/WASAPI
-- Remaining: exact VDP timing/FIFO, shadow/highlight, interlace, accurate FM,
-  Z80 bus timing, I/O edge cases
+- Remaining: exact VDP timing/FIFO, interlace, accurate FM, Z80 bus timing,
+  I/O edge cases
 
 ## Launcher GUI
 
@@ -47,12 +47,16 @@
 
 ## Phase 6 — Compatibility (in progress)
 
-- Shinobi III boots, initializes VDP/Z80, decompresses assets and partially uploads
-  palettes
-- **Blocker:** context-restore/reboot at `$00FDF2`; title screen not reached
-- Next: trace the call path and compare `$FF0000` context with a trusted reference;
-  verify loader instruction semantics; then validate rendering/input/audio
-- No workaround or fake success is acceptable
+- Shinobi III boots, initializes the VDP/Z80, decompresses assets and renders the
+  intro story, title screen and attract-mode gameplay; it runs for 40,000+ frames
+  without resetting.
+- The title/OPTIONS screens, the Round 1-1 forest, the lava cavern, the Round 1-2
+  waterfall cavern and the Round 1 boss are playable with keyboard/controller.
+- Fixed: the Round 1 boss black screen caused by a JIT `MOVEM.L (An)+` defect that
+  corrupted the stack pointer and jumped to the boot code
+  (`docs/COMPATIBILITY.md`, defect 13).
+- Next: scripted/bot traversal of the remaining rounds, audio validation against a
+  reference recording, interlace and optional visual accuracy features.
 
 ## Phase 7 — Performance (partially addressed)
 
@@ -63,17 +67,17 @@
 
 ## Phase 8 — Finalization (partial)
 
-- Automated tests: 28 passing
+- Automated tests: 54 passing
 - Documentation set: complete
-- Release build: works
-- Remaining: complete compatibility evidence, audio validation, title/gameplay
-  screenshots, final performance report
+- Release build: works (self-contained `Release\` folder with the ROM embedded)
+- Remaining: complete compatibility evidence across all rounds, audio validation,
+  reference screenshots, final performance report
 
 ## Planned next commits
 
-1. Resolve the `$00FDF2` context-restore reboot.
-2. Reach and verify the title screen, then enable input.
-3. Validate palette/plane/sprite output against reference frames.
-4. Validate YM2612/PSG against reference recordings.
-5. Optimize VDP sprite parsing and JIT flags.
-6. Add automated boot-to-title-screen integration test with a user-supplied ROM.
+1. Scripted traversal of the remaining rounds (or replay of human-recorded input
+   movies) to validate bosses, scrolling and the round-clear flow.
+2. Validate YM2612/PSG against reference recordings.
+3. Optimize VDP sprite parsing and JIT flags.
+4. Add an automated boot-to-title-screen integration test with a user-supplied ROM.
+5. Implement interlace and the remaining visual accuracy features.

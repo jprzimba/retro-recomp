@@ -1,6 +1,8 @@
 #include "recompiler/m68k/state.h"
 #include "hardware/memory/bus.h"
 #include "common/log.h"
+#include <cstdio>
+#include <cstdlib>
 
 namespace md {
 namespace {
@@ -26,6 +28,14 @@ inline void setNZ(M68KState& s, u32 value, u8 size) {
 }
 
 void takeException(M68KState& s, u16 vector) {
+    // Diagnostic: report every CPU exception with its vector and PC. The ROM
+    // points all CPU-fault vectors at the boot code, so any spurious exception
+    // restarts the game (black screen).
+    static const bool trace = std::getenv("MD_EXC") != nullptr;
+    if (trace) {
+        std::printf("EXC vector=%u pc=$%06X sr=%04X\n", vector, s.pc, composeSR(s));
+        std::fflush(stdout);
+    }
     u16 sr = composeSR(s);
     u32 pc = s.pc;
     m68k_push32(s, pc);

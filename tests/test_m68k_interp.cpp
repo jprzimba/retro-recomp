@@ -96,6 +96,17 @@ TEST(interp_adda_long_and_ori_sr) {
     EXPECT_EQ(env.state.flagX, 1u);
 }
 
+TEST(interp_movem_postincrement_sp_in_list_uses_incremented_address) {
+    testutil::Env env;
+    // MOVEM.L (A7)+,D0-D7/A0-A7. With the base register inside the mask the
+    // hardware leaves the incremented address in A7, not the value read from
+    // memory (the Shinobi III boss code relies on it to unwind its frame).
+    testutil::setCode(env.rom, 0x200, {0x4C, 0xDF, 0xFF, 0xFF});
+    auto block = env.build();
+    ir::executeBlock(env.state, block);
+    EXPECT_EQ(env.state.a[7], 0xFFFF40u);
+}
+
 TEST(interp_movem_roundtrip) {
     testutil::Env env;
     env.state.d[1] = 0x11111111;

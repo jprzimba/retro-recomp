@@ -76,9 +76,15 @@ void Vdp::writeDataByte(u16 value, bool odd) {
 }
 
 u16 Vdp::readControl() {
-    u16 s = status_;
+    // The status register always returns bits 13, 12 and 10 set; bit 9 (FIFO
+    // empty) stays asserted because the FIFO is not modelled. Code that polls
+    // 0x0200 before touching the data port (and there is such code in the
+    // stage-end/boss path) would otherwise spin forever with the display
+    // already blanked, which looks like a crash.
+    u16 s = static_cast<u16>(status_ | 0x3600);
     if (!displayEnabled()) s |= 0x08;
     if (line_ >= displayHeight()) s |= 0x08;
+    if (dmaBusy_) s |= 0x02;
     vintPending_ = false;
     hintPending_ = false;
     status_ &= static_cast<u16>(~0x80);

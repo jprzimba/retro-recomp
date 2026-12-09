@@ -6,7 +6,7 @@
 build\Release\mdtests.exe
 ```
 
-51 tests are registered. A non-zero exit status indicates failures. Tests are
+54 tests are registered. A non-zero exit status indicates failures. Tests are
 self-contained and use a small in-repo framework (`tests/test_framework.h`).
 
 ## Coverage
@@ -15,8 +15,8 @@ self-contained and use a small in-repo framework (`tests/test_framework.h`).
 |---|---|
 | `test_rom.cpp` | Synthetic header validation; actual Shinobi III header/hash/checksum/entry |
 | `test_m68k_decoder.cpp` | Instruction encodings, branch targets, EXG, MOVE to SR, MOVEM direction and extension-word order, ADDA/SUBA/CMPA vs ADDX/SUBX/CMPM, register-indexed bit ops, line-A rejection |
-| `test_m68k_interp.cpp` | Arithmetic and flags, branch, DBcc loop, shifts/bit operations, MOVEM (predecrement and absolute-long), ADDA.L, ORI to SR/CCR |
-| `test_m68k_jit.cpp` | JIT vs. interpreter for arithmetic, shifts, memory, branches, stack |
+| `test_m68k_interp.cpp` | Arithmetic and flags, branch, DBcc loop, shifts/bit operations, MOVEM (predecrement, absolute-long, postincrement with the stack pointer inside the mask), ADDA.L, ORI to SR/CCR |
+| `test_m68k_jit.cpp` | JIT vs. interpreter for arithmetic, shifts, memory, branches, stack, and `MOVEM.L (A7)+,#$FFFF` with A7 in the mask |
 | `test_ir.cpp` | IR builder/optimizer, flag suppression and constant folding (shifts must invalidate tracked registers) |
 | `test_x64.cpp` | Emitter byte encodings and label fixups |
 | `test_vdp.cpp` | VRAM auto-increment, CRAM packing (including palette 2/3 entries), VInt/VBlank status, plane render, sprite column-major order and Y offset, sprite palette/priority/flip flags in the tile word, shadow/highlight operator sense (3Eh highlights, 3Fh shadows), palette-3 `3Eh`/`3Fh` drawn as normal colours when S/TE is clear, VSRAM A/B interleaving, DMA from RAM |
@@ -96,6 +96,41 @@ over ~5,700 executed instruction sites.
   rendering.
 - `MD_DUMP=1` makes `mdtool boot` print plane A/B cells, VSRAM, the hscroll table
   and the decompressor RAM buffers.
+
+## Input movie recording and replay
+
+The game writes every frame's pad state to `input_movie.bin` next to the
+executable (5-byte header `MDMV` + version, then `u16 port1, u16 port2` per
+frame, flushed every 64 frames). A session that misbehaves can therefore be
+reproduced exactly:
+
+```bat
+mdtool boot "Shinobi III.bin" 90000 build\repro.bmp
+```
+
+with `MD_MOVIE=Release\input_movie.bin` set. The replay is deterministic from
+power-on, so it must be recorded from a fresh launch; pressing the host reset
+key or switching the region is not captured in the movie.
+
+The game host also fingerprints the framebuffer every frame and, if it stays
+identical for 240 frames (4 s), writes a `Possible hang` warning to
+`Release\game.log` with the guest PC and the last sampled PCs. That turns a
+"black screen" report into a code address.
+
+Crash-hunt workflow used for the Round 1 boss reset:
+
+```bat
+set MD_MOVIE=Release\input_movie.bin
+set MD_PC_TRACE_EVERY=1
+set MD_PC_TRACE_FROM=15000
+mdtool boot "Shinobi III.bin" 16000
+```
+
+The frame where the PC leaves the game code is the culprit frame. Re-running
+with `MD_BLOCK_TRACE_FROM=<frame-4>` prints the last blocks and A7 before the
+guest jumps into the boot vectors (`$000320-$0004FF`), which shows the exact
+instruction that corrupted the stack. `MD_EXC=1` confirms whether a CPU
+exception (address error, illegal, divide overflow, CHK, TRAPV) fired instead.
 
 ## How to add a test
 
@@ -186,6 +221,10 @@ These exist for development and are not required for normal use:
 | `MD_RAM_TRACE=<addr,...>` | Print 16-bit work-RAM words (`0xFF0000`-based addresses) every `MD_RAM_TRACE_EVERY` frames from `MD_RAM_TRACE_FROM` |
 | `MD_VRAM_TRACE=<addr,...>` | Print 16-bit VRAM words at the same cadence (hscroll, SAT, name-table diagnostics) |
 | `MD_DUMP_RAM=<path>` | Write the 64 KB work RAM to `path` at the end of `boot` |
+| `MD_MOVIE=<path>` | Replay a recorded input movie (`Release\input_movie.bin`) frame by frame |
+| `MD_PC_TRACE_EVERY=<n>` / `MD_PC_TRACE_FROM=<n>` | Print the guest PC at frame boundaries (finds the frame where the program derails) |
+| `MD_BLOCK_TRACE_FROM=<n>` | Print the last 48 block addresses with A7 when the guest jumps into the boot vector area |
+| `MD_EXC=1` | Print every CPU exception (vector, PC, SR) as it is taken |
 | `MD_AUDIO_PROBE=1` | Drain the audio mixer each frame and print peak/RMS/non-zero sample counts, zero-crossing rate, max sample delta and click count |
 | `MD_AUDIO_WAV=<path>` | Write the mixed 44.1 kHz stereo output to a WAV file during `boot` |
 | `MD_NO_DAC=1` | Mute the YM2612 channel-6 DAC path (A/B audio diagnostics) |

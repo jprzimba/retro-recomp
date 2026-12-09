@@ -92,7 +92,7 @@ looking for `Shinobi III.bin` or `CMakeLists.txt`.
 | D3D11 initialization fails | Update the GPU driver; verify D3D11 support |
 | Audio unavailable | The game continues muted; check the default playback device |
 | Cache rejected | Delete `cache/` or use **Clear Cache**; it will recompile |
-| Black game screen | Known compatibility blocker, see `COMPATIBILITY.md` |
+| Black game screen | Check `Release\game.log` for a `Possible hang` line (guest PC) and replay `Release\input_movie.bin` with `mdtool` `MD_MOVIE=`; see `TESTING.md` |
 
 ## Notes for developers
 

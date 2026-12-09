@@ -12,6 +12,7 @@
 #include <chrono>
 #include <cstdio>
 #include <ctime>
+#include <fstream>
 
 namespace md {
 namespace {
@@ -278,6 +279,35 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
     const double frameSeconds = 1.0 / kTargetFrameRate;
     u64 totalFrames = 0;
 
+    // Input movie recorder. Every frame's pad state is appended to
+    // input_movie.bin so a headless run (mdtool MD_MOVIE=...) can replay the
+    // exact session. It is written incrementally and flushed periodically so a
+    // hang still leaves a usable file behind.
+    std::ofstream movieFile;
+    const std::string moviePath = joinPath(base, "input_movie.bin");
+    movieFile.open(toWide(moviePath), std::ios::binary | std::ios::trunc);
+    if (movieFile) {
+        movieFile.write("MDMV", 4);
+        const char version = 1;
+        movieFile.write(&version, 1);
+    }
+    // Hang watchdog: a frozen framebuffer for several seconds means the guest is
+    // stuck in a wait loop. Report the PC so the cause can be identified from
+    // the field log without a debugger.
+    unsigned long long lastFrameHash = 0;
+    unsigned long long frozenFrames = 0;
+    bool hangReported = false;
+    u32 pcSamples[8]{};
+    u32 pcSampleCount = 0;
+    u32 blocksSinceSample = 0;
+    machine->setBlockObserver([&](M68KState& s) {
+        if (++blocksSinceSample >= 64) {
+            blocksSinceSample = 0;
+            pcSamples[pcSampleCount & 7] = s.pc;
+            ++pcSampleCount;
+        }
+    });
+
     bool running = true;
     while (running && host.running) {
         MSG msg;
@@ -315,6 +345,42 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
         if (!machine->running()) {
             error = machine->lastError();
             break;
+        }
+        if (movieFile) {
+            const u16 pads[2] = { input.state.port1, input.state.port2 };
+            movieFile.write(reinterpret_cast<const char*>(pads), sizeof pads);
+            if ((totalFrames & 63u) == 0) movieFile.flush();
+        }
+        {
+            // Cheap frame fingerprint: the HUD and sprites change every frame in
+            // normal play, so an unchanging buffer for 4 s indicates a hang.
+            const u32* fb = machine->framebuffer().pixels.data();
+            unsigned long long h = 1469598103934665603ull;
+            const size_t pixelCount = static_cast<size_t>(FrameBuffer::Width) * FrameBuffer::Height;
+            for (size_t i = 0; i < pixelCount; i += 64)
+                h = (h ^ fb[i]) * 1099511628211ull;
+            if (h == lastFrameHash) {
+                ++frozenFrames;
+            } else {
+                lastFrameHash = h;
+                frozenFrames = 0;
+                hangReported = false;
+            }
+            if (!hangReported && frozenFrames == 240) {
+                std::string samples;
+                for (u32 k = 0; k < 8; ++k) {
+                    char buf[16];
+                    std::snprintf(buf, sizeof buf, " $%06X", pcSamples[k]);
+                    samples += buf;
+                }
+                logWarn("Possible hang: framebuffer unchanged for 240 frames at guest frame %llu, "
+                        "pc=$%06X, recent pcs:%s",
+                        static_cast<unsigned long long>(machine->frameCount()),
+                        machine->cpu().pc, samples.c_str());
+                hangReported = true;
+            }
+            pcSampleCount = 0;
+            blocksSinceSample = 0;
         }
         host.renderer.upload(machine->framebuffer().pixels.data(),
                              FrameBuffer::Width, FrameBuffer::Height);

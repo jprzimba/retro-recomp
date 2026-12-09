@@ -116,6 +116,29 @@ struct ScriptEvent {
     u16 mask;
 };
 
+// Input movie written by the game host: "MDMV" + version byte, then one
+// little-endian {u16 port1, u16 port2} record per emulated frame.
+struct InputMovie {
+    std::vector<u16> port1;
+    std::vector<u16> port2;
+    bool load(const char* path) {
+        std::ifstream f(toWide(path), std::ios::binary);
+        if (!f) return false;
+        char magic[4]{};
+        f.read(magic, 4);
+        if (std::memcmp(magic, "MDMV", 4) != 0) return false;
+        char version = 0;
+        f.read(&version, 1);
+        if (version != 1) return false;
+        u8 rec[4];
+        while (f.read(reinterpret_cast<char*>(rec), sizeof rec)) {
+            port1.push_back(static_cast<u16>(rec[0] | (rec[1] << 8)));
+            port2.push_back(static_cast<u16>(rec[2] | (rec[3] << 8)));
+        }
+        return true;
+    }
+};
+
 // Input script syntax: "frame:mask:duration,frame:mask:duration,...".
 static std::vector<ScriptEvent> parseInputScript(const char* env) {
     std::vector<ScriptEvent> out;
@@ -712,11 +735,46 @@ int main(int argc, char** argv) {
         if (const char* e = std::getenv("MD_BTN2_MASK")) button2Mask = static_cast<unsigned>(std::strtoul(e, nullptr, 0));
         std::vector<ScriptEvent> inputScript = parseInputScript(std::getenv("MD_INPUT_SCRIPT"));
         std::vector<ScriptEvent> inputScript2 = parseInputScript(std::getenv("MD_INPUT2_SCRIPT"));
+        InputMovie movie;
+        if (const char* e = std::getenv("MD_MOVIE")) {
+            if (!movie.load(e)) {
+                std::fprintf(stderr, "mdtool: cannot read input movie %s\n", e);
+                return 2;
+            }
+            std::printf("movie: %zu frames from %s\n", movie.port1.size(), e);
+        }
         auto t0 = std::chrono::high_resolution_clock::now();
         int shotEvery = 0;
         if (const char* e = std::getenv("MD_SHOT_EVERY")) shotEvery = std::atoi(e);
         int shotFrom = 0;
         if (const char* e = std::getenv("MD_SHOT_FROM")) shotFrom = std::atoi(e);
+        int pcTraceEvery = 0, pcTraceFrom = 0;
+        if (const char* e = std::getenv("MD_PC_TRACE_EVERY")) pcTraceEvery = std::atoi(e);
+        if (const char* e = std::getenv("MD_PC_TRACE_FROM")) pcTraceFrom = std::atoi(e);
+        // Block-level trace used to catch a derail: once the guest PC drops
+        // below the ROM entry area (boot code) the last 48 block addresses are
+        // printed, which shows the branch/call that went wrong.
+        int blockTraceFrom = -1;
+        if (const char* e = std::getenv("MD_BLOCK_TRACE_FROM")) blockTraceFrom = std::atoi(e);
+        int currentFrame = 0;
+        bool blockCaught = false;
+        std::vector<u32> blockRing;
+        std::vector<u32> spRing;
+        if (blockTraceFrom >= 0) {
+            m.setBlockObserver([&](M68KState& s) {
+                if (currentFrame < blockTraceFrom || blockCaught) return;
+                blockRing.push_back(s.pc);
+                spRing.push_back(s.a[7]);
+                if (blockRing.size() > 48) { blockRing.erase(blockRing.begin()); spRing.erase(spRing.begin()); }
+                if (s.pc >= 0x320 && s.pc < 0x4E0) {
+                    blockCaught = true;
+                    std::printf("DERAIL frame=%d\n", currentFrame);
+                    for (size_t k = 0; k < blockRing.size(); ++k)
+                        std::printf("  B $%06X A7=$%08X\n", blockRing[k], spRing[k]);
+                    std::fflush(stdout);
+                }
+            });
+        }
         long pokeAddr = -1;
         int pokeValue = 0, pokeFrame = -1, pokeUntil = -1, pokeWidth = 8;
         if (const char* e = std::getenv("MD_POKE_ADDR")) pokeAddr = std::strtol(e, nullptr, 0);
@@ -787,6 +845,7 @@ int main(int argc, char** argv) {
             if (audioWav) { char hdr[44]{}; audioWav.write(hdr, sizeof hdr); }
         }
         for (int i = 0; i < frames; ++i) {
+            currentFrame = i;
             in.port1 = startHeld;
             in.port2 = 0;
             if (startFrame >= 0 || downFrame >= 0 || start2Frame >= 0 ||
@@ -815,7 +874,15 @@ int main(int argc, char** argv) {
                 if (i >= ev.frame && i < ev.frame + ev.duration)
                     in.port2 |= ev.mask;
             }
+            if (i < movie.port1.size()) {
+                in.port1 = movie.port1[i];
+                in.port2 = movie.port2[i];
+            }
             m.runFrame(in);
+            if (pcTraceEvery > 0 && i >= pcTraceFrom && (i % pcTraceEvery) == 0) {
+                std::printf("PC %d $%06X SR=%04X\n", i, m.cpu().pc, m.cpu().sr & 0xFFFF);
+                std::fflush(stdout);
+            }
             if (!ramTrace.empty() && i >= ramTraceFrom && (i % ramTraceEvery) == 0) {
                 std::printf("RT %d", i);
                 for (u32 a : ramTrace) std::printf(" %04X=%04X", a, m.bus().read16(a));

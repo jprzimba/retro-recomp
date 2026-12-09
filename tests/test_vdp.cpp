@@ -72,6 +72,24 @@ TEST(vdp_status_and_vint) {
     EXPECT_TRUE((v.readStatus() & 0x08) == 0);
 }
 
+TEST(vdp_status_register_constant_bits) {
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 1, 0x40); // display on, no VInt
+    v.beginFrame();
+    v.beginLine(0);
+    const u16 st = v.readStatus();
+    // d13, d12 and d10 read as 1 on hardware, and the FIFO-empty flag is kept
+    // asserted because the FIFO is not modelled.
+    EXPECT_TRUE((st & 0x3400) == 0x3400);
+    EXPECT_TRUE((st & 0x0200) != 0);
+    EXPECT_TRUE((st & 0x0800) == 0); // d11 always 0
+}
+
 TEST(vdp_plane_render) {
     Rom rom;
     rom.data.assign(0x1000, 0);

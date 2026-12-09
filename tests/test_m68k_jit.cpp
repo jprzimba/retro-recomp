@@ -82,6 +82,14 @@ TEST(jit_memory_and_movem) {
     t.run();
 }
 
+TEST(jit_movem_postincrement_base_in_list) {
+    JitTest t({
+        0x4C, 0xDF, 0xFF, 0xFF,   // MOVEM.L (A7)+,D0-D7/A0-A7
+        0x4E, 0x75                // RTS
+    });
+    t.run();
+}
+
 TEST(jit_branch_and_dbcc) {
     JitTest t({
         0x70, 0x03,             // MOVEQ #3,D0

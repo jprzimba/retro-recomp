@@ -49,6 +49,17 @@ Helper calls clobber all caller-saved registers. Codegen keeps live operands in
 R12/R13 (callee-saved) across helper calls and reloads addresses when needed.
 MOVEM recomputes the base address for each slot because R10/R11 are caller-saved.
 
+Two MOVEM rules are easy to get wrong and are covered by tests:
+
+- With **predecrement**, the registers are stored A7..A0, D7..D0, so `A7` lands
+  at the highest address; the value stored for `An` is the register's value
+  *before* the decrement.
+- With **postincrement**, if the base register is inside the mask the hardware
+  leaves the *incremented address* in it and discards the value read from memory.
+  The base value is captured before the loads (in R12) because the load of `A7`
+  overwrites the state field; adding the increment to the loaded value instead
+  walks the stack pointer off the end of RAM.
+
 ## Addressing
 
 - base address registers are loaded from state; displacements are added in 32-bit

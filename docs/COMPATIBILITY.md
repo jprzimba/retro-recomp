@@ -153,6 +153,25 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     indistinguishable from black). This erased, for example, the stage-end **GO**
     marker and the red impact effect after a hit. The operator path is now gated
     on the S/TE bit and the colours are drawn normally when the mode is off.
+12. **VDP status register constant bits.** The status port never asserted d13,
+    d12 and d10 (which hardwired read as 1) and never set the FIFO-empty flag
+    (d9). Code that polls `$C00004` for the FIFO/VDP-ready state before writing
+    during an effect would spin forever with the display already blanked, which
+    looks exactly like a crash (black screen, emulator still running). The
+    status word now returns `0x3600 | flags`, with the DMA-busy bit modelled and
+    the FIFO reported empty (the FIFO itself is not simulated).
+13. **JIT `MOVEM.L (An)+` with An inside the register mask.** A matched
+    `MOVEM.L #$FFFF,-(A7)` / `MOVEM.L (A7)+,#$FFFF` pair is how the game unwinds
+    a full-register frame. Hardware leaves the *incremented address* in An and
+    ignores the value read from memory. The IR interpreter did this correctly,
+    but the x64 generator reloaded An from the state after the loads (which had
+    just overwritten it with the value read from memory) and then added the
+    increment on top of that. In Shinobi III's Round 1 boss code the popped value
+    was `$FFFFFFF0`, so A7 became `$FFFFFFF0 + $40 = $00000030`; the following
+    `RTS` read `$00000320` and jumped to the boot routine, wiping the screen.
+    The generator now computes the final address before the loads. A differential
+    JIT-vs-interpreter test plus an interpreter semantic test cover it, and
+    `kRecompilerCacheVersion` was bumped.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -189,6 +208,10 @@ of emulated time) the machine no longer resets:
   (`LIFE` bar, item counters, `pts`), the player, enemies and the water/sky scene.
 - The Z80 driver starts at `$0000`, runs from Z80 RAM, and receives interrupts.
 - VRAM, CRAM and VSRAM are written by both CPU and DMA.
+- Round 1 gameplay (forest, lava cavern, waterfall cavern, boss) was recorded in
+  the game window and replayed headlessly with `mdtool MD_MOVIE=`; the replay
+  reaches the boss and keeps running, which is how the `MOVEM` JIT defect was
+  found and verified.
 
 Video output was compared against Kega Fusion 3.64 running the same ROM with the
 country set to USA: the title screen, intro story screen and attract gameplay
@@ -207,12 +230,16 @@ image. `MD_VERSION` overrides it for experiments.
 - Audio output is generated but has not been compared with a reference recording.
 - Automated play (scripted `Start`/`Right`/attack/jump plus the walk-through-walls
   and 99-lives diagnostic patches) reaches the Round 1-2 waterfall cavern but not
-  its end: the bot falls into the water at roughly 760 px into the cavern and the
-  section restarts from its checkpoint. Reaching the stage-end **GO** marker with
-  scripted input therefore still needs a smarter jump heuristic (or a Fusion save
-  state at that point) to confirm the marker on screen. The reference map places
-  two GO markers in Round 1-2: an "up" arrow near x=2145 and the "right" arrow
-  over the waterfall at x=5570 (stage length 5632 px).
+  its end: the bot falls into the water and the section restarts from its
+  checkpoint, and it cannot defeat the mid-boss in the lava cavern. Gameplay past
+  that point is validated by replaying a human-recorded input movie
+  (`Release\input_movie.bin`, `mdtool MD_MOVIE=`).
+- Playable and confirmed in game: title → OPTIONS → Round 1 forest → lava cavern →
+  Round 1-2 waterfall cavern → Round 1 boss (attacking it no longer resets the
+  game; the recorded session ends at the boss with 12500 points and the fight
+  continuing).
+- Not yet validated: rounds 2-8, round-clear/continue flow, ending sequence and
+  a full soundtrack comparison.
 
 ## Graphics
 
@@ -306,11 +333,14 @@ image. `MD_VERSION` overrides it for experiments.
 | Intro/title screens | Reached, stable and rendered correctly |
 | Attract-mode gameplay | Renders correctly (HUD + stage) |
 | Interactive play / menus | Validated with scripted Start/D-pad input (`GAME`/`OPTIONS`) |
+| Round 1 (forest → lava → waterfall → boss) | **Playable**; boss black screen fixed (JIT `MOVEM` defect 13) |
+| Stage-end `GO` markers and hit effects | Fixed (palette-3 `3Eh`/`3Fh` operator gating) |
+| VDP status register | Fixed (hardwired bits + FIFO-empty flag) |
 | 60 FPS presentation | Pacing implemented and measured |
 
 ## Next steps
 
-1. Drive a full in-game stage with scripted controller input and verify collision,
-   scrolling and the game-over/continue flow.
+1. Validate rounds 2-8 (or at least their bosses and round-clear flow) by replaying
+   recorded input movies.
 2. Validate audio against a reference recording once timing is closer.
 3. Implement interlace for full visual accuracy.
