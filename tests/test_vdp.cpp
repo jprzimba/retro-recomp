@@ -14,7 +14,9 @@ void setVramAddress(Vdp& v, u16 addr) {
     v.writeControl(static_cast<u16>((addr >> 14) & 3));
 }
 void setCramAddress(Vdp& v, u16 addr) {
-    v.writeControl(static_cast<u16>(0xC000 | (addr & 0x3F)));
+    // CRAM command words carry the full 14-bit address field; CRAM itself only
+    // decodes A6-A1, so entries 32..63 need bit 6 to survive the command word.
+    v.writeControl(static_cast<u16>(0xC000 | (addr & 0x3FFF)));
     v.writeControl(0x0000);
 }
 void setVsramAddress(Vdp& v, u16 addr) {
@@ -159,6 +161,53 @@ TEST(vdp_shadow_highlight_operator_sense) {
     EXPECT_EQ(line[0], 0xFF484848u);  // 3Eh highlights the shadowed backdrop
     EXPECT_EQ(line[8], 0xFF242424u);  // 3Fh shadows; shadow + shadow stays shadow
     EXPECT_EQ(line[16], 0xFF242424u); // plain backdrop is shadowed by default
+}
+
+TEST(vdp_palette3_colors_draw_when_shadow_highlight_disabled) {
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 0, 0x04);
+    writeReg(v, 1, 0x44);      // display on, mode 5, no VInt
+    writeReg(v, 2, 0x00);      // plane A at 0 (transparent)
+    writeReg(v, 4, 0x07);      // plane B at 0xE000 (transparent)
+    writeReg(v, 5, 0x60);      // sprite table at 0xC000
+    writeReg(v, 7, 0x00);      // backdrop = palette 0 color 0
+    writeReg(v, 12, 0x81);     // H40, shadow/highlight DISABLED
+    writeReg(v, 13, 0x3F);     // hscroll at 0xFC00
+    writeReg(v, 15, 2);
+    writeReg(v, 16, 0x11);     // 64x64
+
+    setVramAddress(v, 0xFC00);
+    for (int i = 0; i < 8; ++i) v.writeData(0);
+
+    // One 2x1 sprite using palette 3 colours 14 and 15.
+    setVramAddress(v, 0xC000);
+    v.writeData(0x0080);       // Y = 128 -> screen y 0
+    v.writeData(0x0400);       // 2 tiles wide, 1 high, end of chain
+    v.writeData(0x6040);       // palette 3, tile 0x40, low priority
+    v.writeData(0x0080);       // X = 128 -> screen x 0
+
+    // Tile 0x40 = all colour 14, tile 0x41 = all colour 15.
+    setVramAddress(v, 0x40 * 32);
+    for (int i = 0; i < 16; ++i) v.writeData(0xEEEE);
+    setVramAddress(v, 0x41 * 32);
+    for (int i = 0; i < 16; ++i) v.writeData(0xFFFF);
+
+    // Palette 3, colour 14 = red, colour 15 = white.
+    setCramAddress(v, 3 * 32 + 14 * 2);
+    v.writeData(0x00E);
+    setCramAddress(v, 3 * 32 + 15 * 2);
+    v.writeData(0xEEE);
+
+    u32 line[320]{};
+    v.renderLine(0, line);
+    // Without shadow/highlight 3Eh and 3Fh are plain colours, not operators.
+    EXPECT_EQ(line[0], 0xFFFF0000u);
+    EXPECT_EQ(line[8], 0xFFFFFFFFu);
 }
 
 TEST(vdp_sprite_column_major_and_y_offset) {

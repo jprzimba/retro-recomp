@@ -630,10 +630,11 @@ int Vdp::renderLine(int line, u32* out) {
                 const int palLine = static_cast<int>((e.flags >> 13) & 3);
                 const int palIdx = palLine * 16 + static_cast<int>(spix);
                 const int prio = (e.flags & 0x8000) ? 5 : 2;
-                if (palLine == 3 && (spix == 14 || spix == 15)) {
-                    // 3Eh/3Fh are shadow/highlight operator pixels: they do
-                    // not draw a colour, they change the underlying intensity.
-                    // 3Eh highlights, 3Fh shadows.
+                if (shadowHighlight && palLine == 3 && (spix == 14 || spix == 15)) {
+                    // 3Eh/3Fh are shadow/highlight operator pixels only while the
+                    // mode is enabled. With S/TE clear they are ordinary palette 3
+                    // colours and have to be drawn normally, otherwise sprites that
+                    // use them simply disappear.
                     spriteOp[sx] = (spix == 14) ? 1 : 2;
                     spritePrio[sx] = prio;
                 } else {

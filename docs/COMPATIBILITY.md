@@ -145,6 +145,14 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     through the window was wrong. The shift register and both programming paths
     are implemented, and the 68k Z80-RAM write mirror `$A02000-$A03FFF` is now
     writable.
+11. **Sprite colours `3Eh`/`3Fh` without shadow/highlight.** Palette 3 entries 14
+    and 15 are shadow/highlight operator pixels *only* while register `$0C` bit 3
+    (S/TE) enables the mode; with S/TE clear they are ordinary palette colours.
+    The renderer always lowered them to intensity operators, so any sprite drawn
+    with those entries became invisible (on a dark background the "operator" is
+    indistinguishable from black). This erased, for example, the stage-end **GO**
+    marker and the red impact effect after a hit. The operator path is now gated
+    on the S/TE bit and the colours are drawn normally when the mode is off.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -197,6 +205,14 @@ image. `MD_VERSION` overrides it for experiments.
 
 - Interlace, VDP FIFO stalls and exact Z80/YM timing are not implemented.
 - Audio output is generated but has not been compared with a reference recording.
+- Automated play (scripted `Start`/`Right`/attack/jump plus the walk-through-walls
+  and 99-lives diagnostic patches) reaches the Round 1-2 waterfall cavern but not
+  its end: the bot falls into the water at roughly 760 px into the cavern and the
+  section restarts from its checkpoint. Reaching the stage-end **GO** marker with
+  scripted input therefore still needs a smarter jump heuristic (or a Fusion save
+  state at that point) to confirm the marker on screen. The reference map places
+  two GO markers in Round 1-2: an "up" arrow near x=2145 and the "right" arrow
+  over the waterfall at x=5570 (stage length 5632 px).
 
 ## Graphics
 
@@ -229,8 +245,13 @@ image. `MD_VERSION` overrides it for experiments.
   operator pixels (`3Eh` highlights, `3Fh` shadows, and shadow over shadow does
   not darken twice) and low-priority tile/backdrop dimming; the `OPTIONS` screen
   now matches the Fusion layout instead of showing bright operator-pixel blocks.
+  Operator handling is conditional on the S/TE enable bit: with shadow/highlight
+  disabled, `3Eh`/`3Fh` are plain palette-3 colours (see defect 11 below).
 - Title screen, intro story screens and attract-mode gameplay render correctly and
   match Kega Fusion 3.64 (USA country) frame-for-frame in structure.
+- Round 1-2 (the waterfall cavern) renders pixel-identically to the reference
+  map at the cave entrance: a 320x224 frame compares with a mean absolute error
+  of ~3/255 including the player, enemies and item box.
 - Interlace and exact FIFO timing are not implemented.
 
 ## Audio

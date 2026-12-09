@@ -89,6 +89,52 @@ static std::string defaultRomPath() {
     return "Shinobi III.bin";
 }
 
+// Diagnostic in-memory ROM patch list, e.g. "0xB67E=0x4E71,0x221A0=0x4E75".
+static void applyRomPatches(Machine& m, const char* spec) {
+    if (!spec) return;
+    const std::string text = spec;
+    size_t pos = 0;
+    while (pos <= text.size()) {
+        const size_t comma = text.find(',', pos);
+        const std::string token = text.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos);
+        const size_t eq = token.find('=');
+        if (eq != std::string::npos) {
+            const unsigned long addr = std::strtoul(token.substr(0, eq).c_str(), nullptr, 0);
+            const unsigned long value = std::strtoul(token.substr(eq + 1).c_str(), nullptr, 0);
+            if (addr + 1 < m.rom().data.size()) {
+                m.rom().data[addr] = static_cast<u8>(value >> 8);
+                m.rom().data[addr + 1] = static_cast<u8>(value);
+            }
+        }
+        if (comma == std::string::npos) break;
+        pos = comma + 1;
+    }
+}
+
+struct ScriptEvent {
+    int frame, duration;
+    u16 mask;
+};
+
+// Input script syntax: "frame:mask:duration,frame:mask:duration,...".
+static std::vector<ScriptEvent> parseInputScript(const char* env) {
+    std::vector<ScriptEvent> out;
+    if (!env) return out;
+    const std::string spec = env;
+    size_t pos = 0;
+    while (pos <= spec.size()) {
+        const size_t comma = spec.find(',', pos);
+        const std::string token = spec.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos);
+        int frame = 0, duration = 1;
+        unsigned mask = 0;
+        if (std::sscanf(token.c_str(), "%d:%i:%d", &frame, &mask, &duration) == 3)
+            out.push_back({frame, duration, static_cast<u16>(mask)});
+        if (comma == std::string::npos) break;
+        pos = comma + 1;
+    }
+    return out;
+}
+
 static void usage() {
     std::printf(
         "mdtool - Mega Drive native recompiler developer tool\n"
@@ -565,6 +611,7 @@ int main(int argc, char** argv) {
         auto m = std::make_unique<Machine>();
         std::string err;
         if (!m->loadRom(romPath, err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
+        if (const char* e = std::getenv("MD_PATCH")) applyRomPatches(*m, e);
         if (!m->start(err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
         int frames = argc >= 4 ? std::atoi(argv[3]) : 3000;
         InputState in;
@@ -573,14 +620,33 @@ int main(int argc, char** argv) {
         if (const char* e = std::getenv("MD_START_FRAME")) startFrame = std::atoi(e);
         if (const char* e = std::getenv("MD_DOWN_FRAME")) downFrame = std::atoi(e);
         if (const char* e = std::getenv("MD_START2_FRAME")) start2Frame = std::atoi(e);
+        auto inputScript = parseInputScript(std::getenv("MD_INPUT_SCRIPT"));
+        auto inputScript2 = parseInputScript(std::getenv("MD_INPUT2_SCRIPT"));
+        long pokeAddr = -1;
+        int pokeValue = 0, pokeFrame = 0, pokeUntil = -1, pokeWidth = 8;
+        if (const char* e = std::getenv("MD_POKE_ADDR")) pokeAddr = std::strtol(e, nullptr, 0);
+        if (const char* e = std::getenv("MD_POKE_VALUE")) pokeValue = static_cast<int>(std::strtol(e, nullptr, 0));
+        if (const char* e = std::getenv("MD_POKE_FRAME")) pokeFrame = std::atoi(e);
+        if (const char* e = std::getenv("MD_POKE_UNTIL")) pokeUntil = std::atoi(e);
+        if (const char* e = std::getenv("MD_POKE_WIDTH")) pokeWidth = std::atoi(e);
         for (int i = 0; i < frames; ++i) {
-            if (startFrame >= 0 || downFrame >= 0 || start2Frame >= 0) {
-                in.port1 = 0;
-                if (startFrame >= 0 && i >= startFrame && i < startFrame + 3) in.port1 |= 0x0080;
-                if (downFrame >= 0 && i >= downFrame && i < downFrame + 3) in.port1 |= 0x0002;
-                if (start2Frame >= 0 && i >= start2Frame && i < start2Frame + 3) in.port1 |= 0x0080;
-            }
+            in.port1 = 0;
+            in.port2 = 0;
+            if (startFrame >= 0 && i >= startFrame && i < startFrame + 3) in.port1 |= 0x0080;
+            if (downFrame >= 0 && i >= downFrame && i < downFrame + 3) in.port1 |= 0x0002;
+            if (start2Frame >= 0 && i >= start2Frame && i < start2Frame + 3) in.port1 |= 0x0080;
+            for (const auto& ev : inputScript)
+                if (i >= ev.frame && i < ev.frame + ev.duration) in.port1 |= ev.mask;
+            for (const auto& ev : inputScript2)
+                if (i >= ev.frame && i < ev.frame + ev.duration) in.port2 |= ev.mask;
             m->runFrame(in);
+            if (pokeAddr >= 0 && i >= pokeFrame && i <= pokeUntil) {
+                switch (pokeWidth) {
+                case 16: m->bus().write16(static_cast<u32>(pokeAddr), static_cast<u16>(pokeValue)); break;
+                case 32: m->bus().write32(static_cast<u32>(pokeAddr), static_cast<u32>(pokeValue)); break;
+                default: m->bus().write8(static_cast<u32>(pokeAddr), static_cast<u8>(pokeValue)); break;
+                }
+            }
         }
         std::string prefix = argc >= 5 ? argv[4] : joinPath(findProjectRoot(), "build/mem");
         {
@@ -617,11 +683,13 @@ int main(int argc, char** argv) {
         Machine m;
         std::string err;
         if (!m.loadRom(romPath, err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
+        if (const char* e = std::getenv("MD_PATCH")) applyRomPatches(m, e);
         if (!m.start(err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
         if (std::getenv("MD_INTERP")) m.setInterpreted(true);
         int frames = argc >= 4 ? std::atoi(argv[3]) : 120;
         InputState in;
         if (std::getenv("MD_START")) in.port1 = 0x0080; // Start (active-high mask)
+        const u16 startHeld = in.port1;
         int startFrame = -1;
         if (const char* e = std::getenv("MD_START_FRAME")) startFrame = std::atoi(e);
         int downFrame = -1;
@@ -642,9 +710,68 @@ int main(int argc, char** argv) {
         if (const char* e = std::getenv("MD_BTN2_HOLD")) button2Hold = std::atoi(e);
         if (const char* e = std::getenv("MD_BTN2_END")) button2End = std::atoi(e);
         if (const char* e = std::getenv("MD_BTN2_MASK")) button2Mask = static_cast<unsigned>(std::strtoul(e, nullptr, 0));
+        std::vector<ScriptEvent> inputScript = parseInputScript(std::getenv("MD_INPUT_SCRIPT"));
+        std::vector<ScriptEvent> inputScript2 = parseInputScript(std::getenv("MD_INPUT2_SCRIPT"));
         auto t0 = std::chrono::high_resolution_clock::now();
         int shotEvery = 0;
         if (const char* e = std::getenv("MD_SHOT_EVERY")) shotEvery = std::atoi(e);
+        int shotFrom = 0;
+        if (const char* e = std::getenv("MD_SHOT_FROM")) shotFrom = std::atoi(e);
+        long pokeAddr = -1;
+        int pokeValue = 0, pokeFrame = -1, pokeUntil = -1, pokeWidth = 8;
+        if (const char* e = std::getenv("MD_POKE_ADDR")) pokeAddr = std::strtol(e, nullptr, 0);
+        if (const char* e = std::getenv("MD_POKE_VALUE")) pokeValue = static_cast<int>(std::strtol(e, nullptr, 0));
+        if (const char* e = std::getenv("MD_POKE_FRAME")) pokeFrame = std::atoi(e);
+        if (const char* e = std::getenv("MD_POKE_UNTIL")) pokeUntil = std::atoi(e);
+        if (const char* e = std::getenv("MD_POKE_WIDTH")) pokeWidth = std::atoi(e);
+        if (pokeUntil < 0) pokeUntil = pokeFrame;
+        // Additional pokes: "addr:value:from:until:width;..." (all numbers may
+        // be decimal or 0x-prefixed).
+        struct PokeEvent { u32 addr; u32 value; int from, until, width; };
+        std::vector<PokeEvent> pokes;
+        if (pokeAddr >= 0)
+            pokes.push_back({static_cast<u32>(pokeAddr), static_cast<u32>(pokeValue), pokeFrame, pokeUntil, pokeWidth});
+        if (const char* e = std::getenv("MD_POKES")) {
+            const std::string spec = e;
+            size_t pos = 0;
+            while (pos <= spec.size()) {
+                const size_t sep = spec.find(';', pos);
+                const std::string token = spec.substr(pos, sep == std::string::npos ? std::string::npos : sep - pos);
+                unsigned long addr = 0, value = 0;
+                int from = 0, until = 0, width = 8;
+                if (std::sscanf(token.c_str(), "%li:%li:%d:%d:%d", &addr, &value, &from, &until, &width) >= 4)
+                    pokes.push_back({static_cast<u32>(addr), static_cast<u32>(value), from, until, width});
+                if (sep == std::string::npos) break;
+                pos = sep + 1;
+            }
+        }
+        std::vector<u32> ramTrace;
+        int ramTraceEvery = 1, ramTraceFrom = 0;
+        if (const char* e = std::getenv("MD_RAM_TRACE")) {
+            const std::string spec = e;
+            size_t pos = 0;
+            while (pos <= spec.size()) {
+                const size_t comma = spec.find(',', pos);
+                const std::string token = spec.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos);
+                ramTrace.push_back(static_cast<u32>(std::strtoul(token.c_str(), nullptr, 0)));
+                if (comma == std::string::npos) break;
+                pos = comma + 1;
+            }
+        }
+        if (const char* e = std::getenv("MD_RAM_TRACE_EVERY")) ramTraceEvery = std::max(1, std::atoi(e));
+        if (const char* e = std::getenv("MD_RAM_TRACE_FROM")) ramTraceFrom = std::atoi(e);
+        std::vector<u32> vramTrace;
+        if (const char* e = std::getenv("MD_VRAM_TRACE")) {
+            const std::string spec = e;
+            size_t pos = 0;
+            while (pos <= spec.size()) {
+                const size_t comma = spec.find(',', pos);
+                const std::string token = spec.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos);
+                vramTrace.push_back(static_cast<u32>(std::strtoul(token.c_str(), nullptr, 0)));
+                if (comma == std::string::npos) break;
+                pos = comma + 1;
+            }
+        }
         const bool audioProbe = std::getenv("MD_AUDIO_PROBE") != nullptr;
         double audioSumSq = 0.0;
         int audioPeak = 0;
@@ -660,9 +787,10 @@ int main(int argc, char** argv) {
             if (audioWav) { char hdr[44]{}; audioWav.write(hdr, sizeof hdr); }
         }
         for (int i = 0; i < frames; ++i) {
+            in.port1 = startHeld;
+            in.port2 = 0;
             if (startFrame >= 0 || downFrame >= 0 || start2Frame >= 0 ||
                 buttonFrame >= 0 || button2Frame >= 0) {
-                in.port1 = 0;
                 if (startFrame >= 0 && i >= startFrame && i < startFrame + 3) in.port1 |= 0x0080;
                 if (downFrame >= 0 && i >= downFrame && i < downFrame + 3) in.port1 |= 0x0002;
                 if (start2Frame >= 0 && i >= start2Frame && i < start2Frame + 3) in.port1 |= 0x0080;
@@ -679,7 +807,39 @@ int main(int argc, char** argv) {
                     if (press) in.port1 |= static_cast<u16>(button2Mask);
                 }
             }
+            for (const auto& ev : inputScript) {
+                if (i >= ev.frame && i < ev.frame + ev.duration)
+                    in.port1 |= ev.mask;
+            }
+            for (const auto& ev : inputScript2) {
+                if (i >= ev.frame && i < ev.frame + ev.duration)
+                    in.port2 |= ev.mask;
+            }
             m.runFrame(in);
+            if (!ramTrace.empty() && i >= ramTraceFrom && (i % ramTraceEvery) == 0) {
+                std::printf("RT %d", i);
+                for (u32 a : ramTrace) std::printf(" %04X=%04X", a, m.bus().read16(a));
+                std::printf("\n");
+                std::fflush(stdout);
+            }
+            if (!vramTrace.empty() && i >= ramTraceFrom && (i % ramTraceEvery) == 0) {
+                std::printf("VT %d", i);
+                for (u32 a : vramTrace)
+                    std::printf(" %04X=%02X%02X", a, m.bus().vdp().peekVram(a & 0xFFFE),
+                                m.bus().vdp().peekVram((a & 0xFFFE) + 1));
+                std::printf("\n");
+                std::fflush(stdout);
+            }
+            if (!pokes.empty()) {
+                for (const auto& p : pokes) {
+                    if (i < p.from || i > p.until) continue;
+                    switch (p.width) {
+                    case 16: m.bus().write16(p.addr, static_cast<u16>(p.value)); break;
+                    case 32: m.bus().write32(p.addr, p.value); break;
+                    default: m.bus().write8(p.addr, static_cast<u8>(p.value)); break;
+                    }
+                }
+            }
             if (audioProbe || audioWav.is_open()) {
                 s16 abuf[2048 * 2];
                 u32 got = m.audioMixer().pull(abuf, 2048, true);
@@ -705,7 +865,7 @@ int main(int argc, char** argv) {
                     audioFramesProbe += got;
                 }
             }
-            if (shotEvery > 0 && i > 0 && (i % shotEvery) == 0) {
+            if (shotEvery > 0 && i >= shotFrom && i > 0 && (i % shotEvery) == 0) {
                 char name[512];
                 std::snprintf(name, sizeof name, "%s_%05d.bmp",
                               joinPath(findProjectRoot(), "build/shot").c_str(), i);
@@ -723,6 +883,10 @@ int main(int argc, char** argv) {
             audioWav.write("data", 4); w32(dataBytes);
             audioWav.close();
             std::printf("audio wav: %u bytes at %u Hz\n", dataBytes, kAudioSampleRate);
+        }
+        if (const char* e = std::getenv("MD_DUMP_RAM")) {
+            std::ofstream f(toWide(e), std::ios::binary);
+            if (f) f.write(reinterpret_cast<const char*>(m.bus().ram()), 0x10000);
         }
         auto t1 = std::chrono::high_resolution_clock::now();
         double sec = std::chrono::duration<double>(t1 - t0).count();

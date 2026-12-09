@@ -6,7 +6,7 @@
 build\Release\mdtests.exe
 ```
 
-50 tests are registered. A non-zero exit status indicates failures. Tests are
+51 tests are registered. A non-zero exit status indicates failures. Tests are
 self-contained and use a small in-repo framework (`tests/test_framework.h`).
 
 ## Coverage
@@ -19,7 +19,7 @@ self-contained and use a small in-repo framework (`tests/test_framework.h`).
 | `test_m68k_jit.cpp` | JIT vs. interpreter for arithmetic, shifts, memory, branches, stack |
 | `test_ir.cpp` | IR builder/optimizer, flag suppression and constant folding (shifts must invalidate tracked registers) |
 | `test_x64.cpp` | Emitter byte encodings and label fixups |
-| `test_vdp.cpp` | VRAM auto-increment, CRAM packing, VInt/VBlank status, plane render, sprite column-major order and Y offset, sprite palette/priority/flip flags in the tile word, shadow/highlight operator sense (3Eh highlights, 3Fh shadows), VSRAM A/B interleaving, DMA from RAM |
+| `test_vdp.cpp` | VRAM auto-increment, CRAM packing (including palette 2/3 entries), VInt/VBlank status, plane render, sprite column-major order and Y offset, sprite palette/priority/flip flags in the tile word, shadow/highlight operator sense (3Eh highlights, 3Fh shadows), palette-3 `3Eh`/`3Fh` drawn as normal colours when S/TE is clear, VSRAM A/B interleaving, DMA from RAM |
 | `test_settings.cpp` | Settings save/load round-trip, anti-aliasing persistence, minimum window clamping, and ensuring `settings.ini` never contains a ROM path |
 | `test_game_release.cpp` | Release folder packaging with embedded ROM, legacy `game.ini` removal, cache copy and hash-based release validation without metadata |
 | `test_embedded_rom.cpp` | Embedded ROM trailer round-trip, hash reader, host bytes preserved, and too-small trailer rejection |
@@ -132,8 +132,14 @@ mdtool ir "Shinobi III.bin" 320
 mdtool steps "Shinobi III.bin" 10000
 mdtool interp "Shinobi III.bin" 200000
 mdtool boot "Shinobi III.bin" 600 boot.ppm
+mdtool dumpmem "Shinobi III.bin" 6000 build\mem
 mdtool diffboot "Shinobi III.bin" 700
 ```
+
+`mdtool dumpmem` accepts the same `MD_PATCH`, `MD_INPUT_SCRIPT`,
+`MD_INPUT2_SCRIPT` and `MD_POKE_*` options as `boot`, so a scripted run can be
+stopped at an exact frame and its VRAM, CRAM, VSRAM, Z80 RAM, 68k RAM and
+framebuffer written to `build\mem_*.bin` for offline analysis.
 
 In-game Extras smoke test: launch `Release\Shinobi III.exe`, press **F2** (or
 Back+Start on a controller), confirm the **Extras** dialog opens, use
@@ -171,6 +177,15 @@ These exist for development and are not required for normal use:
 | `MD_DCHK=1` | Log `$003F8A` decompressor calls and dump their output buffers |
 | `MD_INTERP=1` | Run `boot` through the reference IR interpreter instead of the JIT |
 | `MD_SHOT_EVERY=<n>` | Save `build/shot_<frame>.bmp` every `n` frames during `boot` |
+| `MD_SHOT_FROM=<n>` | Only start saving periodic screenshots at frame `n` |
+| `MD_INPUT_SCRIPT=<spec>` | Per-frame controller script, `frame:mask:duration,...` (masks OR with the button phases above) |
+| `MD_INPUT2_SCRIPT=<spec>` | Same script applied to controller port 2 |
+| `MD_POKE_ADDR=<addr>` | Byte poke applied after every frame between `MD_POKE_FRAME` and `MD_POKE_UNTIL` |
+| `MD_POKE_VALUE=<v>` / `MD_POKE_FRAME=<n>` / `MD_POKE_UNTIL=<n>` / `MD_POKE_WIDTH=<8\|16\|32>` | Value, first/last frame and access width for the single poke |
+| `MD_POKES=<spec>` | Multiple pokes: `addr:value:from:until:width;...` (numbers may be `0x`-prefixed) |
+| `MD_RAM_TRACE=<addr,...>` | Print 16-bit work-RAM words (`0xFF0000`-based addresses) every `MD_RAM_TRACE_EVERY` frames from `MD_RAM_TRACE_FROM` |
+| `MD_VRAM_TRACE=<addr,...>` | Print 16-bit VRAM words at the same cadence (hscroll, SAT, name-table diagnostics) |
+| `MD_DUMP_RAM=<path>` | Write the 64 KB work RAM to `path` at the end of `boot` |
 | `MD_AUDIO_PROBE=1` | Drain the audio mixer each frame and print peak/RMS/non-zero sample counts, zero-crossing rate, max sample delta and click count |
 | `MD_AUDIO_WAV=<path>` | Write the mixed 44.1 kHz stereo output to a WAV file during `boot` |
 | `MD_NO_DAC=1` | Mute the YM2612 channel-6 DAC path (A/B audio diagnostics) |
