@@ -15,6 +15,7 @@
 #include "hardware/audio/psg.h"
 #include "hardware/z80/z80.h"
 #include "runtime/machine.h"
+#include "runtime/game_mods.h"
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -26,6 +27,8 @@
 #include <vector>
 #include <deque>
 #include <set>
+#include <unordered_map>
+#include <algorithm>
 
 using namespace md;
 
@@ -645,6 +648,17 @@ int main(int argc, char** argv) {
         if (const char* e = std::getenv("MD_START2_FRAME")) start2Frame = std::atoi(e);
         auto inputScript = parseInputScript(std::getenv("MD_INPUT_SCRIPT"));
         auto inputScript2 = parseInputScript(std::getenv("MD_INPUT2_SCRIPT"));
+        if (std::getenv("MD_MOD_EXTRAS")) {
+            ExtrasMenu menu;
+            menu.itemCount = [] { return 3; };
+            menu.item = [](int i) {
+                static const char* labels[] = {"MASTER VOLUME", "MUSIC VOLUME", "SFX VOLUME"};
+                static const char* values[] = {"60", "100", "100"};
+                return ExtrasMenuItem{labels[i], values[i]};
+            };
+            menu.adjust = [](int, int) {};
+            installExtrasMod(*m, std::move(menu));
+        }
         long pokeAddr = -1;
         int pokeValue = 0, pokeFrame = 0, pokeUntil = -1, pokeWidth = 8;
         if (const char* e = std::getenv("MD_POKE_ADDR")) pokeAddr = std::strtol(e, nullptr, 0);
@@ -709,6 +723,20 @@ int main(int argc, char** argv) {
         if (const char* e = std::getenv("MD_PATCH")) applyRomPatches(m, e);
         if (!m.start(err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
         if (std::getenv("MD_INTERP")) m.setInterpreted(true);
+        // Native game mods (same code the release game uses). EXTRAS adds a
+        // third title-menu entry that opens the host settings panel; headless
+        // it just reports the selection.
+        if (std::getenv("MD_MOD_EXTRAS")) {
+            ExtrasMenu menu;
+            menu.itemCount = [] { return 3; };
+            menu.item = [](int i) {
+                static const char* labels[] = {"MASTER VOLUME", "MUSIC VOLUME", "SFX VOLUME"};
+                static const char* values[] = {"60", "100", "100"};
+                return ExtrasMenuItem{labels[i], values[i]};
+            };
+            menu.adjust = [](int, int) {};
+            installExtrasMod(m, std::move(menu));
+        }
         int frames = argc >= 4 ? std::atoi(argv[3]) : 120;
         InputState in;
         if (std::getenv("MD_START")) in.port1 = 0x0080; // Start (active-high mask)
@@ -756,13 +784,20 @@ int main(int argc, char** argv) {
         // printed, which shows the branch/call that went wrong.
         int blockTraceFrom = -1;
         if (const char* e = std::getenv("MD_BLOCK_TRACE_FROM")) blockTraceFrom = std::atoi(e);
+        // Block execution histogram for a frame range ("from:to"): shows which
+        // guest code dominates a scene, e.g. the title-menu idle loop.
+        int blockHistFrom = -1, blockHistTo = -1;
+        if (const char* e = std::getenv("MD_BLOCK_HIST")) std::sscanf(e, "%d:%d", &blockHistFrom, &blockHistTo);
+        std::unordered_map<u32, u64> blockHist;
         int currentFrame = 0;
         bool blockCaught = false;
         std::vector<u32> blockRing;
         std::vector<u32> spRing;
-        if (blockTraceFrom >= 0) {
+        if (blockTraceFrom >= 0 || blockHistFrom >= 0) {
             m.setBlockObserver([&](M68KState& s) {
-                if (currentFrame < blockTraceFrom || blockCaught) return;
+                if (blockHistFrom >= 0 && currentFrame >= blockHistFrom && currentFrame <= blockHistTo)
+                    ++blockHist[s.pc];
+                if (blockTraceFrom < 0 || currentFrame < blockTraceFrom || blockCaught) return;
                 blockRing.push_back(s.pc);
                 spRing.push_back(s.a[7]);
                 if (blockRing.size() > 48) { blockRing.erase(blockRing.begin()); spRing.erase(spRing.begin()); }
@@ -971,6 +1006,17 @@ int main(int argc, char** argv) {
                               joinPath(findProjectRoot(), "build/shot").c_str(), i);
                 m.framebuffer().saveBmp(name);
             }
+        }
+        if (!blockHist.empty()) {
+            std::vector<std::pair<u64, u32>> top;
+            top.reserve(blockHist.size());
+            for (const auto& [pc, n] : blockHist) top.push_back({n, pc});
+            std::sort(top.begin(), top.end(), std::greater<>());
+            std::printf("block histogram frames %d-%d (%zu sites):\n",
+                        blockHistFrom, blockHistTo, top.size());
+            for (size_t k = 0; k < top.size() && k < 80; ++k)
+                std::printf("  %10llu  $%06X\n", (unsigned long long)top[k].first, top[k].second);
+            std::fflush(stdout);
         }
         if (audioWav.is_open()) {
             const auto dataBytes = static_cast<u32>(static_cast<std::streamoff>(audioWav.tellp()) - 44);

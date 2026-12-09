@@ -67,6 +67,15 @@ void Jit::reset() {
     stats_ = {};
 }
 
+void Jit::setHook(u32 address, HookCallback callback) {
+    if (callback) hooks_[address] = std::move(callback);
+    else hooks_.erase(address);
+}
+
+void Jit::clearHook(u32 address) { hooks_.erase(address); }
+
+void Jit::clearHooks() { hooks_.clear(); }
+
 CompiledBlock* Jit::compile(u32 pc) {
     if (!rom_ || !state_) return nullptr;
     const u8* image = nullptr;
@@ -191,6 +200,21 @@ bool Jit::run(u32 targetCycles, int pendingLevel, u32 pendingVector) {
         }
         u32 beforePc = state_->pc;
         u32 beforeCycles = state_->cycles;
+        if (!hooks_.empty()) {
+            auto hook = hooks_.find(state_->pc);
+            if (hook != hooks_.end()) {
+                const u32 hookPc = state_->pc;
+                hook->second(*state_);
+                // The callback may have stopped the CPU, raised an exception or
+                // redirected execution; honour that before fetching the block.
+                if (state_->stopped) return true;
+                if (state_->exc != 0) continue;
+                if (state_->pc != hookPc) {
+                    beforePc = state_->pc;
+                    beforeCycles = state_->cycles;
+                }
+            }
+        }
         CompiledBlock* blk = get(state_->pc);
         if (!blk) {
             ++stats_.illegalOpcodes;
@@ -246,6 +270,17 @@ bool Jit::executeSingleBlock() {
         state_->exc = 0;
         m68k_take_exception(*state_, vec);
         return true;
+    }
+    if (!hooks_.empty()) {
+        auto hook = hooks_.find(state_->pc);
+        if (hook != hooks_.end()) hook->second(*state_);
+        if (state_->stopped) return true;
+        if (state_->exc != 0) {
+            u16 vec = state_->exc;
+            state_->exc = 0;
+            m68k_take_exception(*state_, vec);
+            return true;
+        }
     }
     CompiledBlock* blk = get(state_->pc);
     if (!blk) {

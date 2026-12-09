@@ -4,6 +4,7 @@
 #include "renderer/wasapi_audio.h"
 #include "renderer/input_device.h"
 #include "runtime/machine.h"
+#include "runtime/game_mods.h"
 #include "recompiler/cache.h"
 #include "common/log.h"
 #include "common/paths.h"
@@ -144,6 +145,94 @@ void openExtras(HINSTANCE instance, Machine& machine, WasapiAudio& audio, HostSt
     machine.setSoundVolumes(host.settings.musicVolume, host.settings.sfxVolume);
 }
 
+// In-game EXTRAS page: the rows the mod draws inside the game window, backed
+// by the same Settings as the F2 panel. Changes apply live where the running
+// systems support it and are saved to settings.ini.
+ExtrasMenu makeExtrasMenu(HostState& host, Machine& machine, WasapiAudio& audio,
+                          const std::string& settingsPath) {
+    auto applyLive = [&host, &machine, &audio, &settingsPath] {
+        machine.setSoundVolumes(host.settings.musicVolume, host.settings.sfxVolume);
+        machine.audioMixer().setVolume(host.settings.volume);
+        machine.bus().controllers().setSixButton(0, host.settings.sixButton);
+        machine.bus().controllers().setSixButton(1, host.settings.sixButton);
+        Log::instance().setDebugEnabled(host.settings.debugLogging);
+        if (!host.settings.save(settingsPath))
+            logWarn("Could not save in-game settings to %s", settingsPath.c_str());
+    };
+    auto toggle = [](bool& v, int delta) { if (delta) v = !v; };
+    auto adjustInt = [](int& v, int delta, int lo, int hi, int step) {
+        v += delta * step;
+        if (v < lo) v = hi;
+        if (v > hi) v = lo;
+    };
+
+    ExtrasMenu menu;
+    menu.itemCount = [] { return 13; };
+    menu.item = [&host](int i) -> ExtrasMenuItem {
+        switch (i) {
+        case 0:
+            return {"WINDOW MODE", host.settings.windowMode == WindowMode::Window ? "WINDOW"
+                                     : host.settings.windowMode == WindowMode::Borderless ? "BORDERLESS"
+                                                                                         : "FULLSCREEN"};
+        case 1: return {"VSYNC", host.settings.vsync ? "ON" : "OFF"};
+        case 2: return {"INTEGER SCALE", host.settings.integerScale ? "ON" : "OFF"};
+        case 3: return {"WIDE SCREEN", host.settings.wideScreen ? "ON" : "OFF"};
+        case 4: return {"FILL WINDOW", host.settings.fillWindow ? "ON" : "OFF"};
+        case 5: return {"SHOW FPS", host.settings.showFps ? "ON" : "OFF"};
+        case 6: return {"ANTI-ALIASING", host.settings.antiAliasing == AntiAliasing::Off ? "OFF"
+                                        : host.settings.antiAliasing == AntiAliasing::Fxaa ? "FXAA"
+                                                                                          : "FXAA+LINEAR"};
+        case 7: return {"AUDIO", host.settings.audioEnabled ? "ON" : "OFF"};
+        case 8: return {"MASTER VOLUME", std::to_string(static_cast<int>(host.settings.volume * 100 + 0.5f))};
+        case 9: return {"MUSIC VOLUME", std::to_string(host.settings.musicVolume)};
+        case 10: return {"SFX VOLUME", std::to_string(host.settings.sfxVolume)};
+        case 11: return {"SIX BUTTON PAD", host.settings.sixButton ? "ON" : "OFF"};
+        default: return {"DEBUG LOG", host.settings.debugLogging ? "ON" : "OFF"};
+        }
+    };
+    menu.adjust = [&host, &machine, &audio, &settingsPath, applyLive, toggle, adjustInt](int i, int delta) {
+        switch (i) {
+        case 0: {
+            int mode = (static_cast<int>(host.settings.windowMode) + (delta > 0 ? 1 : 2)) % 3;
+            host.settings.windowMode = static_cast<WindowMode>(mode);
+            setWindowMode(host, host.settings.windowMode);
+            break;
+        }
+        case 1: toggle(host.settings.vsync, delta); break;
+        case 2: toggle(host.settings.integerScale, delta); break;
+        case 3: toggle(host.settings.wideScreen, delta); break;
+        case 4: toggle(host.settings.fillWindow, delta); break;
+        case 5: toggle(host.settings.showFps, delta); break;
+        case 6: {
+            int aa = static_cast<int>(host.settings.antiAliasing);
+            aa = (aa + (delta > 0 ? 1 : 2)) % 3;
+            host.settings.antiAliasing = static_cast<AntiAliasing>(aa);
+            break;
+        }
+        case 7:
+            toggle(host.settings.audioEnabled, delta);
+            if (host.settings.audioEnabled) {
+                if (audio.start(&machine.audioMixer(), true))
+                    machine.audioMixer().setVolume(host.settings.volume);
+            } else {
+                audio.stop();
+            }
+            break;
+        case 8: {
+            float v = host.settings.volume + (delta > 0 ? 0.05f : -0.05f);
+            host.settings.volume = v < 0.0f ? 1.0f : (v > 1.0f ? 0.0f : v);
+            break;
+        }
+        case 9: adjustInt(host.settings.musicVolume, delta, 0, 100, 5); break;
+        case 10: adjustInt(host.settings.sfxVolume, delta, 0, 100, 5); break;
+        case 11: toggle(host.settings.sixButton, delta); break;
+        default: toggle(host.settings.debugLogging, delta); break;
+        }
+        applyLive();
+    };
+    return menu;
+}
+
 LRESULT CALLBACK GameWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     HostState* h = g_host;
     switch (msg) {
@@ -264,6 +353,8 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
     } else {
         logInfo("Audio: disabled in settings");
     }
+    // Native mods: EXTRAS in the title menu opens the in-game settings page.
+    installExtrasMod(*machine, makeExtrasMenu(host, *machine, audio, settingsPath));
     logDebug("GameHost: entering frame loop");
 
     std::string shotDir = joinPath(base, "screenshots");

@@ -58,6 +58,7 @@ add_library(mdcore STATIC
     src/runtime/machine.cpp
     src/runtime/framebuffer.cpp
     src/runtime/input.cpp
+    src/runtime/game_mods.cpp
 )
 target_include_directories(mdcore PUBLIC src)
 target_link_libraries(mdcore PUBLIC bcrypt)

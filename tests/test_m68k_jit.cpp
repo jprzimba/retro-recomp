@@ -1,5 +1,6 @@
 #include "test_framework.h"
 #include "test_util.h"
+#include "recompiler/jit.h"
 #include "recompiler/x64/codegen.h"
 #include <windows.h>
 #include <cstring>
@@ -108,4 +109,70 @@ TEST(jit_lea_pea_and_stack) {
         0x4E, 0x75
     });
     t.run();
+}
+
+TEST(jit_native_hook_runs_at_guest_address) {
+    // A native hook must run exactly when execution reaches its address, see
+    // the live 68k state, and be able to redirect control flow.
+    testutil::Env env;
+    testutil::setCode(env.rom, 0x200, {
+        0x70, 0x01,             // MOVEQ #1,D0
+        0x52, 0x40,             // ADDQ.W #1,D0
+        0x60, 0xFE              // BRA.S * (spin at 0x204)
+    });
+    Jit jit;
+    jit.init(&env.rom, &env.state);
+
+    int calls = 0;
+    u32 seenPc = 0;
+    u32 seenD0 = 0;
+    jit.setHook(0x200, [&](M68KState& s) {
+        ++calls;
+        seenPc = s.pc;
+        seenD0 = s.d[0];
+    });
+
+    env.state.pc = 0x200;
+    EXPECT_TRUE(jit.executeSingleBlock());
+    EXPECT_EQ(calls, 1);
+    EXPECT_EQ(seenPc, 0x200u);
+    // The hook runs before the block, so D0 is still the pre-block value.
+    EXPECT_EQ(seenD0, 0u);
+    EXPECT_EQ(env.state.d[0], 2u);
+
+    // The hook at 0x200 must not fire for the spin block at 0x204.
+    EXPECT_TRUE(jit.executeSingleBlock());
+    EXPECT_EQ(calls, 1);
+
+    // A hook that redirects PC must make the next block run elsewhere.
+    jit.setHook(0x204, [&](M68KState& s) { s.pc = 0x300; });
+    testutil::setCode(env.rom, 0x300, {
+        0x70, 0x2A,             // MOVEQ #42,D0
+        0x60, 0xFE              // BRA.S *
+    });
+    EXPECT_TRUE(jit.executeSingleBlock());
+    EXPECT_EQ(env.state.pc, 0x302u);
+    EXPECT_EQ(env.state.d[0], 42u);
+
+    jit.clearHooks();
+    env.state.pc = 0x204;
+    EXPECT_TRUE(jit.executeSingleBlock());
+    EXPECT_EQ(calls, 1);
+}
+
+TEST(jit_native_hook_runs_inside_run_loop) {
+    // Hooks must also fire from the main run loop, once per block execution.
+    testutil::Env env;
+    testutil::setCode(env.rom, 0x200, {
+        0x52, 0x40,             // ADDQ.W #1,D0
+        0x60, 0xFC              // BRA.S 0x200
+    });
+    Jit jit;
+    jit.init(&env.rom, &env.state);
+    env.state.pc = 0x200;
+    int calls = 0;
+    jit.setHook(0x200, [&](M68KState&) { ++calls; });
+    EXPECT_TRUE(jit.run(400));
+    EXPECT_TRUE(calls > 1);
+    EXPECT_EQ(env.state.d[0], static_cast<md::u32>(calls));
 }

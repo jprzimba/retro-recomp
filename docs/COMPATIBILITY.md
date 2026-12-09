@@ -324,6 +324,10 @@ image. `MD_VERSION` overrides it for experiments.
   keep their level for seconds.
 - Timers A/B run at the chip sample rate with hardware reload and status
   semantics; YM pitch is generated directly at 44.1 kHz.
+- Native hooks extend the game without patching the ROM: the title menu gains an
+  EXTRAS entry below OPTIONS (cursor wrap, label in the game's font) that opens an
+  in-game settings page with the launcher's options, drawn in the game's own
+  font. See `docs/ARCHITECTURE.md`.
 - A soft-knee limiter keeps loud passages below full scale instead
   of hard clipping; note retriggers keep the operator phase/envelope so they do
   not click, and DAC writes are captured per line instead of collapsing to the

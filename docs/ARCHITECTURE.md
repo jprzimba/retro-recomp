@@ -87,6 +87,16 @@ ROM loading and validation, SHA-256, CRC-32, path helpers, logging.
 - `machine`: hardware ownership, reset, frame/scanline loop, audio scheduling.
 - `framebuffer`: 320×224 ARGB, PPM/BMP screenshots.
 - `input`: launcher-independent input state.
+- `game_mods`: native game mods built on recompiler hooks (no ROM patching).
+  The hook API (`Jit::setHook` / `Machine::setHook`) installs a host callback on
+  a guest address; it runs at block boundaries, receives the live `M68KState`
+  and may redirect execution by changing `pc`. Hooks cost one hash lookup per
+  block only while any hook is installed. `installExtrasMod` is the first user:
+  it adds an EXTRAS entry below OPTIONS in the Shinobi III title menu by
+  extending the cursor wrap and drawing the label with the game's own font.
+  Choosing it parks the game's main-loop routine on a ROM `RTS` and opens a
+  host-driven settings page (drawn in the game's font into plane A) that mirrors
+  the launcher's settings; B restores the title screen.
 
 ### renderer / launcher
 - Direct3D 11 full-screen textured triangle, nearest sampling, integer scaling,

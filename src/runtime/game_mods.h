@@ -1,0 +1,43 @@
+#pragma once
+// Native game mods: extend the game through recompiler hooks instead of
+// patching the ROM. See docs/ARCHITECTURE.md.
+#include "common/types.h"
+#include <functional>
+#include <string>
+
+namespace md {
+
+class Machine;
+
+// One row of the in-game EXTRAS screen. The host supplies the text and the
+// adjustment callback so the screen can show exactly the settings the host
+// knows about (the same ones as the F2 panel).
+struct ExtrasMenuItem {
+    std::string label;
+    std::string value;
+};
+
+struct ExtrasMenu {
+    // Number of rows to display.
+    std::function<int()> itemCount;
+    // Text of row `index` (label and current value).
+    std::function<ExtrasMenuItem(int index)> item;
+    // Called when the user changes row `index` by `delta` (-1 or +1).
+    std::function<void(int index, int delta)> adjust;
+};
+
+// Adds an EXTRAS entry below OPTIONS in the Shinobi III title menu.
+//
+// The title menu is a 68k state machine at ROM $774E. It draws "GAME" and
+// "OPTIONS" from the text stream at $90F8 with the ASCII font at $48E2 (font
+// tiles at VRAM $8000), keeps its cursor in work RAM $FF00FA and receives the
+// signed D-pad deltas in $FFF4E6 (vertical) and $FFF4E8 (horizontal). The mod
+// installs native hooks that
+//   * draw " EXTRAS" below OPTIONS while the OPTIONS text is on screen,
+//   * extend the cursor wrap from two entries to three,
+//   * position the cursor sprite for the third entry,
+//   * open a host-driven EXTRAS screen (an in-game page in the game's font,
+//     fed by `menu`) when the third entry is chosen.
+void installExtrasMod(Machine& machine, ExtrasMenu menu);
+
+} // namespace md

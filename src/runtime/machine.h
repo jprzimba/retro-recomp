@@ -38,6 +38,12 @@ public:
         blockObserver_ = std::move(fn);
         jit_.blockObserver = [this](M68KState* s) { if (blockObserver_) blockObserver_(*s); };
     }
+    // Native hook at a guest address (see Jit::setHook). Used by game mods to
+    // extend or replace game code without patching the ROM.
+    void setHook(u32 address, Jit::HookCallback callback) {
+        jit_.setHook(address, std::move(callback));
+    }
+    void clearHooks() { jit_.clearHooks(); }
 
     void runFrame(const InputState& input);
 

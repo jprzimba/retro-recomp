@@ -81,6 +81,9 @@ public:
 
     // Debug/access helpers.
     u8 peekVram(u32 addr) const { return vram_[addr & 0xFFFF]; }
+    // Host-side mod/debug access: writes VRAM directly without disturbing the
+    // data-port address/latch state the guest is using.
+    void pokeVram(u32 addr, u8 value) { vram_[addr & 0xFFFF] = value; }
     u16 peekCram(u32 index) const { return cram_[index & 0x3F]; }
     u16 peekVsram(u32 index) const { return vsram_[index % vsram_.size()]; }
     const std::map<u32, u32>& nametableWriters() const { return ntHist_; }

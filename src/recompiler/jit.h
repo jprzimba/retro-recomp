@@ -70,11 +70,24 @@ public:
     Jit() = default;
     ~Jit();
 
+    // Native callback invoked when guest execution reaches a hooked address.
+    // The callback may inspect/modify the 68k state (registers, memory, PC);
+    // changing PC redirects execution before the block at that address runs.
+    using HookCallback = std::function<void(M68KState&)>;
+
     void init(Rom* rom, M68KState* state);
     void reset();
     CompiledBlock* get(u32 pc);
     CompiledBlock* compile(u32 pc);
     void put(CompiledBlock block); // insert an already-generated block (cache)
+
+    // Install/remove a native hook. Hooks are checked at block boundaries, so
+    // the address must be a valid instruction boundary (blocks start there
+    // naturally when it is a branch target or call entry).
+    void setHook(u32 address, HookCallback callback);
+    void clearHook(u32 address);
+    void clearHooks();
+    bool hasHooks() const { return !hooks_.empty(); }
 
     bool run(u32 targetCycles, int pendingLevel = 0, u32 pendingVector = 0);
     bool executeSingleBlock();
@@ -90,6 +103,7 @@ private:
     Rom* rom_ = nullptr;
     M68KState* state_ = nullptr;
     std::unordered_map<u32, std::unique_ptr<CompiledBlock>> blocks_;
+    std::unordered_map<u32, HookCallback> hooks_;
     ExecutableMemory exec_;
     JitStats stats_;
     std::string lastError_;
