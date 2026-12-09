@@ -15,24 +15,41 @@ constexpr float kMul[16] = {
 
 // Envelope rate (0-31) to attenuation increment per sample, in 1/1024 of an
 // attenuation step. The hardware doubles the envelope period every four rate
-// steps, so rate 31 traverses the whole 0-127 range in ~127 samples while rate
-// 7 takes ~8000 samples. Rate 0 never advances. Using a fixed 1-2 steps per
-// sample (the previous behaviour) collapsed every percussive patch into a
-// 3 ms click.
+// steps, so rate 31 traverses the whole range in ~128 samples while rate 7
+// takes ~8000. Rate 0 never advances.
 inline int rateIncrement(int rate) {
     if (rate <= 0) return 0;
     const int shift = (31 - rate) >> 2; // 0 (fastest) .. 7 (slowest)
     return std::max(1, 1024 >> shift);
 }
 
+// Attenuation (10-bit, 0.09375 dB per step, i.e. 96 dB range) to linear gain in
+// 1.15 fixed point. The chip attenuates exponentially, not linearly: a total
+// level of 0x20 is -24 dB, not -6 dB. A linear ramp made quiet operators (drums,
+// bass) far too loud relative to carriers and broke the balance of every patch;
+// with the exponential curve the hardware-programmed levels are reproduced.
+inline s32 attToGain(int att) {
+    static const auto table = [] {
+        std::array<s32, 1024> t{};
+        for (int i = 0; i < 1024; ++i)
+            t[i] = static_cast<s32>(std::lround(std::pow(2.0, -static_cast<double>(i) / 64.0) * 32768.0));
+        return t;
+    }();
+    if (att < 0) att = 0;
+    if (att > 1023) att = 1023;
+    return table[att];
+}
+
 // Algorithm routing: bit 1 = op2, bit 2 = op3, bit 3 = op4.
-constexpr u8 kMod1[8] = {0x2, 0x4, 0x8, 0x2, 0x2, 0xE, 0x2, 0x0};
+// 0: 1->2->3->4   1: (1+2)->3->4   2: (1+(2->3))->4   3: ((1->2)+3)->4
+// 4: (1->2)+3+4   5: (1->2)+(1->3)+(1->4)   6: (1->2)+(1->3)+4   7: 1+2+3+4
+constexpr u8 kMod1[8] = {0x2, 0x4, 0x8, 0x2, 0x2, 0xE, 0x6, 0x0};
 constexpr u8 kMod2[8] = {0x4, 0x4, 0x4, 0x8, 0x0, 0x0, 0x0, 0x0};
 constexpr u8 kMod3[8] = {0x8, 0x8, 0x8, 0x8, 0x8, 0x0, 0x0, 0x0};
 constexpr u8 kCarry1[8] = {0, 0, 0, 0, 0, 0, 0, 1};
 constexpr u8 kCarry2[8] = {0, 0, 0, 0, 1, 1, 1, 1};
 constexpr u8 kCarry3[8] = {0, 0, 0, 0, 0, 1, 1, 1};
-constexpr s32 kModScale = 512; // modulator output -> phase offset (~0.25 cycle at full scale)
+constexpr s32 kModScale = 6144; // full-scale modulator -> ~3 cycles phase offset (calibrated against Fusion)
 
 // Soft-knee limiter: keeps loud passages below full scale instead of hard
 // clipping (which is audible as "estouro" on dense FM chords).
@@ -163,8 +180,11 @@ void Ym2612::updateChannel(u32 channel) {
     c.feedback = (bAlg >> 3) & 0x07;
     c.panL = (bPan & 0x80) ? 1 : 0;
     c.panR = (bPan & 0x40) ? 1 : 0;
+    const u32 prevFnum = c.fnum;
+    const u8 prevBlock = c.block;
     c.fnum = (fnumLow & 0xFF) | ((fnumHigh & 0x07) << 8);
     c.block = static_cast<u8>((fnumHigh >> 3) & 0x07);
+    if (c.fnum != prevFnum || c.block != prevBlock) ++channelPitchChanges_[channel];
     const double clock = static_cast<double>(clock_);
     const double freq = static_cast<double>(c.fnum) * clock /
                         (144.0 * std::pow(2.0, 20.0 - static_cast<double>(c.block)));
@@ -195,7 +215,7 @@ void Ym2612::keyOn(u32 channel, u8 opMask) {
         // envelope so it does not click.
         if (op.state == 0) {
             op.phase = 0;
-            op.env = 127;
+            op.env = 1023;
             op.out = 0;
         }
         op.state = 1;      // attack
@@ -211,19 +231,23 @@ s32 Ym2612::renderOperator(u32 channel, u32 opIndexValue, s32 phaseMod) {
     const int mul = opReg(channel, opIndexValue, 0x30) & 0x0F;
     op.phase += static_cast<u32>(static_cast<double>(ch_[channel].baseInc) * kMul[mul]);
     const int tl = opReg(channel, opIndexValue, 0x40) & 0x7F;
-    int att = op.env + tl;
-    if (att > 127) att = 127;
+    // Total attenuation: envelope (1/1024 of 96 dB) plus total level
+    // (0.75 dB per step = 8 envelope units).
+    int att = op.env + tl * 8;
+    if (att > 1023) att = 1023;
     const s32 phase = static_cast<s32>(op.phase) + phaseMod;
-    s32 wave = sine(phase);
-    wave = wave * (127 - att) / 127;
-    wave /= 4; // operator output is ~13-bit like the real chip
+    const s32 sine14 = sine(phase) >> 2;               // ~14-bit operator
+    const s32 wave = (sine14 * attToGain(att)) >> 15;   // exponential output
     op.out = wave;
     return wave;
 }
 
 void Ym2612::updateEnvelope(Operator& op, u32 channel, u32 opIndexValue) {
+    // Envelope attenuation is 10-bit (0 = loud, 1023 = -96 dB). The rate
+    // increment is expressed in 1/1024 of one attenuation step, so the effective
+    // speed doubles every four rate steps like the hardware.
     auto advance = [&](int rate) -> int {
-        const int inc = rateIncrement(rate);
+        const int inc = rateIncrement(rate) * 4;
         if (!inc) return 0;
         op.envAcc += inc;
         int steps = 0;
@@ -240,7 +264,8 @@ void Ym2612::updateEnvelope(Operator& op, u32 channel, u32 opIndexValue) {
     case 2: { // decay to sustain
         const int dr = opReg(channel, opIndexValue, 0x60) & 0x1F;
         const int sl = (opReg(channel, opIndexValue, 0x80) >> 4) & 0x0F;
-        const int sustain = (sl >= 15) ? 127 : sl * 8;
+        // Sustain level steps are 3 dB (32 envelope units); 15 is silence.
+        const int sustain = (sl >= 15) ? 1023 : sl * 32;
         if (op.env < sustain) {
             op.env += advance(dr);
             if (op.env > sustain) op.env = sustain;
@@ -250,7 +275,7 @@ void Ym2612::updateEnvelope(Operator& op, u32 channel, u32 opIndexValue) {
     case 3: { // release
         const int rr = opReg(channel, opIndexValue, 0x80) & 0x0F;
         op.env += advance(rr);
-        if (op.env >= 127) { op.env = 127; op.state = 0; }
+        if (op.env >= 1023) { op.env = 1023; op.state = 0; }
         break;
     }
     default:
@@ -349,8 +374,10 @@ void Ym2612::generate(s16* outStereo, int frames) {
         }
         // No extra make-up gain: the corrected banked register mapping now
         // produces full-level carriers, so the raw sum already has headroom.
-        outStereo[i * 2] = softLimit(mixL);
-        outStereo[i * 2 + 1] = softLimit(mixR);
+        // Make-up gain restores the headroom lost to the (now exponential)
+        // operator attenuation; the soft limiter still catches dense passages.
+        outStereo[i * 2] = softLimit(mixL * 2);
+        outStereo[i * 2 + 1] = softLimit(mixR * 2);
         tickTimers();
     }
     if (dacWrites > 0) {

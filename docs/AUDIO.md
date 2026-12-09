@@ -26,11 +26,14 @@ engine:
   `S1, S3, S2, S4` order (offsets 0, 8, 4, 12 within each `$10` block) and the
   frequency/algorithm/pan registers are also banked per channel.
 - channel frequency/block, algorithm, feedback, stereo pan
-- the eight FM operator connections (phase modulation) with operator 1 feedback
+- the eight FM operator connections (phase modulation) with operator 1 feedback;
+  algorithm 6 routes operator 1 into both operators 2 and 3
 - operator total level and an envelope with hardware-derived rates: the rate value
   (0-31) doubles the envelope period every four steps, so rate 31 sweeps the whole
-  attenuation range in ~127 samples and rate 7 takes ~8000 samples (13-bit
-  operator output)
+  attenuation range in ~128 samples and rate 7 takes ~8000 samples
+- exponential attenuation (0.09375 dB per envelope step, 0.75 dB per total-level
+  step, 96 dB range) with a 14-bit operator output; a linear attenuation curve
+  breaks the level balance of every hardware patch
 - key on/off with the documented channel field in register `$28`: bits 7-4 select
   the operators (S1..S4) and bits 2-0 select the channel using 0,1,2 for channels
   1-3 and 4,5,6 for channels 4-6 (3 and 7 are not channel selectors)
@@ -65,6 +68,48 @@ Percussive patches were also collapsing into 3 ms clicks because every envelope
 phase advanced 1-2 attenuation steps per sample regardless of its rate register.
 Rates now follow the hardware's "period doubles every four rate steps" rule, so a
 decay-rate 8 note lasts ~90 ms instead of 3 ms and the percussion is audible.
+
+The operator attenuation curve was linear (`(127-att)/127`). The chip attenuates
+exponentially (0.75 dB per total-level step, 0.09375 dB per envelope step), so a
+linear curve made quiet operators much louder than programmed and loud ones
+slightly quieter, flattening every patch and burying the drum/bass lines under the
+chord voices. Attenuation is now exponential over a 96 dB range with a 2x make-up
+gain feeding the soft limiter. Expect the mix to sit ~8 dB lower than the previous
+build after that correction; raise the in-game volume if needed.
+
+## Reference comparison (Kega Fusion 3.64)
+
+Kega Fusion is installed on the development machine, so a recording of the Round 1
+stage music can be captured automatically and compared numerically:
+
+- `build/fusion_stage_capture.ps1` launches `Fusion.exe <rom> -gen -usa`, waits out
+  the story, presses Start with `SendInput`, triggers *Sound → Log WAV File*
+  (menu id 40067) with a `WM_COMMAND`, records ~25 s and stops.
+- `build/bands.py` and `build/spectrum.py` compare fixed music windows
+  (alignment-independent) and `build/align_audio.py` aligns the two by a
+  log-frequency spectrogram.
+
+The first measurement showed our render with a spectral centroid of **1740 Hz**
+against Fusion's **4377 Hz**, with 5x less 4-9 kHz energy: the FM was far too dull
+and mid-heavy. Two calibrations fixed most of it (same music window, same metric):
+
+| | Fusion | before | after |
+|---|---|---|---|
+| centroid | 4377 Hz | 1740 Hz | 4339 Hz |
+| high (4-9 kHz) | 0.168 | 0.034 | 0.183 |
+| air (9-20 kHz) | 0.160 | 0.022 | 0.153 |
+| mid (1.5-4 kHz) | 0.204 | 0.420 | 0.265 |
+| sub+bass | 0.280 | 0.320 | 0.211 |
+
+- **Modulator phase scale** raised from 1024 to 6144 phase units per full-scale
+  modulator output (~3 cycles of phase deviation), matching Fusion's brightness.
+- **Envelope increments** halved again (the rates were still about twice as fast
+  as the hardware), which restores sustain energy in the bass.
+
+Still open: the deep low end is ~2 dB shy of the reference and the chip's
+9 kHz+ alias/quantisation character is not reproduced (our synthesis is clean at
+44.1 kHz). The reference recordings are not committed (they are a derivative of
+copyrighted audio).
 
 Not implemented or approximate:
 
@@ -117,12 +162,15 @@ If the consumer underruns, silence is inserted.
 - WASAPI shared-mode output starts at 44.1 kHz and the mixer is drained without
   underruns (`audio_dropped=0` in the game stats).
 - The Z80 driver is uploaded and starts successfully.
-- Five FM channels carry the music in the story/title scenes (channels 1-5); the
-  driver does not touch the PSG or the FM DAC. Per-channel RMS after the key-on
-  and envelope fixes is `609/8706/5523/5561/6025` (channels 1-5) in the intro.
-- YM/PSG output is audible and non-silent, but has not been compared against
-  reference recordings; envelopes, LFO and FM interconnection remain
-  approximations.
+- Five FM channels carry the music (channels 1-5); the driver does not touch the
+  PSG or the FM DAC. Per-channel RMS in the intro is about
+  `344/1368/1124/1063/1181` (channels 1-5).
+- The spectral balance now tracks a Fusion 3.64 recording of the Round 1 stage
+  music (centroid 4339 Hz vs 4377 Hz); the remaining gap is the deep low end
+  (~2 dB) and the chip's alias/quantisation character.
+- Timbre is still an approximation: no LFO, no SSG-EG, no key scaling and the
+  operator interconnection follows the documented algorithms without the exact
+  chip timing.
 
 ## Tests
 

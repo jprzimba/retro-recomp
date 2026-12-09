@@ -132,6 +132,30 @@ guest jumps into the boot vectors (`$000320-$0004FF`), which shows the exact
 instruction that corrupted the stack. `MD_EXC=1` confirms whether a CPU
 exception (address error, illegal, divide overflow, CHK, TRAPV) fired instead.
 
+## Reference audio capture (Kega Fusion)
+
+`build\fusion_stage_capture.ps1` drives the installed Kega Fusion from the
+command line: it loads the ROM with `-gen -usa`, waits out the opening story,
+presses Start with `SendInput` (Fusion reads DirectInput, window messages are not
+enough), triggers *Sound → Log WAV File* (`WM_COMMAND` id 40067), records ~25 s of
+the Round 1 stage music and stops. The script verifies the game state with a
+Fusion screenshot (menu id 40238) before logging.
+
+Compare it with a headless render of the same music:
+
+```bat
+set MD_INPUT_SCRIPT=3600:0x80:3,3720:0x80:3
+set MD_AUDIO_WAV=build\ours.wav
+mdtool boot "Shinobi III.bin" 8300
+python build\bands.py build\ours.wav 116
+python build\spectrum.py build\ours.wav 116
+```
+
+`build\bands.py` compares fixed windows (alignment independent),
+`build\spectrum.py` prints a 1/3-octave spectrum and `build\align_audio.py`
+aligns the two recordings by a log-frequency spectrogram. The recordings are
+derived from copyrighted audio and stay under `build/` (never committed).
+
 ## How to add a test
 
 ```cpp

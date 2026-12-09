@@ -34,6 +34,7 @@ public:
     unsigned long long channelEnergy(u32 ch) const { return ch < 6 ? channelEnergy_[ch] : 0; }
     unsigned long long channelSamples(u32 ch) const { return ch < 6 ? channelSamples_[ch] : 0; }
     int channelPeak(u32 ch) const { return ch < 6 ? channelPeak_[ch] : 0; }
+    u32 channelPitchChanges(u32 ch) const { return ch < 6 ? channelPitchChanges_[ch] : 0; }
     unsigned long long dacEnergy() const { return dacEnergy_; }
     unsigned long long dacSamples() const { return dacSamples_; }
     u8 channelPan(u32 ch) const { return ch < 6 ? static_cast<u8>(ch_[ch].panL | (ch_[ch].panR << 1)) : 0; }
@@ -55,7 +56,7 @@ public:
 private:
     struct Operator {
         u32 phase = 0;
-        int env = 127;    // attenuation: 0 = loud, 127 = silent
+        int env = 1023;   // attenuation: 0 = loud, 1023 = -96 dB (silent)
         int envAcc = 0;   // fractional envelope accumulator (1/1024 step units)
         int state = 0;    // 0 idle, 1 attack, 2 decay/sustain, 3 release
         u8 key = 0;
@@ -95,6 +96,7 @@ private:
     std::array<unsigned long long, 6> channelEnergy_{};
     std::array<unsigned long long, 6> channelSamples_{};
     std::array<int, 6> channelPeak_{};
+    std::array<u32, 6> channelPitchChanges_{};
     unsigned long long dacEnergy_ = 0;
     unsigned long long dacSamples_ = 0;
     std::array<u32, 0x100> regWriteCount_{};

@@ -992,13 +992,14 @@ int main(int argc, char** argv) {
                             ym->regValue(0x27), ym->regValue(0x2A), ym->regValue(0x2B));
                 if (std::getenv("MD_AUDIO_CHANNELS")) {
                     for (u32 ch = 0; ch < 6; ++ch) {
-                        std::printf("  ch%u alg=%u fb=%u pan=%u rms=%.0f fnumL=%02X fnumH=%02X |",
+                        std::printf("  ch%u alg=%u fb=%u pan=%u rms=%.0f fnumL=%02X fnumH=%02X pitch=%u |",
                                     ch + 1, ym->channelAlgorithm(ch), 0u, ym->channelPan(ch),
                                     ym->channelSamples(ch)
                                         ? static_cast<double>(ym->channelEnergy(ch)) /
                                               ym->channelSamples(ch)
                                         : 0.0,
-                                    ym->operatorReg(ch, 0, 0xA0), ym->operatorReg(ch, 0, 0xA4));
+                                    ym->operatorReg(ch, 0, 0xA0), ym->operatorReg(ch, 0, 0xA4),
+                                    ym->channelPitchChanges(ch));
                         for (u32 op = 0; op < 4; ++op)
                             std::printf(" o%u[mul=%X tl=%02X ar=%02X dr=%02X sr=%02X rr/sl=%02X e=%d s=%d]",
                                         op, ym->operatorReg(ch, op, 0x30) & 0x0F,
