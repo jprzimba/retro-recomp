@@ -149,9 +149,11 @@ a human-recorded input movie (`Release\input_movie.bin`, `mdtool MD_MOVIE=`):
   FIFO-empty flag, so code polling "VDP ready" could spin forever with the display
   blanked.
 
-Remaining work is compatibility evidence for the later rounds, audio accuracy
-against a reference recording (two YM2612 defects — the `$28` key-on channel field
-and the envelope rates — were fixed, but timbre is still approximate), and
+Remaining work is compatibility evidence for the later rounds, audio timbre
+accuracy (the `$28` key-on channel field, the hardware envelope-generator rate
+tables, the algorithm topologies, operator feedback and the timer rate were all
+fixed and the band balance now matches a Kega Fusion capture within ~1 dB up to
+9 kHz, but LFO, SSG-EG and native-rate decimation are still missing), and
 optional visual accuracy features (interlace, exact FIFO timing). Do not paper
 over issues by skipping code, faking success, or hard-coding game state. See
 `docs/COMPATIBILITY.md`.

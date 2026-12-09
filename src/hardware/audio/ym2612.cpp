@@ -13,15 +13,85 @@ constexpr float kMul[16] = {
     8.0f, 9.0f, 10.0f, 10.0f, 12.0f, 12.0f, 15.0f, 15.0f
 };
 
-// Envelope rate (0-31) to attenuation increment per sample, in 1/1024 of an
-// attenuation step. The hardware doubles the envelope period every four rate
-// steps, so rate 31 traverses the whole range in ~128 samples while rate 7
-// takes ~8000. Rate 0 never advances.
-inline int rateIncrement(int rate) {
-    if (rate <= 0) return 0;
-    const int shift = (31 - rate) >> 2; // 0 (fastest) .. 7 (slowest)
-    return std::max(1, 1024 >> shift);
-}
+// DT1 detune table from MAME/ymfm (10.10 phase-increment scale), indexed
+// [FD][keycode]. FD 0-3 are the four detune depths; the DT1 sign bit selects
+// the negated copy (MAME stores rows 4-7 as -rows 0-3). This is real hardware
+// data, not a calibrated curve, so the detune intervals match the chip.
+constexpr u8 kDtTable[4 * 32] = {
+    // FD = 0
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    // FD = 1
+    0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2,
+    2, 3, 3, 3, 4, 4, 4, 5, 5, 6, 6, 7, 8, 8, 8, 8,
+    // FD = 2
+    1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5,
+    5, 6, 6, 7, 8, 8, 9, 10, 11, 12, 13, 14, 16, 16, 16, 16,
+    // FD = 3
+    2, 2, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 6, 6, 7,
+    8, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 20, 22, 22, 22, 22
+};
+
+// fnum top four bits -> keycode low two bits (MAME opn_fktable).
+constexpr u8 kFkTable[16] = {0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 3, 3, 3, 3, 3, 3};
+
+
+// Hardware envelope-generator tables, transcribed from Genesis Plus GX /
+// MAME (verified against the discrete YM2612). The envelope counter advances
+// at the chip's internal EG sub-rate (clock/144/3), not at the output rate.
+// `kEgInc` is the attenuation increment for one EG tick; `kEgRateSelect` and
+// `kEgRateShift` map an effective rate (register rate + key-scale) to an
+// increment row and a tick divider. The previous linear model made a slow
+// decay (DR=4) saturate in a handful of samples instead of seconds, which
+// collapsed the bass voice to its sustain level almost immediately.
+constexpr u8 kEgInc[19 * 8] = {
+    0, 1, 0, 1, 0, 1, 0, 1, // rates 00..11 0
+    0, 1, 0, 1, 1, 1, 0, 1, // rates 00..11 1
+    0, 1, 1, 1, 0, 1, 1, 1, // rates 00..11 2
+    0, 1, 1, 1, 1, 1, 1, 1, // rates 00..11 3
+    1, 1, 1, 1, 1, 1, 1, 1, // rate 12 0
+    1, 1, 1, 2, 1, 1, 1, 2, // rate 12 1
+    1, 2, 1, 2, 1, 2, 1, 2, // rate 12 2
+    1, 2, 2, 2, 1, 2, 2, 2, // rate 12 3
+    2, 2, 2, 2, 2, 2, 2, 2, // rate 13 0
+    2, 2, 2, 4, 2, 2, 2, 4, // rate 13 1
+    2, 4, 2, 4, 2, 4, 2, 4, // rate 13 2
+    2, 4, 4, 4, 2, 4, 4, 4, // rate 13 3
+    4, 4, 4, 4, 4, 4, 4, 4, // rate 14 0
+    4, 4, 4, 8, 4, 4, 4, 8, // rate 14 1
+    4, 8, 4, 8, 4, 8, 4, 8, // rate 14 2
+    4, 8, 8, 8, 4, 8, 8, 8, // rate 14 3
+    8, 8, 8, 8, 8, 8, 8, 8, // rate 15 0
+    16, 16, 16, 16, 16, 16, 16, 16, // attack rates 15 2/15 3
+    0, 0, 0, 0, 0, 0, 0, 0, // infinite rates
+};
+
+constexpr u8 kEgRateSelect[128] = {
+    144, 144, 144, 144, 144, 144, 144, 144, 144, 144, 144, 144, 144, 144, 144, 144,
+    144, 144, 144, 144, 144, 144, 144, 144, 144, 144, 144, 144, 144, 144, 144, 144,
+    144, 144, 16, 24, 0, 8, 16, 24, 0, 8, 16, 24, 0, 8, 16, 24,
+    0, 8, 16, 24, 0, 8, 16, 24, 0, 8, 16, 24, 0, 8, 16, 24,
+    0, 8, 16, 24, 0, 8, 16, 24, 0, 8, 16, 24, 0, 8, 16, 24,
+    32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 128, 128, 128,
+    128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128,
+    128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128,
+};
+
+constexpr u8 kEgRateShift[128] = {
+    11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11,
+    11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11,
+    11, 11, 11, 11, 10, 10, 10, 10, 9, 9, 9, 9, 8, 8, 8, 8,
+    7, 7, 7, 7, 6, 6, 6, 6, 5, 5, 5, 5, 4, 4, 4, 4,
+    3, 3, 3, 3, 2, 2, 2, 2, 1, 1, 1, 1, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+};
+
+// Register rate field to internal rate. Note that a zero field disables the
+// envelope phase (rate 0 is infinite); attack/decay/sustain use 32 + 2*field,
+// release uses 34 + 4*field.
+inline int egRateValue(int field) { return field ? 32 + (field << 1) : 0; }
 
 // Attenuation (10-bit, 0.09375 dB per step, i.e. 96 dB range) to linear gain in
 // 1.15 fixed point. The chip attenuates exponentially, not linearly: a total
@@ -41,15 +111,29 @@ inline s32 attToGain(int att) {
 }
 
 // Algorithm routing: bit 1 = op2, bit 2 = op3, bit 3 = op4.
+// Operator order is the topology order O1..O4 (registers +0, +8, +4, +12).
 // 0: 1->2->3->4   1: (1+2)->3->4   2: (1+(2->3))->4   3: ((1->2)+3)->4
-// 4: (1->2)+3+4   5: (1->2)+(1->3)+(1->4)   6: (1->2)+(1->3)+4   7: 1+2+3+4
-constexpr u8 kMod1[8] = {0x2, 0x4, 0x8, 0x2, 0x2, 0xE, 0x6, 0x0};
+// 4: (1->2)+(3->4)   5: 1->2,3,4   6: (1->2)+3+4   7: 1+2+3+4
+// Verified against ymfm's s_algorithm_ops and Genesis Plus GX setup_connection.
+constexpr u8 kMod1[8] = {0x2, 0x4, 0x8, 0x2, 0x2, 0xE, 0x2, 0x0};
 constexpr u8 kMod2[8] = {0x4, 0x4, 0x4, 0x8, 0x0, 0x0, 0x0, 0x0};
+// Algorithm 4 is (O1->O2)+(O3->O4) with carriers O2+O4; O3 modulates O4 and is
+// not itself a carrier. The previous table routed O3 into O4 but also summed it
+// as a carrier, which added a spurious third carrier. Algorithm 6 is
+// (O1->O2)+O3+O4: O1 modulates only O2, so its extra O1->O3 path was wrong.
 constexpr u8 kMod3[8] = {0x8, 0x8, 0x8, 0x8, 0x8, 0x0, 0x0, 0x0};
 constexpr u8 kCarry1[8] = {0, 0, 0, 0, 0, 0, 0, 1};
 constexpr u8 kCarry2[8] = {0, 0, 0, 0, 1, 1, 1, 1};
 constexpr u8 kCarry3[8] = {0, 0, 0, 0, 0, 1, 1, 1};
-constexpr s32 kModScale = 6144; // full-scale modulator -> ~3 cycles phase offset (calibrated against Fusion)
+// Modulation depth. On the chip a full-scale modulator (TL 0, no envelope)
+// advances the carrier phase by ~4 sine cycles. In the 24-bit phase units used
+// here (one cycle = 2^24) and a 14-bit operator output (+/-8191) that is
+// kModScale = 2^24 / 2048 = 8192, matching MAME's `pm / 2048` relation. The
+// previous 6144 was calibrated while the pitch was still an octave high: the
+// compressed note spacing made up for the missing sideband spread, so the mix
+// looked balanced but every voice had a weak harmonic series. With the correct
+// octave 6144 left the spectrum mid-heavy (bass and 4-8 kHz several dB low).
+constexpr s32 kModScale = 8192;
 
 // Soft-knee limiter: keeps loud passages below full scale instead of hard
 // clipping (which is audible as "estouro" on dense FM chords).
@@ -80,9 +164,16 @@ void Ym2612::reset() {
     status_ = 0;
     timerACounter_ = timerBCounter_ = 0;
     timerAPeriod_ = timerBPeriod_ = 0;
-    timerAEnabled_ = timerBEnabled_ = false;
+    timerAReload_ = 1024;
+    timerBReload_ = 256 * 16;
+    timerMode_ = 0;
+    timerALoad_ = timerBLoad_ = false;
+    timerAIrq_ = timerBIrq_ = false;
     irq_ = false;
     sampleCounter_ = 0;
+    egCounter_ = 0;
+    egAccum_ = 0.0;
+    timerAccum_ = 0.0;
 }
 
 u8 Ym2612::opReg(u32 channel, u32 op, u8 base) const {
@@ -113,19 +204,32 @@ void Ym2612::write(u32 port, u8 value) {
     switch (addr) {
     case 0x24:
         timerAPeriod_ = (timerAPeriod_ & 0x003) | (static_cast<u32>(value) << 2);
+        timerAReload_ = static_cast<s32>(1024u - timerAPeriod_);
         break;
     case 0x25:
         timerAPeriod_ = (timerAPeriod_ & 0x3FC) | (value & 0x03);
+        timerAReload_ = static_cast<s32>(1024u - timerAPeriod_);
         break;
     case 0x26:
         timerBPeriod_ = value;
+        timerBReload_ = static_cast<s32>((256u - timerBPeriod_) << 4);
         break;
-    case 0x27:
-        timerAEnabled_ = (value & 0x01) != 0;
-        timerBEnabled_ = (value & 0x02) != 0;
+    case 0x27: {
+        // b0/b1 load timers A/B, b2/b3 enable their status/IRQ flag, b4/b5
+        // reset the flags. The counters only reload when a load bit goes from
+        // 0 to 1, exactly like the chip.
+        const u8 prevMode = timerMode_;
+        timerMode_ = value;
+        timerALoad_ = (value & 0x01) != 0;
+        timerBLoad_ = (value & 0x02) != 0;
+        timerAIrq_ = (value & 0x04) != 0;
+        timerBIrq_ = (value & 0x08) != 0;
+        if ((value & 0x01) && !(prevMode & 0x01)) timerACounter_ = timerAReload_;
+        if ((value & 0x02) && !(prevMode & 0x02)) timerBCounter_ = timerBReload_;
         if (value & 0x10) status_ &= static_cast<u8>(~0x01);
         if (value & 0x20) status_ &= static_cast<u8>(~0x02);
         break;
+    }
     case 0x28: {
         // Key-on/off: bits 7-4 select the operators (S1..S4) and bits 2-0 the
         // channel. The channel field is not linear: 0,1,2 are channels 1-3 and
@@ -149,8 +253,11 @@ void Ym2612::write(u32 port, u8 value) {
     }
 
     // Frequency / block / algorithm / pan registers (banked per channel).
+    // DT1/MUL registers ($30-$3F) also affect the phase increment, so a write
+    // must refresh the per-operator detune.
     int channel = -1;
-    if (addr >= 0xA0 && addr <= 0xA2) channel = static_cast<int>(bank) * 3 + (addr - 0xA0);
+    if (addr >= 0x30 && addr <= 0x3F) channel = static_cast<int>(bank) * 3 + (addr & 0x03);
+    else if (addr >= 0xA0 && addr <= 0xA2) channel = static_cast<int>(bank) * 3 + (addr - 0xA0);
     else if (addr >= 0xA4 && addr <= 0xA6) channel = static_cast<int>(bank) * 3 + (addr - 0xA4);
     else if (addr >= 0xB0 && addr <= 0xB2) channel = static_cast<int>(bank) * 3 + (addr - 0xB0);
     else if (addr >= 0xB4 && addr <= 0xB6) channel = static_cast<int>(bank) * 3 + (addr - 0xB4);
@@ -185,51 +292,93 @@ void Ym2612::updateChannel(u32 channel) {
     c.fnum = (fnumLow & 0xFF) | ((fnumHigh & 0x07) << 8);
     c.block = static_cast<u8>((fnumHigh >> 3) & 0x07);
     if (c.fnum != prevFnum || c.block != prevBlock) ++channelPitchChanges_[channel];
+    // Keycode selects the DT1 table row (block in the high bits, fnum
+    // fraction in the low bits), exactly as the chip derives it.
+    c.kcode = static_cast<u8>((c.block << 2) | kFkTable[c.fnum >> 7]);
     const double clock = static_cast<double>(clock_);
+    // Operator phase increment. The YM2612 datasheet relation is
+    //   fnum = (144 * fnote * 2^20 / M) / 2^(block-1)
+    // i.e. fnote = fnum * M / (144 * 2^(21-block)). Using 2^(20-block) here
+    // played every voice exactly one octave too high, which shifted the whole
+    // soundtrack up and emptied the sub-bass/bass bands relative to the
+    // hardware. MAME's fn_table derivation ("increment = fnum * 2^(block-1)")
+    // gives the same 2^(21-block) denominator.
     const double freq = static_cast<double>(c.fnum) * clock /
-                        (144.0 * std::pow(2.0, 20.0 - static_cast<double>(c.block)));
+                        (144.0 * std::pow(2.0, 21.0 - static_cast<double>(c.block)));
     c.baseInc = static_cast<u32>(std::max(0.0, freq) * 16777216.0 /
                                  static_cast<double>(sampleRate_ ? sampleRate_ : 48000));
+
+    // Per-operator DT1 detune. The chip computes the phase increment as
+    //   inc = (fn_table(fnum, block) + DT1[dt][keycode]) * mul
+    // so the detune is an absolute frequency offset added before the
+    // multiplier. One DT unit is clock/(144*2^20) Hz; in 24-bit phase units
+    // per output sample that is dt * clock / (9 * sampleRate).
+    const double detuneUnit = clock /
+                              (9.0 * static_cast<double>(sampleRate_ ? sampleRate_ : 48000));
+    for (u32 o = 0; o < 4; ++o) {
+        Operator& op = ops_[opIndex(channel, o)];
+        const u8 dt1 = static_cast<u8>((opReg(channel, o, 0x30) >> 4) & 0x07);
+        if (dt1 == 0) {
+            op.detune = 0.0;
+            continue;
+        }
+        const double sign = (dt1 & 0x04) ? -1.0 : 1.0;
+        const u8 depth = static_cast<u8>(kDtTable[(dt1 & 0x03) * 32 + c.kcode]);
+        op.detune = sign * static_cast<double>(depth) * detuneUnit;
+    }
 }
 
 void Ym2612::keyOn(u32 channel, u8 opMask) {
     if (channel >= 6) return;
     Channel& c = ch_[channel];
     c.keyOn = opMask;
-    if (opMask == 0) {
-        // All operator bits clear keys the whole channel off.
-        for (u32 o = 0; o < 4; ++o) {
-            Operator& op = ops_[opIndex(channel, o)];
-            op.state = 3; // release
+    if (opMask != 0) {
+        c.fbPrev[0] = c.fbPrev[1] = 0;
+        ++keyOnChannel_[channel];
+    }
+    for (u32 o = 0; o < 4; ++o) {
+        Operator& op = ops_[opIndex(channel, o)];
+        if (opMask & (1u << o)) {
+            // Hardware key-on: restart the phase generator and pick the
+            // starting envelope phase. A maximal attack (ar + ksr >= 94) snaps
+            // the attenuation to zero and skips the attack phase entirely;
+            // otherwise a still-sounding operator continues from its current
+            // attenuation instead of restarting at silence.
+            if (!op.key) {
+                op.phase = 0;
+                op.out = 0;
+                const u8 arReg = opReg(channel, o, 0x50);
+                const int ar = egRateValue(arReg & 0x1F);
+                const int ksr = c.kcode >> (3 - ((arReg >> 6) & 3));
+                const int slReg = (opReg(channel, o, 0x80) >> 4) & 0x0F;
+                const int sl = (slReg == 15) ? 992 : slReg * 32;
+                if (ar + ksr < 94) {
+                    op.state = (op.env <= 0) ? ((sl == 0) ? 2 : 3) : 4;
+                } else {
+                    op.env = 0;
+                    op.state = (sl == 0) ? 2 : 3;
+                }
+            }
+            op.key = 1;
+        } else {
+            // Key-off: enter release if the operator is still sounding. The
+            // attenuation level is retained so the release ramps from it.
+            if (op.key && op.state > 1) op.state = 1;
             op.key = 0;
         }
-        return;
-    }
-    c.fbPrev[0] = c.fbPrev[1] = 0;
-    ++keyOnChannel_[channel];
-    for (u32 o = 0; o < 4; ++o) {
-        if (!(opMask & (1u << o))) continue;
-        Operator& op = ops_[opIndex(channel, o)];
-        // Only a silent (idle) operator starts from zero phase and maximum
-        // attenuation. Retriggering a sounding operator keeps its phase and
-        // envelope so it does not click.
-        if (op.state == 0) {
-            op.phase = 0;
-            op.env = 1023;
-            op.out = 0;
-        }
-        op.state = 1;      // attack
-        op.key = 1;
     }
 }
 
 s32 Ym2612::renderOperator(u32 channel, u32 opIndexValue, s32 phaseMod) {
     Operator& op = ops_[opIndex(channel, opIndexValue)];
     if (op.state == 0) return 0;
-    updateEnvelope(op, channel, opIndexValue);
-    if (op.state == 0) return 0;
     const int mul = opReg(channel, opIndexValue, 0x30) & 0x0F;
-    op.phase += static_cast<u32>(static_cast<double>(ch_[channel].baseInc) * kMul[mul]);
+    // Apply DT1 detune before the multiplier (the chip adds it to the base
+    // phase increment). Clamp at zero: a negative detune on a zero-frequency
+    // note must not run the phase backwards.
+    const double inc = (static_cast<double>(ch_[channel].baseInc) + op.detune) *
+                       static_cast<double>(kMul[mul]);
+    op.phase += static_cast<u32>(std::max(0.0, inc));
     const int tl = opReg(channel, opIndexValue, 0x40) & 0x7F;
     // Total attenuation: envelope (1/1024 of 96 dB) plus total level
     // (0.75 dB per step = 8 envelope units).
@@ -242,40 +391,83 @@ s32 Ym2612::renderOperator(u32 channel, u32 opIndexValue, s32 phaseMod) {
     return wave;
 }
 
-void Ym2612::updateEnvelope(Operator& op, u32 channel, u32 opIndexValue) {
-    // Envelope attenuation is 10-bit (0 = loud, 1023 = -96 dB). The rate
-    // increment is expressed in 1/1024 of one attenuation step, so the effective
-    // speed doubles every four rate steps like the hardware.
-    auto advance = [&](int rate) -> int {
-        const int inc = rateIncrement(rate) * 4;
-        if (!inc) return 0;
-        op.envAcc += inc;
-        int steps = 0;
-        while (op.envAcc >= 1024) { op.envAcc -= 1024; ++steps; }
-        return steps;
-    };
-    switch (op.state) {
-    case 1: { // attack
-        const int ar = opReg(channel, opIndexValue, 0x50) & 0x1F;
-        op.env -= advance(ar);
-        if (op.env <= 0) { op.env = 0; op.state = 2; }
-        break;
+void Ym2612::advanceEgTick() {
+    // The EG counter is shared by all channels and counts EG sub-rate ticks.
+    // It is 12-bit and skips zero, exactly like the chip.
+    ++egCounter_;
+    if (egCounter_ == 4096) egCounter_ = 1;
+    for (u32 c = 0; c < 6; ++c) {
+        for (u32 o = 0; o < 4; ++o) {
+            Operator& op = ops_[opIndex(c, o)];
+            if (op.state != 0) advanceOperatorEg(c, o, op);
+        }
     }
-    case 2: { // decay to sustain
-        const int dr = opReg(channel, opIndexValue, 0x60) & 0x1F;
-        const int sl = (opReg(channel, opIndexValue, 0x80) >> 4) & 0x0F;
-        // Sustain level steps are 3 dB (32 envelope units); 15 is silence.
-        const int sustain = (sl >= 15) ? 1023 : sl * 32;
-        if (op.env < sustain) {
-            op.env += advance(dr);
-            if (op.env > sustain) op.env = sustain;
+}
+
+void Ym2612::advanceOperatorEg(u32 channel, u32 opIndexValue, Operator& op) {
+    const u8 arReg = opReg(channel, opIndexValue, 0x50);
+    const int ksr = ch_[channel].kcode >> (3 - ((arReg >> 6) & 3));
+    const u8 slrr = opReg(channel, opIndexValue, 0x80);
+    const int slReg = (slrr >> 4) & 0x0F;
+    const int sl = (slReg == 15) ? 992 : slReg * 32;
+
+    // Fetch the rate row and tick divider for a computed phase rate. The attack
+    // rate is special: at ar + ksr >= 94 the chip blocks the attack (the
+    // increment row is the all-zero "infinite" row) rather than iterating.
+    auto rateFor = [&](int rate, int& shift, int& sel, bool attack) {
+        const int idx = rate + ksr;
+        if (attack && idx >= 94) {
+            shift = 0;
+            sel = 18 * 8;
+        } else {
+            const int clamped = idx < 128 ? idx : 127;
+            shift = kEgRateShift[clamped];
+            sel = kEgRateSelect[clamped];
+        }
+    };
+
+    switch (op.state) {
+    case 4: { // attack: exponential approach to zero attenuation
+        int shift = 0, sel = 0;
+        rateFor(egRateValue(arReg & 0x1F), shift, sel, true);
+        if (!(egCounter_ & ((1u << shift) - 1))) {
+            const int inc = kEgInc[sel + ((egCounter_ >> shift) & 7)];
+            op.env += (~op.env * inc) >> 4;
+            if (op.env <= 0) {
+                op.env = 0;
+                op.state = (sl == 0) ? 2 : 3;
+            }
         }
         break;
     }
-    case 3: { // release
-        const int rr = opReg(channel, opIndexValue, 0x80) & 0x0F;
-        op.env += advance(rr);
-        if (op.env >= 1023) { op.env = 1023; op.state = 0; }
+    case 3: { // decay to sustain level
+        int shift = 0, sel = 0;
+        rateFor(egRateValue(opReg(channel, opIndexValue, 0x60) & 0x1F), shift, sel, false);
+        if (!(egCounter_ & ((1u << shift) - 1))) {
+            op.env += kEgInc[sel + ((egCounter_ >> shift) & 7)];
+            if (op.env >= sl) op.state = 2;
+        }
+        break;
+    }
+    case 2: { // sustain: continue decaying at the secondary rate
+        int shift = 0, sel = 0;
+        rateFor(egRateValue(opReg(channel, opIndexValue, 0x70) & 0x1F), shift, sel, false);
+        if (!(egCounter_ & ((1u << shift) - 1))) {
+            op.env += kEgInc[sel + ((egCounter_ >> shift) & 7)];
+            if (op.env >= 1023) op.env = 1023;
+        }
+        break;
+    }
+    case 1: { // release
+        int shift = 0, sel = 0;
+        rateFor(34 + ((slrr & 0x0F) << 2), shift, sel, false);
+        if (!(egCounter_ & ((1u << shift) - 1))) {
+            op.env += kEgInc[sel + ((egCounter_ >> shift) & 7)];
+            if (op.env >= 1023) {
+                op.env = 1023;
+                op.state = 0;
+            }
+        }
         break;
     }
     default:
@@ -284,27 +476,41 @@ void Ym2612::updateEnvelope(Operator& op, u32 channel, u32 opIndexValue) {
 }
 
 void Ym2612::tickTimers() {
-    if (timerAEnabled_) {
-        timerACounter_++;
-        if (timerACounter_ >= (timerAPeriod_ + 1) * 16) {
-            timerACounter_ = 0;
-            status_ |= 0x01;
-            irq_ = true;
+    // One call == one chip sample (clock/144, ~53.27 kHz). Timing must not be
+    // derived from the output sample rate, otherwise timer-driven music and
+    // "wait for timer" loops run at the wrong speed.
+    if (timerALoad_) {
+        if (timerACounter_ > 0) --timerACounter_;
+        if (timerACounter_ <= 0) {
+            if (timerAIrq_) { status_ |= 0x01; irq_ = true; }
+            timerACounter_ = timerAReload_;
         }
     }
-    if (timerBEnabled_) {
-        timerBCounter_++;
-        if (timerBCounter_ >= (timerBPeriod_ + 1) * 256) {
-            timerBCounter_ = 0;
-            status_ |= 0x02;
-            irq_ = true;
+    if (timerBLoad_) {
+        timerBCounter_ -= 1;
+        if (timerBCounter_ <= 0) {
+            if (timerBIrq_) { status_ |= 0x02; irq_ = true; }
+            do {
+                timerBCounter_ += timerBReload_;
+            } while (timerBCounter_ <= 0);
         }
     }
 }
 
 void Ym2612::generate(s16* outStereo, int frames) {
     static const bool noDac = std::getenv("MD_NO_DAC") != nullptr;
+    static const int soloChannel = [] {
+        const char* e = std::getenv("MD_YM_SOLO");
+        return e ? std::atoi(e) : -1;
+    }();
     const u32 dacWrites = dacCount_;
+    // The envelope generator runs at the chip's internal sub-rate
+    // (clock/144/3), independent of the output sample rate. Accumulate the
+    // fractional number of EG ticks owed per output sample.
+    const double egStep = (static_cast<double>(clock_) / 432.0) /
+                          static_cast<double>(sampleRate_ ? sampleRate_ : 48000);
+    const double chipStep = (static_cast<double>(clock_) / 144.0) /
+                            static_cast<double>(sampleRate_ ? sampleRate_ : 48000);
     auto dacAt = [&](int index) -> u8 {
         if (dacWrites == 0) return dacLast_;
         u32 idx = static_cast<u32>((static_cast<u64>(static_cast<u32>(index)) * dacWrites) /
@@ -313,8 +519,21 @@ void Ym2612::generate(s16* outStereo, int frames) {
         return dacFifo_[idx];
     };
     for (int i = 0; i < frames; ++i) {
+        egAccum_ += egStep;
+        while (egAccum_ >= 1.0) {
+            egAccum_ -= 1.0;
+            advanceEgTick();
+        }
+        timerAccum_ += chipStep;
+        while (timerAccum_ >= 1.0) {
+            timerAccum_ -= 1.0;
+            tickTimers();
+        }
         s32 mixL = 0, mixR = 0;
         for (u32 c = 0; c < 6; ++c) {
+            // Diagnostic: MD_YM_SOLO=0..5 renders a single FM channel in
+            // isolation so its patch/level can be compared with the reference.
+            if (soloChannel >= 0 && static_cast<int>(c) != soloChannel) continue;
             Channel& ch = ch_[c];
             bool anyActive = ch.keyOn != 0;
             if (!anyActive) {
@@ -343,8 +562,15 @@ void Ym2612::generate(s16* outStereo, int frames) {
             s32 carrier = 0;
 
             // Operator 1 (with self-feedback) and the algorithm routing.
-            const s32 fb = (ch.fbPrev[0] + ch.fbPrev[1]) / 2;
-            const s32 fbMod = ch.feedback ? fb * static_cast<s32>(ch.feedback) * 48 : 0;
+            // The chip shifts the sum of the two previous operator outputs right
+            // by (10 - FB) and adds it directly to the 10-bit sine index (the
+            // hardware does not halve feedback the way it halves modulator
+            // input). One sine-index step is 1/1024 cycle = 2^24/1024 phase
+            // units, so the phase offset is (prev0 + prev1) * 2^(FB + 4).
+            // FB = 0 disables feedback entirely (Genesis Plus GX behaviour,
+            // verified on real hardware).
+            const s32 fbSum = ch.fbPrev[0] + ch.fbPrev[1];
+            const s32 fbMod = ch.feedback ? (fbSum >> (10 - ch.feedback)) * 16384 : 0;
             const s32 o1 = renderOperator(c, 0, modIn[0] + fbMod);
             ch.fbPrev[0] = ch.fbPrev[1];
             ch.fbPrev[1] = o1;
@@ -372,13 +598,14 @@ void Ym2612::generate(s16* outStereo, int frames) {
             if (ch.panL) mixL += carrier;
             if (ch.panR) mixR += carrier;
         }
-        // No extra make-up gain: the corrected banked register mapping now
-        // produces full-level carriers, so the raw sum already has headroom.
-        // Make-up gain restores the headroom lost to the (now exponential)
-        // operator attenuation; the soft limiter still catches dense passages.
-        outStereo[i * 2] = softLimit(mixL * 2);
-        outStereo[i * 2 + 1] = softLimit(mixR * 2);
-        tickTimers();
+        // Sum the carriers directly. With the corrected banked register
+        // mapping and exponential attenuation a dense six-channel mix already
+        // reaches near full scale, so an extra make-up gain only drove the
+        // soft limiter into permanent compression (measured: 1.7% of samples
+        // above the knee, versus ~0% in Kega Fusion) and squashed the bass and
+        // drum transients. The limiter remains as a safety net for peaks.
+        outStereo[i * 2] = softLimit(mixL);
+        outStereo[i * 2 + 1] = softLimit(mixR);
     }
     if (dacWrites > 0) {
         dacLast_ = dacFifo_[dacWrites - 1];
@@ -387,25 +614,26 @@ void Ym2612::generate(s16* outStereo, int frames) {
 }
 
 int Ym2612::sine(s32 phase) const {
-    static const s16 table[256] = {
-        0,804,1608,2410,3212,4011,4808,5602,6393,7179,7962,8739,9512,10278,11039,11793,
-        12540,13279,14010,14732,15447,16151,16846,17530,18205,18868,19520,20160,20787,21403,22005,22595,
-        23170,23732,24279,24812,25330,25832,26319,26790,27245,27684,28106,28511,28898,29269,29622,29956,
-        30273,30572,30853,31114,31357,31581,31786,31971,32138,32285,32413,32521,32610,32679,32729,32760,
-        32767,32729,32679,32610,32521,32413,32285,32138,31971,31786,31581,31357,31114,30853,30572,30273,
-        29956,29622,29269,28898,28511,28106,27684,27245,26790,26319,25832,25330,24812,24279,23732,23170,
-        22595,22005,21403,20787,20160,19520,18868,18205,17530,16846,16151,15447,14732,14010,13279,12540,
-        11793,11039,10278,9512,8739,7962,7179,6393,5602,4808,4011,3212,2410,1608,804,0,
-        -804,-1608,-2410,-3212,-4011,-4808,-5602,-6393,-7179,-7962,-8739,-9512,-10278,-11039,-11793,-12540,
-        -13279,-14010,-14732,-15447,-16151,-16846,-17530,-18205,-18868,-19520,-20160,-20787,-21403,-22005,-22595,-23170,
-        -23732,-24279,-24812,-25330,-25832,-26319,-26790,-27245,-27684,-28106,-28511,-28898,-29269,-29622,-29956,-30273,
-        -30572,-30853,-31114,-31357,-31581,-31786,-31971,-32138,-32285,-32413,-32521,-32610,-32679,-32729,-32760,-32767,
-        -32767,-32729,-32679,-32610,-32521,-32413,-32285,-32138,-31971,-31786,-31581,-31357,-31114,-30853,-30572,-30273,
-        -29956,-29622,-29269,-28898,-28511,-28106,-27684,-27245,-26790,-26319,-25832,-25330,-24812,-24279,-23732,-23170,
-        -22595,-22005,-21403,-20787,-20160,-19520,-18868,-18205,-17530,-16846,-16151,-15447,-14732,-14010,-13279,-12540,
-        -11793,-11039,-10278,-9512,-8739,-7962,-7179,-6393,-5602,-4808,-4011,-3212,-2410,-1608,-804,0
-    };
-    return table[(phase >> 16) & 0xFF];
+    // The YM2612's sine table has 1024 entries whose samples sit at odd
+    // half-steps, sin((2i+1)*pi/1024) (Genesis Plus GX, checked against the real
+    // chip). The previous 256-entry nearest-neighbour table quantised the
+    // waveform so coarsely that its images showed up as extra high/air-band
+    // energy. Store the amplitude directly and interpolate the 14-bit phase
+    // fraction between neighbours; one cycle is 2^24 phase units.
+    static const std::array<s16, 1024> table = [] {
+        std::array<s16, 1024> t{};
+        for (int i = 0; i < 1024; ++i) {
+            t[i] = static_cast<s16>(std::lround(
+                32767.0 * std::sin((2.0 * i + 1.0) * 3.14159265358979323846 / 1024.0)));
+        }
+        return t;
+    }();
+    const u32 p = static_cast<u32>(phase);
+    const u32 idx = (p >> 14) & 0x3FF;
+    const u32 frac = p & 0x3FFF;
+    const s32 a = table[idx];
+    const s32 b = table[(idx + 1) & 0x3FF];
+    return a + static_cast<s32>((static_cast<s64>(b - a) * frac) >> 14);
 }
 
 } // namespace md

@@ -831,6 +831,15 @@ int main(int argc, char** argv) {
             }
         }
         const bool audioProbe = std::getenv("MD_AUDIO_PROBE") != nullptr;
+        // Optional mid-run channel patch dump: MD_AUDIO_CHANNELS_FRAME=<frame>.
+        // The end-of-run dump only shows whatever state the music happens to be
+        // in after the last frame, which is usually a release/idle gap.
+        int channelDumpFrame = -1;
+        int channelDumpEvery = 0;
+        int channelDumpTo = -1;
+        if (const char* e = std::getenv("MD_AUDIO_CHANNELS_FRAME")) channelDumpFrame = std::atoi(e);
+        if (const char* e = std::getenv("MD_AUDIO_CHANNELS_EVERY")) channelDumpEvery = std::atoi(e);
+        if (const char* e = std::getenv("MD_AUDIO_CHANNELS_TO")) channelDumpTo = std::atoi(e);
         double audioSumSq = 0.0;
         int audioPeak = 0;
         unsigned long long audioFramesProbe = 0;
@@ -879,6 +888,30 @@ int main(int argc, char** argv) {
                 in.port2 = movie.port2[i];
             }
             m.runFrame(in);
+            const bool dumpThisFrame = i == channelDumpFrame ||
+                (channelDumpEvery > 0 && i >= channelDumpFrame &&
+                 (channelDumpTo < 0 || i <= channelDumpTo) &&
+                 ((i - channelDumpFrame) % channelDumpEvery) == 0);
+            if (dumpThisFrame && m.bus().ym2612()) {
+                const auto* ym = m.bus().ym2612();
+                std::printf("CHDUMP frame=%d\n", i);
+                for (u32 ch = 0; ch < 6; ++ch) {
+                    std::printf("  ch%u alg=%u pan=%u fnumL=%02X fnumH=%02X |",
+                                ch + 1, ym->channelAlgorithm(ch), ym->channelPan(ch),
+                                ym->operatorReg(ch, 0, 0xA0), ym->operatorReg(ch, 0, 0xA4));
+                    for (u32 op = 0; op < 4; ++op)
+                        std::printf(" o%u[mul=%X tl=%02X ar=%02X dr=%02X sr=%02X rr/sl=%02X e=%d s=%d]",
+                                    op, ym->operatorReg(ch, op, 0x30) & 0x0F,
+                                    ym->operatorReg(ch, op, 0x40) & 0x7F,
+                                    ym->operatorReg(ch, op, 0x50) & 0x1F,
+                                    ym->operatorReg(ch, op, 0x60) & 0x1F,
+                                    ym->operatorReg(ch, op, 0x70) & 0x1F,
+                                    ym->operatorReg(ch, op, 0x80),
+                                    ym->operatorEnv(ch, op), ym->operatorState(ch, op));
+                    std::printf("\n");
+                }
+                std::fflush(stdout);
+            }
             if (pcTraceEvery > 0 && i >= pcTraceFrom && (i % pcTraceEvery) == 0) {
                 std::printf("PC %d $%06X SR=%04X\n", i, m.cpu().pc, m.cpu().sr & 0xFFFF);
                 std::fflush(stdout);

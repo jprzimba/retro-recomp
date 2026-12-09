@@ -1,9 +1,9 @@
 #pragma once
 // YM2612 (YM3438) six-channel FM synthesizer (register-compatible model).
-// Implements the banked register interface, per-operator phase/envelope
-// synthesis, six channels, pan, DAC channel and timers. It is deliberately
-// simplified: the FM operator interconnection is approximated by an additive
-// operator mix and envelopes are rate-approximated. See docs/AUDIO.md.
+// Implements the banked register interface, per-operator phase synthesis, the
+// hardware envelope-generator rate tables (driven at the chip's internal
+// clock/144/3 sub-rate), six channels, pan, DAC channel and timers. The FM
+// operator interconnection follows the documented algorithms. See docs/AUDIO.md.
 #include "common/types.h"
 #include <algorithm>
 #include <array>
@@ -22,7 +22,7 @@ public:
     u32 sampleRate() const { return sampleRate_; }
     bool irqPending() const { return irq_; }
     void clearIrq() { irq_ = false; }
-    // Advance timers by the duration of one output sample.
+    // Advance timer A/B by one chip sample (clock/144).
     void tickTimers();
     bool dacEnabled() const { return (reg_[0][0x2B] & 0x80) != 0; }
     int activeChannels() const;
@@ -57,15 +57,19 @@ private:
     struct Operator {
         u32 phase = 0;
         int env = 1023;   // attenuation: 0 = loud, 1023 = -96 dB (silent)
-        int envAcc = 0;   // fractional envelope accumulator (1/1024 step units)
-        int state = 0;    // 0 idle, 1 attack, 2 decay/sustain, 3 release
+        int state = 0;    // 0 off, 1 release, 2 sustain, 3 decay, 4 attack
         u8 key = 0;
         s32 out = 0;      // last output, used by FM modulation/feedback
+        // DT1 detune: absolute phase-increment offset (24-bit phase units per
+        // sample) for multiplier 1.0, added before the multiplier like the
+        // hardware. Recomputed on frequency/DT1 register writes.
+        double detune = 0.0;
     };
     struct Channel {
         u32 fnum = 0;
         u32 baseInc = 0;  // phase increment for multiplier 1.0
         u8 block = 0;
+        u8 kcode = 0;     // keycode (block*4 + fnum key fraction), DT1 index
         u8 algorithm = 0;
         u8 feedback = 0;
         u8 panL = 0, panR = 0;
@@ -74,7 +78,8 @@ private:
     };
     void keyOn(u32 channel, u8 opMask);
     void updateChannel(u32 channel);
-    void updateEnvelope(Operator& op, u32 channel, u32 opIndex);
+    void advanceEgTick();
+    void advanceOperatorEg(u32 channel, u32 op, Operator& operand);
     s32 renderOperator(u32 channel, u32 op, s32 phaseMod);
     u8 opReg(u32 channel, u32 op, u8 base) const;
     static u32 opIndex(u32 channel, u32 op) { return channel * 4 + op; }
@@ -103,14 +108,25 @@ private:
     u8 status_ = 0;
     u32 clock_ = 7670453;
     u32 sampleRate_ = 48000;
-    u32 timerACounter_ = 0;
-    u32 timerBCounter_ = 0;
+    // Timer A counts chip samples and reloads with (1024 - TA); timer B counts
+    // chip samples and reloads with (256 - TB) * 16. Both follow the YM2612
+    // register semantics used by Genesis Plus GX (verified on real hardware).
+    s32 timerACounter_ = 0;
+    s32 timerBCounter_ = 0;
+    s32 timerAReload_ = 1024;
+    s32 timerBReload_ = 256 * 16;
     u32 timerAPeriod_ = 0;
     u32 timerBPeriod_ = 0;
-    bool timerAEnabled_ = false;
-    bool timerBEnabled_ = false;
+    u8 timerMode_ = 0;
+    bool timerALoad_ = false;
+    bool timerBLoad_ = false;
+    bool timerAIrq_ = false;
+    bool timerBIrq_ = false;
     bool irq_ = false;
     u32 sampleCounter_ = 0;
+    u32 egCounter_ = 0;    // shared 12-bit envelope-generator counter (skips 0)
+    double egAccum_ = 0.0; // fractional EG ticks owed at the output rate
+    double timerAccum_ = 0.0; // fractional chip samples owed at the output rate
 };
 
 } // namespace md

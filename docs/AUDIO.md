@@ -3,7 +3,7 @@
 ## Subsystems
 
 ```
-Z80 sound driver ── writes YM2612 registers / PSG
+Z80 sound driver ──> writes YM2612 registers / PSG
                          │
        68000 writes ─────┤
                          ▼
@@ -12,125 +12,138 @@ Z80 sound driver ── writes YM2612 registers / PSG
                   AudioMixer ring (44.1 kHz stereo s16)
                          │
                     WASAPI thread
-                         ▼
+                         │
                      speakers
 ```
 
 ## YM2612
 
-Implemented register interface and a simplified six-channel, four-operator FM
-engine:
+Implemented register interface and a six-channel, four-operator FM engine:
 
 - banked register file: bank 0 (ports `$4000/$4001`) for channels 1-3 and bank 1
   (ports `$4002/$4003`) for channels 4-6. Operator registers use the hardware
   `S1, S3, S2, S4` order (offsets 0, 8, 4, 12 within each `$10` block) and the
   frequency/algorithm/pan registers are also banked per channel.
-- channel frequency/block, algorithm, feedback, stereo pan
-- the eight FM operator connections (phase modulation) with operator 1 feedback;
-  algorithm 6 routes operator 1 into both operators 2 and 3
-- operator total level and an envelope with hardware-derived rates: the rate value
-  (0-31) doubles the envelope period every four steps, so rate 31 sweeps the whole
-  attenuation range in ~128 samples and rate 7 takes ~8000 samples
-- exponential attenuation (0.09375 dB per envelope step, 0.75 dB per total-level
-  step, 96 dB range) with a 14-bit operator output; a linear attenuation curve
-  breaks the level balance of every hardware patch
-- key on/off with the documented channel field in register `$28`: bits 7-4 select
-  the operators (S1..S4) and bits 2-0 select the channel using 0,1,2 for channels
-  1-3 and 4,5,6 for channels 4-6 (3 and 7 are not channel selectors)
-- DAC mode on channel 6 (register `$2A`/`$2B`)
-- timer A/B counters and status bits
-- sine waveform, 44.1 kHz phase increment (a 440 Hz test tone is checked by
-  `test_audio.cpp`)
-- soft-knee output limiter to avoid the hard clipping that made dense passages
-  sound distorted
-- key retrigger keeps the operator phase and envelope if the operator is already
-  sounding, so repeated notes do not click
-- DAC register `$2A` writes are captured per line in a small FIFO and distributed
-  across that line's output samples instead of collapsing to the last value;
-  0x80 is treated as the unsigned midpoint and key-off mutes the channel
+- channel frequency/block, algorithm, feedback, stereo pan, key on/off.
+- the eight FM algorithms follow the hardware connections as implemented by
+  Genesis Plus GX (`setup_connection`). Two of them were previously wrong:
+  algorithm 4 is `(O1→O2) + (O3→O4)` with carriers O2 and O4, and algorithm 6 is
+  `(O1→O2) + O3 + O4` with carriers O2, O3 and O4 (operator 1 must not modulate
+  operator 3). Algorithm 6 was routed as if it were algorithm 4's modulator set,
+  which over-modulated the third carrier.
+- operator 1 self-feedback: the chip adds `(prev0 + prev1) >> (10 - FB)` to the
+  10-bit sine index, and FB = 0 disables feedback. The previous model used
+  `fb * 2^(FB-1)` in 24-bit phase units, which was 64 times too weak at every
+  depth; feedback is what gives many lead and bass patches their brightness.
+- the hardware envelope generator: increment table, rate-select and rate-shift
+  tables transcribed from Genesis Plus GX/MAME (verified against the discrete
+  YM2612). The shared 12-bit `eg_cnt` advances at the chip's internal sub-rate
+  `clock/144/3` (17755.7 Hz) through a fractional accumulator, skips zero, and
+  drives attack (`volume += (~volume * inc) >> 4`), decay to the sustain level,
+  sustain and release (`volume += inc`). Key-on enters attack/decay/sustain or
+  release exactly like the chip (including the `AR + KSR >= 94` instant-attack
+  case), and key scale follows the block/fnum keycode.
+- exponential attenuation: 0.09375 dB per envelope step (32 steps = 3 dB, 1024
+  steps = 96 dB) and 0.75 dB per total-level step, with a 14-bit operator output.
+  A linear attenuation curve breaks the level balance of every hardware patch.
+- 1024-entry sine table sampled at odd half-steps,
+  `sin((2i+1)·π/1024)` (the real chip's non-standard sinus), with linear
+  interpolation of the phase fraction. The old 256-entry nearest-neighbour table
+  quantised the waveform coarsely.
+- phase modulation scale: a modulator's 13-bit output is halved before it is
+  added to the carrier's sine index (`kModScale = 8192` in our 24-bit phase
+  units); operator 1's feedback input is not halved, matching `op_calc` vs
+  `op_calc1`.
+- timers A and B run at the chip sample rate (`clock/144`) instead of the output
+  sample rate, with hardware reload semantics (`Timer A = 1024 - TA`,
+  `Timer B = (256 - TB) * 16`), load bits, and status flags that are only latched
+  when the matching IRQ-enable bit is set. Previously the timers were tied to the
+  44.1 kHz output rate, so timer-driven music and status-polling loops ran at the
+  wrong speed.
+- DAC mode on channel 6 (registers `$2A`/`$2B`), with writes captured per line in
+  a small FIFO and distributed across that line's samples.
+- a soft-knee output limiter instead of hard clipping.
 
 The register layout and key-on mapping were previously wrong (single register
 bank, operator and per-channel registers read from bank 0, and `S2`/`S3`
 swapped), which made the driver's writes land on the wrong operators and left
-channels detuned, silent or harsh. That is fixed; the audio probe reports
-non-zero peak/RMS with a tonal spectrum (zero-crossing rate around 3-6 kHz) for
-the story, title and gameplay scenes.
+channels detuned, silent or harsh. That is fixed.
 
 The register `$28` channel field was also decoded linearly. Shinobi III's driver
 keys channel 4 with code 4 and channel 5 with code 5, so the old decode shifted
 every upper channel up by one: channel 4 was never keyed on and channel 5's part
 was routed to channel 6 (which the driver leaves in DAC mode and therefore
-silent). Fixing the decode restored a whole melodic/percussive layer; the audio
-probe now reports key-on counts `192,196,146,142,197,0` instead of
-`192,196,146,0,142,197`.
+silent). Fixing the decode restored a whole melodic/percussive layer.
 
 Percussive patches were also collapsing into 3 ms clicks because every envelope
 phase advanced 1-2 attenuation steps per sample regardless of its rate register.
-Rates now follow the hardware's "period doubles every four rate steps" rule, so a
-decay-rate 8 note lasts ~90 ms instead of 3 ms and the percussion is audible.
-
-The operator attenuation curve was linear (`(127-att)/127`). The chip attenuates
-exponentially (0.75 dB per total-level step, 0.09375 dB per envelope step), so a
-linear curve made quiet operators much louder than programmed and loud ones
-slightly quieter, flattening every patch and burying the drum/bass lines under the
-chord voices. Attenuation is now exponential over a 96 dB range with a 2x make-up
-gain feeding the soft limiter. Expect the mix to sit ~8 dB lower than the previous
-build after that correction; raise the in-game volume if needed.
+The hardware rate tables above replaced that model; a decay-rate 8 note now
+lasts ~90 ms and a slow decay-rate 4 bass note keeps its body for seconds.
 
 ## Reference comparison (Kega Fusion 3.64)
 
-Kega Fusion is installed on the development machine, so a recording of the Round 1
-stage music can be captured automatically and compared numerically:
+Kega Fusion 3.64 is installed on the development machine, so Round 1 stage music
+is captured and compared numerically (never by ear):
 
-- `build/fusion_stage_capture.ps1` launches `Fusion.exe <rom> -gen -usa`, waits out
-  the story, presses Start with `SendInput`, triggers *Sound → Log WAV File*
-  (menu id 40067) with a `WM_COMMAND`, records ~25 s and stops.
-- `build/bands.py` and `build/spectrum.py` compare fixed music windows
-  (alignment-independent) and `build/align_audio.py` aligns the two by a
-  log-frequency spectrogram.
+- `build/fusion_stage_capture2.ps1` launches `Fusion.exe <rom> -gen -usa`,
+  starts *Sound → Log WAV File* (menu id 40067) through `WM_COMMAND`, waits out
+  the story, presses Start with `SendInput`, records ~40 s and stops.
+- `build/final_match.py` aligns the two recordings and reports band metrics.
+  The capture is `build/fusion_stage2.wav` (26.77 s stereo, not committed); our
+  render is produced by
+  `MD_INPUT_SCRIPT="3771:128:1" MD_AUDIO_WAV=... mdtool boot "Shinobi III.bin" 8300`.
 
-The first measurement showed our render with a spectral centroid of **1740 Hz**
-against Fusion's **4377 Hz**, with 5x less 4-9 kHz energy: the FM was far too dull
-and mid-heavy. Two calibrations fixed most of it (same music window, same metric):
+**Alignment.** The two recordings are aligned by two unambiguous features: the
+music onset after Start (Fusion 63.62 s into the capture, ours 72.40 s) and the
+3.7 s rest inside the theme (Fusion 95.07 s, ours 103.83 s). A fine search over
+(start, tempo ratio) maximises the correlation of six band-energy envelopes and
+finds ratio 1.0014, i.e. the two emulations run the same music at the same tempo.
 
-| | Fusion | before | after |
-|---|---|---|---|
-| centroid | 4377 Hz | 1740 Hz | 4339 Hz |
-| high (4-9 kHz) | 0.168 | 0.034 | 0.183 |
-| air (9-20 kHz) | 0.160 | 0.022 | 0.153 |
-| mid (1.5-4 kHz) | 0.204 | 0.420 | 0.265 |
-| sub+bass | 0.280 | 0.320 | 0.211 |
+**Content match.** At that warp the mean band-envelope correlation is 0.67
+(sub 0.47, bass 0.56, lowmid 0.60, mid 0.52, high 0.92, air 0.96). Over the
+coarse offset/ratio grid the mean is 0.31 (best other 0.54), so the aligned
+correlation is a real peak, not a chance match. Envelopes are used because
+per-frame spectra cannot match: the FM synthesis is a different (simplified)
+implementation, so individual waveforms differ even when the notes do not.
 
-- **Modulator phase scale** raised from 1024 to 6144 phase units per full-scale
-  modulator output (~3 cycles of phase deviation), matching Fusion's brightness.
-- **Envelope increments** halved again (the rates were still about twice as fast
-  as the hardware), which restores sustain energy in the bass.
+**Spectral balance.** Over seven matched 4 s windows, mean absolute band level
+difference (ours minus Fusion) is sub 0.7 dB, bass 0.9, lowmid 0.7, mid 0.6,
+high 1.2, air 3.2. A fine-band comparison shows the residual shape: about 2 dB
+low below 500 Hz and +2 to +3 dB above 11 kHz. The high-frequency excess is
+consistent with rendering directly at 44.1 kHz (folded harmonics) instead of the
+chip's ~53 kHz output rate with proper decimation; that has not been proven yet.
+Power-weighted spectral centroid over the aligned section is 875 Hz (Fusion) vs
+~1380 Hz (ours).
 
-Still open: the deep low end is ~2 dB shy of the reference and the chip's
-9 kHz+ alias/quantisation character is not reproduced (our synthesis is clean at
-44.1 kHz). The reference recordings are not committed (they are a derivative of
-copyrighted audio).
+The earlier conclusion that our FM was "5x too dull" (centroid 1740 Hz vs
+Fusion 4377 Hz) was confounded: it compared magnitude-weighted linear-bin
+centroids of different musical windows of two recordings whose alignment was
+unknown. Power-weighted centroids of matched windows are much closer, and the
+band table above is the honest current measure. The "modulator phase scale
+6144" and "2x make-up gain" values quoted in older revisions of this document
+are obsolete: the scale is 8192 and the make-up gain was removed after it drove
+the limiter into permanent compression.
 
 Not implemented or approximate:
 
-- exact envelope rate tables and key scaling (the implemented rates are a
-  documented-period approximation without key scaling)
-- LFO pitch/amplitude modulation depth tables
-- SSG-EG, CSM, channel 3 special modes
-- cycle-accurate timer behavior and Z80 IRQ timing
-- the YM2612's internal DAC/filter response (the make-up gain and soft limiter
-  are a loudness/headroom choice, not a hardware model)
+- LFO pitch/amplitude modulation (PMS/AMS) and the LFO-driven DT2 detune.
+- SSG-EG, CSM and channel 3 special (per-operator frequency) mode.
+- the YM2612's internal DAC and analog filter response; our operator runs
+  directly at the 44.1 kHz output rate, so harmonics above 22 kHz fold back.
+- per-channel output clamp and the hardware's channel `/2` scaling.
+- the YM2612 IRQ line is not wired to the Z80 (the driver polls the status
+  register, so this does not stop the music).
 
-The generated waveform is therefore functional but **not validated** as an
-accurate reproduction of the Shinobi III soundtrack.
+The generated waveform is functional and now close in band balance, but it is
+**not validated** as an accurate reproduction of the Shinobi III soundtrack.
 
 ## PSG (SN76489)
 
 Three square-wave tone channels and a noise channel with 4-bit attenuation and
 volume register updates. The latch format (`1ccT dddd`) and the per-sample phase
-increment now follow the SN76489 timing, so tone periods produce the expected
-pitch. The noise LFSR and periods are approximations. Stereo is dual-mono, as on
-the original hardware (the PSG is mono).
+increment follow the SN76489 timing, so tone periods produce the expected pitch.
+The noise LFSR and periods are approximations. Stereo is dual-mono, as on the
+original hardware (the PSG is mono).
 
 ## Mixer
 
@@ -163,14 +176,12 @@ If the consumer underruns, silence is inserted.
   underruns (`audio_dropped=0` in the game stats).
 - The Z80 driver is uploaded and starts successfully.
 - Five FM channels carry the music (channels 1-5); the driver does not touch the
-  PSG or the FM DAC. Per-channel RMS in the intro is about
-  `344/1368/1124/1063/1181` (channels 1-5).
-- The spectral balance now tracks a Fusion 3.64 recording of the Round 1 stage
-  music (centroid 4339 Hz vs 4377 Hz); the remaining gap is the deep low end
-  (~2 dB) and the chip's alias/quantisation character.
-- Timbre is still an approximation: no LFO, no SSG-EG, no key scaling and the
-  operator interconnection follows the documented algorithms without the exact
-  chip timing.
+  PSG or the FM DAC in the tested scenes.
+- Band-level balance against a Kega Fusion 3.64 capture of the same Round 1
+  music is within ~1 dB from 20 Hz to 9 kHz (see the table above); the 9-20 kHz
+  band is ~3 dB loud relative to Fusion.
+- Timbre is still an approximation: no LFO, no SSG-EG, no per-channel hardware
+  scaling and no native-rate rendering with decimation.
 
 ## Tests
 
@@ -183,22 +194,34 @@ If the consumer underruns, silence is inserted.
   and only the selected operators start;
 - a percussive patch (sustain level 15, decay rate 8) is still audible after the
   attack, i.e. the envelope honours its rate instead of collapsing to a click;
+- a slow decay keeps the note body loud seconds after key-on, which the old
+  linear envelope model did not;
+- algorithm 4 has carriers O2/O4 and only O1/O3 modulate (O1 must not reach O2's
+  carrier partner directly), and algorithm 6 routes O1 into O2 but not O3;
+- the timer A status flag appears after the hardware 1024 chip-sample period and
+  only when its IRQ enable bit is set, and is cleared by the reset bit;
+- feedback at FB = 7 changes the waveform ~14x more than FB = 1, which fails for
+  a 64x-too-weak feedback scale;
+- a 220 Hz and a 440 Hz test tone cross zero the expected number of times, and
+  DT1 detune changes the pitch;
 - the PSG latch/volume path produces a square wave with multiple transitions.
 
 `mdtool boot` accepts `MD_AUDIO_PROBE=1`, which drains the mixer each frame and
 prints peak/RMS/non-zero sample counts plus the largest sample-to-sample delta
 and the number of discontinuities above 12000 (`clicks`). It also prints per
 channel key-on counts, pan, algorithm, RMS and peak, the YM register write
-histogram, and the Z80 I/O port histogram (the Shinobi III driver makes no PSG
-accesses). `MD_AUDIO_CHANNELS=1` adds the full operator parameter table per
-channel. This is the quickest way to check that the emulated audio path is alive,
-which channels carry a part and whether an instrument is being lost, without a
-real output device. `MD_NO_DAC=1` mutes the FM channel-6 DAC path for A/B tests.
+histogram, and the Z80 I/O port histogram. `MD_AUDIO_CHANNELS=1` adds the full
+operator parameter table per channel. `MD_YM_SOLO=n` renders a single FM
+channel. This is the quickest way to check that the emulated audio path is
+alive, which channels carry a part and whether an instrument is being lost,
+without a real output device. `MD_NO_DAC=1` mutes the FM channel-6 DAC path for
+A/B tests.
 
 ## Remaining work
 
-1. Implement accurate YM2612 envelope/LFO tables and the real 8-algorithm
-   operator interconnection.
-2. Validate Z80 timer IRQs and driver startup.
-3. Capture and compare known sound effects and music.
-4. Add underrun/overflow diagnostics to the launcher.
+1. Native-rate rendering (or oversampling) with a proper decimation filter to
+   remove the folded high-frequency energy.
+2. Implement LFO (PMS/AMS/DT2), SSG-EG and CSM.
+3. Wire the YM2612 IRQ line to the Z80 and verify interrupt-driven driver paths.
+4. Capture and compare known sound effects and other rounds' music.
+5. Add underrun/overflow diagnostics to the launcher.

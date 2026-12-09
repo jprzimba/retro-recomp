@@ -139,12 +139,144 @@ TEST(ym2612_bank1_operator_registers_produce_audio) {
     EXPECT_TRUE(peakOf(out) > 0);
 }
 
+TEST(ym2612_algorithm4_topology) {
+    // Algorithm 4 is (O1->O2)+(O3->O4) with carriers O2 and O4. Reference:
+    // ymfm s_algorithm_ops (ALGORITHM(1,0,3, 0,1,0)) and Genesis Plus GX
+    // setup_connection case 4. O1 and O3 are modulators only. The previous
+    // table both routed O3 into O4 and summed O3 as a carrier, inflating
+    // algorithm-4 voices with a spurious third carrier.
+    auto renderAlg4 = [](md::u8 loudOffset) {
+        md::Ym2612 ym;
+        ym.init();
+        ym.setSampleRate(48000);
+        setupYmChannel(ym, 0, 0x21D, 4, false, 0x7F); // start silent
+        auto wr = [&](md::u8 reg, md::u8 val) {
+            ym.write(0, reg);
+            ym.write(1, val);
+        };
+        // Register blocks: O1=0x00, O3=0x04, O2=0x08, O4=0x0C.
+        const md::u8 offsets[4] = {0x00, 0x04, 0x08, 0x0C};
+        for (md::u8 off : offsets) {
+            wr(static_cast<md::u8>(0x40 + off),
+               static_cast<md::u8>(off == loudOffset ? 0x00 : 0x7F));
+            wr(static_cast<md::u8>(0x50 + off), 0x1F); // fast attack
+            wr(static_cast<md::u8>(0x60 + off), 0x00); // no decay
+            wr(static_cast<md::u8>(0x70 + off), 0x00);
+            wr(static_cast<md::u8>(0x80 + off), 0x00); // SL = 0
+        }
+        wr(0xB0, 0x04); // algorithm 4
+        wr(0x28, 0xF0); // key on all operators
+        std::vector<md::s16> out(2048 * 2);
+        ym.generate(out.data(), 2048);
+        return peakOf(out);
+    };
+    EXPECT_TRUE(renderAlg4(0x08) > 4000);  // O2 is a carrier
+    EXPECT_TRUE(renderAlg4(0x0C) > 4000);  // O4 is a carrier
+    EXPECT_TRUE(renderAlg4(0x04) <= 8);    // O3 modulates O4 only
+    EXPECT_TRUE(renderAlg4(0x00) <= 8);    // O1 modulates O2 only
+}
+
+TEST(ym2612_algorithm6_operator1_only_modulates_operator2) {
+    // Algorithm 6 is (O1->O2)+O3+O4 with carriers O2, O3 and O4. O1 must not
+    // reach O3 (the previous table routed O1 to both O2 and O3). With O2 and
+    // O4 silenced, changing O1's level must not alter the O3 carrier at all.
+    auto render = [](md::u8 o1tl) {
+        md::Ym2612 ym;
+        ym.init();
+        ym.setSampleRate(48000);
+        setupYmChannel(ym, 0, 0x21D, 4, false, 0x7F); // all silent
+        auto wr = [&](md::u8 reg, md::u8 val) {
+            ym.write(0, reg);
+            ym.write(1, val);
+        };
+        wr(0x40 + 0x00, o1tl); // O1 level (modulator)
+        wr(0x40 + 0x04, 0x00); // O3 (register block 0x04) is the carrier
+        wr(0x40 + 0x08, 0x7F); // O2 silent
+        wr(0x40 + 0x0C, 0x7F); // O4 silent
+        for (md::u8 off : {md::u8(0x00), md::u8(0x04), md::u8(0x08), md::u8(0x0C)}) {
+            wr(static_cast<md::u8>(0x50 + off), 0x1F);
+            wr(static_cast<md::u8>(0x60 + off), 0x00);
+            wr(static_cast<md::u8>(0x70 + off), 0x00);
+            wr(static_cast<md::u8>(0x80 + off), 0x00);
+        }
+        wr(0xB0, 0x06); // algorithm 6
+        wr(0x28, 0xF0);
+        std::vector<md::s16> out(1024 * 2);
+        ym.generate(out.data(), 1024);
+        return out;
+    };
+    const std::vector<md::s16> loud = render(0x00);
+    const std::vector<md::s16> silent = render(0x7F);
+    EXPECT_TRUE(peakOf(loud) > 4000);
+    // Silent operators leave a +/-1 truncation residue, so compare with a small
+    // tolerance while still rejecting the old O1->O3 modulation path.
+    int maxDiff = 0;
+    for (size_t i = 0; i < loud.size(); ++i) {
+        maxDiff = std::max(maxDiff, std::abs(static_cast<int>(loud[i]) -
+                                             static_cast<int>(silent[i])));
+    }
+    EXPECT_TRUE(maxDiff <= 8);
+}
+
+TEST(ym2612_slow_decay_keeps_note_body_loud) {
+    md::Ym2612 ym;
+    ym.init();
+    ym.setSampleRate(48000);
+    setupYmChannel(ym, 0, 0x21D, 4, false, 0x7F); // all silent
+    auto wr = [&](md::u8 reg, md::u8 val) {
+        ym.write(0, reg);
+        ym.write(1, val);
+    };
+    // Only O4 sounds: TL = 0, AR = 31 (instant attack), DR = 4 (slow), SL = 11
+    // (-33 dB), SR = 8. On hardware the decay to the sustain level takes over a
+    // second, so the note body stays near full level for a long time. The old
+    // linear rate model reached SL within a handful of samples, which is the
+    // ~13 dB bass deficit measured against Kega Fusion.
+    wr(0x30 + 0x0C, 0x01); // O4 MUL = 1
+    wr(0x40 + 0x0C, 0x00); // TL = 0
+    wr(0x50 + 0x0C, 0x1F); // AR = 31
+    wr(0x60 + 0x0C, 0x04); // DR = 4
+    wr(0x70 + 0x0C, 0x08); // SR = 8
+    wr(0x80 + 0x0C, 0xB6); // SL = 11, RR = 6
+    wr(0xB0, 0x07);        // algorithm 7
+    wr(0x28, 0xF0);        // key on all operators
+    std::vector<md::s16> out(2048 * 2);
+    ym.generate(out.data(), 2048);
+    // A full-scale operator is ~8191; after 2048 output samples the slow decay
+    // has advanced only ~1 dB, so the peak must remain a large fraction of it.
+    EXPECT_TRUE(peakOf(out) > 4000);
+}
+
 TEST(ym2612_tone_frequency_is_correct_at_48k) {
     md::Ym2612 ym;
     ym.init();
     ym.setSampleRate(48000);
-    // fnum 0x21D, block 4 => ~440 Hz on the YM2612 clock (7.67 MHz).
+    // fnum 0x21D, block 4 => ~220 Hz on the YM2612 clock (7.67 MHz). This is the
+    // canonical datasheet relation fnote = fnum*M/(144*2^(21-block)); the old
+    // 2^(20-block) denominator doubled every frequency (here 440 Hz), one octave
+    // above the hardware.
     setupYmChannel(ym, 0, 0x21D, 4, false, 0x00);
+
+    std::vector<md::s16> out(48000 * 2);
+    ym.generate(out.data(), 48000);
+    int crossings = 0;
+    for (int i = 24000; i < 48000; ++i) {
+        const md::s16 a = out[(i - 1) * 2];
+        const md::s16 b = out[i * 2];
+        if ((a < 0 && b >= 0) || (a >= 0 && b < 0)) ++crossings;
+    }
+    // Half a second of a 220 Hz tone has ~220 zero crossings (110 cycles).
+    EXPECT_TRUE(crossings >= 185 && crossings <= 255);
+}
+
+TEST(ym2612_a4_frequency_matches_hardware) {
+    md::Ym2612 ym;
+    ym.init();
+    ym.setSampleRate(48000);
+    // A4 = 440 Hz on the YM2612 is fnum 0x43B, block 4:
+    // 1083 * 7670453 / (144 * 2^17) = 440.1 Hz. This anchors the absolute tuning
+    // to the datasheet instead of to the phase-increment implementation.
+    setupYmChannel(ym, 0, 0x43B, 4, false, 0x00);
 
     std::vector<md::s16> out(48000 * 2);
     ym.generate(out.data(), 48000);
@@ -156,6 +288,40 @@ TEST(ym2612_tone_frequency_is_correct_at_48k) {
     }
     // Half a second of a 440 Hz tone has ~440 zero crossings (220 cycles).
     EXPECT_TRUE(crossings >= 380 && crossings <= 520);
+}
+
+TEST(ym2612_dt1_detune_changes_pitch) {
+    // DT1 is the real per-operator detune (bits 6-4 of $30-$3F). The chip adds
+    // a keycode-dependent offset to the phase increment before the multiplier,
+    // so a positive sign must raise the pitch and a negative sign must lower it.
+    // A render that ignores DT1 returns identical crossing counts for all three
+    // cases. Block 7 / fnum 100 selects keycode 28, where FD 3 gives the
+    // maximum 22 detune units (~1.1 Hz).
+    auto crossingCount = [](md::u8 dt1reg) {
+        md::Ym2612 ym;
+        ym.init();
+        ym.setSampleRate(48000);
+        setupYmChannel(ym, 0, 100, 7, false, 0x20);
+        for (md::u32 op = 0; op < 4; ++op) {
+            const md::u8 off = static_cast<md::u8>(((op & 1u) << 3) | ((op >> 1) << 2));
+            ym.write(0, static_cast<md::u8>(0x30 + off));
+            ym.write(1, dt1reg); // MUL = 1 plus the DT1 depth/sign
+        }
+        std::vector<md::s16> out(48000 * 4 * 2);
+        ym.generate(out.data(), 48000 * 4);
+        int crossings = 0;
+        for (int i = 12000; i < 48000 * 4; ++i) {
+            const md::s16 a = out[(i - 1) * 2];
+            const md::s16 b = out[i * 2];
+            if ((a < 0 && b >= 0) || (a >= 0 && b < 0)) ++crossings;
+        }
+        return crossings;
+    };
+    const int flat = crossingCount(0x01);     // DT1 = 0
+    const int sharp = crossingCount(0x31);    // FD 3, positive detune
+    const int flatter = crossingCount(0x71);  // FD 3, negative detune
+    EXPECT_TRUE(sharp > flat + 2);
+    EXPECT_TRUE(flatter < flat - 2);
 }
 
 TEST(ym2612_and_psg_volume_groups) {
@@ -208,4 +374,81 @@ TEST(psg_tone_period_and_volume_produce_audio) {
         if (out[i * 2] != out[(i - 1) * 2]) ++transitions;
     }
     EXPECT_TRUE(transitions > 4);
+}
+
+TEST(ym2612_timer_a_runs_at_chip_sample_rate) {
+    // Timer A must count chip samples (clock/144 = 53.27 kHz), not output
+    // samples. TA = 0 gives a reload of 1024 chip samples (~19.2 ms), so the
+    // status flag must stay clear for 600 output samples (~13.6 ms) and appear
+    // after 1000 (~22.7 ms).
+    md::Ym2612 ym;
+    ym.init();
+    ym.setSampleRate(44100);
+    ym.write(0, 0x24); ym.write(1, 0x00); // TA high = 0
+    ym.write(0, 0x25); ym.write(1, 0x00); // TA low  = 0 -> reload 1024
+    ym.write(0, 0x27); ym.write(1, 0x05); // load A + enable A flag
+
+    std::vector<md::s16> out(1000 * 2);
+    ym.generate(out.data(), 600);
+    EXPECT_TRUE((ym.read(0) & 0x01) == 0);
+    ym.generate(out.data(), 400);
+    EXPECT_TRUE((ym.read(0) & 0x01) != 0);
+    // Resetting the flag (bit 4) clears it.
+    ym.write(0, 0x27); ym.write(1, 0x15);
+    EXPECT_TRUE((ym.read(0) & 0x01) == 0);
+}
+
+TEST(ym2612_timer_flag_requires_irq_enable) {
+    // The overflow flag is only latched when the matching IRQ-enable bit is set;
+    // the counter still runs, so enabling it later latches on the next overflow.
+    md::Ym2612 ym;
+    ym.init();
+    ym.setSampleRate(44100);
+    ym.write(0, 0x24); ym.write(1, 0xFF);
+    ym.write(0, 0x25); ym.write(1, 0x03); // TA = 1023 -> reload 1 chip sample
+    ym.write(0, 0x27); ym.write(1, 0x01); // load A, IRQ disabled
+    std::vector<md::s16> out(64 * 2);
+    ym.generate(out.data(), 64);
+    EXPECT_TRUE((ym.read(0) & 0x01) == 0);
+    // Keep the load bit set and additionally enable the flag: no reload occurs
+    // on this write, but reload 1 overflows on the next chip sample.
+    ym.write(0, 0x27); ym.write(1, 0x05);
+    ym.generate(out.data(), 8);
+    EXPECT_TRUE((ym.read(0) & 0x01) != 0);
+}
+
+TEST(ym2612_feedback_uses_hardware_shift) {
+    // Op1 feedback adds (prev0 + prev1) >> (10 - FB) sine-table steps to the
+    // phase. These are 1/1024 cycle each, i.e. 16384 phase units in the 24-bit
+    // accumulator. A too-weak scale produces a nearly feedback-free, duller
+    // carrier. This checks that FB = 7 measurably changes the carrier waveform
+    // while FB = 0 leaves the pure sine intact.
+    auto render = [](md::u8 fb, std::vector<md::s16>& out) {
+        md::Ym2612 ym;
+        ym.init();
+        ym.setSampleRate(44100);
+        setupYmChannel(ym, 0, 0x21D, 4, false, 0x00);
+        // Algorithm 7, feedback in bits 5-3.
+        ym.write(0, 0xB0);
+        ym.write(1, static_cast<md::u8>(0x07 | (fb << 3)));
+        ym.generate(out.data(), 2048);
+    };
+    std::vector<md::s16> clean(2048 * 2), fed(2048 * 2), mild(2048 * 2);
+    render(0, clean);
+    render(7, fed);
+    render(1, mild);
+    double dc = 0.0, df = 0.0, dm = 0.0;
+    for (int i = 256; i < 2048; ++i) {
+        dc += std::abs(fed[i * 2] - clean[i * 2]);
+        dm += std::abs(mild[i * 2] - clean[i * 2]);
+        df += std::abs(clean[i * 2]);
+    }
+    EXPECT_TRUE(df > 0.0);
+    // With the hardware shift, FB = 7 modulates ~14x more than FB = 1. A
+    // 64x-weaker feedback scale (the old `fb * 2^(FB-1)` model) would make the
+    // FB = 7 case as mild as FB = 1 is now, so the ratio, not just an absolute
+    // threshold, is what separates the correct scale from a wrong one.
+    EXPECT_TRUE(dm / df < 0.05);
+    EXPECT_TRUE(dc / df > 0.15);
+    EXPECT_TRUE(dc > 8.0 * dm);
 }

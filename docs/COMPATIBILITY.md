@@ -179,9 +179,21 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     therefore silent. A whole layer of the music was missing. Envelope phases also
     advanced 1-2 attenuation steps per sample regardless of their rate register,
     which turned percussive patches into 3 ms clicks. The channel field now
-    decodes per the manual (code 3/7 key nothing, operator bits select S1..S4) and
-    rates double their period every four steps (rate 31 ≈ 127 samples for the full
-    range, rate 7 ≈ 8000). Both are covered by tests and documented in `AUDIO.md`.
+    decodes per the manual (code 3/7 key nothing, operator bits select S1..S4).
+    Both are covered by tests and documented in `AUDIO.md`.
+15. **YM2612 envelope generator, algorithms, feedback and timers.** The envelope
+    model was a period approximation without key scaling or the hardware's rate
+    tables; the shared 12-bit counter now advances at `clock/144/3` from the
+    Genesis Plus GX tables (verified against the YM2612), so a slow decay keeps
+    its body for seconds instead of collapsing to the sustain level. Algorithm 4
+    was wired as a 3-carrier network and algorithm 6 let operator 1 modulate
+    operator 3; both now follow `setup_connection` (ALG4 = O2+O4 carriers,
+    ALG6 = O1→O2 only, carriers O2/O3/O4). Operator-1 feedback was 64 times too
+    weak (now `(prev0+prev1) >> (10-FB)` sine steps). Timer A/B were counted at
+    the output sample rate instead of `clock/144` and now use the hardware reload
+    and status-flag semantics. The sine table was 256 nearest-neighbour entries;
+    it is now the chip's 1024-entry half-step table with interpolation. All are
+    covered by tests and documented in `AUDIO.md`.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -237,7 +249,10 @@ image. `MD_VERSION` overrides it for experiments.
 ## Remaining compatibility issues
 
 - Interlace, VDP FIFO stalls and exact Z80/YM timing are not implemented.
-- Audio output is generated but has not been compared with a reference recording.
+- Audio band balance has been compared with a Kega Fusion 3.64 capture of the
+  Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
+  timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame
+  waveforms do not match.
 - Automated play (scripted `Start`/`Right`/attack/jump plus the walk-through-walls
   and 99-lives diagnostic patches) reaches the Round 1-2 waterfall cavern but not
   its end: the bot falls into the water and the section restarts from its
@@ -295,17 +310,20 @@ image. `MD_VERSION` overrides it for experiments.
 
 - The Z80 driver is uploaded and executed.
 - YM2612 has the real banked operator register layout (bank 0 for channels 1-3,
-  bank 1 for channels 4-6), the eight FM algorithm connections with operator
-  feedback, per-operator total-level/envelope synthesis with rate-derived
-  envelopes, pan and DAC channel 6.
+  bank 1 for channels 4-6), the eight FM algorithms following the hardware
+  connections, operator feedback with the hardware shift, per-operator
+  total-level/envelope synthesis using the hardware envelope-generator tables
+  (rate select/shift/increment, key scaling, `clock/144/3` sub-rate), pan and
+  DAC channel 6.
 - Key-on/off decodes the register `$28` channel field (0,1,2/4,5,6) and the
   per-operator bits, so all five channels the driver uses (1-5) are keyed and
   voiced correctly. The driver makes no PSG or FM-DAC accesses in the tested
   scenes, so drums and percussion come from FM channels.
 - Percussive patches (sustain level 15) now decay at their programmed rate instead
-  of collapsing into 3 ms clicks, which makes the percussion audible.
-- YM pitch is generated directly at 44.1 kHz; a 440 Hz test tone is checked by
-  `test_audio.cpp`.
+  of collapsing into 3 ms clicks, which makes the percussion audible; slow decays
+  keep their level for seconds.
+- Timers A/B run at the chip sample rate with hardware reload and status
+  semantics; YM pitch is generated directly at 44.1 kHz.
 - A soft-knee limiter keeps loud passages below full scale instead
   of hard clipping; note retriggers keep the operator phase/envelope so they do
   not click, and DAC writes are captured per line instead of collapsing to the
@@ -318,9 +336,11 @@ image. `MD_VERSION` overrides it for experiments.
   underruns (`audio_dropped=0`).
 - `MD_AUDIO_PROBE=1` reports non-zero peak/RMS on the story, title and attract
   scenes.
-- No reference recording comparison has been performed, so soundtrack accuracy is
-  **not claimed**; envelopes, LFO and the internal DAC/filter response are
-  simplified.
+- A Kega Fusion 3.64 capture of the Round 1 stage music was aligned by its
+  silence edges and compared band by band: mean absolute difference is ~0.7-1.2 dB
+  from 20 Hz to 9 kHz and ~3 dB in 9-20 kHz. Soundtrack accuracy beyond band
+  balance is **not claimed**; LFO, SSG-EG, the DAC/filter response and
+  native-rate decimation are not implemented.
 
 ## Performance
 
@@ -344,7 +364,7 @@ image. `MD_VERSION` overrides it for experiments.
 | VDP plane/sprite/window rendering | Implemented; matches Fusion reference |
 | Compressed artwork and tilemaps | **Fixed** (optimizer constant-fold bug) |
 | Z80 sound driver startup | Verified (PC/SP/cycles observed) |
-| YM2612/PSG | Functional; FM channel/key-on and envelope-rate defects fixed, timbre still approximate and not validated |
+| YM2612/PSG | Functional; hardware EG tables, algorithms, feedback and timer rate fixed; band balance compared with Fusion, timbre still approximate |
 | Controller input | Implemented (3/6-button; XInput and keyboard) |
 | Intro/title screens | Reached, stable and rendered correctly |
 | Attract-mode gameplay | Renders correctly (HUD + stage) |
@@ -358,5 +378,6 @@ image. `MD_VERSION` overrides it for experiments.
 
 1. Validate rounds 2-8 (or at least their bosses and round-clear flow) by replaying
    recorded input movies.
-2. Validate audio against a reference recording once timing is closer.
+2. Extend the audio comparison to other rounds and sound effects, and close the
+   timbre gap (LFO, SSG-EG, native-rate decimation).
 3. Implement interlace for full visual accuracy.
