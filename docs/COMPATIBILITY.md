@@ -172,6 +172,16 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     The generator now computes the final address before the loads. A differential
     JIT-vs-interpreter test plus an interpreter semantic test cover it, and
     `kRecompilerCacheVersion` was bumped.
+14. **YM2612 key-on channel field and envelope rates.** Register `$28` selects the
+    channel with a non-linear field (0,1,2 = channels 1-3, 4,5,6 = channels 4-6).
+    The synth decoded it linearly, so channel 4 was never keyed on and channel 5's
+    part was routed into channel 6, which the driver leaves in DAC mode and is
+    therefore silent. A whole layer of the music was missing. Envelope phases also
+    advanced 1-2 attenuation steps per sample regardless of their rate register,
+    which turned percussive patches into 3 ms clicks. The channel field now
+    decodes per the manual (code 3/7 key nothing, operator bits select S1..S4) and
+    rates double their period every four steps (rate 31 ≈ 127 samples for the full
+    range, rate 7 ≈ 8000). Both are covered by tests and documented in `AUDIO.md`.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -285,9 +295,15 @@ image. `MD_VERSION` overrides it for experiments.
 
 - The Z80 driver is uploaded and executed.
 - YM2612 has the real banked operator register layout (bank 0 for channels 1-3,
-  bank 1 for channels 4-6), correct key-on channel mapping, the eight FM
-  algorithm connections with operator feedback, per-operator total-level/envelope
-  synthesis, pan and DAC channel 6.
+  bank 1 for channels 4-6), the eight FM algorithm connections with operator
+  feedback, per-operator total-level/envelope synthesis with rate-derived
+  envelopes, pan and DAC channel 6.
+- Key-on/off decodes the register `$28` channel field (0,1,2/4,5,6) and the
+  per-operator bits, so all five channels the driver uses (1-5) are keyed and
+  voiced correctly. The driver makes no PSG or FM-DAC accesses in the tested
+  scenes, so drums and percussion come from FM channels.
+- Percussive patches (sustain level 15) now decay at their programmed rate instead
+  of collapsing into 3 ms clicks, which makes the percussion audible.
 - YM pitch is generated directly at 44.1 kHz; a 440 Hz test tone is checked by
   `test_audio.cpp`.
 - A soft-knee limiter keeps loud passages below full scale instead
@@ -328,7 +344,7 @@ image. `MD_VERSION` overrides it for experiments.
 | VDP plane/sprite/window rendering | Implemented; matches Fusion reference |
 | Compressed artwork and tilemaps | **Fixed** (optimizer constant-fold bug) |
 | Z80 sound driver startup | Verified (PC/SP/cycles observed) |
-| YM2612/PSG | Functional simplified, not validated |
+| YM2612/PSG | Functional; FM channel/key-on and envelope-rate defects fixed, timbre still approximate and not validated |
 | Controller input | Implemented (3/6-button; XInput and keyboard) |
 | Intro/title screens | Reached, stable and rendered correctly |
 | Attract-mode gameplay | Renders correctly (HUD + stage) |

@@ -30,6 +30,20 @@ public:
     unsigned long long writes() const { return writes_; }
     unsigned long long keyOnWrites() const { return keyOnWrites_; }
     unsigned long long keyOnChannel(u32 ch) const { return ch < 6 ? keyOnChannel_[ch] : 0; }
+    // Diagnostics: accumulated |carrier| per channel and |DAC| energy.
+    unsigned long long channelEnergy(u32 ch) const { return ch < 6 ? channelEnergy_[ch] : 0; }
+    unsigned long long channelSamples(u32 ch) const { return ch < 6 ? channelSamples_[ch] : 0; }
+    int channelPeak(u32 ch) const { return ch < 6 ? channelPeak_[ch] : 0; }
+    unsigned long long dacEnergy() const { return dacEnergy_; }
+    unsigned long long dacSamples() const { return dacSamples_; }
+    u8 channelPan(u32 ch) const { return ch < 6 ? static_cast<u8>(ch_[ch].panL | (ch_[ch].panR << 1)) : 0; }
+    u8 channelAlgorithm(u32 ch) const { return ch < 6 ? ch_[ch].algorithm : 0; }
+    const std::array<u32, 0x100>& registerWriteCounts() const { return regWriteCount_; }
+    u8 regValue(u8 addr) const { return reg_[0][addr]; }
+    // Per-operator diagnostics.
+    u8 operatorReg(u32 ch, u32 op, u8 base) const { return opReg(ch, op, base); }
+    int operatorEnv(u32 ch, u32 op) const { return (ch < 6 && op < 4) ? ops_[ch * 4 + op].env : 0; }
+    int operatorState(u32 ch, u32 op) const { return (ch < 6 && op < 4) ? ops_[ch * 4 + op].state : 0; }
     // Per-group gains (0-100). Channels 1-4 are treated as music, channels 5-6
     // and the DAC as the effects group (the Shinobi III driver adds effect
     // key-ons on the last two FM channels).
@@ -42,6 +56,7 @@ private:
     struct Operator {
         u32 phase = 0;
         int env = 127;    // attenuation: 0 = loud, 127 = silent
+        int envAcc = 0;   // fractional envelope accumulator (1/1024 step units)
         int state = 0;    // 0 idle, 1 attack, 2 decay/sustain, 3 release
         u8 key = 0;
         s32 out = 0;      // last output, used by FM modulation/feedback
@@ -56,7 +71,7 @@ private:
         u8 keyOn = 0;
         s32 fbPrev[2] = {0, 0};
     };
-    void keyOn(u32 channel, bool on);
+    void keyOn(u32 channel, u8 opMask);
     void updateChannel(u32 channel);
     void updateEnvelope(Operator& op, u32 channel, u32 opIndex);
     s32 renderOperator(u32 channel, u32 op, s32 phaseMod);
@@ -77,6 +92,12 @@ private:
     int sfxGain_ = 100;
     std::array<Channel, 6> ch_{};
     std::array<Operator, 24> ops_{};
+    std::array<unsigned long long, 6> channelEnergy_{};
+    std::array<unsigned long long, 6> channelSamples_{};
+    std::array<int, 6> channelPeak_{};
+    unsigned long long dacEnergy_ = 0;
+    unsigned long long dacSamples_ = 0;
+    std::array<u32, 0x100> regWriteCount_{};
     u8 status_ = 0;
     u32 clock_ = 7670453;
     u32 sampleRate_ = 48000;

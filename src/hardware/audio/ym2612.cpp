@@ -13,6 +13,18 @@ constexpr float kMul[16] = {
     8.0f, 9.0f, 10.0f, 10.0f, 12.0f, 12.0f, 15.0f, 15.0f
 };
 
+// Envelope rate (0-31) to attenuation increment per sample, in 1/1024 of an
+// attenuation step. The hardware doubles the envelope period every four rate
+// steps, so rate 31 traverses the whole 0-127 range in ~127 samples while rate
+// 7 takes ~8000 samples. Rate 0 never advances. Using a fixed 1-2 steps per
+// sample (the previous behaviour) collapsed every percussive patch into a
+// 3 ms click.
+inline int rateIncrement(int rate) {
+    if (rate <= 0) return 0;
+    const int shift = (31 - rate) >> 2; // 0 (fastest) .. 7 (slowest)
+    return std::max(1, 1024 >> shift);
+}
+
 // Algorithm routing: bit 1 = op2, bit 2 = op3, bit 3 = op4.
 constexpr u8 kMod1[8] = {0x2, 0x4, 0x8, 0x2, 0x2, 0xE, 0x2, 0x0};
 constexpr u8 kMod2[8] = {0x4, 0x4, 0x4, 0x8, 0x0, 0x0, 0x0, 0x0};
@@ -71,6 +83,7 @@ void Ym2612::write(u32 port, u8 value) {
     }
     const u8 addr = address_[bank];
     ++writes_;
+    ++regWriteCount_[addr];
     if (addr == 0x28) ++keyOnWrites_;
     // 0x30-0x9F are banked operator registers and 0xA0-0xB6 are banked
     // per-channel registers; 0x00-0x2F are globals that only exist in bank 0.
@@ -97,8 +110,16 @@ void Ym2612::write(u32 port, u8 value) {
         if (value & 0x20) status_ &= static_cast<u8>(~0x02);
         break;
     case 0x28: {
-        const u32 channel = value & 0x07;
-        if (channel < 6) keyOn(channel, (value & 0xF0) != 0);
+        // Key-on/off: bits 7-4 select the operators (S1..S4) and bits 2-0 the
+        // channel. The channel field is not linear: 0,1,2 are channels 1-3 and
+        // 4,5,6 are channels 4-6 (3 and 7 are unused). Treating it linearly
+        // shifts every upper channel by one and drops channel 6 entirely.
+        const u32 code = value & 0x07;
+        u32 channel;
+        if (code < 3) channel = code;
+        else if (code >= 4 && code <= 6) channel = code - 1;
+        else break;
+        keyOn(channel, static_cast<u8>((value >> 4) & 0x0F));
         break;
     }
     default:
@@ -151,28 +172,34 @@ void Ym2612::updateChannel(u32 channel) {
                                  static_cast<double>(sampleRate_ ? sampleRate_ : 48000));
 }
 
-void Ym2612::keyOn(u32 channel, bool on) {
+void Ym2612::keyOn(u32 channel, u8 opMask) {
     if (channel >= 6) return;
     Channel& c = ch_[channel];
-    c.keyOn = on ? 0x0F : 0;
-    if (on) { c.fbPrev[0] = c.fbPrev[1] = 0; ++keyOnChannel_[channel]; }
-    for (u32 o = 0; o < 4; ++o) {
-        Operator& op = ops_[opIndex(channel, o)];
-        if (on) {
-            // Only a silent (idle) operator starts from zero phase and maximum
-            // attenuation. Retriggering a sounding operator keeps its phase and
-            // envelope so it does not click.
-            if (op.state == 0) {
-                op.phase = 0;
-                op.env = 127;
-                op.out = 0;
-            }
-            op.state = 1;      // attack
-            op.key = 1;
-        } else {
-            op.state = 3;      // release
+    c.keyOn = opMask;
+    if (opMask == 0) {
+        // All operator bits clear keys the whole channel off.
+        for (u32 o = 0; o < 4; ++o) {
+            Operator& op = ops_[opIndex(channel, o)];
+            op.state = 3; // release
             op.key = 0;
         }
+        return;
+    }
+    c.fbPrev[0] = c.fbPrev[1] = 0;
+    ++keyOnChannel_[channel];
+    for (u32 o = 0; o < 4; ++o) {
+        if (!(opMask & (1u << o))) continue;
+        Operator& op = ops_[opIndex(channel, o)];
+        // Only a silent (idle) operator starts from zero phase and maximum
+        // attenuation. Retriggering a sounding operator keeps its phase and
+        // envelope so it does not click.
+        if (op.state == 0) {
+            op.phase = 0;
+            op.env = 127;
+            op.out = 0;
+        }
+        op.state = 1;      // attack
+        op.key = 1;
     }
 }
 
@@ -195,10 +222,18 @@ s32 Ym2612::renderOperator(u32 channel, u32 opIndexValue, s32 phaseMod) {
 }
 
 void Ym2612::updateEnvelope(Operator& op, u32 channel, u32 opIndexValue) {
+    auto advance = [&](int rate) -> int {
+        const int inc = rateIncrement(rate);
+        if (!inc) return 0;
+        op.envAcc += inc;
+        int steps = 0;
+        while (op.envAcc >= 1024) { op.envAcc -= 1024; ++steps; }
+        return steps;
+    };
     switch (op.state) {
     case 1: { // attack
         const int ar = opReg(channel, opIndexValue, 0x50) & 0x1F;
-        op.env -= 1 + (ar >> 4);
+        op.env -= advance(ar);
         if (op.env <= 0) { op.env = 0; op.state = 2; }
         break;
     }
@@ -207,14 +242,14 @@ void Ym2612::updateEnvelope(Operator& op, u32 channel, u32 opIndexValue) {
         const int sl = (opReg(channel, opIndexValue, 0x80) >> 4) & 0x0F;
         const int sustain = (sl >= 15) ? 127 : sl * 8;
         if (op.env < sustain) {
-            op.env += 1 + (dr >> 4);
+            op.env += advance(dr);
             if (op.env > sustain) op.env = sustain;
         }
         break;
     }
     case 3: { // release
         const int rr = opReg(channel, opIndexValue, 0x80) & 0x0F;
-        op.env += 1 + (rr >> 3);
+        op.env += advance(rr);
         if (op.env >= 127) { op.env = 127; op.state = 0; }
         break;
     }
@@ -270,6 +305,8 @@ void Ym2612::generate(s16* outStereo, int frames) {
             if (c == 5 && dacEnabled() && !noDac) {
                 if (ch.keyOn) {
                     const s32 dac = (static_cast<s32>(dacAt(i)) - 128) * 64 * sfxGain_ / 100;
+                    dacEnergy_ += static_cast<unsigned long long>(dac < 0 ? -dac : dac);
+                    ++dacSamples_;
                     if (ch.panL) mixL += dac;
                     if (ch.panR) mixR += dac;
                 }
@@ -303,6 +340,10 @@ void Ym2612::generate(s16* outStereo, int frames) {
             carrier += renderOperator(c, 3, modIn[3]);
             const int groupGain = (c < 4) ? musicGain_ : sfxGain_;
             if (groupGain != 100) carrier = carrier * groupGain / 100;
+            channelEnergy_[c] += static_cast<unsigned long long>(carrier < 0 ? -carrier : carrier);
+            const int mag = carrier < 0 ? -carrier : carrier;
+            if (mag > channelPeak_[c]) channelPeak_[c] = mag;
+            ++channelSamples_[c];
             if (ch.panL) mixL += carrier;
             if (ch.panR) mixR += carrier;
         }

@@ -272,6 +272,7 @@ void Bus::z80Write(u16 addr, u8 value) {
 
 void Bus::z80Out(u16 port, u8 value) {
     ++z80Accesses_;
+    ++z80OutPorts_[port & 0xFF];
     if ((port & 0xFF) < 4) {
         if (ym_) ym_->write(port & 3, value);
     } else if ((port & 0xFF) == 0x7F) {
@@ -281,6 +282,7 @@ void Bus::z80Out(u16 port, u8 value) {
 
 u8 Bus::z80In(u16 port) {
     ++z80Accesses_;
+    ++z80InPorts_[port & 0xFF];
     if ((port & 0xFF) < 4) return ym_ ? ym_->read(port & 3) : 0xFF;
     return 0xFF;
 }

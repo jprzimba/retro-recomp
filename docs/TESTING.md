@@ -6,7 +6,7 @@
 build\Release\mdtests.exe
 ```
 
-54 tests are registered. A non-zero exit status indicates failures. Tests are
+56 tests are registered. A non-zero exit status indicates failures. Tests are
 self-contained and use a small in-repo framework (`tests/test_framework.h`).
 
 ## Coverage
@@ -26,7 +26,7 @@ self-contained and use a small in-repo framework (`tests/test_framework.h`).
 | `test_controllers.cpp` | Active-low pad protocol (idle, pressed directions/buttons) |
 | `test_z80.cpp` | Z80 arithmetic, flags, LDIR, CALL/RET/HALT, 68k-to-Z80 bank window |
 | `test_cache.cpp` | Cache save/load, entry validation, corruption rejection |
-| `test_audio.cpp` | YM2612 banked operator registers/key-on, 440 Hz pitch at 44.1 kHz, music/effects volume groups, and PSG tone/volume produce audio |
+| `test_audio.cpp` | YM2612 banked operator registers, register `$28` channel-field/key-on encoding, percussive envelope rates, 440 Hz pitch at 44.1 kHz, music/effects volume groups, and PSG tone/volume produce audio |
 
 ## Differential testing
 

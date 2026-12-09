@@ -150,6 +150,8 @@ a human-recorded input movie (`Release\input_movie.bin`, `mdtool MD_MOVIE=`):
   blanked.
 
 Remaining work is compatibility evidence for the later rounds, audio accuracy
-against a reference recording, and optional visual accuracy features (interlace,
-exact FIFO timing). Do not paper over issues by skipping code, faking success, or
-hard-coding game state. See `docs/COMPATIBILITY.md`.
+against a reference recording (two YM2612 defects — the `$28` key-on channel field
+and the envelope rates — were fixed, but timbre is still approximate), and
+optional visual accuracy features (interlace, exact FIFO timing). Do not paper
+over issues by skipping code, faking success, or hard-coding game state. See
+`docs/COMPATIBILITY.md`.

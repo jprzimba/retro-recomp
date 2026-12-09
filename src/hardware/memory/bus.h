@@ -59,6 +59,8 @@ public:
     u8 z80In(u16 port);
 
     u64 z80Accesses() const { return z80Accesses_; }
+    const std::array<u32, 0x100>& z80OutPorts() const { return z80OutPorts_; }
+    const std::array<u32, 0x100>& z80InPorts() const { return z80InPorts_; }
     u64 ioWrites() const { return ioWrites_; }
     u64 z80RamWrites() const { return z80RamWrites_; }
     u32 z80Bank() const { return z80BankAddr_; }
@@ -87,6 +89,8 @@ private:
     bool z80ResetReleased_ = true;
     u8 version_ = 0x80;
     u64 z80Accesses_ = 0;
+    std::array<u32, 0x100> z80OutPorts_{};
+    std::array<u32, 0x100> z80InPorts_{};
     u64 ioWrites_ = 0;
     M68KState* cpu_ = nullptr;
 };

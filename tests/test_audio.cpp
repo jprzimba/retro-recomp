@@ -45,11 +45,71 @@ void setupYmChannel(md::Ym2612& ym, int channel, md::u16 fnum, md::u8 block, boo
     wrGlobal(highReg, static_cast<md::u8>(((fnum >> 8) & 0x07) | ((block & 0x07) << 3)));
     wrGlobal(algReg, 0x07); // algorithm 7, no feedback
     wrGlobal(panReg, 0xC0); // both speakers, no LFO
+    // Key-on channel field: 0,1,2 for channels 1-3 and 4,5,6 for channels 4-6.
+    const md::u8 keyCode = static_cast<md::u8>(channel < 3 ? channel : channel + 1);
     ym.write(0, 0x28);
-    ym.write(1, static_cast<md::u8>(0xF0 | (channel & 0x07)));
+    ym.write(1, static_cast<md::u8>(0xF0 | keyCode));
 }
 
 } // namespace
+
+TEST(ym2612_percussive_envelope_decays_at_rate) {
+    md::Ym2612 ym;
+    ym.init();
+    ym.setSampleRate(48000);
+    // Percussive patch: sustain level 15 (decay to silence) and decay rate 8.
+    // The envelope must take thousands of samples, not ~127 (a 3 ms click).
+    setupYmChannel(ym, 0, 0x21D, 4, false, 0x00);
+    ym.write(0, 0x60);
+    ym.write(1, 0x08); // OP1 DR = 8
+    ym.write(0, 0x64);
+    ym.write(1, 0x08); // OP3 DR = 8
+    ym.write(0, 0x68);
+    ym.write(1, 0x08); // OP2 DR = 8
+    ym.write(0, 0x6C);
+    ym.write(1, 0x08); // OP4 DR = 8
+    ym.write(0, 0x80);
+    ym.write(1, 0xF0); // OP1 SL = 15, RR = 0
+    ym.write(0, 0x84);
+    ym.write(1, 0xF0); // OP3 SL = 15
+    ym.write(0, 0x88);
+    ym.write(1, 0xF0); // OP2 SL = 15
+    ym.write(0, 0x8C);
+    ym.write(1, 0xF0); // OP4 SL = 15
+    ym.write(0, 0x28);
+    ym.write(1, 0xF0); // key on channel 1, all operators
+    ym.write(0, 0x28);
+    ym.write(1, 0xF0);
+
+    std::vector<md::s16> early(1024 * 2);
+    ym.generate(early.data(), 1024);
+    // Skip past the attack (~127 samples) and measure the decay tail.
+    std::vector<md::s16> tail(2048 * 2);
+    ym.generate(tail.data(), 2048);
+    EXPECT_TRUE(peakOf(tail) > 0);
+}
+
+TEST(ym2612_keyon_channel_encoding) {
+    md::Ym2612 ym;
+    ym.init();
+    // The $28 channel field is 0,1,2 for channels 1-3 and 4,5,6 for channels
+    // 4-6; 3 and 7 are not channel selectors. A linear decode shifts every
+    // upper channel and drops channel 6, which silences real parts.
+    const md::u8 codes[6] = {0, 1, 2, 4, 5, 6};
+    for (int ch = 0; ch < 6; ++ch) {
+        ym.write(0, 0x28);
+        ym.write(1, static_cast<md::u8>(0xF0 | codes[ch]));
+    }
+    for (int ch = 0; ch < 6; ++ch) EXPECT_EQ(ym.keyOnChannel(ch), 1ull);
+    // Code 3 is not a channel and must not key anything.
+    ym.write(0, 0x28);
+    ym.write(1, 0xF3);
+    for (int ch = 0; ch < 6; ++ch) EXPECT_EQ(ym.keyOnChannel(ch), 1ull);
+    // Operator bits: only the selected operator is started.
+    ym.write(0, 0x28);
+    ym.write(1, 0x84); // channel 4 (code 4), S3 only
+    EXPECT_EQ(ym.keyOnChannel(3), 2ull);
+}
 
 TEST(ym2612_bank0_operator_registers_produce_audio) {
     md::Ym2612 ym;

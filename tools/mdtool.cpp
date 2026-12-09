@@ -971,8 +971,56 @@ int main(int argc, char** argv) {
                     std::printf("%llu%s", m.bus().ym2612()->keyOnChannel(ch), ch < 5 ? "," : "");
             }
             if (m.bus().psg()) std::printf(" psg_writes=%llu", m.bus().psg()->writes());
-            std::printf(" z80_ram_writes=%llu", static_cast<unsigned long long>(m.bus().z80RamWrites()));
+            if (m.bus().ym2612()) {
+                const auto* ym = m.bus().ym2612();
+                for (u32 ch = 0; ch < 6; ++ch) {
+                    const unsigned long long samples = ym->channelSamples(ch);
+                    const double chRms = samples ? static_cast<double>(ym->channelEnergy(ch)) / samples : 0.0;
+                    std::printf(" ch%u[al=%u pan=%u rms=%.0f peak=%d n=%llu]", ch + 1,
+                                ym->channelAlgorithm(ch), ym->channelPan(ch), chRms,
+                                ym->channelPeak(ch),
+                                static_cast<unsigned long long>(ym->channelSamples(ch)));
+                }
+                const unsigned long long ds = ym->dacSamples();
+                std::printf(" dac[samples=%llu energy=%llu]", ds, ym->dacEnergy());
+                std::printf("\n  ym regs:");
+                const auto& counts = ym->registerWriteCounts();
+                for (int a = 0; a < 0x100; ++a)
+                    if (counts[a]) std::printf(" %02X:%u", a, counts[a]);
+                std::printf("\n  ym 22=%02X 24=%02X 25=%02X 27=%02X 2A=%02X 2B=%02X\n",
+                            ym->regValue(0x22), ym->regValue(0x24), ym->regValue(0x25),
+                            ym->regValue(0x27), ym->regValue(0x2A), ym->regValue(0x2B));
+                if (std::getenv("MD_AUDIO_CHANNELS")) {
+                    for (u32 ch = 0; ch < 6; ++ch) {
+                        std::printf("  ch%u alg=%u fb=%u pan=%u rms=%.0f fnumL=%02X fnumH=%02X |",
+                                    ch + 1, ym->channelAlgorithm(ch), 0u, ym->channelPan(ch),
+                                    ym->channelSamples(ch)
+                                        ? static_cast<double>(ym->channelEnergy(ch)) /
+                                              ym->channelSamples(ch)
+                                        : 0.0,
+                                    ym->operatorReg(ch, 0, 0xA0), ym->operatorReg(ch, 0, 0xA4));
+                        for (u32 op = 0; op < 4; ++op)
+                            std::printf(" o%u[mul=%X tl=%02X ar=%02X dr=%02X sr=%02X rr/sl=%02X e=%d s=%d]",
+                                        op, ym->operatorReg(ch, op, 0x30) & 0x0F,
+                                        ym->operatorReg(ch, op, 0x40) & 0x7F,
+                                        ym->operatorReg(ch, op, 0x50) & 0x1F,
+                                        ym->operatorReg(ch, op, 0x60) & 0x1F,
+                                        ym->operatorReg(ch, op, 0x70) & 0x1F,
+                                        ym->operatorReg(ch, op, 0x80),
+                                        ym->operatorEnv(ch, op), ym->operatorState(ch, op));
+                        std::printf("\n");
+                    }
+                }
+            }
+            std::printf(" z80_ram_writes=%llu z80_io=%llu", static_cast<unsigned long long>(m.bus().z80RamWrites()),
+                        static_cast<unsigned long long>(m.bus().z80Accesses()));
             std::printf(" z80_bank=%06X", m.bus().z80Bank());
+            std::printf("\n  z80 out:");
+            for (int p = 0; p < 0x100; ++p)
+                if (m.bus().z80OutPorts()[p]) std::printf(" %02X:%u", p, m.bus().z80OutPorts()[p]);
+            std::printf(" in:");
+            for (int p = 0; p < 0x100; ++p)
+                if (m.bus().z80InPorts()[p]) std::printf(" %02X:%u", p, m.bus().z80InPorts()[p]);
             std::printf("\n");
         }
         std::printf("frames=%d time=%.3fs fps=%.2f blocks=%llu x64=%llu bytes pc=$%06X\n",

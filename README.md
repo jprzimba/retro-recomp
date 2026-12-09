@@ -29,7 +29,7 @@ separates what is implemented and verified from what remains.
 | Recompilation cache | Implemented | Save/load/CRC validation test; Shinobi III cache (~64 KB static) |
 | VDP (VRAM/CRAM/VSRAM/DMA/planes/sprites) | Implemented, simplified timing | VDP unit tests, isolated plane-render test, correct DMA source addressing |
 | Z80 | Interpreter with broad opcode coverage | Z80 unit tests; Shinobi III sound driver starts at `$0000` |
-| YM2612 / PSG / WASAPI | Functional simplified core | Builds and produces a WASAPI stream; not yet validated against the soundtrack |
+| YM2612 / PSG / WASAPI | Functional simplified core | Builds and produces a WASAPI stream; channel/key-on and envelope-rate defects fixed, timbre still not validated against the soundtrack |
 | Launcher GUI | Implemented | Native dark Win32 UI, ROM selection, progress, settings, log |
 | D3D11 game window | Implemented | 320×224 output, integer scaling, VSync, window modes (Window/Borderless/Fullscreen), FXAA |
 | Shinobi III intro / title | **Rendering correctly** | Intro story screens, title screen (`SHINOBI` logo, `PRESSIONE START`, ninja) and attract gameplay match Kega Fusion 3.64. See `docs/COMPATIBILITY.md`. |
@@ -239,7 +239,7 @@ src/
   runtime/                 Machine loop, framebuffer, input
   renderer/                Direct3D 11, WASAPI, input device
   launcher/                Win32 launcher and game host
-tests/                     Automated tests (54 tests)
+tests/                     Automated tests (56 tests)
 tools/mdtool.cpp           Headless analysis / differential diagnostics
 docs/                      Technical documentation
 ```
