@@ -40,27 +40,28 @@ TEST(vdp_vram_autoincrement) {
     EXPECT_EQ(v.peekVram(0xC002), 0x00);
 }
 
-TEST(vdp_negative_autoincrement) {
-    // Register 15 is a signed auto-increment: $80..$FF step backwards.
-    // Sonic 2's split-screen loader copies plane rows with a -$80 stride
-    // (one row of 64 cells per word step); treating the increment as
-    // unsigned wrote the mirrored copy forwards into the wrong rows.
+TEST(vdp_autoincrement_is_unsigned) {
+    // Register 15 is an unsigned auto-increment: $80 adds +128 (one
+    // 64-cell nametable row), as Sonic 2's loader uses when filling
+    // empty cells down a column from the plane base. Treating $80 as
+    // -128 filled upwards out of the nametable and corrupted the tile
+    // graphics below it (level-card letter tiles). Verified against
+    // Kega Fusion VRAM dumps.
     Rom rom;
     rom.data.assign(0x1000, 0);
     Bus bus;
     bus.init(&rom);
     Vdp& v = bus.vdp();
     v.reset();
-    writeReg(v, 15, 0xFE); // -2
-    setVramAddress(v, 0xC010);
+    writeReg(v, 15, 0x80); // +128
+    setVramAddress(v, 0xC000);
     v.writeData(0xAAAA);
     v.writeData(0xBBBB);
-    EXPECT_EQ(v.peekVram(0xC010), 0xAA);
-    EXPECT_EQ(v.peekVram(0xC00E), 0xBB);
-    EXPECT_EQ(v.peekVram(0xC012), 0x00);
+    EXPECT_EQ(v.peekVram(0xC000), 0xAA);
+    EXPECT_EQ(v.peekVram(0xC080), 0xBB); // next row (64 cells down)
+    EXPECT_EQ(v.peekVram(0xC002), 0x00);
 
-    // DMA dest with -$80 stride (one 64-cell row per step).
-    writeReg(v, 15, 0x80); // -128
+    // DMA dest with +$80 stride (one 64-cell row per step).
     writeReg(v, 1, 0x74);  // display on + DMA enable
     writeReg(v, 19, 3);    // length = 3 words
     writeReg(v, 20, 0);
@@ -74,8 +75,8 @@ TEST(vdp_negative_autoincrement) {
     v.writeControl(0x6100); // VRAM dest 0xE100 (low word)
     v.writeControl(0x0083); // trigger: dest high bits + DMA + VRAM write
     EXPECT_EQ(v.peekVram(0xE100), 0x11);
-    EXPECT_EQ(v.peekVram(0xE080), 0x22); // 0xE100 - 0x80
-    EXPECT_EQ(v.peekVram(0xE000), 0x33); // 0xE080 - 0x80
+    EXPECT_EQ(v.peekVram(0xE180), 0x22); // 0xE100 + 0x80
+    EXPECT_EQ(v.peekVram(0xE200), 0x33); // 0xE180 + 0x80
 }
 
 TEST(vdp_cram_write_and_backdrop) {

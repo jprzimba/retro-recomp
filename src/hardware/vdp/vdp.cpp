@@ -51,9 +51,10 @@ u16 Vdp::readData() {
         v = 0;
         break;
     }
-    // Register 15 is a signed auto-increment ($80-$FF step backwards);
-    // Sonic 2's split-screen loader copies plane rows with a -$80 stride.
-    address_ = static_cast<u16>(address_ + static_cast<s8>(reg_[15]));
+    // Register 15 is an unsigned auto-increment ($80 = +128, one
+    // 64-cell nametable row; Sonic 2's loader fills empty cells with a
+    // +$80 column stride). Verified against Kega Fusion VRAM dumps.
+    address_ = static_cast<u16>(address_ + reg_[15]);
     return v;
 }
 
@@ -70,7 +71,7 @@ void Vdp::writeData(u16 value) {
     case 0x05: ++vsramWrites_; vsramWrite(address_, value); break;
     default: break;
     }
-    address_ = static_cast<u16>(address_ + static_cast<s8>(reg_[15]));
+    address_ = static_cast<u16>(address_ + reg_[15]);
 }
 
 void Vdp::writeDataByte(u16 value, bool odd) {
@@ -257,7 +258,7 @@ void Vdp::dmaFrom68k(u32 source, u32 length, u32 dest) {
         case 0x05: vsramWrite(addr, w); break;
         default: vramWriteWord(addr, w); break;
         }
-        addr += static_cast<s8>(reg_[15]);
+        addr += reg_[15];
     }
     address_ = static_cast<u16>(addr);
 }
@@ -274,7 +275,7 @@ void Vdp::dmaFill(u32 length, u32 dest, u16 value, u8 destCode) {
         case 0x05: vsramWrite(addr, w); break;
         default: vramWriteWord(addr, w); break;
         }
-        addr += static_cast<s8>(reg_[15]);
+        addr += reg_[15];
     }
     address_ = static_cast<u16>(addr);
 }
@@ -288,7 +289,7 @@ void Vdp::dmaCopy(u32 source, u32 length, u32 dest) {
         case 0x05: vsramWrite(addr, w); break;
         default: vramWriteWord(addr, w); break;
         }
-        addr += static_cast<s8>(reg_[15]);
+        addr += reg_[15];
     }
     address_ = static_cast<u16>(addr);
 }

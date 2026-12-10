@@ -92,7 +92,7 @@ disappear).
 
 ## Tests
 
-- VRAM write + auto-increment byte order
+- VRAM write + unsigned auto-increment byte order ($80 = +128 row stride)
 - CRAM write and backdrop packing, including palettes 2/3 (`A6` address bit)
 - VBlank/VInt status behavior and the hardwired status bits / FIFO-empty flag
 - Plane A tile rendering to a single pixel using CRAM

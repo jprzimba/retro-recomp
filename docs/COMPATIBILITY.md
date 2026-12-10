@@ -289,14 +289,13 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     2's title music and level music play (all FM channels sounding with
     correct pan in the audio probe; previously only the DAC SEGA voice was
     audible). Sonic 1 and Shinobi III regressions re-checked by SHA-256.
-25. **VDP auto-increment treated as unsigned.** Register 15 is a signed
-    increment ($80-$FF step backwards); it was added unsigned, so transfers
-    with a negative stride (the split-screen loader copies plane rows with
-    a -$80 stride) wrote forwards into the wrong addresses. Found while
-    investigating the Sonic 2 attract split (364 VRAM bytes in the object
-    tile area were wrong); the attract split itself was a different defect
-    (25 was only a side issue — see defect 26 below). Covered by
-    `vdp_negative_autoincrement`.
+25. **VDP auto-increment treated as unsigned.** Register 15 was believed
+    to be a signed increment ($80-$FF step backwards) so transfers with a
+    negative stride would write backwards. Found while investigating the
+    Sonic 2 attract split (364 VRAM bytes in the object tile area were
+    wrong); the attract split itself was a different defect (see defect
+    26 below). **This diagnosis was wrong — superseded by defect 27.**
+    Covered (incorrectly) by `vdp_negative_autoincrement` at the time.
 26. **Interlace double-resolution mode not implemented (Sonic 2 attract
     demo / two-player split screen).** Sonic 2's split mode sets register
     $0C to $87 (LSM bits 2-1 = 11): the VDP runs at double vertical
@@ -318,6 +317,22 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     offset +256 logical pixels with a 10-bit Y field), matching Fusion's
     squished split-screen presentation. Covered by
     `vdp_interlace_double_res_tiles_and_sprite_y`.
+27. **VDP auto-increment is unsigned (defect 25 reversed).** Register 15
+    adds its byte value unsigned: $80 means +128 (one 64-cell nametable
+    row), which Sonic 2's loader uses to fill empty cells down a column
+    from a plane base ($C000 queue entries, auto-increment $80, fill
+    value $85D8). Defect 25's signed interpretation stepped backwards
+    ($C000-$80...) out of the nametable and overwrote tile graphics
+    below the plane — visible as striped segments cutting through the
+    Chemical Plant level-card lettering in the attract demo (letter
+    sprite tiles at $B000-$BFFF overwritten every 128 bytes), while the
+    1P title/level screens were unaffected because their loaders don't
+    use the $80 fill stride over text tiles. Verified against Kega
+    Fusion savestates taken during the CPZ card (Fusion plane A column
+    0 filled downwards with $85D8 from $C000, letter tiles intact) and
+    by the card rendering cleanly afterwards. All data/DMA paths now
+    add register 15 unsigned. Covered by
+    `vdp_autoincrement_is_unsigned`.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
