@@ -252,6 +252,43 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     the ROM sample at `$79688`, captured WAV shows the voiced burst at
     ~2.7-4.3 s) and Green Hill music/DAC drums play; Shinobi III's FM levels
     are unchanged and its DAC drums now play as on hardware.
+21. **VDP HBlank status bit never asserted.** `readControl` never set bit 2,
+    so guest code polling the status port for HBlank with interrupts masked
+    spun forever. Sonic 2's VRAM upload routine (`$000F62`) waits for that
+    bit during level loads: the idle attract demo hung on a black screen.
+    The bit is now derived from the 68000 cycle position inside the line
+    (same dot model as `readHV`): asserted once the dot counter passes the
+    active pixels. With this, Sonic 2's attract demo loads instead of
+    hanging on a black screen (its split-screen layout renders garbled —
+    see below).
+22. **Z80 DD/FD `LD H/L,(IX+d)` wrote IXH/IXL.** In the DD/FD dispatch, the
+    generic `LD r,r'` path redirected H/L accesses to IXH/IXL whenever a
+    prefix was active, including when the other operand was `(IX+d)` memory
+    — where H/L must be the real registers. Every sequencer note fetch in
+    Sonic 2's Z80 driver (`LD L,(IX+3)` / `LD H,(IX+4)`) corrupted IX,
+    eventually stepping it into the code area and patching the driver's
+    `CALL NZ` into a `JP` into data (Z80 frozen in HALT with interrupts
+    disabled). Also added the missing DD/FD `INC/DEC` IXH/IXL and `LD r,n`
+    forms, which were silently dropped. Covered by
+    `z80_dd_ld_hl_indexed_keeps_ix`.
+23. **Z80 DD/FD CB displacement fetched after the CB opcode.** The encoding
+    is `DD CB <displacement> <cb-op>`, but the dispatch fetched the CB opcode
+    first, interpreting the displacement byte as the operation and using a
+    stale displacement for the address. Sonic 2's sequencer tests channel
+    flags with `BIT/RES/SET (IX+0)` dozens of times; each one ran as a rotate
+    on a wrong address and desynchronised the instruction stream, so the
+    driver keyed channels with garbage patches (pan 0, silent FM) while the
+    DAC-only SEGA voice still played. Covered by
+    `z80_dd_cb_bit_set_res_indexed`.
+24. **Z80 `LD (nn),HL` byte order.** The HL pair stored/loaded big-endian
+    (its round-trip was self-consistent, but pointer tables built
+    little-endian — ROM data, ED forms, manual byte accesses — read back
+    swapped), and the DD store used big-endian against its little-endian
+    load. All forms are now little-endian like the hardware. Covered by
+    `z80_ld_indirect_hl_ix_little_endian`. With defects 22–24 fixed, Sonic
+    2's title music and level music play (all FM channels sounding with
+    correct pan in the audio probe; previously only the DAC SEGA voice was
+    audible). Sonic 1 and Shinobi III regressions re-checked by SHA-256.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -319,6 +356,13 @@ image. `MD_VERSION` overrides it for experiments.
   Hill start area is not yet validated. Its analysis reports two
   undecodable data words that are never executed; if they were, the CPU
   raises an illegal-instruction exception.
+- Sonic the Hedgehog 2 (verified dump, `07329f45...`, not yet registered in
+  `common/game_id`) boots to the SEGA screen (voice plays), the title
+  screen renders correctly and the title/level music now plays (defects
+  22-24). Manual 1P gameplay in Emerald Hill renders correctly. The idle
+  attract demo loads (defect 21) but its split-screen layout (the HInt
+  handler at `$000F48` reconfigures scroll/DMA at the waterline) renders
+  garbled; that rendering path is still under investigation.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame

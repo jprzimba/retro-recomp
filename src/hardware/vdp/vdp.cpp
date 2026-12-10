@@ -90,6 +90,26 @@ u16 Vdp::readControl() {
     if (!displayEnabled()) s |= 0x08;
     if (line_ >= displayHeight()) s |= 0x08;
     if (dmaBusy_) s |= 0x02;
+    // HBlank flag (bit 2): asserted while the dot counter is past the active
+    // pixels. Derived from the 68000 cycle position inside the line (same
+    // model as readHV) so raster-synchronised code polling the status port
+    // with interrupts masked still makes progress — Sonic 2's VRAM upload
+    // routine spins on this bit during level loads and would hang forever
+    // if it were never asserted.
+    {
+        const M68KState* st = (bus_ && bus_->cpuState()) ? bus_->cpuState() : nullptr;
+        bool hblank = false;
+        if (st && line_ < displayHeight()) {
+            const u32 lines = (displayHeight() > kActiveLinesNtsc) ? kLinesPerFramePal : kLinesPerFrameNtsc;
+            const u32 lineStart = static_cast<u32>((static_cast<u64>(kM68kFrameCycles) * static_cast<u32>(line_)) / lines);
+            const u32 cyclesPerLine = kM68kFrameCycles / lines;
+            const u32 inLine = st->cycles > lineStart ? st->cycles - lineStart : 0;
+            const u32 dot = cyclesPerLine ? (inLine * 342u) / cyclesPerLine : 0;
+            hblank = dot >= static_cast<u32>(displayWidth());
+        }
+        if (hblank) s |= 0x04;
+        status_ = static_cast<u16>(hblank ? (status_ | 0x04) : (status_ & ~0x04));
+    }
     vintPending_ = false;
     hintPending_ = false;
     status_ &= static_cast<u16>(~0x80);

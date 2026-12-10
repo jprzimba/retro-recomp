@@ -1174,12 +1174,13 @@ int main(int argc, char** argv) {
                     m.bus().read16(0xFF00FA), m.bus().read16(0xFF00FC),
                     m.bus().read16(0xFF00FE));
         if (m.bus().z80()) {
-            std::printf("z80: pc=%04X sp=%04X a=%02X f=%02X cycles=%llu insns=%llu halted=%d irq=%d\n",
+            std::printf("z80: pc=%04X sp=%04X a=%02X f=%02X cycles=%llu insns=%llu halted=%d irq=%d iff1=%d im=%d bank=%06X\n",
                         m.bus().z80()->pc(), m.bus().z80()->sp(), m.bus().z80()->a(), m.bus().z80()->f(),
                         (unsigned long long)m.bus().z80()->cycles(),
                         (unsigned long long)m.bus().z80()->instructions(),
                         m.bus().z80()->halted() ? 1 : 0,
-                        m.bus().z80()->interruptPending() ? 1 : 0);
+                        m.bus().z80()->interruptPending() ? 1 : 0,
+                        m.bus().z80()->save().iff1, m.bus().z80()->save().im, m.bus().z80Bank());
             std::printf("z80 ram[0..15]:"); for (int i = 0; i < 16; ++i) std::printf(" %02X", m.bus().z80Ram()[i]); std::printf("\n");
             std::printf("z80 ram[16..95]:"); for (int i = 16; i < 96; ++i) std::printf(" %02X", m.bus().z80Ram()[i]); std::printf("\n");
             std::printf("z80 ram[1FF0..1FFF]:"); for (int i = 0x1FF0; i < 0x2000; ++i) std::printf(" %02X", m.bus().z80Ram()[i]); std::printf("\n");

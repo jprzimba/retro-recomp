@@ -284,8 +284,8 @@ void Z80::executeOne() {
     case 0x12: write8(static_cast<u16>((d_ << 8) | e_), a_); break;
     case 0x0A: a_ = read8(static_cast<u16>((b_ << 8) | c_)); break;
     case 0x1A: a_ = read8(static_cast<u16>((d_ << 8) | e_)); break;
-    case 0x22: { u16 a = fetch16(); write8(a, static_cast<u8>(h_)); write8(static_cast<u16>(a + 1), l_); opCycles_ = 16; break; }
-    case 0x2A: { u16 a = fetch16(); h_ = read8(a); l_ = read8(static_cast<u16>(a + 1)); opCycles_ = 16; break; }
+    case 0x22: { u16 a = fetch16(); write8(a, l_); write8(static_cast<u16>(a + 1), h_); opCycles_ = 16; break; }
+    case 0x2A: { u16 a = fetch16(); l_ = read8(a); h_ = read8(static_cast<u16>(a + 1)); opCycles_ = 16; break; }
     case 0x32: { u16 a = fetch16(); write8(a, a_); opCycles_ = 13; break; }
     case 0x3A: { u16 a = fetch16(); a_ = read8(a); opCycles_ = 13; break; }
     case 0x03: ++c_; if (!c_) ++b_; opCycles_ = 6; break;
@@ -626,7 +626,7 @@ int Z80::executeDD(bool iy) {
     if (needsMem(op)) fetchDisp();
 
     if (op == 0x21) { index = fetch16(); opCycles_ = 14; }
-    else if (op == 0x22) { u16 a = fetch16(); write8(a, static_cast<u8>(index >> 8)); write8(static_cast<u16>(a + 1), static_cast<u8>(index)); opCycles_ = 20; }
+    else if (op == 0x22) { u16 a = fetch16(); write8(a, static_cast<u8>(index)); write8(static_cast<u16>(a + 1), static_cast<u8>(index >> 8)); opCycles_ = 20; }
     else if (op == 0x2A) { u16 a = fetch16(); index = static_cast<u16>(read8(a) | (read8(static_cast<u16>(a + 1)) << 8)); opCycles_ = 20; }
     else if (op == 0x23) { ++index; opCycles_ = 10; }
     else if (op == 0x2B) { --index; opCycles_ = 10; }
@@ -655,6 +655,9 @@ int Z80::executeDD(bool iy) {
     else if (op == 0xE9) { pc_ = index; opCycles_ = 8; }
     else if (op == 0xF9) { sp_ = index; opCycles_ = 10; }
     else if (op == 0xCB) {
+        // DD CB encoding is DD CB <displacement> <cb-opcode>: the displacement
+        // byte comes before the CB opcode byte.
+        fetchDisp();
         u8 cb = fetch8();
         int bit = (cb >> 3) & 7;
         int group = cb >> 6;
@@ -689,9 +692,39 @@ int Z80::executeDD(bool iy) {
             opCycles_ = 23;
         }
     }
+    else if ((op & 0xC7) == 0x04 || (op & 0xC7) == 0x05) {
+        // INC/DEC r with DD/FD prefix: H/L here are IXH/IXL (the (IX+d)
+        // forms 0x34/0x35 are handled above).
+        int idx = (op >> 3) & 7;
+        u8 v = getR(idx);
+        if (op & 1) dec8(v); else inc8(v);
+        setR(idx, v);
+        opCycles_ = 8;
+    }
+    else if ((op & 0xC7) == 0x06 && op != 0x36) {
+        int idx = (op >> 3) & 7;
+        setR(idx, fetch8());
+        opCycles_ = 11;
+    }
     else if (op >= 0x40 && op <= 0x7F) {
         int dst = (op >> 3) & 7, src = op & 7;
-        setR(dst, getR(src));
+        if (src == 6) {
+            // LD r,(IX+d): the register operand is the real register (H/L
+            // are not IXH/IXL when an (IX+d) operand is present).
+            const u8 saved = prefix_;
+            u8 v = read8(static_cast<u16>(index + static_cast<s8>(ixDisp_)));
+            prefix_ = 0;
+            setR(dst, v);
+            prefix_ = saved;
+        } else if (dst == 6) {
+            const u8 saved = prefix_;
+            prefix_ = 0;
+            u8 v = getR(src);
+            prefix_ = saved;
+            write8(static_cast<u16>(index + static_cast<s8>(ixDisp_)), v);
+        } else {
+            setR(dst, getR(src));
+        }
         opCycles_ = (dst == 6 || src == 6) ? 19 : 8;
     }
     else if (op >= 0x80 && op <= 0xBF) {
@@ -705,6 +738,11 @@ int Z80::executeDD(bool iy) {
         else if (op == 0x11) { u16 v = fetch16(); d_ = static_cast<u8>(v >> 8); e_ = static_cast<u8>(v); }
         else if (op == 0x31) sp_ = fetch16();
         else if (op == 0x18) { u8 d = fetch8(); pc_ = static_cast<u16>(pc_ + static_cast<s8>(d)); }
+        else if (op == 0x10) { u8 d = fetch8(); --b_; if (b_) pc_ = static_cast<u16>(pc_ + static_cast<s8>(d)); }
+        else if (op >= 0x20 && op <= 0x38 && (op & 7) == 0) {
+            u8 d = fetch8();
+            if (cond((op >> 3) & 3)) pc_ = static_cast<u16>(pc_ + static_cast<s8>(d));
+        }
         else if (op == 0xC3) pc_ = fetch16();
     }
     resetPrefix();
