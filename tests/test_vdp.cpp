@@ -40,6 +40,44 @@ TEST(vdp_vram_autoincrement) {
     EXPECT_EQ(v.peekVram(0xC002), 0x00);
 }
 
+TEST(vdp_negative_autoincrement) {
+    // Register 15 is a signed auto-increment: $80..$FF step backwards.
+    // Sonic 2's split-screen loader copies plane rows with a -$80 stride
+    // (one row of 64 cells per word step); treating the increment as
+    // unsigned wrote the mirrored copy forwards into the wrong rows.
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 15, 0xFE); // -2
+    setVramAddress(v, 0xC010);
+    v.writeData(0xAAAA);
+    v.writeData(0xBBBB);
+    EXPECT_EQ(v.peekVram(0xC010), 0xAA);
+    EXPECT_EQ(v.peekVram(0xC00E), 0xBB);
+    EXPECT_EQ(v.peekVram(0xC012), 0x00);
+
+    // DMA dest with -$80 stride (one 64-cell row per step).
+    writeReg(v, 15, 0x80); // -128
+    writeReg(v, 1, 0x74);  // display on + DMA enable
+    writeReg(v, 19, 3);    // length = 3 words
+    writeReg(v, 20, 0);
+    // Source: RAM $FF0000 (word address $7F8000 -> regs 21=00 22=80 23=7F).
+    writeReg(v, 21, 0x00);
+    writeReg(v, 22, 0x80);
+    writeReg(v, 23, 0x7F);
+    bus.write16(0xFF0000, 0x1111);
+    bus.write16(0xFF0002, 0x2222);
+    bus.write16(0xFF0004, 0x3333);
+    v.writeControl(0x6100); // VRAM dest 0xE100 (low word)
+    v.writeControl(0x0083); // trigger: dest high bits + DMA + VRAM write
+    EXPECT_EQ(v.peekVram(0xE100), 0x11);
+    EXPECT_EQ(v.peekVram(0xE080), 0x22); // 0xE100 - 0x80
+    EXPECT_EQ(v.peekVram(0xE000), 0x33); // 0xE080 - 0x80
+}
+
 TEST(vdp_cram_write_and_backdrop) {
     Rom rom;
     rom.data.assign(0x1000, 0);

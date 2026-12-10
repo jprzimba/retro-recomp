@@ -289,6 +289,13 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     2's title music and level music play (all FM channels sounding with
     correct pan in the audio probe; previously only the DAC SEGA voice was
     audible). Sonic 1 and Shinobi III regressions re-checked by SHA-256.
+25. **VDP auto-increment treated as unsigned.** Register 15 is a signed
+    increment ($80-$FF step backwards); it was added unsigned, so transfers
+    with a negative stride (the split-screen loader copies plane rows with
+    a -$80 stride) wrote forwards into the wrong addresses. Found while
+    investigating the Sonic 2 attract split (364 VRAM bytes in the object
+    tile area were wrong); the attract split itself is still garbled — see
+    below. Covered by `vdp_negative_autoincrement`.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -359,10 +366,20 @@ image. `MD_VERSION` overrides it for experiments.
 - Sonic the Hedgehog 2 (verified dump, `07329f45...`, not yet registered in
   `common/game_id`) boots to the SEGA screen (voice plays), the title
   screen renders correctly and the title/level music now plays (defects
-  22-24). Manual 1P gameplay in Emerald Hill renders correctly. The idle
-  attract demo loads (defect 21) but its split-screen layout (the HInt
-  handler at `$000F48` reconfigures scroll/DMA at the waterline) renders
-  garbled; that rendering path is still under investigation.
+  22-24). Manual 1P gameplay in Emerald Hill renders correctly (including
+  scrolling/streaming with scripted right+jump input). The idle attract
+  demo loads (defect 21) but its split-screen layout renders garbled: the
+  demo runs split-screen (Sonic top / Tails bottom, HInt at `$000F48`
+  switching plane A to the `$A000` copy, separate VScroll pair and a
+  320-word DMA to `$FA80` at line 108, restored in VBlank). Compared with
+  a Kega Fusion capture of the same demo, the bottom half should show
+  sky/clouds at its top; ours shows ground/waterfall tiles. Disabling each
+  split component individually (plane base switch, split VScroll values,
+  plane-B HScroll) does not change the result, and offline renders of the
+  demo VRAM dump garble identically, so the defect is in the data the
+  chunk loader writes for the split copies (destination computation in
+  `$E2B0/$E2EC` from the `$EE20` split-camera struct), not in scroll
+  application. Defect 25 was found along the way.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame
