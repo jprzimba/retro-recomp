@@ -1,0 +1,15 @@
+# Supported Games
+
+Games with a verified dump in this repository. Identification is by ROM
+SHA-256 (`src/common/game_id.cpp`, `identifyGame`), never by file name, so a
+renamed or relocated ROM still gets the right per-game treatment. Any other
+Mega Drive ROM still recompiles and runs through the generic pipeline, but
+it is treated as unknown and carries no compatibility guarantee.
+
+| Game | ROM SHA-256 | Size | Status |
+|---|---|---|---|
+| Shinobi III: Return of the Ninja Master (JP: The Super Shinobi II) | `e0c50ed80fa1b75325344c2260a26841936d077e2ae1689c2522e3cc484739e3` | 1,048,576 bytes (MK-1136, region U) | **Playable.** Title → OPTIONS → Round 1 (forest, lava cavern, waterfall cavern) → Round 1 boss, verified in game and by input-movie replay; 40,000+ frames without resetting. Rounds 2–8 and the ending are not yet validated. Audio is functional; timbre is approximate (see `docs/COMPATIBILITY.md`). |
+| Sonic the Hedgehog | `1b7f6635bd713f37f3c2f44f302b872c2e3c5f56e63637918dad4637146900fd` | 524,288 bytes (GM 00004049-01, region JUE) | **Booting, visuals and audio correct at the start.** SEGA screen (including the voiced "SEGA!" sample), title screen and the start of Green Hill Zone render with correct colours and play music/DAC drums, matching the Kega Fusion 3.64 reference. Gameplay past the Green Hill start area is not yet validated. |
+
+See `docs/COMPATIBILITY.md` for the measured compatibility evidence and the
+defects found (and fixed) while bringing each game up.

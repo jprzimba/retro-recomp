@@ -16,7 +16,8 @@ hardware model, and presents the result through a native Direct3D 11 window.
 
 The project contains a real, testable recompilation pipeline and a working Windows
 launcher. It is **not yet a fully compatible Shinobi III runtime**. The table below
-separates what is implemented and verified from what remains.
+separates what is implemented and verified from what remains. The games with a
+verified dump are listed in [GAMES.md](GAMES.md).
 
 | Area | Status | Evidence |
 |---|---|---|
@@ -285,6 +286,7 @@ Set `MD_MOVIE=Release\input_movie.bin` to replay a recorded session, and see
 
 ## Documentation
 
+- [Supported games](GAMES.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Recompiler pipeline](docs/RECOMPILER.md)
 - [68000 core](docs/M68K.md)

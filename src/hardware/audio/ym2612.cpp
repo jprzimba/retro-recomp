@@ -581,6 +581,24 @@ void Ym2612::generate(s16* outStereo, int frames) {
                 // isolation so its patch/level can be compared with the reference.
                 if (soloChannel >= 0 && static_cast<int>(c) != soloChannel) continue;
                 Channel& ch = ch_[c];
+                // Channel 6 in DAC mode outputs the DAC signal captured during this
+                // line instead of the FM operators. The DAC is unsigned 8-bit with
+                // 0x80 as midpoint. DAC mode follows only the $2B enable bit: the
+                // Sonic 1 driver streams the SEGA voice sample with no CH6 key-on
+                // and no pan bits written ($B6 stays 0), yet it is audible on
+                // hardware, so neither gates the DAC; with no pan bit set the
+                // DAC is centred. A held midpoint value (no writes this line)
+                // is silence, so an enabled-but-idle DAC stays quiet.
+                if (c == 5 && dacEnabled() && !noDac) {
+                    const s32 dac = (static_cast<s32>(dacAt(i)) - 128) * 64 * sfxGain_ / 100;
+                    if (sub == 0) {
+                        dacEnergy_ += static_cast<unsigned long long>(dac < 0 ? -dac : dac);
+                        ++dacSamples_;
+                    }
+                    if (ch.panL || !ch.panR) mixL += dac;
+                    if (ch.panR || !ch.panL) mixR += dac;
+                    continue;
+                }
                 bool anyActive = ch.keyOn != 0;
                 if (!anyActive) {
                     for (u32 o = 0; o < 4; ++o) {
@@ -588,22 +606,6 @@ void Ym2612::generate(s16* outStereo, int frames) {
                     }
                 }
                 if (!anyActive) continue;
-
-                // Channel 6 in DAC mode outputs the DAC signal captured during this
-                // line instead of the FM operators. The DAC is unsigned 8-bit with
-                // 0x80 as midpoint; key-off mutes it so it cannot latch as DC.
-                if (c == 5 && dacEnabled() && !noDac) {
-                    if (ch.keyOn) {
-                        const s32 dac = (static_cast<s32>(dacAt(i)) - 128) * 64 * sfxGain_ / 100;
-                        if (sub == 0) {
-                            dacEnergy_ += static_cast<unsigned long long>(dac < 0 ? -dac : dac);
-                            ++dacSamples_;
-                        }
-                        if (ch.panL) mixL += dac;
-                        if (ch.panR) mixR += dac;
-                    }
-                    continue;
-                }
 
                 const u32 alg = ch.algorithm & 0x07;
                 s32 modIn[4] = {0, 0, 0, 0};

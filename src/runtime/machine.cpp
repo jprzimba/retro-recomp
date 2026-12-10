@@ -247,8 +247,13 @@ void Machine::runFrame(const InputState& input) {
             // asserted while an enabled timer flag is set, so the driver sees a
             // level interrupt until it clears the status bits.
             if (ym && ym->irqPending()) z80->requestInterrupt(true);
-            u32 ztarget = static_cast<u32>((static_cast<u64>(kZ80FrameCycles) * (line + 1)) / kLines);
-            u32 remaining = ztarget > z80->cycles() ? static_cast<u32>(ztarget - z80->cycles()) : 0;
+            // z80->cycles() is cumulative across frames, so the target must
+            // be too: totalCycles_ advances by exactly kFrameCycles per
+            // frame (added at the end of runFrame), giving the frame index.
+            const u64 frameBase = static_cast<u64>(totalCycles_ / kFrameCycles) * kZ80FrameCycles;
+            const u64 ztarget = frameBase +
+                (static_cast<u64>(kZ80FrameCycles) * (line + 1)) / kLines;
+            u64 remaining = ztarget > z80->cycles() ? ztarget - z80->cycles() : 0;
             if (remaining) z80->run(static_cast<int>(remaining));
         }
 

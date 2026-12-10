@@ -228,6 +228,30 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     (`flushPendingFill`), so a data write issued right after the trigger
     supplies the byte, as on hardware. Covered by
     `vdp_dma_fill_byte_written_after_trigger`.
+18. **Z80 frame budget never accumulated.** `Machine::runFrame` computed the
+    per-line Z80 cycle target within a single frame (0..59736) but compared
+    it against the cumulative `Z80::cycles()`, so after the first frame in
+    which the Z80 ran, the remaining budget was always zero and the Z80
+    never executed again (frozen at ~8522 instructions in both games).
+    Shinobi III was unaffected audibly because its 68k driver writes the
+    YM2612 directly; Sonic's Z80 driver, which must process the mailbox and
+    stream DAC samples, never ran. The target is now cumulative
+    (`frameBase + per-line slice`).
+19. **Z80 `INC`/`DEC` register-pair byte order.** `INC BC/DE/HL` incremented
+    the high byte and carried into the low byte (and `DEC` mirrored it);
+    the low byte must be incremented with carry into the high byte. Sonic's
+    DAC streaming loop stepped its sample pointer by `$100` per byte and
+    played every 256th sample byte as noise. Covered by
+    `z80_inc_dec_register_pairs`.
+20. **YM2612 DAC gating.** The DAC path required CH6 key-on and pan bits;
+    Sonic's driver streams the SEGA voice sample with only the `$2B` DAC
+    enable bit set (no key-on, `$B6` pan stays 0) and it is audible on
+    hardware. The DAC now follows the enable bit alone, centred when no pan
+    bit is set. Covered by `ym2612_dac_plays_without_keyon_or_pan`. With
+    defects 18-20 fixed, the SEGA screen voice plays (27,000 DAC writes =
+    the ROM sample at `$79688`, captured WAV shows the voiced burst at
+    ~2.7-4.3 s) and Green Hill music/DAC drums play; Shinobi III's FM levels
+    are unchanged and its DAC drums now play as on hardware.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -289,7 +313,9 @@ image. `MD_VERSION` overrides it for experiments.
   the ROM palette tables word for word and the title screen matches the
   Kega Fusion 3.64 capture in `build/` (the earlier wrong colours were the
   RMW defect 16 below, not a VDP palette problem; the repeated black dashes
-  first reported after that fix were the DMA fill defect 17). Gameplay past the Green
+  first reported after that fix were the DMA fill defect 17). The SEGA
+  screen voice sample and Green Hill music now play (defects 18-20).
+  Gameplay past the Green
   Hill start area is not yet validated. Its analysis reports two
   undecodable data words that are never executed; if they were, the CPU
   raises an illegal-instruction exception.

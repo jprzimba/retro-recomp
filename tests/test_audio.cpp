@@ -542,3 +542,23 @@ TEST(ym2612_high_quality_reduces_aliasing) {
     std::printf("hf ratio plain=%.4f hq=%.4f\n", plainHf, hqHf);
     EXPECT_TRUE(hqHf < plainHf);
 }
+
+TEST(ym2612_dac_plays_without_keyon_or_pan) {
+    // Sonic the Hedgehog's Z80 driver streams the SEGA voice sample with
+    // only the $2B DAC-enable bit set: no CH6 key-on and no pan bits in
+    // $B6. On hardware the DAC is audible (centred) in that state, so the
+    // DAC path must not be gated on key-on or pan.
+    md::Ym2612 ym;
+    ym.init();
+    ym.setSampleRate(48000);
+    ym.write(0, 0x2B);
+    ym.write(1, 0x80); // DAC enable
+    ym.write(0, 0x2A);
+    ym.write(1, 0xFF);
+    ym.write(0, 0x2A);
+    ym.write(1, 0x00);
+    std::vector<md::s16> out(4800 * 2, 0);
+    ym.generate(out.data(), 4800);
+    EXPECT_TRUE(ym.dacSamples() > 0);
+    EXPECT_TRUE(peakOf(out) > 1000);
+}
