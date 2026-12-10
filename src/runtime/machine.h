@@ -14,6 +14,18 @@ class Z80;
 class Ym2612;
 class Psg;
 
+// Second-order IIR section (transposed direct form II), used by the audio
+// post-processing options.
+struct AudioBiquad {
+    double b0 = 1.0, b1 = 0.0, b2 = 0.0, a1 = 0.0, a2 = 0.0;
+    double z1 = 0.0, z2 = 0.0;
+    // RBJ cookbook low-shelf: boost (or cut) everything below `freq` by
+    // `gainDb` with a smooth transition of slope `q`.
+    void setLowShelf(double sampleRate, double freq, double gainDb, double q);
+    void reset() { z1 = z2 = 0.0; }
+    s16 process(s16 x);
+};
+
 class Machine {
 public:
     Machine();
@@ -34,6 +46,11 @@ public:
     // Launcher audio balance: music group (FM channels 1-4) and effects group
     // (FM channels 5-6, DAC and PSG), both 0-100.
     void setSoundVolumes(int musicPercent, int sfxPercent);
+    // Audio quality options (EXTRAS page).
+    // High quality audio: 2x oversampled FM rendering with decimation.
+    void setHighQualityAudio(bool on);
+    // Bass boost: low-shelf filter on the final stereo mix.
+    void setBassBoost(bool on);
     void setBlockObserver(std::function<void(M68KState&)> fn) {
         blockObserver_ = std::move(fn);
         jit_.blockObserver = [this](M68KState* s) { if (blockObserver_) blockObserver_(*s); };
@@ -92,6 +109,9 @@ private:
     u32 lastAudioSamples_ = 0;
     u64 droppedAudioSamples_ = 0;
     double audioAccumulator_ = 0.0;
+    bool bassBoost_ = false;
+    AudioBiquad bassL_;
+    AudioBiquad bassR_;
 };
 
 } // namespace md

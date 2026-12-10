@@ -41,6 +41,10 @@ struct Settings {
     int sfxVolume = 100;
     bool debugLogging = false;
     bool sixButton = true;
+    // Audio quality options (EXTRAS page): 2x oversampled FM rendering and a
+    // low-shelf bass boost on the final mix.
+    bool highQualityAudio = false;
+    bool bassBoost = false;
 
     static std::string defaultPath() {
         std::string root = findProjectRoot();
@@ -87,6 +91,8 @@ struct Settings {
             else if (k == "sfxVolume") sfxVolume = num();
             else if (k == "debugLogging") debugLogging = num() != 0;
             else if (k == "sixButton") sixButton = num() != 0;
+            else if (k == "highQualityAudio") highQualityAudio = num() != 0;
+            else if (k == "bassBoost") bassBoost = num() != 0;
         }
         // The settings dialog only offers 960x540 and above, but an older or
         // hand-edited settings.ini must not produce an undersized game window.
@@ -113,7 +119,9 @@ struct Settings {
           << "musicVolume=" << musicVolume << "\n"
           << "sfxVolume=" << sfxVolume << "\n"
           << "debugLogging=" << (debugLogging ? 1 : 0) << "\n"
-          << "sixButton=" << (sixButton ? 1 : 0) << "\n";
+          << "sixButton=" << (sixButton ? 1 : 0) << "\n"
+          << "highQualityAudio=" << (highQualityAudio ? 1 : 0) << "\n"
+          << "bassBoost=" << (bassBoost ? 1 : 0) << "\n";
         return true;
     }
 

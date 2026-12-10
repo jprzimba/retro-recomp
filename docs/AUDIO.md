@@ -129,10 +129,25 @@ Not implemented or approximate:
 - LFO pitch/amplitude modulation (PMS/AMS) and the LFO-driven DT2 detune.
 - SSG-EG, CSM and channel 3 special (per-operator frequency) mode.
 - the YM2612's internal DAC and analog filter response; our operator runs
-  directly at the 44.1 kHz output rate, so harmonics above 22 kHz fold back.
+  directly at the 44.1 kHz output rate, so harmonics above 22 kHz fold back
+  (unless High Quality Audio is enabled, below).
 - per-channel output clamp and the hardware's channel `/2` scaling.
 - the YM2612 IRQ line is not wired to the Z80 (the driver polls the status
   register, so this does not stop the music).
+
+## Audio quality options (EXTRAS page)
+
+- **High Quality Audio**: renders the FM operators at 2x the output rate (the
+  phase increments are halved; the envelope generator and timers keep their own
+  fractional accumulators, so their timing is unchanged) and decimates with a
+  63-tap Kaiser-windowed sinc low-pass at `0.42 * sampleRate`. Against the Fusion
+  capture of the Round 1 music this removes the folded high-frequency energy:
+  mean absolute band difference drops from air 3.2 dB to 0.6 dB (high 1.2 to
+  0.5 dB), and the power centroid moves from 1380 Hz to 778 Hz versus Fusion's
+  875 Hz. It costs roughly twice the FM compute and is off by default.
+- **Bass Boost**: an RBJ low-shelf biquad (+9 dB below 120 Hz, Q 0.707) on the
+  final stereo mix, after the YM/PSG sum. Covered by a unit test that measures
+  the ~9 dB lift at 60 Hz and the unchanged level at 4 kHz.
 
 The generated waveform is functional and now close in band balance, but it is
 **not validated** as an accurate reproduction of the Shinobi III soundtrack.

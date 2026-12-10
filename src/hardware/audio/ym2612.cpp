@@ -174,6 +174,45 @@ void Ym2612::reset() {
     egCounter_ = 0;
     egAccum_ = 0.0;
     timerAccum_ = 0.0;
+    phaseDiv_ = 1;
+    hqRingL_.fill(0);
+    hqRingR_.fill(0);
+    hqPos_ = 0;
+}
+
+// Designs the anti-alias decimation filter for the current output rate: a
+// windowed-sinc low-pass at ~0.42 * sampleRate (18.5 kHz at 44.1 kHz), which is
+// just below the output Nyquist so folded harmonics are removed while the
+// audible top octave is preserved. Kaiser window, beta 8 (~70 dB stopband).
+void Ym2612::prepareHqFilter() {
+    hqRate_ = sampleRate_;
+    const double fs2 = 2.0 * static_cast<double>(sampleRate_ ? sampleRate_ : 48000);
+    const double cutoff = 0.42 * static_cast<double>(sampleRate_ ? sampleRate_ : 48000);
+    const double fc = cutoff / fs2;  // cycles per 2x-rate sample
+    const int m = kHqTaps - 1;
+    const double beta = 8.0;
+    auto besselI0 = [](double x) {
+        double sum = 1.0, term = 1.0;
+        for (int k = 1; k < 32; ++k) {
+            term *= (x * x / 4.0) / (static_cast<double>(k) * k);
+            sum += term;
+        }
+        return sum;
+    };
+    const double denom = besselI0(beta);
+    double sum = 0.0;
+    for (int n = 0; n <= m; ++n) {
+        const double x = static_cast<double>(n) - m / 2.0;
+        const double sinc = (std::abs(x) < 1e-9)
+                                ? 2.0 * fc
+                                : std::sin(2.0 * 3.14159265358979323846 * fc * x) /
+                                      (3.14159265358979323846 * x);
+        const double r = 2.0 * static_cast<double>(n) / m - 1.0;
+        const double window = besselI0(beta * std::sqrt(std::max(0.0, 1.0 - r * r))) / denom;
+        hqCoeffs_[static_cast<size_t>(n)] = sinc * window;
+        sum += hqCoeffs_[static_cast<size_t>(n)];
+    }
+    for (double& c : hqCoeffs_) c /= sum;  // unity gain at DC
 }
 
 u8 Ym2612::opReg(u32 channel, u32 op, u8 base) const {
@@ -378,7 +417,7 @@ s32 Ym2612::renderOperator(u32 channel, u32 opIndexValue, s32 phaseMod) {
     // note must not run the phase backwards.
     const double inc = (static_cast<double>(ch_[channel].baseInc) + op.detune) *
                        static_cast<double>(kMul[mul]);
-    op.phase += static_cast<u32>(std::max(0.0, inc));
+    op.phase += static_cast<u32>(std::max(0.0, inc) / phaseDiv_);
     const int tl = opReg(channel, opIndexValue, 0x40) & 0x7F;
     // Total attenuation: envelope (1/1024 of 96 dB) plus total level
     // (0.75 dB per step = 8 envelope units).
@@ -518,6 +557,8 @@ void Ym2612::generate(s16* outStereo, int frames) {
         if (idx >= dacWrites) idx = dacWrites - 1;
         return dacFifo_[idx];
     };
+    const int subSamples = highQuality_ ? 2 : 1;
+    phaseDiv_ = static_cast<u32>(subSamples);
     for (int i = 0; i < frames; ++i) {
         egAccum_ += egStep;
         while (egAccum_ >= 1.0) {
@@ -529,74 +570,84 @@ void Ym2612::generate(s16* outStereo, int frames) {
             timerAccum_ -= 1.0;
             tickTimers();
         }
-        s32 mixL = 0, mixR = 0;
-        for (u32 c = 0; c < 6; ++c) {
-            // Diagnostic: MD_YM_SOLO=0..5 renders a single FM channel in
-            // isolation so its patch/level can be compared with the reference.
-            if (soloChannel >= 0 && static_cast<int>(c) != soloChannel) continue;
-            Channel& ch = ch_[c];
-            bool anyActive = ch.keyOn != 0;
-            if (!anyActive) {
-                for (u32 o = 0; o < 4; ++o) {
-                    if (ops_[opIndex(c, o)].state != 0) { anyActive = true; break; }
+        s32 subL[2] = {0, 0};
+        s32 subR[2] = {0, 0};
+        for (int sub = 0; sub < subSamples; ++sub) {
+            s32 mixL = 0, mixR = 0;
+            for (u32 c = 0; c < 6; ++c) {
+                // Diagnostic: MD_YM_SOLO=0..5 renders a single FM channel in
+                // isolation so its patch/level can be compared with the reference.
+                if (soloChannel >= 0 && static_cast<int>(c) != soloChannel) continue;
+                Channel& ch = ch_[c];
+                bool anyActive = ch.keyOn != 0;
+                if (!anyActive) {
+                    for (u32 o = 0; o < 4; ++o) {
+                        if (ops_[opIndex(c, o)].state != 0) { anyActive = true; break; }
+                    }
                 }
-            }
-            if (!anyActive) continue;
+                if (!anyActive) continue;
 
-            // Channel 6 in DAC mode outputs the DAC signal captured during this
-            // line instead of the FM operators. The DAC is unsigned 8-bit with
-            // 0x80 as midpoint; key-off mutes it so it cannot latch as DC.
-            if (c == 5 && dacEnabled() && !noDac) {
-                if (ch.keyOn) {
-                    const s32 dac = (static_cast<s32>(dacAt(i)) - 128) * 64 * sfxGain_ / 100;
-                    dacEnergy_ += static_cast<unsigned long long>(dac < 0 ? -dac : dac);
-                    ++dacSamples_;
-                    if (ch.panL) mixL += dac;
-                    if (ch.panR) mixR += dac;
+                // Channel 6 in DAC mode outputs the DAC signal captured during this
+                // line instead of the FM operators. The DAC is unsigned 8-bit with
+                // 0x80 as midpoint; key-off mutes it so it cannot latch as DC.
+                if (c == 5 && dacEnabled() && !noDac) {
+                    if (ch.keyOn) {
+                        const s32 dac = (static_cast<s32>(dacAt(i)) - 128) * 64 * sfxGain_ / 100;
+                        if (sub == 0) {
+                            dacEnergy_ += static_cast<unsigned long long>(dac < 0 ? -dac : dac);
+                            ++dacSamples_;
+                        }
+                        if (ch.panL) mixL += dac;
+                        if (ch.panR) mixR += dac;
+                    }
+                    continue;
                 }
-                continue;
+
+                const u32 alg = ch.algorithm & 0x07;
+                s32 modIn[4] = {0, 0, 0, 0};
+                s32 carrier = 0;
+
+                // Operator 1 (with self-feedback) and the algorithm routing.
+                // The chip shifts the sum of the two previous operator outputs right
+                // by (10 - FB) and adds it directly to the 10-bit sine index (the
+                // hardware does not halve feedback the way it halves modulator
+                // input). One sine-index step is 1/1024 cycle = 2^24/1024 phase
+                // units, so the phase offset is (prev0 + prev1) * 2^(FB + 4).
+                // FB = 0 disables feedback entirely (Genesis Plus GX behaviour,
+                // verified on real hardware).
+                const s32 fbSum = ch.fbPrev[0] + ch.fbPrev[1];
+                const s32 fbMod = ch.feedback ? (fbSum >> (10 - ch.feedback)) * 16384 : 0;
+                const s32 o1 = renderOperator(c, 0, modIn[0] + fbMod);
+                ch.fbPrev[0] = ch.fbPrev[1];
+                ch.fbPrev[1] = o1;
+                if (kMod1[alg] & 0x2) modIn[1] += o1 * kModScale;
+                if (kMod1[alg] & 0x4) modIn[2] += o1 * kModScale;
+                if (kMod1[alg] & 0x8) modIn[3] += o1 * kModScale;
+                if (kCarry1[alg]) carrier += o1;
+
+                const s32 o2 = renderOperator(c, 1, modIn[1]);
+                if (kMod2[alg] & 0x4) modIn[2] += o2 * kModScale;
+                if (kMod2[alg] & 0x8) modIn[3] += o2 * kModScale;
+                if (kCarry2[alg]) carrier += o2;
+
+                const s32 o3 = renderOperator(c, 2, modIn[2]);
+                if (kMod3[alg] & 0x8) modIn[3] += o3 * kModScale;
+                if (kCarry3[alg]) carrier += o3;
+
+                carrier += renderOperator(c, 3, modIn[3]);
+                const int groupGain = (c < 4) ? musicGain_ : sfxGain_;
+                if (groupGain != 100) carrier = carrier * groupGain / 100;
+                if (sub == 0) {
+                    channelEnergy_[c] += static_cast<unsigned long long>(carrier < 0 ? -carrier : carrier);
+                    const int mag = carrier < 0 ? -carrier : carrier;
+                    if (mag > channelPeak_[c]) channelPeak_[c] = mag;
+                    ++channelSamples_[c];
+                }
+                if (ch.panL) mixL += carrier;
+                if (ch.panR) mixR += carrier;
             }
-
-            const u32 alg = ch.algorithm & 0x07;
-            s32 modIn[4] = {0, 0, 0, 0};
-            s32 carrier = 0;
-
-            // Operator 1 (with self-feedback) and the algorithm routing.
-            // The chip shifts the sum of the two previous operator outputs right
-            // by (10 - FB) and adds it directly to the 10-bit sine index (the
-            // hardware does not halve feedback the way it halves modulator
-            // input). One sine-index step is 1/1024 cycle = 2^24/1024 phase
-            // units, so the phase offset is (prev0 + prev1) * 2^(FB + 4).
-            // FB = 0 disables feedback entirely (Genesis Plus GX behaviour,
-            // verified on real hardware).
-            const s32 fbSum = ch.fbPrev[0] + ch.fbPrev[1];
-            const s32 fbMod = ch.feedback ? (fbSum >> (10 - ch.feedback)) * 16384 : 0;
-            const s32 o1 = renderOperator(c, 0, modIn[0] + fbMod);
-            ch.fbPrev[0] = ch.fbPrev[1];
-            ch.fbPrev[1] = o1;
-            if (kMod1[alg] & 0x2) modIn[1] += o1 * kModScale;
-            if (kMod1[alg] & 0x4) modIn[2] += o1 * kModScale;
-            if (kMod1[alg] & 0x8) modIn[3] += o1 * kModScale;
-            if (kCarry1[alg]) carrier += o1;
-
-            const s32 o2 = renderOperator(c, 1, modIn[1]);
-            if (kMod2[alg] & 0x4) modIn[2] += o2 * kModScale;
-            if (kMod2[alg] & 0x8) modIn[3] += o2 * kModScale;
-            if (kCarry2[alg]) carrier += o2;
-
-            const s32 o3 = renderOperator(c, 2, modIn[2]);
-            if (kMod3[alg] & 0x8) modIn[3] += o3 * kModScale;
-            if (kCarry3[alg]) carrier += o3;
-
-            carrier += renderOperator(c, 3, modIn[3]);
-            const int groupGain = (c < 4) ? musicGain_ : sfxGain_;
-            if (groupGain != 100) carrier = carrier * groupGain / 100;
-            channelEnergy_[c] += static_cast<unsigned long long>(carrier < 0 ? -carrier : carrier);
-            const int mag = carrier < 0 ? -carrier : carrier;
-            if (mag > channelPeak_[c]) channelPeak_[c] = mag;
-            ++channelSamples_[c];
-            if (ch.panL) mixL += carrier;
-            if (ch.panR) mixR += carrier;
+            subL[sub] = mixL;
+            subR[sub] = mixR;
         }
         // Sum the carriers directly. With the corrected banked register
         // mapping and exponential attenuation a dense six-channel mix already
@@ -604,8 +655,28 @@ void Ym2612::generate(s16* outStereo, int frames) {
         // soft limiter into permanent compression (measured: 1.7% of samples
         // above the knee, versus ~0% in Kega Fusion) and squashed the bass and
         // drum transients. The limiter remains as a safety net for peaks.
-        outStereo[i * 2] = softLimit(mixL);
-        outStereo[i * 2 + 1] = softLimit(mixR);
+        s32 outL = subL[0];
+        s32 outR = subR[0];
+        if (subSamples == 2) {
+            if (hqRate_ != sampleRate_) prepareHqFilter();
+            // Push the two 2x-rate samples and run the anti-alias FIR.
+            hqRingL_[hqPos_ & 63] = subL[0];
+            hqRingR_[hqPos_ & 63] = subR[0];
+            ++hqPos_;
+            hqRingL_[hqPos_ & 63] = subL[1];
+            hqRingR_[hqPos_ & 63] = subR[1];
+            ++hqPos_;
+            double accL = 0.0, accR = 0.0;
+            for (int k = 0; k < kHqTaps; ++k) {
+                const u32 idx = (hqPos_ - 1 - static_cast<u32>(k)) & 63;
+                accL += hqCoeffs_[static_cast<size_t>(k)] * hqRingL_[idx];
+                accR += hqCoeffs_[static_cast<size_t>(k)] * hqRingR_[idx];
+            }
+            outL = static_cast<s32>(std::lround(accL));
+            outR = static_cast<s32>(std::lround(accR));
+        }
+        outStereo[i * 2] = softLimit(outL);
+        outStereo[i * 2 + 1] = softLimit(outR);
     }
     if (dacWrites > 0) {
         dacLast_ = dacFifo_[dacWrites - 1];

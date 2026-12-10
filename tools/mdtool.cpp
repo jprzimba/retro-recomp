@@ -723,6 +723,8 @@ int main(int argc, char** argv) {
         if (const char* e = std::getenv("MD_PATCH")) applyRomPatches(m, e);
         if (!m.start(err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
         if (std::getenv("MD_INTERP")) m.setInterpreted(true);
+        if (std::getenv("MD_HQ_AUDIO")) m.setHighQualityAudio(true);
+        if (std::getenv("MD_BASS_BOOST")) m.setBassBoost(true);
         // Native game mods (same code the release game uses). EXTRAS adds a
         // third title-menu entry that opens the host settings panel; headless
         // it just reports the selection.

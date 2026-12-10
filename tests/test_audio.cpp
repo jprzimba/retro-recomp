@@ -1,6 +1,7 @@
 #include "test_framework.h"
 #include "hardware/audio/ym2612.h"
 #include "hardware/audio/psg.h"
+#include "runtime/machine.h"
 #include <algorithm>
 #include <cstdlib>
 #include <vector>
@@ -451,4 +452,93 @@ TEST(ym2612_feedback_uses_hardware_shift) {
     EXPECT_TRUE(dm / df < 0.05);
     EXPECT_TRUE(dc / df > 0.15);
     EXPECT_TRUE(dc > 8.0 * dm);
+}
+TEST(audio_bass_boost_lifts_low_frequencies) {
+    // The Bass Boost option is an RBJ low-shelf biquad. Measure the gain it
+    // applies to a 60 Hz tone (inside the shelf) and a 4 kHz tone (outside):
+    // the low band must be lifted by roughly the programmed 12 dB while the
+    // high band stays essentially untouched.
+    auto measureGain = [](double hz) {
+        md::AudioBiquad filter;
+        filter.setLowShelf(44100.0, 160.0, 12.0, 0.707);
+        md::AudioBiquad reference; // unity (default coefficients)
+        double inSq = 0.0, outSq = 0.0, refSq = 0.0;
+        const int n = 44100;
+        for (int i = 0; i < n; ++i) {
+            const double t = static_cast<double>(i) / 44100.0;
+            const double x = 6000.0 * std::sin(2.0 * 3.14159265358979323846 * hz * t);
+            const md::s16 in = static_cast<md::s16>(x);
+            const md::s16 out = filter.process(in);
+            const md::s16 ref = reference.process(in);
+            if (i > 4410) { // skip the transient
+                inSq += static_cast<double>(in) * in;
+                outSq += static_cast<double>(out) * out;
+                refSq += static_cast<double>(ref) * ref;
+            }
+        }
+        (void)inSq;
+        return std::sqrt(outSq / refSq);
+    };
+    const double lowGain = measureGain(60.0);
+    const double highGain = measureGain(4000.0);
+    EXPECT_TRUE(lowGain > 3.4);   // ~12 dB
+    EXPECT_TRUE(lowGain < 4.4);
+    EXPECT_TRUE(highGain > 0.9);
+    EXPECT_TRUE(highGain < 1.1);
+}
+
+TEST(ym2612_high_quality_reduces_aliasing) {
+    // A bright, feedback-heavy patch generates harmonics far above Nyquist.
+    // Rendering at 44.1 kHz folds them back into the audible band; the 2x
+    // oversampled high-quality path filters them before decimation. Compare
+    // the energy in the 17-22 kHz region (dominated by folded harmonics).
+    auto render = [](bool hq, std::vector<md::s16>& out) {
+        md::Ym2612 ym;
+        ym.init();
+        ym.setSampleRate(44100);
+        ym.setHighQuality(hq);
+        setupYmChannel(ym, 0, 0x7F0, 7, false, 0x00); // highest block/fnum
+        ym.write(0, 0xB0);
+        ym.write(1, 0x3F); // feedback 7, algorithm 7
+        ym.generate(out.data(), 8192);
+    };
+    std::vector<md::s16> plain(8192 * 2), hq(8192 * 2);
+    render(false, plain);
+    render(true, hq);
+
+    auto hfRatio = [](const std::vector<md::s16>& buf) {
+        double tot = 0.0, hf = 0.0;
+        const int n = 4096;
+        std::vector<double> re(n), im(n);
+        for (int k = 0; k < n; ++k) { // Hann window
+            const double w = 0.5 - 0.5 * std::cos(2.0 * 3.14159265358979323846 * k / n);
+            re[k] = buf[(4096 + k) * 2] * w;
+            im[k] = 0.0;
+        }
+        // Naive DFT only over the bands we need would be slow; do a full FFT.
+        for (int s = 1; s < n; s <<= 1) {
+            for (int k = 0; k < n; k += s << 1) {
+                for (int j = 0; j < s; ++j) {
+                    const double ang = -3.14159265358979323846 * j / s;
+                    const double wr = std::cos(ang), wi = std::sin(ang);
+                    const int a = k + j, b = a + s;
+                    const double tr = re[b] * wr - im[b] * wi;
+                    const double ti = re[b] * wi + im[b] * wr;
+                    re[b] = re[a] - tr; im[b] = im[a] - ti;
+                    re[a] += tr; im[a] += ti;
+                }
+            }
+        }
+        for (int k = 0; k < n / 2; ++k) {
+            const double p = re[k] * re[k] + im[k] * im[k];
+            tot += p;
+            const double hz = k * 44100.0 / n;
+            if (hz >= 17000.0) hf += p;
+        }
+        return hf / (tot + 1e-12);
+    };
+    const double plainHf = hfRatio(plain);
+    const double hqHf = hfRatio(hq);
+    std::printf("hf ratio plain=%.4f hq=%.4f\n", plainHf, hqHf);
+    EXPECT_TRUE(hqHf < plainHf);
 }

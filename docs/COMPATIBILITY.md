@@ -327,7 +327,9 @@ image. `MD_VERSION` overrides it for experiments.
 - Native hooks extend the game without patching the ROM: the title menu gains an
   EXTRAS entry below OPTIONS (cursor wrap, label in the game's font) that opens an
   in-game settings page with the launcher's options, drawn in the game's own
-  font. See `docs/ARCHITECTURE.md`.
+  font. The page also toggles High Quality Audio (2x oversampled FM rendering
+  with anti-alias decimation) and Bass Boost (low-shelf on the final mix).
+  See `docs/ARCHITECTURE.md` and `docs/AUDIO.md`.
 - A soft-knee limiter keeps loud passages below full scale instead
   of hard clipping; note retriggers keep the operator phase/envelope so they do
   not click, and DAC writes are captured per line instead of collapsing to the

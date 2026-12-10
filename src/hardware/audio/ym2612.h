@@ -14,6 +14,11 @@ class Ym2612 {
 public:
     void init(u32 clock = 7670453);
     void reset();
+    // High-quality mode: render the FM operators at 2x the output rate and
+    // decimate with a half-band filter, which suppresses the aliasing that
+    // direct 44.1 kHz rendering folds back into the audible band.
+    void setHighQuality(bool on) { highQuality_ = on; }
+    bool highQuality() const { return highQuality_; }
     void write(u32 port, u8 value);
     u8 read(u32 port);
     // Generate interleaved stereo samples (48 kHz nominal).
@@ -127,6 +132,17 @@ private:
     u32 egCounter_ = 0;    // shared 12-bit envelope-generator counter (skips 0)
     double egAccum_ = 0.0; // fractional EG ticks owed at the output rate
     double timerAccum_ = 0.0; // fractional chip samples owed at the output rate
+    bool highQuality_ = false;
+    u32 phaseDiv_ = 1;     // phase increment divisor (2 in high-quality mode)
+    // Half-band-ish anti-alias FIR used to decimate the 2x oversampled stream
+    // back to the output rate (63 taps, Kaiser window).
+    static constexpr int kHqTaps = 63;
+    std::array<double, kHqTaps> hqCoeffs_{};
+    std::array<s32, 64> hqRingL_{};
+    std::array<s32, 64> hqRingR_{};
+    u32 hqPos_ = 0;
+    u32 hqRate_ = 0;       // sample rate the coefficients were designed for
+    void prepareHqFilter();
 };
 
 } // namespace md

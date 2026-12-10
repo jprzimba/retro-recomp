@@ -162,6 +162,47 @@ void Machine::setSoundVolumes(int musicPercent, int sfxPercent) {
     if (psg_) psg_->setVolume(sfxPercent);
 }
 
+void Machine::setHighQualityAudio(bool on) {
+    if (ym2612_) ym2612_->setHighQuality(on);
+}
+
+void Machine::setBassBoost(bool on) {
+    bassBoost_ = on;
+    // Low-shelf: +12 dB below ~160 Hz, smooth first-order-ish slope. 160 Hz
+    // puts the lift where even small speakers reproduce it.
+    bassL_.setLowShelf(static_cast<double>(kAudioSampleRate), 160.0, 12.0, 0.707);
+    bassR_.setLowShelf(static_cast<double>(kAudioSampleRate), 160.0, 12.0, 0.707);
+    bassL_.reset();
+    bassR_.reset();
+}
+
+void AudioBiquad::setLowShelf(double sampleRate, double freq, double gainDb, double q) {
+    const double a = std::pow(10.0, gainDb / 40.0);
+    const double w0 = 2.0 * 3.14159265358979323846 * freq / sampleRate;
+    const double cosw = std::cos(w0);
+    const double alpha = std::sin(w0) / (2.0 * q);
+    const double sqrtA2alpha = 2.0 * std::sqrt(a) * alpha;
+    const double a0 = (a + 1.0) + (a - 1.0) * cosw + sqrtA2alpha;
+    b0 = a * ((a + 1.0) - (a - 1.0) * cosw + sqrtA2alpha) / a0;
+    b1 = 2.0 * a * ((a - 1.0) - (a + 1.0) * cosw) / a0;
+    b2 = a * ((a + 1.0) - (a - 1.0) * cosw - sqrtA2alpha) / a0;
+    a1 = -2.0 * ((a - 1.0) + (a + 1.0) * cosw) / a0;
+    a2 = ((a + 1.0) + (a - 1.0) * cosw - sqrtA2alpha) / a0;
+}
+
+s16 AudioBiquad::process(s16 x) {
+    const double in = static_cast<double>(x);
+    const double y = b0 * in + z1;
+    z1 = b1 * in - a1 * y + z2;
+    z2 = b2 * in - a2 * y;
+    // Gentle saturation instead of hard clipping: a boosted low end can push
+    // peaks past full scale, and a soft knee is far less harsh than wrapping.
+    double v = y;
+    if (v > 28000.0) v = 28000.0 + (v - 28000.0) * 0.25;
+    else if (v < -28000.0) v = -28000.0 + (v + 28000.0) * 0.25;
+    return static_cast<s16>(std::clamp<long>(std::lround(v), -32768, 32767));
+}
+
 void Machine::runFrame(const InputState& input) {
     if (!started_ || !running_) return;
     LARGE_INTEGER freq, begin, end;
@@ -227,6 +268,12 @@ void Machine::runFrame(const InputState& input) {
                 for (int i = 0; i < samples * 2; ++i) {
                     int v = audioScratch[i] + psgScratch[i] / 2;
                     audioScratch[i] = static_cast<s16>(std::clamp(v, -32768, 32767));
+                }
+            }
+            if (bassBoost_) {
+                for (int i = 0; i < samples; ++i) {
+                    audioScratch[i * 2] = bassL_.process(audioScratch[i * 2]);
+                    audioScratch[i * 2 + 1] = bassR_.process(audioScratch[i * 2 + 1]);
                 }
             }
             if (!audioMixer_.push(audioScratch, static_cast<u32>(samples)))

@@ -153,6 +153,8 @@ ExtrasMenu makeExtrasMenu(HostState& host, Machine& machine, WasapiAudio& audio,
     auto applyLive = [&host, &machine, &audio, &settingsPath] {
         machine.setSoundVolumes(host.settings.musicVolume, host.settings.sfxVolume);
         machine.audioMixer().setVolume(host.settings.volume);
+        machine.setHighQualityAudio(host.settings.highQualityAudio);
+        machine.setBassBoost(host.settings.bassBoost);
         machine.bus().controllers().setSixButton(0, host.settings.sixButton);
         machine.bus().controllers().setSixButton(1, host.settings.sixButton);
         Log::instance().setDebugEnabled(host.settings.debugLogging);
@@ -167,7 +169,7 @@ ExtrasMenu makeExtrasMenu(HostState& host, Machine& machine, WasapiAudio& audio,
     };
 
     ExtrasMenu menu;
-    menu.itemCount = [] { return 13; };
+    menu.itemCount = [] { return 15; };
     menu.item = [&host](int i) -> ExtrasMenuItem {
         switch (i) {
         case 0:
@@ -187,7 +189,9 @@ ExtrasMenu makeExtrasMenu(HostState& host, Machine& machine, WasapiAudio& audio,
         case 9: return {"MUSIC VOLUME", std::to_string(host.settings.musicVolume)};
         case 10: return {"SFX VOLUME", std::to_string(host.settings.sfxVolume)};
         case 11: return {"SIX BUTTON PAD", host.settings.sixButton ? "ON" : "OFF"};
-        default: return {"DEBUG LOG", host.settings.debugLogging ? "ON" : "OFF"};
+        case 12: return {"DEBUG LOG", host.settings.debugLogging ? "ON" : "OFF"};
+        case 13: return {"HIGH QUALITY AUDIO", host.settings.highQualityAudio ? "ON" : "OFF"};
+        default: return {"BASS BOOST", host.settings.bassBoost ? "ON" : "OFF"};
         }
     };
     menu.adjust = [&host, &machine, &audio, &settingsPath, applyLive, toggle, adjustInt](int i, int delta) {
@@ -226,7 +230,9 @@ ExtrasMenu makeExtrasMenu(HostState& host, Machine& machine, WasapiAudio& audio,
         case 9: adjustInt(host.settings.musicVolume, delta, 0, 100, 5); break;
         case 10: adjustInt(host.settings.sfxVolume, delta, 0, 100, 5); break;
         case 11: toggle(host.settings.sixButton, delta); break;
-        default: toggle(host.settings.debugLogging, delta); break;
+        case 12: toggle(host.settings.debugLogging, delta); break;
+        case 13: toggle(host.settings.highQualityAudio, delta); break;
+        default: toggle(host.settings.bassBoost, delta); break;
         }
         applyLive();
     };
@@ -294,6 +300,8 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
     machine->bus().controllers().setSixButton(0, settings.sixButton);
     machine->bus().controllers().setSixButton(1, settings.sixButton);
     machine->setSoundVolumes(settings.musicVolume, settings.sfxVolume);
+    machine->setHighQualityAudio(settings.highQualityAudio);
+    machine->setBassBoost(settings.bassBoost);
 
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
