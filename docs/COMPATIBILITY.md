@@ -249,6 +249,10 @@ image. `MD_VERSION` overrides it for experiments.
 ## Remaining compatibility issues
 
 - Interlace, VDP FIFO stalls and exact Z80/YM timing are not implemented.
+- Sonic the Hedgehog (verified dump, `1b7f6635...`) boots to the SEGA screen
+  and recompiles completely; gameplay past that point is not yet validated.
+  Its analysis reports two undecodable data words that are never executed; if
+  they were, the CPU raises an illegal-instruction exception.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame
@@ -329,7 +333,8 @@ image. `MD_VERSION` overrides it for experiments.
   in-game settings page with the launcher's options, drawn in the game's own
   font. The page also toggles High Quality Audio (2x oversampled FM rendering
   with anti-alias decimation) and Bass Boost (low-shelf on the final mix).
-  See `docs/ARCHITECTURE.md` and `docs/AUDIO.md`.
+  Mods are installed only for the ROM hashes they were written for (see
+  `common/game_id`). See `docs/ARCHITECTURE.md` and `docs/AUDIO.md`.
 - A soft-knee limiter keeps loud passages below full scale instead
   of hard clipping; note retriggers keep the operator phase/envelope so they do
   not click, and DAC writes are captured per line instead of collapsing to the
@@ -361,6 +366,8 @@ image. `MD_VERSION` overrides it for experiments.
 | Feature | Status |
 |---|---|
 | ROM header / reset | Verified |
+| Multiple ROMs | Recompile works for any Mega Drive ROM; Sonic the Hedgehog boots and recompiles, Shinobi III remains fully supported |
+| Per-game behaviour | Keyed on ROM SHA-256 (`common/game_id`), not file names |
 | 68000 decoder on executed code | Verified against Capstone 5.0 (0 mnemonic/length differences) |
 | Native x64 execution | Verified (JIT vs. interpreter, no divergence) |
 | Code execution from work RAM | Implemented and exercised (`$FF0004` trampoline) |

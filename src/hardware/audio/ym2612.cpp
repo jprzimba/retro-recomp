@@ -267,6 +267,8 @@ void Ym2612::write(u32 port, u8 value) {
         if ((value & 0x02) && !(prevMode & 0x02)) timerBCounter_ = timerBReload_;
         if (value & 0x10) status_ &= static_cast<u8>(~0x01);
         if (value & 0x20) status_ &= static_cast<u8>(~0x02);
+        // The IRQ line follows the enabled status flags.
+        if ((status_ & 0x03) == 0) irq_ = false;
         break;
     }
     case 0x28: {

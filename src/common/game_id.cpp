@@ -1,0 +1,38 @@
+#include "common/game_id.h"
+
+namespace md {
+
+namespace {
+struct KnownGame {
+    GameId id;
+    const char* name;
+    const char* sha256;
+};
+
+// Verified dumps only. Add a row when a new game is brought up; see
+// docs/COMPATIBILITY.md for what each profile enables.
+constexpr KnownGame kKnownGames[] = {
+    {GameId::ShinobiIII, "Shinobi III: Return of the Ninja Master",
+     "e0c50ed80fa1b75325344c2260a26841936d077e2ae1689c2522e3cc484739e3"},
+    {GameId::Sonic1, "Sonic the Hedgehog",
+     "1b7f6635bd713f37f3c2f44f302b872c2e3c5f56e63637918dad4637146900fd"},
+};
+} // namespace
+
+GameId identifyGame(const std::string& sha256) {
+    std::string lower;
+    lower.reserve(sha256.size());
+    for (char c : sha256)
+        lower.push_back(c >= 'A' && c <= 'F' ? static_cast<char>(c - 'A' + 'a') : c);
+    for (const KnownGame& game : kKnownGames)
+        if (lower == game.sha256) return game.id;
+    return GameId::Unknown;
+}
+
+const char* gameIdName(GameId id) {
+    for (const KnownGame& game : kKnownGames)
+        if (game.id == id) return game.name;
+    return "Unknown";
+}
+
+} // namespace md

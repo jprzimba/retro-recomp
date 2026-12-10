@@ -439,6 +439,12 @@ int Vdp::renderLine(int line, u32* out) {
     if (const char* e = std::getenv("MD_PH")) forceH = static_cast<u32>(std::atoi(e));
     const u32 planeAW = forceW ? forceW : (force32 ? 32 : ((reg_[16] & 0x03) == 1 ? 64 : ((reg_[16] & 0x03) == 3 ? 128 : 32)));
     const u32 planeAH = forceH ? forceH : (force32 ? 32 : ((reg_[16] & 0x30) == 0x10 ? 64 : ((reg_[16] & 0x30) == 0x30 ? 128 : 32)));
+    // Plane size: this VDP register layout was A/B-tested against Kega Fusion
+    // on the Sonic 1 SEGA screen - using the same fields for both planes
+    // (bits 0-1 width, 4-5 height) reproduces Fusion's rendering, while
+    // treating bits 2-3/6-7 as plane B's own size visibly breaks that screen.
+    const u32 planeBW = planeAW;
+    const u32 planeBH = planeAH;
     const u32 nameA = static_cast<u32>(reg_[2] & 0x38) << 10;
     const u32 nameB = static_cast<u32>(reg_[4] & 0x07) << 13;
     const u32 nameW = static_cast<u32>(reg_[3] & 0x3C) << 10;
@@ -535,9 +541,9 @@ int Vdp::renderLine(int line, u32* out) {
 
         if (skipB) continue;
 
-        int bwx = (sx - hscrollAt(line, 1)) & static_cast<int>(planeAW * 8 - 1);
-        int bwy = (line + (columnVScroll ? vscrollAt(sx, 1) : vsB0)) & static_cast<int>(planeAH * 8 - 1);
-        u16 bcell = static_cast<u16>(readVramWord((nameB + ((bwy >> 3) * planeAW + (bwx >> 3)) * 2) & 0xFFFF));
+        int bwx = (sx - hscrollAt(line, 1)) & static_cast<int>(planeBW * 8 - 1);
+        int bwy = (line + (columnVScroll ? vscrollAt(sx, 1) : vsB0)) & static_cast<int>(planeBH * 8 - 1);
+        u16 bcell = static_cast<u16>(readVramWord((nameB + ((bwy >> 3) * planeBW + (bwx >> 3)) * 2) & 0xFFFF));
         u32 bpix = tilePixel(vram_.data(), (bcell & 0x7FF) * 32, bwx & 7, bwy & 7,
                              (bcell & 0x0800) != 0, (bcell & 0x1000) != 0);
         if (bpix) {

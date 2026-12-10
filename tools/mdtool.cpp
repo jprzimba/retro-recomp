@@ -9,6 +9,7 @@
 #include "recompiler/ir/ir_interp.h"
 #include "recompiler/x64/codegen.h"
 #include "recompiler/jit.h"
+#include "recompiler/recompiler.h"
 #include "recompiler/m68k/state.h"
 #include "hardware/memory/bus.h"
 #include "hardware/audio/ym2612.h"
@@ -168,6 +169,7 @@ static void usage() {
         "  mdtool info [rom]\n"
         "  mdtool analyze [rom] [--report file]\n"
         "  mdtool disasm [rom] <start-hex> <count>\n"
+        "  mdtool recompile [rom]\n"
         "  mdtool ir [rom] <start-hex>\n"
         "  mdtool steps [rom] <count>\n"
         "  mdtool irrun [rom] <start-hex>\n"
@@ -261,6 +263,28 @@ int main(int argc, char** argv) {
         std::ofstream out(toWide(reportPath), std::ios::binary);
         if (out) { out << r.reportText; std::printf("\nReport written to %s\n", reportPath.c_str()); }
         return r.ok ? 0 : 3;
+    }
+    if (cmd == "recompile") {
+        // Headless version of the launcher's Convert step: analyze, generate
+        // native code for every discovered block and save the cache.
+        std::fprintf(stderr, "recompile: start\n");
+        std::fflush(stderr);
+        const std::string cacheDir = joinPath(findProjectRoot(), "build/recompile_cache");
+        std::fprintf(stderr, "recompile: cacheDir=%s\n", cacheDir.c_str());
+        std::fflush(stderr);
+        RecompileReport r = recompileRom(rom, cacheDir, [](const std::string& stage, int pct, const std::string& detail) {
+            std::printf("[%3d%%] %-28s %s\n", pct, stage.c_str(), detail.c_str());
+            std::fflush(stdout);
+        });
+        std::printf("\n%s", r.log.c_str());
+        if (!r.ok) {
+            std::fprintf(stderr, "recompile failed: %s\n", r.error.c_str());
+            return 1;
+        }
+        std::printf("recompile ok: %u blocks, %llu native bytes, cache %s\n",
+                    r.cacheEntries, static_cast<unsigned long long>(r.nativeCodeBytes),
+                    r.cachePath.c_str());
+        return 0;
     }
     if (cmd == "ir") {
         u32 start = argc >= 4 ? static_cast<u32>(std::strtoul(argv[3], nullptr, 16)) : rom.read32(4);
@@ -725,6 +749,19 @@ int main(int argc, char** argv) {
         if (std::getenv("MD_INTERP")) m.setInterpreted(true);
         if (std::getenv("MD_HQ_AUDIO")) m.setHighQualityAudio(true);
         if (std::getenv("MD_BASS_BOOST")) m.setBassBoost(true);
+        // Watch a memory address: prints the writing PC whenever it changes.
+        if (const char* e = std::getenv("MD_WATCH_ADDR")) {
+            const u32 watch = static_cast<u32>(std::strtoul(e, nullptr, 0));
+            m.bus().accessHook = [watch, &m](u32 addr, bool write, u32 value) {
+                if (!write || addr != watch) return;
+                static u32 lastPc = 0xFFFFFFFFu;
+                const u32 pc = m.cpu().pc;
+                if (pc == lastPc) return;
+                lastPc = pc;
+                std::printf("WATCH %06X = %04X pc=%06X\n", addr, value, pc);
+                std::fflush(stdout);
+            };
+        }
         // Native game mods (same code the release game uses). EXTRAS adds a
         // third title-menu entry that opens the host settings panel; headless
         // it just reports the selection.

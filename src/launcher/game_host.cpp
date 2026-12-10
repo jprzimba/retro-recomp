@@ -5,6 +5,7 @@
 #include "renderer/input_device.h"
 #include "runtime/machine.h"
 #include "runtime/game_mods.h"
+#include "common/game_id.h"
 #include "recompiler/cache.h"
 #include "common/log.h"
 #include "common/paths.h"
@@ -362,7 +363,10 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
         logInfo("Audio: disabled in settings");
     }
     // Native mods: EXTRAS in the title menu opens the in-game settings page.
-    installExtrasMod(*machine, makeExtrasMenu(host, *machine, audio, settingsPath));
+    // The mod hooks Shinobi III code, so it is only installed for that exact
+    // ROM (identified by hash, not by file name).
+    if (identifyGame(machine->rom().sha256) == GameId::ShinobiIII)
+        installExtrasMod(*machine, makeExtrasMenu(host, *machine, audio, settingsPath));
     logDebug("GameHost: entering frame loop");
 
     std::string shotDir = joinPath(base, "screenshots");

@@ -243,6 +243,10 @@ void Machine::runFrame(const InputState& input) {
         }
 
         if (z80 && bus_.z80ResetReleased() && !bus_.z80BusGranted()) {
+            // The YM2612's IRQ line is wired to the Z80's INT input. It stays
+            // asserted while an enabled timer flag is set, so the driver sees a
+            // level interrupt until it clears the status bits.
+            if (ym && ym->irqPending()) z80->requestInterrupt(true);
             u32 ztarget = static_cast<u32>((static_cast<u64>(kZ80FrameCycles) * (line + 1)) / kLines);
             u32 remaining = ztarget > z80->cycles() ? static_cast<u32>(ztarget - z80->cycles()) : 0;
             if (remaining) z80->run(static_cast<int>(remaining));

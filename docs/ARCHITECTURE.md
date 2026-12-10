@@ -50,7 +50,8 @@
 ## Modules
 
 ### common
-ROM loading and validation, SHA-256, CRC-32, path helpers, logging.
+ROM loading and validation, SHA-256, CRC-32, path helpers, logging, and the
+known-game registry (`game_id`: per-game behaviour is keyed on the ROM hash).
 
 ### recompiler/m68k
 - `decoder`: encodes the 68000 instruction set into a structured `Insn`.
