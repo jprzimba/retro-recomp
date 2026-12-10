@@ -245,8 +245,20 @@ void Machine::runFrame(const InputState& input) {
         if (z80 && bus_.z80ResetReleased() && !bus_.z80BusGranted()) {
             // The YM2612's IRQ line is wired to the Z80's INT input. It stays
             // asserted while an enabled timer flag is set, so the driver sees a
-            // level interrupt until it clears the status bits.
-            if (ym && ym->irqPending()) z80->requestInterrupt(true);
+            // level interrupt until it clears the status bits. Sonic 3's
+            // driver never writes the $27 reset bits (verified by tracing
+            // every $27 write over a full attract cycle): with level
+            // delivery the handler re-enters hundreds of times per second
+            // after the timers are enabled, double-ticking the sequencer
+            // (audible as accelerated music after the demo). Reference
+            // emulators clear the timer flags on interrupt acknowledge, so
+            // deliver here and clear them: one handler entry per overflow.
+            // Polling drivers (IRQ enables off) never assert irqPending()
+            // and are unaffected.
+            if (ym && ym->irqPending()) {
+                z80->requestInterrupt(true);
+                ym->clearTimerFlags();
+            }
             // z80->cycles() is cumulative across frames, so the target must
             // be too: totalCycles_ advances by exactly kFrameCycles per
             // frame (added at the end of runFrame), giving the frame index.

@@ -26,6 +26,12 @@ public:
     void setSampleRate(u32 rate) { sampleRate_ = rate; }
     u32 sampleRate() const { return sampleRate_; }
     bool irqPending() const { return irq_; }
+    // Clear both timer flags and deassert the IRQ line. Called when the
+    // machine delivers the IRQ to the Z80 (acknowledge); see machine.cpp.
+    void clearTimerFlags() {
+        status_ &= static_cast<u8>(~0x03);
+        irq_ = false;
+    }
     void clearIrq() { irq_ = false; }
     // Advance timer A/B by one chip sample (clock/144).
     void tickTimers();

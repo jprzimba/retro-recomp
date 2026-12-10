@@ -351,6 +351,24 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     ~10 Hz one-pole AC-coupling high-pass on the DAC output so a held
     sample decays to silence. Covered by
     `psg_volume15_latch_is_silent_not_period`.
+29. **YM2612 timer IRQ re-entry storm on Sonic 3 (accelerated music
+    after the attract demo).** Sonic 3's SMPS driver enables both YM
+    timers ($27 = $0F) around demo load/unload phases and its IRQ
+    handler never writes the $27 flag-reset bits (traced over a full
+    attract cycle: 1020 $27 writes, none with bits 4/5 set). With
+    level-triggered delivery the unsettled flag re-entered the handler
+    hundreds of times per second (measured ~850 entries/s), ticking
+    the sequencer at roughly double rate after the first demo and
+    leaving the inter-demo title phase silent; Kega Fusion stays at
+    correct tempo throughout. The machine now clears the timer flags
+    when it delivers the YM IRQ to the Z80 (acknowledge), giving one
+    handler entry per overflow — the same audible result as Fusion.
+    Polling drivers (Sonic 1/2, Shinobi III; timer IRQ enables off,
+    `irqPending()` never asserts) are unaffected: their captures are
+    bit-identical before/after. Verified by long WAV captures of
+    Sonic 3 (title → demo 1 → title → demo 2) whose per-10s onset
+    medians and beat peaks now track the Fusion capture block by
+    block, including title music playing again between demos.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -435,6 +453,13 @@ image. `MD_VERSION` overrides it for experiments.
   sprites and rings); earlier dumps compared cell by cell against a
   Fusion savestate showed the VRAM data itself was always identical, so
   the previous loader-destination hypothesis was wrong.
+- Sonic the Hedgehog 3 (verified dump, `d6404843...`, registered in
+  `common/game_id` as `GameId::Sonic3`) boots to the SEGA screen (voice
+  pitch/rate matches Fusion), the title screen and the attract demo
+  (Angel Island → Marble Garden) render correctly, and long WAV captures
+  measure title/demo music tempos matching Fusion throughout the cycle
+  after defect 29. 1P gameplay past the intro flight is not yet
+  validated.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame
