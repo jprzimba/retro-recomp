@@ -191,6 +191,30 @@ private:
         }
     }
 
+    // Read-modify-write pair: load() already advanced the base register for
+    // a postincrement operand (and decremented it for predecrement), so a
+    // plain store() would recompute the address from the updated base and
+    // advance it a second time. loadRmw() performs the predecrement but
+    // defers the postincrement; storeRmw() recomputes the raw address from
+    // the not-yet-advanced base and applies the postincrement once.
+    void loadRmw(const ir::Operand& o, u8 size, Reg reg) {
+        if (o.kind != ir::Operand::Kind::Mem) { load(o, size, reg); return; }
+        if (o.mem.preDec) updateAn(o.mem, -static_cast<int>(o.mem.accessSize ? o.mem.accessSize : 1));
+        emitAddressRaw(o.mem, R10);
+        e_.movRegReg(RDX, R10, D);
+        emitRead(size);
+        if (reg != RAX) e_.movRegReg(reg, RAX, D);
+    }
+
+    void storeRmw(const ir::Operand& o, u8 size, Reg reg) {
+        if (o.kind != ir::Operand::Kind::Mem) { store(o, size, reg); return; }
+        emitAddressRaw(o.mem, R10);
+        e_.movRegReg(R8, reg, D);
+        e_.movRegReg(RDX, R10, D);
+        emitWrite(size);
+        if (o.mem.postInc) updateAn(o.mem, static_cast<int>(o.mem.accessSize ? o.mem.accessSize : 1));
+    }
+
     void flagStore(int offset, CC cc) {
         // Use DL so materializing flags does not clobber the result value
         // (which may live in AL) or the other operand registers.
@@ -371,7 +395,8 @@ private:
         case ir::Op::Or:
         case ir::Op::Eor: {
             load(in.a, size, R12);
-            load(in.b, size, R13);
+            if (in.op == ir::Op::Cmp) load(in.b, size, R13);
+            else loadRmw(in.b, size, R13);
             u8 alu = 0;
             if (in.op == ir::Op::Add) alu = 0;
             else if (in.op == ir::Op::Sub || in.op == ir::Op::Cmp) alu = 5;
@@ -386,7 +411,7 @@ private:
             } else {
                 if (!in.suppressFlags) flagsNZClearVC(size);
             }
-            if (in.op != ir::Op::Cmp) store(in.b, size, R13);
+            if (in.op != ir::Op::Cmp) storeRmw(in.b, size, R13);
             break;
         }
         case ir::Op::AddA:
@@ -409,10 +434,10 @@ private:
         }
         case ir::Op::AddQ:
         case ir::Op::SubQ: {
-            load(in.b, size, R13);
+            loadRmw(in.b, size, R13);
             e_.aluRegImm(in.op == ir::Op::AddQ ? 0 : 5, R13, in.imm, sz(size));
             if (!in.suppressFlags) flagsArith(size, true);
-            store(in.b, size, R13);
+            storeRmw(in.b, size, R13);
             break;
         }
         case ir::Op::AddAn:
@@ -425,36 +450,36 @@ private:
         case ir::Op::AddX:
         case ir::Op::SubX: {
             load(in.a, size, R12);
-            load(in.b, size, R13);
+            loadRmw(in.b, size, R13);
             e_.movRegReg(R8, R12, D);
             e_.movRegReg(RDX, R13, D);
             e_.movRegImm32(R9, size);
             emitStateArg();
             emitHelper(reinterpret_cast<void*>(in.op == ir::Op::AddX ? &m68k_addx_call : &m68k_subx_call));
-            store(in.b, size, RAX);
+            storeRmw(in.b, size, RAX);
             break;
         }
         case ir::Op::Neg: {
-            load(in.b, size, R13);
+            loadRmw(in.b, size, R13);
             e_.negReg(R13, sz(size));
             if (!in.suppressFlags) flagsArith(size, true);
-            store(in.b, size, R13);
+            storeRmw(in.b, size, R13);
             break;
         }
         case ir::Op::NegX: {
-            load(in.b, size, R13);
+            loadRmw(in.b, size, R13);
             e_.movRegReg(RDX, R13, D);
             e_.movRegImm32(R8, size);
             emitStateArg();
             emitHelper(reinterpret_cast<void*>(&m68k_negx_call));
-            store(in.b, size, RAX);
+            storeRmw(in.b, size, RAX);
             break;
         }
         case ir::Op::Not: {
-            load(in.b, size, R13);
+            loadRmw(in.b, size, R13);
             e_.notReg(R13, sz(size));
             if (!in.suppressFlags) flagsNZClearVC(size);
-            store(in.b, size, R13);
+            storeRmw(in.b, size, R13);
             break;
         }
         case ir::Op::Clr: {
@@ -491,29 +516,29 @@ private:
         case ir::Op::Abcd:
         case ir::Op::Sbcd: {
             load(in.a, 1, R12);
-            load(in.b, 1, R13);
+            loadRmw(in.b, 1, R13);
             e_.movRegReg(R8, R12, D);
             e_.movRegReg(RDX, R13, D);
             e_.movRegImm32(R9, in.op == ir::Op::Sbcd ? 1 : 0);
             emitStateArg();
             emitHelper(reinterpret_cast<void*>(&m68k_abcd));
-            store(in.b, 1, RAX);
+            storeRmw(in.b, 1, RAX);
             break;
         }
         case ir::Op::Nbcd: {
-            load(in.b, 1, R13);
+            loadRmw(in.b, 1, R13);
             e_.movRegReg(RDX, R13, D);
             emitStateArg();
             emitHelper(reinterpret_cast<void*>(&m68k_nbcd));
-            store(in.b, 1, RAX);
+            storeRmw(in.b, 1, RAX);
             break;
         }
         case ir::Op::Tas: {
-            load(in.b, 1, R13);
+            loadRmw(in.b, 1, R13);
             e_.movRegReg(RDX, R13, D);
             emitStateArg();
             emitHelper(reinterpret_cast<void*>(&m68k_tas));
-            store(in.b, 1, RAX);
+            storeRmw(in.b, 1, RAX);
             break;
         }
         case ir::Op::MulU:
@@ -549,7 +574,7 @@ private:
                       in.op == ir::Op::Rol ? 4 : in.op == ir::Op::Ror ? 5 :
                       in.op == ir::Op::Roxl ? 6 : 7;
             u32 packed = opt | (static_cast<u32>(size) << 8);
-            load(in.b, size, R13);
+            loadRmw(in.b, size, R13);
             if (in.a.kind == ir::Operand::Kind::Dn) {
                 e_.movRegMem(RDX, R15, offD(in.a.reg), D);
                 e_.aluRegImm(4, RDX, 63, D);
@@ -562,14 +587,15 @@ private:
             e_.movRegReg(R8, R13, D);
             emitStateArg();
             emitHelper(reinterpret_cast<void*>(&m68k_shift_call));
-            store(in.b, size, RAX);
+            storeRmw(in.b, size, RAX);
             break;
         }
         case ir::Op::Btst: case ir::Op::Bset: case ir::Op::Bclr: case ir::Op::Bchg: {
             u32 opt = in.op == ir::Op::Btst ? 0 : in.op == ir::Op::Bset ? 1 :
                       in.op == ir::Op::Bclr ? 2 : 3;
             u32 packed = opt | (static_cast<u32>(size) << 8);
-            load(in.b, size, R13);
+            if (in.op == ir::Op::Btst) load(in.b, size, R13);
+            else loadRmw(in.b, size, R13);
             if (in.a.kind == ir::Operand::Kind::Dn) {
                 e_.movRegMem(RDX, R15, offD(in.a.reg), D);
                 e_.aluRegImm(4, RDX, 0xFF, D);
@@ -582,7 +608,7 @@ private:
             e_.movRegReg(R8, R13, D);
             emitStateArg();
             emitHelper(reinterpret_cast<void*>(&m68k_bitop_call));
-            if (in.op != ir::Op::Btst) store(in.b, size, RAX);
+            if (in.op != ir::Op::Btst) storeRmw(in.b, size, RAX);
             break;
         }
         case ir::Op::Lea: {

@@ -21,7 +21,7 @@ void Vdp::reset(bool pal) {
     pal_ = pal;
     vintPending_ = false; hintPending_ = false;
     line_ = 0; hintCounter_ = 0; dmaBusy_ = false;
-    fillValue_ = 0; frameCount_ = 0;
+    fillValue_ = 0; pendingFill_ = false; frameCount_ = 0;
     dmaTransfers_ = 0; dmaBytes_ = 0;
     controlWrites_ = 0; dataWrites_ = 0; vramWrites_ = 0; cramWrites_ = 0;
     vsramWrites_ = 0; registerWrites_ = 0; dmaRequests_ = 0; dmaRejected_ = 0;
@@ -35,6 +35,7 @@ int Vdp::displayHeight() const {
 }
 
 u16 Vdp::readData() {
+    flushPendingFill();
     u16 v = 0;
     switch (code_ & 0x1F) {
     case 0x00: // VRAM read
@@ -58,6 +59,9 @@ void Vdp::writeData(u16 value) {
     ++dataWrites_;
     dataLatch_ = value;
     fillValue_ = static_cast<u8>(value);
+    // A data write right after a DMA fill trigger supplies the fill byte
+    // before the first transfer cycle (Sonic's ClearVRAM pattern).
+    flushPendingFill();
     switch (code_ & 0x0F) {
     case 0x01: ++vramWrites_; vramWriteWord(address_, value); break;
     case 0x03: ++cramWrites_; cramWrite(address_, value); break;
@@ -76,6 +80,7 @@ void Vdp::writeDataByte(u16 value, bool odd) {
 }
 
 u16 Vdp::readControl() {
+    flushPendingFill();
     // The status register always returns bits 13, 12 and 10 set; bit 9 (FIFO
     // empty) stays asserted because the FIFO is not modelled. Code that polls
     // 0x0200 before touching the data port (and there is such code in the
@@ -92,6 +97,7 @@ u16 Vdp::readControl() {
 }
 
 void Vdp::writeControl(u16 value) {
+    flushPendingFill();
     ++controlWrites_;
     if (controlWrites_ < 600) {
         logDebug("VDP ctrl %04X latch=%d addr=%04X code=%02X pc=%06X", value, controlLatch_ ? 1 : 0,
@@ -168,12 +174,20 @@ void Vdp::executeDma() {
     logDebug("VDP DMA exec: code=%02X reg1=%02X reg23=%02X type=%u len=%u src=%06X dst=%04X pc=%06X",
              code_, reg_[1], reg_[23], type, length, dmaSource, dest,
              bus_ && bus_->cpuState() ? bus_->cpuState()->pc : 0);
+    if (type == 2) {
+        // Fill DMA: defer until the next VDP access so a data-port write
+        // issued right after the trigger (the byte Sonic's ClearVRAM writes
+        // next) becomes the fill byte, as on hardware.
+        pendingFill_ = true;
+        pendingFillLen_ = length;
+        pendingFillDest_ = dest;
+        pendingFillSourceReg_ = sourceReg;
+        pendingFillCode_ = static_cast<u8>(code_ & 0x0F);
+        return;
+    }
     switch (type) {
     case 0: case 1:
         dmaFrom68k(dmaSource, length, dest);
-        break;
-    case 2:
-        dmaFill(length, dest, fillValue_);
         break;
     case 3:
         dmaCopy(sourceReg & 0xFFFF, length, dest);
@@ -198,6 +212,19 @@ void Vdp::executeDma() {
     dmaBusy_ = false;
 }
 
+void Vdp::flushPendingFill() {
+    if (!pendingFill_) return;
+    pendingFill_ = false;
+    dmaFill(pendingFillLen_, pendingFillDest_, fillValue_, pendingFillCode_);
+    // DMA source/length registers are advanced/zeroed by the hardware.
+    reg_[19] = 0;
+    reg_[20] = 0;
+    u32 end = pendingFillSourceReg_ + pendingFillLen_;
+    reg_[21] = static_cast<u8>(end);
+    reg_[22] = static_cast<u8>(end >> 8);
+    dmaBusy_ = false;
+}
+
 void Vdp::dmaFrom68k(u32 source, u32 length, u32 dest) {
     if (!bus_) return;
     u32 addr = dest;
@@ -213,14 +240,14 @@ void Vdp::dmaFrom68k(u32 source, u32 length, u32 dest) {
     address_ = static_cast<u16>(addr);
 }
 
-void Vdp::dmaFill(u32 length, u32 dest, u16 value) {
+void Vdp::dmaFill(u32 length, u32 dest, u16 value, u8 destCode) {
     // Fill DMA replicates the last byte written to the data port into both
     // halves of every word.
     u8 b = static_cast<u8>(value & 0xFF);
     u16 w = static_cast<u16>((b << 8) | b);
     u32 addr = dest;
     for (u32 i = 0; i < length; ++i) {
-        switch (code_ & 0x0F) {
+        switch (destCode & 0x0F) {
         case 0x03: cramWrite(addr, w); break;
         case 0x05: vsramWrite(addr, w); break;
         default: vramWriteWord(addr, w); break;
@@ -377,6 +404,7 @@ inline u32 tilePixel(const u8* vram, u32 tileAddr, int x, int y, bool hflip, boo
 } // namespace
 
 int Vdp::renderLine(int line, u32* out) {
+    flushPendingFill();
     const int width = displayWidth();
     static const bool winTrace = std::getenv("MD_WIN") != nullptr;
     static const bool cellTrace = std::getenv("MD_CELL") != nullptr;
