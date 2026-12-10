@@ -1,6 +1,7 @@
 #include "test_framework.h"
 #include "test_util.h"
 #include "common/paths.h"
+#include "common/game_id.h"
 #include <filesystem>
 #include <fstream>
 #include <cctype>
@@ -41,4 +42,19 @@ TEST(rom_shinobi_iii_present) {
     std::string both = rom.header.domesticName + " " + rom.header.internationalName;
     for (char& c : both) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     EXPECT_TRUE(both.find("shinobi") != std::string::npos);
+}
+
+TEST(game_identity_is_keyed_on_sha256) {
+    // Per-game behaviour (native mods, quirks) is gated on the ROM hash so a
+    // renamed file still gets the right treatment and unknown ROMs never get
+    // hooks meant for another game.
+    EXPECT_TRUE(identifyGame("e0c50ed80fa1b75325344c2260a26841936d077e2ae1689c2522e3cc484739e3") ==
+                GameId::ShinobiIII);
+    EXPECT_TRUE(identifyGame("1b7f6635bd713f37f3c2f44f302b872c2e3c5f56e63637918dad4637146900fd") ==
+                GameId::Sonic1);
+    // Case-insensitive (ROM headers/tools may print uppercase).
+    EXPECT_TRUE(identifyGame("E0C50ED80FA1B75325344C2260A26841936D077E2AE1689C2522E3CC484739E3") ==
+                GameId::ShinobiIII);
+    EXPECT_TRUE(identifyGame(std::string(64, '0')) == GameId::Unknown);
+    EXPECT_TRUE(std::string(gameIdName(GameId::Sonic1)) == "Sonic the Hedgehog");
 }

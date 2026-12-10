@@ -288,13 +288,13 @@ void Z80::executeOne() {
     case 0x2A: { u16 a = fetch16(); h_ = read8(a); l_ = read8(static_cast<u16>(a + 1)); opCycles_ = 16; break; }
     case 0x32: { u16 a = fetch16(); write8(a, a_); opCycles_ = 13; break; }
     case 0x3A: { u16 a = fetch16(); a_ = read8(a); opCycles_ = 13; break; }
-    case 0x03: ++b_; if (!b_) ++c_; opCycles_ = 6; break;
-    case 0x13: ++d_; if (!d_) ++e_; opCycles_ = 6; break;
-    case 0x23: ++h_; if (!h_) ++l_; opCycles_ = 6; break;
+    case 0x03: ++c_; if (!c_) ++b_; opCycles_ = 6; break;
+    case 0x13: ++e_; if (!e_) ++d_; opCycles_ = 6; break;
+    case 0x23: ++l_; if (!l_) ++h_; opCycles_ = 6; break;
     case 0x33: ++sp_; opCycles_ = 6; break;
-    case 0x0B: if (!b_) --c_; --b_; opCycles_ = 6; break;
-    case 0x1B: if (!d_) --e_; --d_; opCycles_ = 6; break;
-    case 0x2B: if (!h_) --l_; --h_; opCycles_ = 6; break;
+    case 0x0B: if (!c_) --b_; --c_; opCycles_ = 6; break;
+    case 0x1B: if (!e_) --d_; --e_; opCycles_ = 6; break;
+    case 0x2B: if (!l_) --h_; --l_; opCycles_ = 6; break;
     case 0x3B: --sp_; opCycles_ = 6; break;
     case 0x07: { u8 c = static_cast<u8>(a_ >> 7); a_ = static_cast<u8>((a_ << 1) | c); f_ = static_cast<u8>((f_ & (FS | FZ | FP)) | (a_ & (FY | FX)) | (c ? FC : 0)); break; }
     case 0x0F: { u8 c = a_ & 1; a_ = static_cast<u8>((a_ >> 1) | (c << 7)); f_ = static_cast<u8>((f_ & (FS | FZ | FP)) | (a_ & (FY | FX)) | (c ? FC : 0)); break; }

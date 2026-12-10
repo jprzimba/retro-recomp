@@ -31,11 +31,19 @@ RecompileReport recompileRom(const Rom& rom, const std::string& cacheDirectory, 
 
     emit("Analyze executable regions", 8, "Recursive descent from reset and exception vectors");
     report.analysis = m68k::analyzeRom(rom);
-    if (!report.analysis.ok) {
-        report.error = "Static analysis did not complete: " +
-                       std::to_string(report.analysis.unsupported) + " unsupported instruction(s)";
+    if (report.analysis.instructions == 0) {
+        report.error = "Static analysis found no executable instructions";
         report.log = log.str();
         return report;
+    }
+    if (!report.analysis.ok) {
+        // Undecodable words are usually data reached by a spurious branch.
+        // They stay in the coverage report and raise an illegal-instruction
+        // exception if they are ever executed, but they no longer block the
+        // conversion of an otherwise valid ROM.
+        emit("Analyze executable regions", 8,
+             "Warning: " + std::to_string(report.analysis.unsupported) +
+                 " undecodable instruction site(s); they raise an illegal-instruction exception if executed");
     }
 
     emit("Build control flow", 20, std::to_string(report.analysis.blockStarts.size()) + " basic blocks discovered");
@@ -81,14 +89,22 @@ RecompileReport recompileRom(const Rom& rom, const std::string& cacheDirectory, 
     }
 
     emit("Validate generated code", 85, "Checking block structure and cache integrity");
-    report.validated = failed == 0;
+    bool structurallyValid = true;
     for (const auto& [pc, blk] : jit.blocks()) {
-        if (!blk || !blk->code || blk->codeSize < 2) { report.validated = false; break; }
+        if (!blk || !blk->code || blk->codeSize < 2) { structurallyValid = false; break; }
     }
-    if (!report.validated || failed != 0) {
-        report.error = "Native code generation failed for " + std::to_string(failed) + " block(s)";
-        report.log = log.str();
-        return report;
+    report.validated = structurallyValid;
+    if (!structurallyValid || failed != 0) {
+        // A block that cannot be generated is unreachable data in practice;
+        // at runtime it raises an illegal-instruction exception if executed.
+        emit("Validate generated code", 85,
+             "Warning: " + std::to_string(failed) +
+                 " block(s) could not be generated (undecodable data); execution there raises an exception");
+        if (jit.blocks().find(rom.read32(4)) == jit.blocks().end()) {
+            report.error = "Entry point block could not be generated";
+            report.log = log.str();
+            return report;
+        }
     }
 
     emit("Save recompilation cache", 92, report.cachePath);

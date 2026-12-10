@@ -125,3 +125,65 @@ TEST(interp_movem_roundtrip) {
     EXPECT_EQ(env.state.a[1], 0x33333333u);
     EXPECT_EQ(env.state.a[7], 0xFFFF00u);
 }
+
+TEST(interp_cmp_bhi_unsigned) {
+    // CMP.W D2,D1 computes D1-D2; BHI is taken iff D1 > D2 unsigned.
+    // Sonic the Hedgehog's palette fade-in relies on this exact sense.
+    struct Case { u16 d1, d2, expect; };
+    const Case cases[] = {
+        {0x0C40, 0x0E80, 0}, // D1 < D2: not taken
+        {0x0EE0, 0x0E80, 1}, // D1 > D2: taken
+        {0x0E80, 0x0E80, 0}, // equal: not taken (Z set)
+        {0x0200, 0x0E80, 0}, // D1 < D2: not taken
+        {0xFF00, 0x0E80, 1}, // unsigned above despite sign bit
+    };
+    for (const Case& c : cases) {
+        testutil::Env env;
+        env.state.d[1] = c.d1;
+        env.state.d[2] = c.d2;
+        testutil::setCode(env.rom, 0x200, {
+            0xB2, 0x42,             // CMP.W D2,D1
+            0x62, 0x04,             // BHI.S +4
+            0x70, 0x00,             // MOVEQ #0,D0
+            0x60, 0x02,             // BRA.S +2
+            0x70, 0x01,             // MOVEQ #1,D0
+            0x4E, 0x75              // RTS
+        });
+        testutil::runProgram(env);
+        EXPECT_EQ(env.state.d[0], static_cast<u32>(c.expect));
+    }
+}
+
+TEST(interp_palette_fade_step_converges) {
+    // The exact fade-step subroutine of Sonic the Hedgehog at $001E1E:
+    // increments current toward target channel-by-channel (B +$0200,
+    // G +$0020, R +2) using unsigned CMP/BHI. Starting from black it must
+    // reach every target word within 21 steps.
+    testutil::Env env;
+    const u16 targets[] = {0x0E80, 0x0000, 0x0608, 0x082A, 0x0A4C, 0x0C6E, 0x0EEE, 0x0AAE,
+                           0x066C, 0x022A, 0x08EA, 0x046A, 0x00EE, 0x0088, 0x0044, 0x000E};
+    for (int i = 0; i < 16; ++i) {
+        env.bus.write16(0xFF1000 + 2 * i, 0x0000);
+        env.bus.write16(0xFF1100 + 2 * i, targets[i]);
+    }
+    // The step subroutine is inlined (its RTS exits become BRA to the DBF)
+    // because the test harness stops at the first RTS block.
+    testutil::setCode(env.rom, 0x200, {
+        0x7A, 0x1F,                         // MOVEQ #31,D5 (outer steps)
+        // outer ($202):
+        0x41, 0xF9, 0x00, 0xFF, 0x10, 0x00, // LEA $FF1000,A0
+        0x43, 0xF9, 0x00, 0xFF, 0x11, 0x00, // LEA $FF1100,A1
+        0x70, 0x0F,                         // MOVEQ #15,D0
+        // inner ($210): fade step, verbatim from $001E1E with RTS -> BRA $DBF
+        0x34, 0x19, 0x36, 0x10, 0xB6, 0x42, 0x67, 0x20, 0x32, 0x03, 0x06, 0x41,
+        0x02, 0x00, 0xB2, 0x42, 0x62, 0x04, 0x30, 0xC1, 0x60, 0x14, 0x32, 0x03,
+        0x06, 0x41, 0x00, 0x20, 0xB2, 0x42, 0x62, 0x04, 0x30, 0xC1, 0x60, 0x06,
+        0x54, 0x58, 0x60, 0x02, 0x54, 0x48,
+        0x51, 0xC8, 0xFF, 0xD4,             // DBF D0,inner
+        0x51, 0xCD, 0xFF, 0xC2,             // DBF D5,outer
+        0x4E, 0x75                          // RTS
+    });
+    testutil::runProgram(env);
+    for (int i = 0; i < 16; ++i)
+        EXPECT_EQ(env.bus.read16(0xFF1000 + 2 * i), targets[i]);
+}

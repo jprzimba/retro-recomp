@@ -160,6 +160,29 @@ TEST(jit_native_hook_runs_at_guest_address) {
     EXPECT_EQ(calls, 1);
 }
 
+TEST(jit_rmw_postincrement_predecrement) {
+    // ADDQ.W #2,(A0)+ ; SUBQ.W #1,-(A0) : a read-modify-write must capture
+    // the effective address once. Sonic the Hedgehog's palette fade uses
+    // ADDQ.W #2,(A0)+ per entry; updating the base on both the read and the
+    // write corrupts the palette buffer.
+    JitTest t({
+        0x41, 0xF9, 0x00, 0xFF, 0x10, 0x00, // LEA $FF1000,A0
+        0x54, 0x58,                         // ADDQ.W #2,(A0)+
+        0x53, 0x60,                         // SUBQ.W #1,-(A0)
+        0x4E, 0x75                          // RTS
+    });
+    t.jitEnv.bus.write16(0xFF1000, 0x0100);
+    t.jitEnv.bus.write16(0xFF1002, 0x0200);
+    t.intEnv.bus.write16(0xFF1000, 0x0100);
+    t.intEnv.bus.write16(0xFF1002, 0x0200);
+    t.run();
+    EXPECT_EQ(t.jitEnv.bus.read16(0xFF1000), 0x0101u);
+    EXPECT_EQ(t.intEnv.bus.read16(0xFF1000), 0x0101u);
+    EXPECT_EQ(t.jitEnv.bus.read16(0xFF1002), 0x0200u);
+    EXPECT_EQ(t.intEnv.bus.read16(0xFF1002), 0x0200u);
+    EXPECT_EQ(t.jitEnv.state.a[0], 0xFF1000u);
+}
+
 TEST(jit_native_hook_runs_inside_run_loop) {
     // Hooks must also fire from the main run loop, once per block execution.
     testutil::Env env;

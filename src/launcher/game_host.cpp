@@ -5,6 +5,7 @@
 #include "renderer/input_device.h"
 #include "runtime/machine.h"
 #include "runtime/game_mods.h"
+#include "common/game_id.h"
 #include "recompiler/cache.h"
 #include "common/log.h"
 #include "common/paths.h"
@@ -27,7 +28,31 @@ struct HostState {
     HWND hwnd = nullptr;
     Settings settings;
     GameInputResult lastInput;
+    std::wstring title = L"Native Recompiler";
 };
+
+// Window title taken from the loaded ROM's header instead of a hard-coded game
+// name, so any supported ROM shows its own title.
+std::wstring romDisplayName(const Rom& rom) {
+    auto clean = [](std::string s) {
+        // The header pads the name with spaces and may contain runs of them.
+        std::string out;
+        bool lastSpace = true;
+        for (char c : s) {
+            if (c == '\0') break;
+            const bool space = c == ' ';
+            if (space && lastSpace) continue;
+            out.push_back(c);
+            lastSpace = space;
+        }
+        while (!out.empty() && out.back() == ' ') out.pop_back();
+        return out;
+    };
+    std::string name = clean(rom.header.internationalName);
+    if (name.empty()) name = clean(rom.header.domesticName);
+    if (name.empty()) name = "Mega Drive";
+    return toWide(name);
+}
 
 constexpr UINT kExtrasCommand = 0x9000;
 
@@ -43,7 +68,7 @@ LONG CALLBACK crashLogger(EXCEPTION_POINTERS* info) {
 HostState* g_host = nullptr;
 
 void requestExit(HostState& h) {
-    const int answer = MessageBoxW(h.hwnd, L"Exit the game?", L"Shinobi III - Native Recompiler",
+    const int answer = MessageBoxW(h.hwnd, L"Exit the game?", h.title.c_str(),
                                    MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2);
     if (answer == IDYES) h.running = false;
 }
@@ -321,8 +346,10 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
 
     RECT rect{0, 0, settings.windowWidth, settings.windowHeight};
     AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
+    const std::wstring romTitle = romDisplayName(machine->rom());
+    const std::wstring windowTitle = romTitle + L" - Native Recompiler";
     HWND hwnd = CreateWindowExW(0, L"MDNativeGameWindow",
-                                L"Shinobi III - Native Recompiler",
+                                windowTitle.c_str(),
                                 WS_OVERLAPPEDWINDOW | WS_VISIBLE,
                                 CW_USEDEFAULT, CW_USEDEFAULT,
                                 rect.right - rect.left, rect.bottom - rect.top,
@@ -338,6 +365,7 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
     HostState host;
     host.hwnd = hwnd;
     host.settings = settings;
+    host.title = windowTitle;
     g_host = &host;
     AddVectoredExceptionHandler(1, crashLogger);
 
@@ -362,7 +390,10 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
         logInfo("Audio: disabled in settings");
     }
     // Native mods: EXTRAS in the title menu opens the in-game settings page.
-    installExtrasMod(*machine, makeExtrasMenu(host, *machine, audio, settingsPath));
+    // The mod hooks Shinobi III code, so it is only installed for that exact
+    // ROM (identified by hash, not by file name).
+    if (identifyGame(machine->rom().sha256) == GameId::ShinobiIII)
+        installExtrasMod(*machine, makeExtrasMenu(host, *machine, audio, settingsPath));
     logDebug("GameHost: entering frame loop");
 
     std::string shotDir = joinPath(base, "screenshots");
@@ -499,12 +530,12 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
             lastFpsTime = elapsed;
             wchar_t title[192];
             if (host.settings.showFps)
-                swprintf_s(title, L"Shinobi III - Native Recompiler | %.1f FPS | %ux%u | frame %llu | F2 Extras",
-                           displayedFps, FrameBuffer::Width, FrameBuffer::Height,
+                swprintf_s(title, L"%ls | %.1f FPS | %ux%u | frame %llu | F2 Extras",
+                           windowTitle.c_str(), displayedFps, FrameBuffer::Width, FrameBuffer::Height,
                            static_cast<unsigned long long>(totalFrames));
             else
-                swprintf_s(title, L"Shinobi III - Native Recompiler | %ux%u | F2 Extras",
-                           FrameBuffer::Width, FrameBuffer::Height);
+                swprintf_s(title, L"%ls | %ux%u | F2 Extras",
+                           windowTitle.c_str(), FrameBuffer::Width, FrameBuffer::Height);
             SetWindowTextW(hwnd, title);
         }
 

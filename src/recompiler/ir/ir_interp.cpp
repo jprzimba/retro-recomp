@@ -80,6 +80,44 @@ void writeOperand(M68KState& s, const Operand& o, u8 size, u32 value) {
     }
 }
 
+u32 readAt(M68KState& s, u32 addr, u8 size) {
+    switch (size) {
+    case 1: return s.bus->read8(addr);
+    case 2: return s.bus->read16(addr);
+    default: return s.bus->read32(addr);
+    }
+}
+
+void writeAt(M68KState& s, u32 addr, u8 size, u32 value) {
+    switch (size) {
+    case 1: s.bus->write8(addr, static_cast<u8>(value)); break;
+    case 2: s.bus->write16(addr, static_cast<u16>(value)); break;
+    default: s.bus->write32(addr, value); break;
+    }
+}
+
+// Read-modify-write destination: the effective address must be captured
+// exactly once. readOperand() on a postincrement operand already advances
+// the base register, so a following writeOperand() would recompute the
+// address from the advanced base (and advance it again), corrupting both
+// the target slot and the register. Predecrement is symmetric: the base
+// must be decremented once, before the access.
+struct RmwDest {
+    bool isMem = false;
+    u32 addr = 0;
+    u32 begin(M68KState& s, const Operand& o, u8 size) {
+        if (o.kind != Operand::Kind::Mem) return readOperand(s, o, size);
+        isMem = true;
+        addr = effectiveAddress(s, o.mem, true); // applies predecrement once
+        return readAt(s, addr, size);
+    }
+    void finish(M68KState& s, const Operand& o, u8 size, u32 value) {
+        if (!isMem) { writeOperand(s, o, size, value); return; }
+        writeAt(s, addr, size, value);
+        if (o.mem.postInc) updateBase(s, o.mem, false);
+    }
+};
+
 u32 addressOfOperand(M68KState& s, const Operand& o) {
     if (o.kind == Operand::Kind::Mem) return effectiveAddress(s, o.mem, false);
     if (o.kind == Operand::Kind::Imm) return o.imm;
@@ -239,17 +277,19 @@ void executeInsn(M68KState& s, const Insn& in, u32 fallthrough) {
     case Op::And:
     case Op::Or:
     case Op::Eor:
-    case Op::Cmp:
+    case Op::Cmp: {
         a = readOperand(s, in.a, size);
-        b = readOperand(s, in.b, size);
+        RmwDest dst;
+        b = in.op == Op::Cmp ? readOperand(s, in.b, size) : dst.begin(s, in.b, size);
         if (in.op == Op::Add) { result = (b + a) & maskFor(size); setAddFlags(s, b, a, result, size, false); }
         else if (in.op == Op::Sub) { result = (b - a) & maskFor(size); setSubFlags(s, b, a, result, size, false); }
         else if (in.op == Op::Cmp) { result = (b - a) & maskFor(size); setSubFlags(s, b, a, result, size, false, false); }
         else if (in.op == Op::And) { result = b & a; setLogicFlags(s, result, size); }
         else if (in.op == Op::Or) { result = b | a; setLogicFlags(s, result, size); }
         else { result = b ^ a; setLogicFlags(s, result, size); }
-        if (in.op != Op::Cmp) writeOperand(s, in.b, size, result);
+        if (in.op != Op::Cmp) dst.finish(s, in.b, size, result);
         break;
+    }
     case Op::AddA:
     case Op::SubA:
     case Op::CmpA: {
@@ -268,13 +308,15 @@ void executeInsn(M68KState& s, const Insn& in, u32 fallthrough) {
         break;
     }
     case Op::AddQ:
-    case Op::SubQ:
-        b = readOperand(s, in.b, size);
+    case Op::SubQ: {
+        RmwDest dst;
+        b = dst.begin(s, in.b, size);
         a = in.imm;
         if (in.op == Op::AddQ) { result = (b + a) & maskFor(size); setAddFlags(s, b, a, result, size, false); }
         else { result = (b - a) & maskFor(size); setSubFlags(s, b, a, result, size, false); }
-        writeOperand(s, in.b, size, result);
+        dst.finish(s, in.b, size, result);
         break;
+    }
     case Op::AddAn:
         s.a[in.b.reg] += in.imm;
         break;
@@ -282,31 +324,39 @@ void executeInsn(M68KState& s, const Insn& in, u32 fallthrough) {
         s.a[in.b.reg] -= in.imm;
         break;
     case Op::AddX:
-    case Op::SubX:
+    case Op::SubX: {
         a = readOperand(s, in.a, size);
-        b = readOperand(s, in.b, size);
+        RmwDest dst;
+        b = dst.begin(s, in.b, size);
         if (in.op == Op::AddX) { result = (b + a + s.flagX) & maskFor(size); setAddFlags(s, b, a, result, size, true); }
         else { result = (b - a - s.flagX) & maskFor(size); setSubFlags(s, b, a, result, size, true); }
-        writeOperand(s, in.b, size, result);
+        dst.finish(s, in.b, size, result);
         break;
-    case Op::Neg:
-        b = readOperand(s, in.b, size);
+    }
+    case Op::Neg: {
+        RmwDest dst;
+        b = dst.begin(s, in.b, size);
         result = (0 - b) & maskFor(size);
         setNegFlags(s, b, result, size, false);
-        writeOperand(s, in.b, size, result);
+        dst.finish(s, in.b, size, result);
         break;
-    case Op::NegX:
-        b = readOperand(s, in.b, size);
+    }
+    case Op::NegX: {
+        RmwDest dst;
+        b = dst.begin(s, in.b, size);
         result = (0 - b - s.flagX) & maskFor(size);
         setNegFlags(s, b, result, size, true);
-        writeOperand(s, in.b, size, result);
+        dst.finish(s, in.b, size, result);
         break;
-    case Op::Not:
-        b = readOperand(s, in.b, size);
+    }
+    case Op::Not: {
+        RmwDest dst;
+        b = dst.begin(s, in.b, size);
         result = (~b) & maskFor(size);
         setLogicFlags(s, result, size);
-        writeOperand(s, in.b, size, result);
+        dst.finish(s, in.b, size, result);
         break;
+    }
     case Op::Clr:
         writeOperand(s, in.b, size, 0);
         s.flagN = s.flagV = s.flagC = 0;
@@ -317,10 +367,11 @@ void executeInsn(M68KState& s, const Insn& in, u32 fallthrough) {
         setLogicFlags(s, b, size);
         break;
     case Op::Ext: {
-        b = readOperand(s, in.b, in.srcSize);
+        RmwDest dst;
+        b = dst.begin(s, in.b, in.srcSize);
         u32 ext = in.srcSize == 1 ? signExtend8(b) : signExtend16(b);
         result = ext & maskFor(in.size);
-        writeOperand(s, in.b, in.size, result);
+        dst.finish(s, in.b, in.size, result);
         setLogicFlags(s, result, in.size);
         break;
     }
@@ -332,22 +383,28 @@ void executeInsn(M68KState& s, const Insn& in, u32 fallthrough) {
         break;
     }
     case Op::Abcd:
-    case Op::Sbcd:
+    case Op::Sbcd: {
         a = readOperand(s, in.a, 1);
-        b = readOperand(s, in.b, 1);
+        RmwDest dst;
+        b = dst.begin(s, in.b, 1);
         result = m68k_abcd(&s, b, a, in.op == Op::Sbcd);
-        writeOperand(s, in.b, 1, result);
+        dst.finish(s, in.b, 1, result);
         break;
-    case Op::Nbcd:
-        b = readOperand(s, in.b, 1);
+    }
+    case Op::Nbcd: {
+        RmwDest dst;
+        b = dst.begin(s, in.b, 1);
         result = m68k_nbcd(&s, b);
-        writeOperand(s, in.b, 1, result);
+        dst.finish(s, in.b, 1, result);
         break;
-    case Op::Tas:
-        b = readOperand(s, in.b, 1);
+    }
+    case Op::Tas: {
+        RmwDest dst;
+        b = dst.begin(s, in.b, 1);
         result = m68k_tas(&s, b);
-        writeOperand(s, in.b, 1, result);
+        dst.finish(s, in.b, 1, result);
         break;
+    }
     case Op::MulU:
     case Op::MulS:
         a = readOperand(s, in.a, 2);
@@ -364,22 +421,24 @@ void executeInsn(M68KState& s, const Insn& in, u32 fallthrough) {
         break;
     case Op::Asl: case Op::Asr: case Op::Lsl: case Op::Lsr:
     case Op::Rol: case Op::Ror: case Op::Roxl: case Op::Roxr: {
-        b = readOperand(s, in.b, size);
+        RmwDest dst;
+        b = dst.begin(s, in.b, size);
         u32 count = in.imm;
         if (in.a.kind == Operand::Kind::Dn) count = s.d[in.a.reg] & 63;
         u8 op = in.op == Op::Asl ? 0 : in.op == Op::Asr ? 1 : in.op == Op::Lsl ? 2 :
                 in.op == Op::Lsr ? 3 : in.op == Op::Rol ? 4 : in.op == Op::Ror ? 5 :
                 in.op == Op::Roxl ? 6 : 7;
         result = m68k_shift(&s, op, size, b, count);
-        writeOperand(s, in.b, size, result);
+        dst.finish(s, in.b, size, result);
         break;
     }
     case Op::Btst: case Op::Bset: case Op::Bclr: case Op::Bchg: {
-        b = readOperand(s, in.b, size);
+        RmwDest dst;
+        b = in.op == Op::Btst ? readOperand(s, in.b, size) : dst.begin(s, in.b, size);
         u32 bit = in.a.kind == Operand::Kind::Dn ? s.d[in.a.reg] : in.a.imm;
         u8 op = in.op == Op::Btst ? 0 : in.op == Op::Bset ? 1 : in.op == Op::Bclr ? 2 : 3;
         result = m68k_bitop(&s, op, b, bit, size);
-        if (in.op != Op::Btst) writeOperand(s, in.b, size, result);
+        if (in.op != Op::Btst) dst.finish(s, in.b, size, result);
         break;
     }
     case Op::Lea:

@@ -94,8 +94,13 @@ private:
 
     void writeRegister(u8 index, u8 value);
     void executeDma();
+    // DMA fill is deferred until the next VDP access: on hardware the fill
+    // byte is taken from the data register while the transfer runs, and
+    // games (Sonic's ClearVRAM) trigger the DMA first and write the byte
+    // immediately afterwards, before the first transfer cycle.
+    void flushPendingFill();
     void dmaFrom68k(u32 source, u32 length, u32 dest);
-    void dmaFill(u32 length, u32 dest, u16 value);
+    void dmaFill(u32 length, u32 dest, u16 value, u8 destCode);
     void dmaCopy(u32 source, u32 length, u32 dest);
     void vramWriteWord(u32 addr, u16 value);
     void cramWrite(u32 addr, u16 value);
@@ -127,6 +132,11 @@ private:
     std::map<u32, u32> ntHist_;
     bool dmaBusy_ = false;
     u8 fillValue_ = 0;
+    bool pendingFill_ = false;
+    u32 pendingFillLen_ = 0;
+    u32 pendingFillDest_ = 0;
+    u32 pendingFillSourceReg_ = 0;
+    u8 pendingFillCode_ = 0;
     u32 frameCount_ = 0;
     u32 dmaTransfers_ = 0;
     u32 dmaBytes_ = 0;

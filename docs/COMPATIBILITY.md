@@ -194,6 +194,64 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     and status-flag semantics. The sine table was 256 nearest-neighbour entries;
     it is now the chip's 1024-entry half-step table with interpolation. All are
     covered by tests and documented in `AUDIO.md`.
+16. **Read-modify-write with postincrement/predecrement operands.** Both the
+    IR interpreter and the x64 generator captured the effective address
+    twice for RMW instructions: the read applied the `(An)+` increment (or
+    the `-(An)` decrement) and the write recomputed the address from the
+    already-updated base register and applied the update a second time.
+    `ADDQ.W #2,(A0)+` therefore modified the *next* palette slot and skipped
+    a register slot per step. Shinobi III does not use RMW forms with
+    postincrement/predecrement operands, so it was unaffected; Sonic the
+    Hedgehog's palette fade-in at `$001E1E` increments every CRAM entry with
+    `ADDQ.W #2,(A0)+` (plus `ADDI.W #$0200`/`#$0020` channel steps selected
+    by unsigned `CMP`/`BHI`), so its CRAM never converged to the target
+    palette: sprites loaded directly into CRAM looked right while every
+    plane and the title scene rendered with rotated colours (magenta sky,
+    cyan palm leaves, no greens/browns in CRAM at all). The interpreter now
+    captures the RMW address once (`RmwDest`), the generator defers the
+    postincrement in `loadRmw`/`storeRmw`, and `kRecompilerCacheVersion` was
+    bumped to 13. Covered by `interp_palette_fade_step_converges` (the exact
+    fade subroutine from the ROM), `interp_cmp_bhi_unsigned` and the
+    JIT/interpreter differential `jit_rmw_postincrement_predecrement`.
+17. **DMA fill byte timing (Sonic title-screen dashes).** Sonic's
+    `ClearVRAM` (`$0012C4`) triggers a fill DMA and writes the fill byte
+    (`0`) to the data port *afterwards*: on hardware the byte is taken from
+    the data register during the transfer, so the following write wins.
+    The emulator executed the DMA atomically at the control write with the
+    previous byte (`0x08` left over from the SEGA screen upload), filling
+    VRAM with `$0808` instead of `$0000`. Plane A nametable cells no chunk
+    overwrote therefore read `$0808` (tile 8, h-flipped) instead of `$0000`
+    (tile 0), and tile 8's last rows (a dash of pixel 14 in the decompressed
+    title art, verified byte-for-byte against an independent Python
+    translation of the Nemesis decompressor) repeated across the whole
+    title background. Fill DMA is now deferred to the next VDP access
+    (`flushPendingFill`), so a data write issued right after the trigger
+    supplies the byte, as on hardware. Covered by
+    `vdp_dma_fill_byte_written_after_trigger`.
+18. **Z80 frame budget never accumulated.** `Machine::runFrame` computed the
+    per-line Z80 cycle target within a single frame (0..59736) but compared
+    it against the cumulative `Z80::cycles()`, so after the first frame in
+    which the Z80 ran, the remaining budget was always zero and the Z80
+    never executed again (frozen at ~8522 instructions in both games).
+    Shinobi III was unaffected audibly because its 68k driver writes the
+    YM2612 directly; Sonic's Z80 driver, which must process the mailbox and
+    stream DAC samples, never ran. The target is now cumulative
+    (`frameBase + per-line slice`).
+19. **Z80 `INC`/`DEC` register-pair byte order.** `INC BC/DE/HL` incremented
+    the high byte and carried into the low byte (and `DEC` mirrored it);
+    the low byte must be incremented with carry into the high byte. Sonic's
+    DAC streaming loop stepped its sample pointer by `$100` per byte and
+    played every 256th sample byte as noise. Covered by
+    `z80_inc_dec_register_pairs`.
+20. **YM2612 DAC gating.** The DAC path required CH6 key-on and pan bits;
+    Sonic's driver streams the SEGA voice sample with only the `$2B` DAC
+    enable bit set (no key-on, `$B6` pan stays 0) and it is audible on
+    hardware. The DAC now follows the enable bit alone, centred when no pan
+    bit is set. Covered by `ym2612_dac_plays_without_keyon_or_pan`. With
+    defects 18-20 fixed, the SEGA screen voice plays (27,000 DAC writes =
+    the ROM sample at `$79688`, captured WAV shows the voiced burst at
+    ~2.7-4.3 s) and Green Hill music/DAC drums play; Shinobi III's FM levels
+    are unchanged and its DAC drums now play as on hardware.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -249,6 +307,18 @@ image. `MD_VERSION` overrides it for experiments.
 ## Remaining compatibility issues
 
 - Interlace, VDP FIFO stalls and exact Z80/YM timing are not implemented.
+- Sonic the Hedgehog (verified dump, `1b7f6635...`) boots to the SEGA screen
+  and recompiles completely. The SEGA screen, title screen and the start of
+  Green Hill Zone now render with correct colours: the CRAM contents match
+  the ROM palette tables word for word and the title screen matches the
+  Kega Fusion 3.64 capture in `build/` (the earlier wrong colours were the
+  RMW defect 16 below, not a VDP palette problem; the repeated black dashes
+  first reported after that fix were the DMA fill defect 17). The SEGA
+  screen voice sample and Green Hill music now play (defects 18-20).
+  Gameplay past the Green
+  Hill start area is not yet validated. Its analysis reports two
+  undecodable data words that are never executed; if they were, the CPU
+  raises an illegal-instruction exception.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame
@@ -329,7 +399,8 @@ image. `MD_VERSION` overrides it for experiments.
   in-game settings page with the launcher's options, drawn in the game's own
   font. The page also toggles High Quality Audio (2x oversampled FM rendering
   with anti-alias decimation) and Bass Boost (low-shelf on the final mix).
-  See `docs/ARCHITECTURE.md` and `docs/AUDIO.md`.
+  Mods are installed only for the ROM hashes they were written for (see
+  `common/game_id`). See `docs/ARCHITECTURE.md` and `docs/AUDIO.md`.
 - A soft-knee limiter keeps loud passages below full scale instead
   of hard clipping; note retriggers keep the operator phase/envelope so they do
   not click, and DAC writes are captured per line instead of collapsing to the
@@ -361,6 +432,8 @@ image. `MD_VERSION` overrides it for experiments.
 | Feature | Status |
 |---|---|
 | ROM header / reset | Verified |
+| Multiple ROMs | Recompile works for any Mega Drive ROM; Sonic the Hedgehog boots and recompiles, Shinobi III remains fully supported |
+| Per-game behaviour | Keyed on ROM SHA-256 (`common/game_id`), not file names |
 | 68000 decoder on executed code | Verified against Capstone 5.0 (0 mnemonic/length differences) |
 | Native x64 execution | Verified (JIT vs. interpreter, no divergence) |
 | Code execution from work RAM | Implemented and exercised (`$FF0004` trampoline) |

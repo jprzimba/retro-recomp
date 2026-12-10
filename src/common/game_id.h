@@ -1,0 +1,25 @@
+#pragma once
+// Known-game identification by ROM SHA-256.
+//
+// Per-game behaviour (game mods, compatibility quirks) must be keyed on the
+// ROM hash rather than the file name, so a renamed or relocated ROM still gets
+// the right treatment and an unknown ROM never gets hooks meant for another
+// game.
+#include <string>
+
+namespace md {
+
+enum class GameId {
+    Unknown,
+    ShinobiIII,
+    Sonic1,
+};
+
+// Returns the known game matching `sha256` (64 lowercase hex characters), or
+// GameId::Unknown.
+GameId identifyGame(const std::string& sha256);
+
+// Human-readable name, "Unknown" for unrecognised ROMs.
+const char* gameIdName(GameId id);
+
+} // namespace md

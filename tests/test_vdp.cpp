@@ -390,6 +390,53 @@ TEST(vdp_vsram_is_interleaved_per_plane) {
     EXPECT_EQ(row0[0], 0xFF00FF00u); // green: plane B used its own VSRAM word
 }
 
+TEST(vdp_dma_fill_byte_written_after_trigger) {
+    // Sonic the Hedgehog's ClearVRAM triggers a fill DMA and only then
+    // writes the fill byte (0) to the data port: on hardware the byte is
+    // taken from the data register during the transfer, so the fill must
+    // use the byte written after the trigger, not the previous one.
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 1, 0x54);   // display off, DMA on
+    writeReg(v, 15, 1);     // address increment 1 (ClearVRAM style)
+    // Preset the fill region and leave 0xAB as the stale fill byte.
+    setVramAddress(v, 0x3000);
+    v.writeData(0xFFFF);
+    v.writeData(0xFFFF);
+    v.writeData(0x12AB);
+    writeReg(v, 19, 4);     // length 4 words
+    writeReg(v, 20, 0);
+    writeReg(v, 21, 0);
+    writeReg(v, 22, 0);
+    writeReg(v, 23, 0x80);  // DMA fill
+    v.writeControl(0x7000); // destination low bits: 0x3000, VRAM write code
+    v.writeControl(0x0080); // trigger: destination 0x3000, VRAM write + DMA
+    v.writeData(0x0000);    // the byte ClearVRAM writes after triggering
+    EXPECT_EQ(v.peekVram(0x3000), 0x00);
+    EXPECT_EQ(v.peekVram(0x3001), 0x00);
+    EXPECT_EQ(v.peekVram(0x3002), 0x00);
+    EXPECT_EQ(v.peekVram(0x3003), 0x00);
+    EXPECT_EQ(v.peekVram(0x3004), 0x00);
+
+    // The classic order (byte preset before the trigger) still works: the
+    // pending fill is flushed by the next access with the preset byte.
+    setVramAddress(v, 0x3100);
+    v.writeData(0x125A);
+    writeReg(v, 19, 2);
+    writeReg(v, 20, 0);
+    writeReg(v, 23, 0x80);
+    v.writeControl(0x7100); // destination 0x3100, VRAM write code
+    v.writeControl(0x0080); // trigger DMA fill
+    (void)v.readStatus();   // polling flushes the pending fill
+    EXPECT_EQ(v.peekVram(0x3100), 0x5A);
+    EXPECT_EQ(v.peekVram(0x3101), 0x5A);
+    EXPECT_EQ(v.peekVram(0x3102), 0x00); // length was 2 words at increment 1
+}
+
 TEST(vdp_dma_from_ram) {
     Rom rom;
     rom.data.assign(0x1000, 0);

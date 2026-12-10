@@ -27,6 +27,7 @@ add_library(mdcore STATIC
     src/common/paths.cpp
     src/common/embedded_rom.cpp
     src/common/game_release.cpp
+    src/common/game_id.cpp
     src/common/rom.cpp
     src/common/sha256.cpp
 
@@ -69,6 +70,9 @@ target_link_libraries(mdcore PUBLIC bcrypt)
 add_executable(mdtool tools/mdtool.cpp)
 target_link_libraries(mdtool PRIVATE mdcore)
 target_compile_definitions(mdtool PRIVATE MD_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
+# The tool's command dispatcher keeps many command scopes alive in one frame;
+# a larger stack keeps deep recompilation calls comfortable.
+target_link_options(mdtool PRIVATE /STACK:8000000)
 
 # ---------------------------------------------------------------------------
 # Automated tests.
