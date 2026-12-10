@@ -34,13 +34,22 @@ struct HostState {
 // Window title taken from the loaded ROM's header instead of a hard-coded game
 // name, so any supported ROM shows its own title.
 std::wstring romDisplayName(const Rom& rom) {
-    auto trimmed = [](std::string s) {
-        while (!s.empty() && (s.back() == ' ' || s.back() == '\0')) s.pop_back();
-        while (!s.empty() && (s.front() == ' ' || s.front() == '\0')) s.erase(s.begin());
-        return s;
+    auto clean = [](std::string s) {
+        // The header pads the name with spaces and may contain runs of them.
+        std::string out;
+        bool lastSpace = true;
+        for (char c : s) {
+            if (c == '\0') break;
+            const bool space = c == ' ';
+            if (space && lastSpace) continue;
+            out.push_back(c);
+            lastSpace = space;
+        }
+        while (!out.empty() && out.back() == ' ') out.pop_back();
+        return out;
     };
-    std::string name = trimmed(rom.header.internationalName);
-    if (name.empty()) name = trimmed(rom.header.domesticName);
+    std::string name = clean(rom.header.internationalName);
+    if (name.empty()) name = clean(rom.header.domesticName);
     if (name.empty()) name = "Mega Drive";
     return toWide(name);
 }
