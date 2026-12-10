@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Compatibility report (docs)
+    url: https://github.com/jprzimba/shinobi-3-recomp/blob/main/docs/COMPATIBILITY.md
+    about: Measured compatibility evidence and known limitations per game

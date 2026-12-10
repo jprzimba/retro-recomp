@@ -1,0 +1,65 @@
+name: Bug report
+description: Report a defect in the recompilation pipeline or the hardware model
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please fill in as much as you can — reproduction steps
+        with `mdtool` output make every bug here much easier to fix.
+
+        **Do not attach or upload the ROM.** Identify it by title and SHA-256 only.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What happens, and where (boot, title screen, gameplay, options menu, audio, …)?
+      placeholder: e.g. "Screen goes black when attacking the Round 1 boss while the game keeps running"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: |
+        Exact steps, ideally a headless `mdtool` command. Include the frame count
+        and any `MD_*` environment variables (input scripts, `MD_START_FRAME`, …).
+      placeholder: |
+        1. `build\Release\mdtool.exe boot "Shinobi III.bin" 1800 build\shot.bmp`
+        2. …
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What should happen instead? If you compared against an emulator (e.g. Kega Fusion), say so.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: |
+        Paste relevant `mdtool` output (frame stats, CRAM/VRAM dumps, block traces),
+        attach screenshots, or link a minimal input movie. The one-line summary at the
+        end of `mdtool boot` is a good start.
+      placeholder: "vdp access: … / cram: … / screenshot: …"
+  - type: input
+    id: rom
+    attributes:
+      label: ROM identification
+      description: Game title, serial/region from the header, and SHA-256 (from `mdtool info` or the launcher). Do not upload the ROM.
+      placeholder: "Shinobi III (MK-1136, U) — e0c50ed8…"
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Windows version, build type (Release from `compile.bat`), and whether it reproduces in the launcher build, `mdtool`, or both.
+      placeholder: "Windows 11 x64, Release build, mdtool boot"
+  - type: textarea
+    id: extra
+    attributes:
+      label: Additional context
+      description: Log excerpts (`game.log`, `build\mdtool.log`), suspect code addresses, or anything else that helps.

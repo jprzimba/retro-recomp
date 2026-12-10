@@ -1,0 +1,64 @@
+name: Game compatibility report
+description: Report how a Mega Drive ROM behaves (boots, renders, plays) and where it diverges
+title: "[Compatibility]: "
+labels: ["compatibility"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Compatibility here is evidence-based: a game counts as supported only with a
+        verified dump and measured results (screenshots, traces, frame/CPU state).
+
+        **Do not attach or upload the ROM.** Identify it by title and SHA-256 only.
+  - type: input
+    id: game
+    attributes:
+      label: Game
+      description: Title (domestic/international), serial, region, ROM size, and SHA-256 (from the launcher or `mdtool info`).
+      placeholder: "Sonic the Hedgehog (GM 00004049-01, JUE), 524288 bytes — 1b7f6635…"
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Observed behavior
+      description: |
+        How far does it get? Boot/SEGA screen, title, menus, gameplay, audio.
+        Note anything that diverges from a reference emulator (e.g. Kega Fusion):
+        wrong colours, missing layers, crashes, silent audio, hangs.
+      placeholder: "Boots to the title screen; palette colours on planes are rotated while sprites look correct; no audio after the SEGA screen"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: |
+        Headless commands that reach the same state, e.g.
+        `mdtool boot "<rom>" 1200 build\shot.bmp` with any `MD_*` variables
+        (`MD_START_FRAME`, input scripts, `MD_AUDIO_PROBE=1`, …).
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence
+      description: |
+        Screenshots and/or pasted `mdtool` output: final `boot` summary (frames,
+        blocks, VDP registers, CRAM), `dumpmem` comparisons, block traces.
+        Reference-emulator screenshots are welcome for comparison.
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Impact
+      options:
+        - Cosmetic (visual/audio glitch, game still works)
+        - Degraded (missing content, wrong behaviour in places)
+        - Blocking (crash, hang, black screen, cannot progress)
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Additional context
+      description: Suspected area (decoder, IR, JIT codegen, VDP, DMA, Z80, YM2612, timing), known-good build/commit, or related issues.
