@@ -498,3 +498,57 @@ TEST(vdp_dma_from_ram) {
     EXPECT_EQ(v.peekVram(0x2001), 0xFE);
     EXPECT_EQ(v.peekVram(0x2002), 0xBE);
 }
+
+TEST(vdp_interlace_double_res_tiles_and_sprite_y) {
+    // Register $0C bits 2-1 == 3 selects double-resolution interlace
+    // (Sonic 2 two-player/attract split screen): tiles are 8x16 (64
+    // bytes), logical line = 2 * output line, and the sprite Y offset
+    // is +256 logical pixels instead of +128.
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 0, 0x04);
+    writeReg(v, 1, 0x44);      // display on, mode 5, no VInt
+    writeReg(v, 2, 0x00);      // plane A at 0
+    writeReg(v, 4, 0x07);      // plane B at 0xE000
+    writeReg(v, 5, 0x7C);      // sprite table at 0xF800
+    writeReg(v, 7, 0x00);
+    writeReg(v, 12, 0x87);     // H40 + interlace double-res
+    writeReg(v, 13, 0x3F);     // hscroll at 0xFC00
+    writeReg(v, 15, 2);
+    writeReg(v, 16, 0x01);     // 64x32 (shared by both planes)
+
+    setVramAddress(v, 0xFC00);
+    for (int i = 0; i < 8; ++i) v.writeData(0);
+    // Plane A cell (0,0) = tile 1.
+    setVramAddress(v, 0x0000);
+    v.writeData(0x0001);
+    // Tile 1 in interlace mode is 64 bytes at 0x40: make it all colour 15.
+    setVramAddress(v, 0x0040);
+    for (int i = 0; i < 32; ++i) v.writeData(0xFFFF);
+    // Tile 2 (sprite) likewise at 0x80.
+    setVramAddress(v, 0x0080);
+    for (int i = 0; i < 32; ++i) v.writeData(0xFFFF);
+    // Sprite 0: Y raw 272 (logical top 16 with the +256 offset -> output
+    // line 8), 1x1, tile 2 palette 0, X raw 144 (left 16), link end.
+    setVramAddress(v, 0xF800);
+    v.writeData(272);
+    v.writeData(0x0000);
+    v.writeData(0x0002);
+    v.writeData(144);
+    // CRAM entry 15 = white; backdrop (entry 0) stays black.
+    setCramAddress(v, 0x1E);
+    v.writeData(0x0EEE);
+
+    u32 row0[320]{};
+    u32 row8[320]{};
+    v.renderLine(0, row0);
+    v.renderLine(8, row8);
+    EXPECT_EQ(row0[0], 0xFFFFFFFFu); // tile row 0 pixel row 0 (logical 0)
+    EXPECT_EQ(row0[16], 0xFF000000u); // sprite starts at output line 8
+    EXPECT_EQ(row8[16], 0xFFFFFFFFu); // sprite pixel row 0 at output line 8
+    EXPECT_EQ(row8[0], 0xFF000000u); // plane row 1 is transparent (backdrop)
+}

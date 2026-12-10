@@ -416,9 +416,9 @@ u32 Vdp::paletteColor(u32 index) const {
 }
 
 namespace {
-inline u32 tilePixel(const u8* vram, u32 tileAddr, int x, int y, bool hflip, bool vflip) {
+inline u32 tilePixel(const u8* vram, u32 tileAddr, int x, int y, bool hflip, bool vflip, int tileH = 8) {
     int px = hflip ? 7 - x : x;
-    int py = vflip ? 7 - y : y;
+    int py = vflip ? (tileH - 1 - y) : y;
     u32 addr = (tileAddr + py * 4 + (px >> 1)) & 0xFFFF;
     u8 b = vram[addr];
     return (px & 1) ? (b & 0x0F) : (b >> 4);
@@ -481,6 +481,19 @@ int Vdp::renderLine(int line, u32* out) {
     if (!displayEnabled()) return width;
 
     const int xoff = (width == 320) ? 0 : 32;
+    // Interlace double-resolution (register $0C bits 2-1 == 3, used by
+    // Sonic 2's two-player/attract split screen): the VDP runs at double
+    // vertical resolution with 8x16 tiles and displays one field per
+    // frame. We render a single field (even logical lines) into the
+    // 224-line framebuffer, matching the squished presentation of
+    // reference emulators: logical line = 2 * output line, tile height
+    // 16 px, plane pixel heights doubled. Scroll values and sprite Y
+    // positions are in logical (doubled) pixels; the HScroll table is
+    // indexed by output line.
+    const bool interlace2 = ((reg_[12] >> 1) & 0x03) == 3;
+    const int tileH = interlace2 ? 16 : 8;
+    const int tileShift = interlace2 ? 4 : 3;
+    const int logicalLine = interlace2 ? line * 2 : line;
     const bool skipA = std::getenv("MD_NO_PLANE_A") != nullptr;
     const bool skipB = std::getenv("MD_NO_PLANE_B") != nullptr;
     const bool force32 = std::getenv("MD_TEST_PLANE32") != nullptr;
@@ -489,10 +502,10 @@ int Vdp::renderLine(int line, u32* out) {
     if (const char* e = std::getenv("MD_PH")) forceH = static_cast<u32>(std::atoi(e));
     const u32 planeAW = forceW ? forceW : (force32 ? 32 : ((reg_[16] & 0x03) == 1 ? 64 : ((reg_[16] & 0x03) == 3 ? 128 : 32)));
     const u32 planeAH = forceH ? forceH : (force32 ? 32 : ((reg_[16] & 0x30) == 0x10 ? 64 : ((reg_[16] & 0x30) == 0x30 ? 128 : 32)));
-    // Plane size: this VDP register layout was A/B-tested against Kega Fusion
-    // on the Sonic 1 SEGA screen - using the same fields for both planes
-    // (bits 0-1 width, 4-5 height) reproduces Fusion's rendering, while
-    // treating bits 2-3/6-7 as plane B's own size visibly breaks that screen.
+    // Register $10 (VSZ bits5-4, HSZ bits1-0) sets the size for BOTH
+    // planes; there are no per-plane size fields on the 315-5313. Sonic 2
+    // sets $01 (64x32 for both planes) in 1P and in the split-screen
+    // attract demo.
     const u32 planeBW = planeAW;
     const u32 planeBH = planeAH;
     const u32 nameA = static_cast<u32>(reg_[2] & 0x38) << 10;
@@ -536,6 +549,29 @@ int Vdp::renderLine(int line, u32* out) {
     const bool columnVScroll = (reg_[11] & 0x04) != 0;
     const int vsA0 = vscrollAt(0, 0);
     const int vsB0 = vscrollAt(0, 1);
+    if (std::getenv("MD_LINE_TRACE") && (frameCount_ % 60) == 0 && (line % 8) == 0) {
+        std::printf("LT f=%u line=%d r2=%02X r4=%02X r16=%02X rB=%02X vsA=%d vsB=%d vsram=%03X,%03X,%03X,%03X hsA=%d hsB=%d A=%04X B=%04X wyA=%d wyB=%d r12=%02X\n",
+                    frameCount_, line, reg_[2], reg_[4], reg_[16], reg_[11], vsA0, vsB0,
+                    vsram_[0], vsram_[1], vsram_[2], vsram_[3], hscrollAt(line, 0), hscrollAt(line, 1), nameA, nameB,
+                    (logicalLine + vsA0) & (static_cast<int>(planeAH) * tileH - 1),
+                    (logicalLine + vsB0) & (static_cast<int>(planeBH) * tileH - 1), reg_[12]);
+        std::fflush(stdout);
+        if (line == 0 || line == 112) {
+            int link2 = 0;
+            std::printf(" SAT@%d:", line);
+            for (int i = 0; i < 40; ++i) {
+                u32 sa = (satBase + link2 * 8) & 0xFFFF;
+                u16 sy = static_cast<u16>(readVramWord(sa));
+                u16 raw = static_cast<u16>(readVramWord(sa + 2));
+                u16 fl = static_cast<u16>(readVramWord(sa + 4));
+                u16 xw = static_cast<u16>(readVramWord(sa + 6));
+                std::printf(" [#%d Y=%d sz=%02X fl=%04X X=%d]", link2, sy & 0x3FF, raw >> 8, fl, xw & 0x1FF);
+                link2 = raw & 0x7F;
+                if (link2 == 0) break;
+            }
+            std::printf("\n"); std::fflush(stdout);
+        }
+    }
 
     u32 planeColor[320];
     int planePrio[320];
@@ -557,7 +593,7 @@ int Vdp::renderLine(int line, u32* out) {
         bool inWindow = false;
         if (winH || winV) {
             bool hInside = winRight ? (sx >= width - winH) : (sx < winH);
-            bool vInside = winBottom ? (line >= displayHeight() - winV) : (line < winV);
+            bool vInside = winBottom ? (logicalLine >= displayHeight() * tileH - winV) : (logicalLine < winV);
             inWindow = (winH && hInside) || (winV && vInside);
         }
         const u32 nameBase = inWindow ? nameW : nameA;
@@ -566,10 +602,10 @@ int Vdp::renderLine(int line, u32* out) {
         const int hs = inWindow ? 0 : hscrollAt(line, 0);
         const int vs = inWindow ? 0 : (columnVScroll ? vscrollAt(sx, 0) : vsA0);
         int wx = (sx - hs) & static_cast<int>(pwidth * 8 - 1);
-        int wy = (line + vs) & static_cast<int>(pheight * 8 - 1);
-        u16 cell = static_cast<u16>(readVramWord((nameBase + ((wy >> 3) * pwidth + (wx >> 3)) * 2) & 0xFFFF));
-        u32 pix = tilePixel(vram_.data(), (cell & 0x7FF) * 32, wx & 7, wy & 7,
-                            (cell & 0x0800) != 0, (cell & 0x1000) != 0);
+        int wy = (logicalLine + vs) & static_cast<int>(pheight * tileH - 1);
+        u16 cell = static_cast<u16>(readVramWord((nameBase + ((wy >> tileShift) * pwidth + (wx >> 3)) * 2) & 0xFFFF));
+        u32 pix = tilePixel(vram_.data(), (cell & 0x7FF) * tileH * 4, wx & 7, wy & (tileH - 1),
+                            (cell & 0x0800) != 0, (cell & 0x1000) != 0, tileH);
         if (pix && !skipA) {
             const int palIdx = ((cell >> 13) & 3) * 16 + static_cast<int>(pix);
             const bool exempt = palIdx == 0x0E || palIdx == 0x1E || palIdx == 0x2E;
@@ -592,10 +628,10 @@ int Vdp::renderLine(int line, u32* out) {
         if (skipB) continue;
 
         int bwx = (sx - hscrollAt(line, 1)) & static_cast<int>(planeBW * 8 - 1);
-        int bwy = (line + (columnVScroll ? vscrollAt(sx, 1) : vsB0)) & static_cast<int>(planeBH * 8 - 1);
-        u16 bcell = static_cast<u16>(readVramWord((nameB + ((bwy >> 3) * planeBW + (bwx >> 3)) * 2) & 0xFFFF));
-        u32 bpix = tilePixel(vram_.data(), (bcell & 0x7FF) * 32, bwx & 7, bwy & 7,
-                             (bcell & 0x0800) != 0, (bcell & 0x1000) != 0);
+        int bwy = (logicalLine + (columnVScroll ? vscrollAt(sx, 1) : vsB0)) & static_cast<int>(planeBH * tileH - 1);
+        u16 bcell = static_cast<u16>(readVramWord((nameB + ((bwy >> tileShift) * planeBW + (bwx >> 3)) * 2) & 0xFFFF));
+        u32 bpix = tilePixel(vram_.data(), (bcell & 0x7FF) * tileH * 4, bwx & 7, bwy & (tileH - 1),
+                             (bcell & 0x0800) != 0, (bcell & 0x1000) != 0, tileH);
         if (bpix) {
             int p = (bcell & 0x8000) ? 3 : 0;
             if (p > planePrio[sx]) {
@@ -646,10 +682,14 @@ int Vdp::renderLine(int line, u32* out) {
             // sprite chain and the sprite sizes.
             const u8 sizeByte = static_cast<u8>(raw >> 8);
             SpriteEntry e;
-            e.top = static_cast<int>(sy & 0x1FF) - 128;
+            // Sprite Y is a 10-bit field offset by +128 (or +256 in
+            // interlace double-resolution, where Y is in doubled
+            // logical pixels). Verified against Kega Fusion's Sonic 2
+            // attract-mode HUD/player sprite positions.
+            e.top = static_cast<int>(sy & 0x3FF) - (interlace2 ? 256 : 128);
             e.left = static_cast<int>(xword & 0x1FF) - 128;
             e.w = (((sizeByte >> 2) & 3) + 1) * 8;
-            e.h = ((sizeByte & 3) + 1) * 8;
+            e.h = ((sizeByte & 3) + 1) * tileH;
             // The tile index, palette, priority and flip flags all live in the
             // +4 word; +6 only holds the X coordinate.
             e.flags = flags;
@@ -665,15 +705,15 @@ int Vdp::renderLine(int line, u32* out) {
         int linePixels = 0;
         for (int i = 0; i < spriteCount; ++i) {
             const SpriteEntry& e = sprites[i];
-            if (line < e.top || line >= e.top + e.h) continue;
+            if (logicalLine < e.top || logicalLine >= e.top + e.h) continue;
             if (e.left >= width || e.left + e.w <= 0) continue;
             if (lineSprites >= maxSpritesPerLine) break;
             ++lineSprites;
-            int py = line - e.top;
+            int py = logicalLine - e.top;
             const int wt = ((e.ssize >> 2) & 3) + 1;
             const int ht = (e.ssize & 3) + 1;
             bool hf = (e.flags & 0x0800) != 0, vf = (e.flags & 0x1000) != 0;
-            int tileY = py >> 3;
+            int tileY = py >> tileShift;
             if (vf) tileY = ht - 1 - tileY;
             if (linePixels >= maxPixelsPerLine) break;
             for (int px = 0; px < e.w; ++px) {
@@ -684,8 +724,8 @@ int Vdp::renderLine(int line, u32* out) {
                 if (hf) tileX = wt - 1 - tileX;
                 // Sprite tiles are stored first vertically, then horizontally.
                 const u16 tileBase = e.flags & 0x7FF;
-                u32 tileAddr = (tileBase + tileX * ht + tileY) * 32;
-                u32 spix = tilePixel(vram_.data(), tileAddr, px & 7, py & 7, hf, vf);
+                u32 tileAddr = (tileBase + tileX * ht + tileY) * tileH * 4;
+                u32 spix = tilePixel(vram_.data(), tileAddr, px & 7, py & (tileH - 1), hf, vf, tileH);
                 if (!spix) continue;
                 if (linePixels >= maxPixelsPerLine) break;
                 ++linePixels;

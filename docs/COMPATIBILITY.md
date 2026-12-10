@@ -294,8 +294,30 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     with a negative stride (the split-screen loader copies plane rows with
     a -$80 stride) wrote forwards into the wrong addresses. Found while
     investigating the Sonic 2 attract split (364 VRAM bytes in the object
-    tile area were wrong); the attract split itself is still garbled — see
-    below. Covered by `vdp_negative_autoincrement`.
+    tile area were wrong); the attract split itself was a different defect
+    (25 was only a side issue — see defect 26 below). Covered by
+    `vdp_negative_autoincrement`.
+26. **Interlace double-resolution mode not implemented (Sonic 2 attract
+    demo / two-player split screen).** Sonic 2's split mode sets register
+    $0C to $87 (LSM bits 2-1 = 11): the VDP runs at double vertical
+    resolution (320x448) with 8x16 tiles, one field per frame, HInt
+    ($0A = 107) switching plane A to the $A000 copy and the VScroll pair
+    at field line 108, and a 320-word SAT DMA. The renderer ignored the
+    interlace bits, so it rendered both viewports as progressive 8x8-tile
+    224-line screens: the bottom viewport showed the solid underground
+    tile rows repeated, and the background was scrambled. The chunk
+    loader, VRAM and CPU were always correct — verified by comparing
+    VRAM/RAM dumps cell by cell against a Kega Fusion 3.64 savestate at
+    matched camera positions (planes A1/A2/B 98.7%/99.2%/100% identical);
+    the earlier hypothesis that the loader wrote wrong destinations was
+    wrong (it came from offline renders reusing the same renderer bug).
+    Register $10 VSZ/HSZ are also shared by both planes on the 315-5313
+    (there are no per-plane size fields), which the renderer now states
+    explicitly. The renderer now handles double-res interlace as a
+    single field (logical line = 2 x output line, 8x16 tiles, sprite Y
+    offset +256 logical pixels with a 10-bit Y field), matching Fusion's
+    squished split-screen presentation. Covered by
+    `vdp_interlace_double_res_tiles_and_sprite_y`.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -350,7 +372,9 @@ image. `MD_VERSION` overrides it for experiments.
 
 ## Remaining compatibility issues
 
-- Interlace, VDP FIFO stalls and exact Z80/YM timing are not implemented.
+- VDP FIFO stalls and exact Z80/YM timing are not implemented. Standard
+  interlace (mode 1) renders progressively; double-resolution interlace
+  (mode 3) renders a single field (see defect 26).
 - Sonic the Hedgehog (verified dump, `1b7f6635...`) boots to the SEGA screen
   and recompiles completely. The SEGA screen, title screen and the start of
   Green Hill Zone now render with correct colours: the CRAM contents match
@@ -368,18 +392,16 @@ image. `MD_VERSION` overrides it for experiments.
   screen renders correctly and the title/level music now plays (defects
   22-24). Manual 1P gameplay in Emerald Hill renders correctly (including
   scrolling/streaming with scripted right+jump input). The idle attract
-  demo loads (defect 21) but its split-screen layout renders garbled: the
-  demo runs split-screen (Sonic top / Tails bottom, HInt at `$000F48`
-  switching plane A to the `$A000` copy, separate VScroll pair and a
-  320-word DMA to `$FA80` at line 108, restored in VBlank). Compared with
-  a Kega Fusion capture of the same demo, the bottom half should show
-  sky/clouds at its top; ours shows ground/waterfall tiles. Disabling each
-  split component individually (plane base switch, split VScroll values,
-  plane-B HScroll) does not change the result, and offline renders of the
-  demo VRAM dump garble identically, so the defect is in the data the
-  chunk loader writes for the split copies (destination computation in
-  `$E2B0/$E2EC` from the `$EE20` split-camera struct), not in scroll
-  application. Defect 25 was found along the way.
+  demo now renders correctly (defect 26): it runs the two-player
+  split-screen in interlace double-resolution mode (register $0C = $87,
+  HInt at `$000F48` switching plane A to the `$A000` copy, a separate
+  VScroll pair and a 320-word SAT DMA at field line 108, restored in
+  VBlank), which the renderer now implements as a single field. At
+  matched camera positions the frame matches a Kega Fusion 3.64 capture
+  of the same demo (both viewports with sky/clouds/ocean, HUD, player
+  sprites and rings); earlier dumps compared cell by cell against a
+  Fusion savestate showed the VRAM data itself was always identical, so
+  the previous loader-destination hypothesis was wrong.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame
@@ -435,7 +457,10 @@ image. `MD_VERSION` overrides it for experiments.
 - Round 1-2 (the waterfall cavern) renders pixel-identically to the reference
   map at the cave entrance: a 320x224 frame compares with a mean absolute error
   of ~3/255 including the player, enemies and item box.
-- Interlace and exact FIFO timing are not implemented.
+- Standard interlace (register $0C LSM = 01) is rendered progressively;
+  double-resolution interlace (LSM = 11) renders one field (even logical
+  lines) per frame, matching reference-emulator presentation. Exact FIFO
+  timing is not implemented.
 
 ## Audio
 
@@ -520,4 +545,5 @@ image. `MD_VERSION` overrides it for experiments.
    recorded input movies.
 2. Extend the audio comparison to other rounds and sound effects, and close the
    timbre gap (LFO, SSG-EG, native-rate decimation).
-3. Implement interlace for full visual accuracy.
+3. Implement standard-interlace field alternation (double-resolution
+   interlace already renders one field; see defect 26).
