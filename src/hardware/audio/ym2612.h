@@ -95,6 +95,9 @@ private:
     std::array<u8, 64> dacFifo_{}; // DAC writes captured during the current line
     u32 dacCount_ = 0;
     u8 dacLast_ = 0x80;
+    // Running estimate of the DAC output level (0..255 code units) for
+    // the AC-coupling high-pass below; starts at the 0x80 midpoint.
+    double dacDc_ = 128.0;
     unsigned long long dacWrites_ = 0;
     unsigned long long writes_ = 0;
     unsigned long long keyOnWrites_ = 0;

@@ -333,6 +333,24 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     by the card rendering cleanly afterwards. All data/DMA paths now
     add register 15 unsigned. Covered by
     `vdp_autoincrement_is_unsigned`.
+28. **PSG latch type bit inverted, unipolar PSG output, held DAC DC.**
+    Three audio defects produced a constant buzz/whine under otherwise
+    correct music: (a) the SN76489 latch type bit (bit 4 = register
+    address LSB: clear = frequency, set = volume) was decoded inverted,
+    so the SMPS driver's volume-15 silence writes (`9F/BF/DF/FF`) became
+    period-15 writes and its tone-3 frequency writes (`C0` + data)
+    became volume 0 — a constant 7457 Hz square (period 15 at
+    3579545/(32*15)) at maximum PSG volume under Sonic 2's title/demo
+    music (FFT peak ~750 vs ~5 in a Kega Fusion WAV log of the same
+    music); (b) PSG tone/noise outputs were unipolar (0..amp), adding a
+    DC offset whenever a channel was active; (c) the YM2612 DAC held its
+    last sample forever when the driver stopped streaming, sitting at a
+    constant DC offset (measured +0.047 FS on Sonic 2, vs ~0.001 after
+    the fix). Fixes: correct latch decoding (with a regression test using
+    the driver's own silence-write sequence), bipolar PSG output, and a
+    ~10 Hz one-pole AC-coupling high-pass on the DAC output so a held
+    sample decays to silence. Covered by
+    `psg_volume15_latch_is_silent_not_period`.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -402,8 +420,8 @@ image. `MD_VERSION` overrides it for experiments.
   Hill start area is not yet validated. Its analysis reports two
   undecodable data words that are never executed; if they were, the CPU
   raises an illegal-instruction exception.
-- Sonic the Hedgehog 2 (verified dump, `07329f45...`, not yet registered in
-  `common/game_id`) boots to the SEGA screen (voice plays), the title
+- Sonic the Hedgehog 2 (verified dump, `07329f45...`, registered in
+  `common/game_id` as `GameId::Sonic2`) boots to the SEGA screen (voice plays), the title
   screen renders correctly and the title/level music now plays (defects
   22-24). Manual 1P gameplay in Emerald Hill renders correctly (including
   scrolling/streaming with scripted right+jump input). The idle attract

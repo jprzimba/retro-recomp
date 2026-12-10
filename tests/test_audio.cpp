@@ -359,11 +359,13 @@ TEST(psg_tone_period_and_volume_produce_audio) {
     md::Psg psg;
     psg.init();
     psg.setSampleRate(48000);
-    // Channel 0 frequency low nibble, then high 6 bits (period 0x80).
-    psg.write(0x90);
+    // SN76489 latch byte: 1 R2 R1 R0 D3..D0. Register 000 (bit4=0) is
+    // tone 0 frequency; 001 (bit4=1) is tone 0 volume.
+    // Frequency low nibble 0, then data byte high 6 bits (period 0x80).
+    psg.write(0x80);
     psg.write(0x08);
     // Latched volume = 15 (silent), then data 0 -> full volume.
-    psg.write(0x8F);
+    psg.write(0x9F);
     psg.write(0x00);
 
     std::vector<md::s16> out(512 * 2);
@@ -375,6 +377,28 @@ TEST(psg_tone_period_and_volume_produce_audio) {
         if (out[i * 2] != out[(i - 1) * 2]) ++transitions;
     }
     EXPECT_TRUE(transitions > 4);
+}
+
+TEST(psg_volume15_latch_is_silent_not_period) {
+    // Regression: the SMPS PSG init/silence writes 9F/BF/DF/FF are
+    // VOLUME=15 latches (register addresses 001/011/101/111), not
+    // frequency writes. Decoding bit 4 inverted turned them into
+    // period=15 writes and a later tone-3 frequency write (C0) into
+    // volume=0, producing a constant 7457 Hz tone under Sonic 2's
+    // title music.
+    md::Psg psg;
+    psg.init();
+    psg.setSampleRate(48000);
+    psg.write(0x9F); // tone 0 volume 15
+    psg.write(0xBF); // tone 1 volume 15
+    psg.write(0xDF); // tone 2 volume 15
+    psg.write(0xFF); // noise volume 15
+    // Tone 2 frequency = 0 (latch C0 + data 00): still silent at vol 15.
+    psg.write(0xC0);
+    psg.write(0x00);
+    std::vector<md::s16> out(512 * 2);
+    psg.generate(out.data(), 512);
+    EXPECT_EQ(peakOf(out), 0);
 }
 
 TEST(ym2612_timer_a_runs_at_chip_sample_rate) {

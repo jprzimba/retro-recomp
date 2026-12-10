@@ -155,6 +155,7 @@ void Ym2612::reset() {
     address_[0] = address_[1] = 0;
     dacCount_ = 0;
     dacLast_ = 0x80;
+    dacDc_ = 128.0;
     dacWrites_ = 0;
     writes_ = 0;
     keyOnWrites_ = 0;
@@ -559,6 +560,12 @@ void Ym2612::generate(s16* outStereo, int frames) {
         if (idx >= dacWrites) idx = dacWrites - 1;
         return dacFifo_[idx];
     };
+    // AC coupling: the console blocks DC ahead of the DAC mixer, so a
+    // held last sample (driver stopped streaming) must decay to silence
+    // instead of sitting at a constant offset (audible hum/distortion).
+    // One-pole high-pass at ~10 Hz tracks the DAC level in dacDc_.
+    const double dacHpAlpha = 1.0 - std::exp(-2.0 * 3.141592653589793 *
+                                             10.0 / static_cast<double>(sampleRate_ ? sampleRate_ : 48000));
     const int subSamples = highQuality_ ? 2 : 1;
     phaseDiv_ = static_cast<u32>(subSamples);
     for (int i = 0; i < frames; ++i) {
@@ -572,6 +579,9 @@ void Ym2612::generate(s16* outStereo, int frames) {
             timerAccum_ -= 1.0;
             tickTimers();
         }
+        const double dacRaw = static_cast<double>(dacAt(i));
+        dacDc_ += (dacRaw - dacDc_) * dacHpAlpha;
+        const s32 dacNow = static_cast<s32>((dacRaw - dacDc_) * 64.0) * sfxGain_ / 100;
         s32 subL[2] = {0, 0};
         s32 subR[2] = {0, 0};
         for (int sub = 0; sub < subSamples; ++sub) {
@@ -587,10 +597,11 @@ void Ym2612::generate(s16* outStereo, int frames) {
                 // Sonic 1 driver streams the SEGA voice sample with no CH6 key-on
                 // and no pan bits written ($B6 stays 0), yet it is audible on
                 // hardware, so neither gates the DAC; with no pan bit set the
-                // DAC is centred. A held midpoint value (no writes this line)
-                // is silence, so an enabled-but-idle DAC stays quiet.
+                // DAC is centred. The output is AC-coupled (dacDc_ high-pass
+                // above): a held last sample decays to silence instead of
+                // sitting at a constant DC offset.
                 if (c == 5 && dacEnabled() && !noDac) {
-                    const s32 dac = (static_cast<s32>(dacAt(i)) - 128) * 64 * sfxGain_ / 100;
+                    const s32 dac = dacNow;
                     if (sub == 0) {
                         dacEnergy_ += static_cast<unsigned long long>(dac < 0 ? -dac : dac);
                         ++dacSamples_;
