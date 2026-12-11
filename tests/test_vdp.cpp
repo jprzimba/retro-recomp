@@ -587,12 +587,16 @@ TEST(vdp_dma_from_ram) {
 
 TEST(vdp_68k_dma_halts_cpu_cycles) {
     // 68k-to-VDP DMA owns the bus on hardware: the 68000 is halted for the
-    // transfer (~16 cycles per word). The halt is charged to the CPU clock
-    // so frame/slice budgets and VBlank phase advance like the real bus
-    // arbitration. (Golden Axe I's stage loader depends on this phase: with
-    // free DMAs its tile-streaming chunk straddled a VBlank and the
-    // handler's palette DMA hijacked the data port, tinting the load
-    // screen brown instead of black.)
+    // transfer (one bus read plus the VDP write per word, ~4 cycles/word).
+    // The halt is charged to the CPU clock so frame/slice budgets and
+    // VBlank phase advance like the real bus arbitration. (Golden Axe I's
+    // stage loader depends on this phase: with free DMAs its
+    // tile-streaming chunk straddled a VBlank and the handler's palette
+    // DMA hijacked the data port, tinting the load screen brown instead
+    // of black. Kega Fusion charges effectively nothing here — measured
+    // with an HInt-counting test ROM at 1-2 lines for a 1024-word DMA —
+    // but a small halt is what both Golden Axe loaders' phases converge
+    // to, and it keeps DMA-heavy VBlank budgets honest.)
     Rom rom;
     rom.data.assign(0x1000, 0);
     Bus bus;
@@ -613,16 +617,20 @@ TEST(vdp_68k_dma_halts_cpu_cycles) {
     const u32 cyclesBefore = state.cycles;
     v.writeControl(0x6000);
     v.writeControl(0x0080); // trigger the DMA
-    EXPECT_EQ(state.cycles - cyclesBefore, 100u * 16u);
+    EXPECT_EQ(state.cycles - cyclesBefore, 100u * 4u);
     EXPECT_EQ(v.peekVram(0x2000), 0xCA);
 }
 
-TEST(vdp_fill_dma_has_no_busy_window) {
-    // Fill DMA is applied instantly and never asserts the DMA-busy status
-    // bit (measured against Kega Fusion 3.64 with a status-polling test
-    // ROM: the poll count is zero). Modelling a busy window delays
-    // polling loaders (Golden Axe's chunk fills) by thousands of cycles
-    // per fill and drifts their VBlank phase.
+TEST(vdp_fill_dma_busy_window) {
+    // Fill DMA runs in the background on hardware and asserts the
+    // DMA-busy status bit for the transfer duration (~12 68000 cycles
+    // per word = one word per 8 VDP cycles). Loaders poll the bit
+    // (Golden Axe's chunk fills); clearing it at the first poll lets
+    // them race ahead by thousands of cycles per fill and drift their
+    // VBlank phase (Golden Axe I's stage-load chunk then straddles the
+    // VBlank palette DMA). Kega Fusion applies fill instantly (poll
+    // count zero on the test ROM), but the window is the hardware rate
+    // the loaders' phase converges to.
     Rom rom;
     rom.data.assign(0x1000, 0);
     Bus bus;
@@ -642,10 +650,12 @@ TEST(vdp_fill_dma_has_no_busy_window) {
     v.writeControl(0x6000);
     v.writeControl(0x0080); // trigger
     v.writeData(0x00AB);    // supplies the fill byte and flushes the fill
-    const u16 st = v.readStatus();
-    EXPECT_EQ(st & 0x02, 0); // DMA-busy bit clear immediately
     EXPECT_EQ(v.peekVram(0x2000), 0xAB);
     EXPECT_EQ(v.peekVram(0x2001), 0xAB);
+    // Busy bit asserted for len*12 cycles from the flush, then clear.
+    EXPECT_EQ(v.readStatus() & 0x02, 0x02);
+    state.totalCycles += 64 * 12;
+    EXPECT_EQ(v.readStatus() & 0x02, 0);
 }
 
 TEST(vdp_interlace_double_res_tiles_and_sprite_y) {

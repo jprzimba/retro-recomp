@@ -29,6 +29,8 @@ constexpr KnownGame kKnownGames[] = {
      "f141e79401280c89eb2ce49f9130d15250c68ae590ff6d5546fc19b493d07905"},
     {GameId::GoldenAxe2, "Golden Axe II",
      "5fb310a3b4f25121d4340ad9e7d1ca8a305032d74a6a14b151d6911e41dd1005"},
+    {GameId::GoldenAxe3, "Golden Axe III",
+     "9b6794865f9af5f45c1fbe5bbb74b248dda3c7042203bd2b0a7ce07a686c8f82"},
 };
 } // namespace
 

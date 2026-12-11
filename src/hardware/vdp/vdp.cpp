@@ -241,13 +241,16 @@ void Vdp::executeDma() {
     case 0: case 1:
         dmaFrom68k(dmaSource, length, dest);
         // 68k-to-VDP DMA owns the bus: on hardware the 68000 is halted for
-        // the whole transfer (~16 cycles per word). Charge those cycles to
-        // the CPU clock so slice budgets, raster polling and VBlank phase
-        // advance like the real bus arbitration instead of the transfer
-        // being free. Fill/copy DMA (types 2/3) run in the background and
-        // do not halt the CPU (only the copy busy window is modelled).
+        // the whole transfer (one bus read plus the VDP write per word,
+        // ~4 cycles/word; Kega Fusion charges effectively nothing, which
+        // its HInt-counted test ROM shows as a 1-2 line delta for a
+        // 1024-word DMA). Charge the halt to the CPU clock so slice
+        // budgets, raster polling and VBlank phase advance like the real
+        // bus arbitration instead of the transfer being free. Fill/copy
+        // DMA (types 2/3) run in the background and do not halt the CPU
+        // (only their busy windows are modelled).
         if (M68KState* st = (bus_ && bus_->cpuState()) ? bus_->cpuState() : nullptr)
-            st->cycles += static_cast<u32>(length) * 16u;
+            st->cycles += static_cast<u32>(length) * 4u;
         break;
     case 3:
         dmaCopy(sourceReg & 0xFFFF, length, dest);
@@ -280,13 +283,15 @@ void Vdp::flushPendingFill() {
     if (!pendingFill_) return;
     pendingFill_ = false;
     dmaFill(pendingFillLen_, pendingFillDest_, fillValue_, pendingFillCode_);
-    // No DMA-busy window is modelled for fill: the reference emulator
-    // (Kega Fusion 3.64) applies fill DMA instantly and never asserts the
-    // busy bit for it (measured with a status-polling test ROM: the poll
-    // count is zero), and guest data correctness does not depend on the
-    // window because the fill itself is applied here, before any
-    // following access. Polling loaders (Golden Axe's chunk fills) simply
-    // proceed immediately, as they do under the reference.
+    // The fill runs in the background on hardware while the 68000 keeps
+    // executing; loaders poll status bit 1 for completion (Golden Axe's
+    // chunk fills). Keep the bit asserted for the transfer duration at
+    // the hardware rate (one word per 8 VDP cycles = ~12 68000 cycles)
+    // instead of clearing it at the first poll. Kega Fusion applies fill
+    // instantly (poll count zero on the test ROM), but the busy window
+    // is what the polling loaders' phase converges to on hardware, and
+    // Golden Axe I's stage-load chunk race depends on it.
+    dmaBusyUntil_ = cpuCyclesNow(bus_) + static_cast<u64>(pendingFillLen_) * 12;
     // DMA source/length registers are advanced/zeroed by the hardware.
     reg_[19] = 0;
     reg_[20] = 0;

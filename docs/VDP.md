@@ -55,12 +55,15 @@ with `CD5` set while DMA is disabled (used by Shinobi III for VSRAM writes).
 - Copy reads VRAM and writes the destination space.
 
 DMA data is applied immediately, but the timing is modelled where guests can
-observe it: 68k-to-VDP DMA (types 0/1) halts the 68000 for ~16 cycles per word
-(charged to the CPU clock), copy DMA asserts the busy bit for its transfer
-duration, and fill DMA is instant with no busy window (measured against Kega
-Fusion 3.64 with a polling test ROM). Exact FIFO timing is still not modelled;
-see defect 36 in `COMPATIBILITY.md` for why the DMA phase matters (Golden Axe
-I's stage-load chunk racing the VBlank palette DMA).
+observe it: 68k-to-VDP DMA (types 0/1) halts the 68000 for ~4 cycles per word
+(charged to the CPU clock), fill DMA asserts the busy bit for ~12 cycles per
+word and copy DMA for ~16. Kega Fusion 3.64 charges effectively nothing for
+68k DMA and applies fill instantly (measured with HInt-counting and
+status-polling test ROMs); the rates here are the hardware bus/VDP rates the
+Golden Axe loaders' phases converge to. Exact FIFO timing is still not
+modelled; see defect 36 in `COMPATIBILITY.md` for why the DMA phase matters
+(Golden Axe I's stage-load chunk racing the VBlank palette DMA, Golden Axe
+III's title handler gating the display-enable write).
 
 ## Rendering
 
@@ -85,9 +88,9 @@ disappear).
 
 - The status word always returns `0x3600 | flags`: d13, d12 and d10 are hardwired
   to 1, d9 (FIFO empty) stays asserted because the FIFO is not simulated, and
-  d1 reflects an in-progress copy DMA (fill DMA has no busy window; see "DMA").
-  Code that polls the port for "VDP ready" therefore makes progress instead of
-  spinning with the display already blanked.
+  d1 reflects an in-progress fill/copy DMA (see "DMA"). Code that polls the
+  port for "VDP ready" therefore makes progress instead of spinning with the
+  display already blanked.
 - VBlank status is set from line 224 to the end of the frame.
 - VInt is requested at line 224 when register 1 bit 5 is set.
 - HInt decrements the line counter; when it expires and register 0 bit 4 is set,

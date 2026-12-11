@@ -118,6 +118,8 @@ TEST(game_identity_is_keyed_on_sha256) {
                 GameId::GoldenAxe);
     EXPECT_TRUE(identifyGame("5fb310a3b4f25121d4340ad9e7d1ca8a305032d74a6a14b151d6911e41dd1005") ==
                 GameId::GoldenAxe2);
+    EXPECT_TRUE(identifyGame("9b6794865f9af5f45c1fbe5bbb74b248dda3c7042203bd2b0a7ce07a686c8f82") ==
+                GameId::GoldenAxe3);
     // Japanese Golden Axe dump (GM 00054018-00) shares the US code base.
     EXPECT_TRUE(identifyGame("f141e79401280c89eb2ce49f9130d15250c68ae590ff6d5546fc19b493d07905") ==
                 GameId::GoldenAxe);
@@ -130,4 +132,5 @@ TEST(game_identity_is_keyed_on_sha256) {
     EXPECT_TRUE(std::string(gameIdName(GameId::Sonic3)) == "Sonic the Hedgehog 3");
     EXPECT_TRUE(std::string(gameIdName(GameId::SonicKnuckles)) == "Sonic & Knuckles");
     EXPECT_TRUE(std::string(gameIdName(GameId::GoldenAxe2)) == "Golden Axe II");
+    EXPECT_TRUE(std::string(gameIdName(GameId::GoldenAxe3)) == "Golden Axe III");
 }

@@ -57,4 +57,14 @@ void installGa2ExtrasMod(Machine& machine, ExtrasMenu menu);
 // US and JP dumps share these addresses.
 void installGa1ExtrasMod(Machine& machine, ExtrasMenu menu);
 
+// Same, for Golden Axe III: adds an EXTRAS entry below OPTIONS in the title
+// menu (1P PLAY / 2P PLAY / VS MODE / OPTIONS). The GA3 menu tick is at
+// $14FBE, its cursor (word) at $FFF160 wrapped with ANDI #3 at $15028
+// (index 1 is skipped unless the mode byte at $FFF089 is $0D), text is
+// plane-A tiles whose tile index is the ASCII code, the cursor arrow is
+// tile $10 drawn at column 15 of the item row, and the confirm dispatch
+// at $14FE6 compares the cursor against the OPTIONS index 3. Selecting
+// EXTRAS opens the same host-driven page, drawn on plane A.
+void installGa3ExtrasMod(Machine& machine, ExtrasMenu menu);
+
 } // namespace md

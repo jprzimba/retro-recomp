@@ -488,21 +488,31 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     next palette DMA — the brown load screen. Kega Fusion 3.64 shows
     black throughout (verified with captures and a savestate at the same
     loader phase: identical registers, CRAM still zero), because its DMA
-    timing keeps the chunk inside the frame. Two timing divergences fed
-    the phase drift: 68k-to-VDP DMA was free (on hardware the 68000 is
-    halted ~16 cycles/word for the transfer), and fill DMA asserted a
-    modelled busy window the reference does not have (measured with a
-    status-polling test ROM under Fusion: the poll count is zero, the
-    fill is instant). Fixed by charging the DMA halt cycles to the CPU
-    clock in `executeDma` (types 0/1; the interpreter's `totalCycles`
-    accounting includes them) and dropping the fill busy window (copy
-    DMA keeps its window). Covered by `vdp_68k_dma_halts_cpu_cycles` and
-    `vdp_fill_dma_has_no_busy_window`. Verified headless: Golden Axe I
-    proceeds from character select into Stage 1 with a black load
-    screen under several input timings; Golden Axe II, Shinobi III,
-    Sonic 1/2/3 and Sonic & Knuckles boots/attract are unchanged. The
-    earlier busy-window model for fill/copy and the `totalCycles`
-    maintenance landed with the previous investigation of this defect.
+    timing keeps the chunk inside the frame. The phase drift came from
+    DMA timing: 68k-to-VDP DMA was free (on hardware the 68000 is halted
+    for the transfer, one bus read plus the VDP write per word), and the
+    fill busy window modelled the rate by guess. Test ROMs under Kega
+    Fusion 3.64 measured its model precisely: a 1024-word 68k DMA
+    advances an HInt line counter by only 1-2 lines (effectively no CPU
+    halt charged), and a fill-busy poll loop counts zero iterations
+    (fill applied instantly, busy never asserted). Fusion's zeroes are
+    its own simplification, though: Golden Axe III's title handler
+    (DMA bursts plus a `DBF` delay loop gating the display-enable
+    write) shows the opposite sensitivity — charging 16 cycles/word
+    pushed its display-on write to line 34 and clipped the logo's top
+    rows, while ~4 cycles/word leaves it intact. The emulator now
+    charges 4 cycles/word of halt for 68k DMA in `executeDma` (types
+    0/1; the interpreter's `totalCycles` accounting includes them) and
+    keeps the fill/copy busy windows at the hardware rates (~12
+    cycles/word for fill = one word per 8 VDP cycles; copy 16). Covered
+    by `vdp_68k_dma_halts_cpu_cycles` and `vdp_fill_dma_busy_window`.
+    Verified headless: Golden Axe I proceeds from character select into
+    Stage 1 with a black load screen under several input timings;
+    Golden Axe III's title logo renders complete; Golden Axe II,
+    Shinobi III, Sonic 1/2/3 and Sonic & Knuckles boots/attract are
+    unchanged. The earlier busy-window model for fill/copy and the
+    `totalCycles` maintenance landed with the previous investigation
+    of this defect.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -594,6 +604,15 @@ image. `MD_VERSION` overrides it for experiments.
   measure title/demo music tempos matching Fusion throughout the cycle
   after defect 29. 1P gameplay past the intro flight is not yet
   validated.
+- Golden Axe III (verified dump, `9b679486...`, registered in
+  `common/game_id` as `GameId::GoldenAxe3`) boots through the SEGA logo
+  and intro to the title screen — logo, PRESS START and the
+  1P/2P/VS/OPTIONS menu render correctly (the title logo's top rows were
+  clipped until the DMA timing of defect 36 was modelled; its title
+  handler's delay loop + DMA bursts gate the display-enable write) —
+  and the attract demo plays. An EXTRAS entry below OPTIONS is
+  installed by native hook for this ROM. Gameplay past the title and
+  attract screens is not yet validated.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame
