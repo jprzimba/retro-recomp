@@ -36,6 +36,10 @@ int Vdp::displayHeight() const {
 
 u16 Vdp::readData() {
     flushPendingFill();
+    // Any data-port access clears the control-port write-pending flag, so a
+    // following control write starts a fresh command/register write instead
+    // of being taken as the second half of the previous command word.
+    controlLatch_ = false;
     u16 v = 0;
     switch (code_ & 0x1F) {
     case 0x00: // VRAM read
@@ -64,6 +68,7 @@ void Vdp::writeData(u16 value) {
 
 void Vdp::writeDataWord(u16 value, u8 fillByte) {
     ++dataWrites_;
+    controlLatch_ = false;
     dataLatch_ = value;
     fillValue_ = fillByte;
     // A data write right after a DMA fill trigger supplies the fill byte
@@ -92,6 +97,7 @@ void Vdp::writeDataByte(u16 value, bool odd) {
 
 u16 Vdp::readControl() {
     flushPendingFill();
+    controlLatch_ = false;
     // The status register always returns bits 13, 12 and 10 set; bit 9 (FIFO
     // empty) stays asserted because the FIFO is not modelled. Code that polls
     // 0x0200 before touching the data port (and there is such code in the
@@ -137,6 +143,11 @@ void Vdp::writeControl(u16 value) {
     if (!controlLatch_) {
         if ((value & 0xC000) == 0x8000) {
             writeRegister(static_cast<u8>((value >> 8) & 0x1F), static_cast<u8>(value & 0xFF));
+            // Writing a VDP register clears the code register (hardware
+            // behaviour verified on real hardware; Golden Axe II relies on
+            // it for the SEGA logo sequence, where data-port writes after
+            // register writes must be ignored instead of landing in VRAM).
+            code_ = 0;
             return;
         }
         address_ = static_cast<u16>(value & 0x3FFF);

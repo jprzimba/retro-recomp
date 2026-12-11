@@ -455,6 +455,27 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     Regression coverage in `controllers_idle_is_active_low_released`
     (reset values) — the boot-path interaction itself is covered by
     the Golden Axe headless runs above.
+35. **Register writes did not clear the VDP code register (Golden Axe II
+    garbage everywhere).** On hardware, writing a VDP register clears the
+    code register, and any data-port access clears the control-port
+    write-pending flag. We kept the previous code across register writes,
+    so Golden Axe II's loader — which streams data-port writes after
+    per-frame register writes during the SEGA-logo/story load — had those
+    writes honoured instead of ignored. They landed at odd VRAM addresses
+    (byte-swapped, as hardware does for odd addresses) and filled tile 0
+    with stream garbage; every empty plane-A cell (tile 0) then drew that
+    garbage over plane B, producing blue noise at the SEGA logo and a
+    tiled mosaic over the story screen, while plane B alone and the
+    sprites rendered perfectly. Fixed by clearing `code_` on register
+    writes and the pending flag on data-port/control-port reads. The
+    hardware documentation (Charles MacDonald, verified on real hardware)
+    names Golden Axe II as relying on exactly this behaviour. Regression
+    test: `vdp_register_write_clears_code_register`. Verified headless
+    against Kega Fusion 3.64 captures and VRAM dumps: tile 0 is now all
+    zero, the SEGA logo, all four story pages, the title screen, the
+    attract demo and Stage 1 gameplay (Start → menu → character select →
+    stage) render correctly; Shinobi III, Sonic 1/2/3, Sonic & Knuckles
+    and Golden Axe boots are unchanged.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 

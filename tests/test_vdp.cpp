@@ -518,6 +518,49 @@ TEST(vdp_dma_fill_byte_written_as_byte_after_trigger) {
     EXPECT_EQ(v.peekVram(0x3101), 0x5A);
 }
 
+TEST(vdp_register_write_clears_code_register) {
+    // Hardware behaviour (verified on real hardware): writing a VDP
+    // register clears the code register, so data-port writes afterwards
+    // are reads (code 0) and are ignored. Golden Axe II relies on this:
+    // its loader streams data-port writes after register writes during
+    // the SEGA-logo/story load, and honouring them filled tile 0 with
+    // stream garbage that plane A then drew over the whole screen.
+    // A data-port access also clears the control write-pending flag.
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 15, 2);
+    setVramAddress(v, 0x2000);
+    v.writeData(0x1234);
+    EXPECT_EQ(v.peekVram(0x2000), 0x12);
+    EXPECT_EQ(v.peekVram(0x2001), 0x34);
+    writeReg(v, 1, 0x54); // clears the code register
+    v.writeData(0xBEEF);  // ignored: code is now a read code
+    EXPECT_EQ(v.peekVram(0x2002), 0x00);
+    EXPECT_EQ(v.peekVram(0x2003), 0x00);
+    setVramAddress(v, 0x2004);
+    v.writeData(0xCAFE);
+    EXPECT_EQ(v.peekVram(0x2004), 0xCA);
+    EXPECT_EQ(v.peekVram(0x2005), 0xFE);
+
+    // Pending flag: a data-port access after the first command half makes
+    // the next control write a fresh register write, not the second half.
+    v.reset();
+    writeReg(v, 15, 2);
+    v.writeControl(0x4100); // first half only: address low bits $0100, pending
+    v.writeData(0x7777);    // writes at $0100 and clears the pending flag
+    EXPECT_EQ(v.peekVram(0x0100), 0x77);
+    writeReg(v, 15, 4);     // register write (increment 4), not a command half
+    setVramAddress(v, 0x3000);
+    v.writeData(0xAABB);
+    v.writeData(0xCCDD);
+    EXPECT_EQ(v.peekVram(0x3000), 0xAA);
+    EXPECT_EQ(v.peekVram(0x3004), 0xCC);
+}
+
 TEST(vdp_dma_from_ram) {
     Rom rom;
     rom.data.assign(0x1000, 0);
