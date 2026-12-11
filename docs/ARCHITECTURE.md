@@ -103,6 +103,10 @@ known-game registry (`game_id`: per-game behaviour is keyed on the ROM hash).
   intercepts the arrow draw for the added row, opens the page from the
   confirm dispatch instead of the game's next state, and draws the page
   on plane B with the GA2 font (glyphs for digits and A-Z only).
+  `installGa1ExtrasMod` does the same for Golden Axe I (US and JP dumps
+  share the menu code): the mode-menu cursor wrap is extended at the
+  state-$08 tick, the page is drawn on plane A with the tile-$300 font,
+  and the label is cleared when the dispatch leaves the menu.
 
 ### renderer / launcher
 - Direct3D 11 full-screen textured triangle, nearest sampling, integer scaling,

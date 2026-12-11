@@ -684,6 +684,8 @@ int main(int argc, char** argv) {
             menu.adjust = [](int, int) {};
             if (identifyGame(m->rom().sha256) == GameId::GoldenAxe2)
                 installGa2ExtrasMod(*m, std::move(menu));
+            else if (identifyGame(m->rom().sha256) == GameId::GoldenAxe)
+                installGa1ExtrasMod(*m, std::move(menu));
             else
                 installExtrasMod(*m, std::move(menu));
         }
@@ -781,6 +783,8 @@ int main(int argc, char** argv) {
             menu.adjust = [](int, int) {};
             if (identifyGame(m.rom().sha256) == GameId::GoldenAxe2)
                 installGa2ExtrasMod(m, std::move(menu));
+            else if (identifyGame(m.rom().sha256) == GameId::GoldenAxe)
+                installGa1ExtrasMod(m, std::move(menu));
             else
                 installExtrasMod(m, std::move(menu));
         }

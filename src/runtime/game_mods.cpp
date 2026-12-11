@@ -486,6 +486,196 @@ void ga2HandleInput(M68KState& s, Ga2ModState& st) {
     }
     if (dirty) ga2DrawScreen(s, st);
 }
+
+// ---------------------------------------------------------------------------
+// Golden Axe I title menu (addresses verified by tracing both the US .bin
+// and the JP .smd dumps; the code is identical). The mode menu is state $08
+// at $39E6: cursor byte $FFC1A1 (0 ARCADE, 1 BEGINNER, 2 THE DUEL,
+// 3 OPTIONS) wrapped with ANDI #3, confirm dispatch through a jump table
+// at $3A2A. Menu text is plane-A tiles from the font at tile $300
+// (space $300, digits $301-$30A, A-Z $30B-$324). The cursor is sprite
+// entry 18 of the $A800 sprite table (RAM copy at $FFCB00).
+// ---------------------------------------------------------------------------
+constexpr u32 kGa1Cursor = 0xFFC1A1;
+constexpr u32 kGa1Pad = 0xFFC177;          // edge byte: 01 U, 02 D, 04 L, 08 R, 10 B, 20 C, 40 A, 80 Start
+constexpr u32 kGa1MenuTick = 0x39E6;       // state $08 routine entry
+constexpr u32 kGa1MenuNext = 0x3A14;       // attract timer decrement, after the cursor move
+constexpr u32 kGa1MenuExit = 0x3A24;       // JMP $B638, the routine's normal exit
+constexpr u32 kGa1Dispatch = 0x3A2A;       // confirm-button dispatch (cursor jump table)
+constexpr u32 kGa1PlaneA = 0xC000;
+constexpr u32 kGa1PlaneB = 0xE000;
+constexpr u32 kGa1SatBase = 0xA800;
+constexpr u32 kGa1SatRam = 0xFFCB00;
+constexpr u32 kGa1ExtrasRow = 23;
+constexpr u32 kGa1ExtrasCol = 12;
+constexpr int kGa1MenuItems = 5;           // ARCADE, BEGINNER, THE DUEL, OPTIONS, EXTRAS
+
+struct Ga1ModState {
+    ExtrasMenu menu;
+    bool active = false;
+    int selected = 0;
+    int scroll = 0;
+    u8 prevHeld = 0;
+    bool labelDrawn = false;
+    u16 labelSaved[6] = {};
+    std::vector<u8> savedPlaneA;
+    std::vector<u8> savedPlaneB;
+    std::array<u16, kSatEntries> satRamSavedY{};
+    std::array<u16, kSatEntries> satVramSavedY{};
+};
+
+int ga1TileForChar(char c) {
+    if (c >= '0' && c <= '9') return 0x301 + (c - '0');
+    if (c >= 'A' && c <= 'Z') return 0x30B + (c - 'A');
+    if (c == '.') return 0x327;
+    if (c == ',') return 0x329;
+    if (c == '!') return 0x326;
+    if (c == '?') return 0x325;
+    if (c == '-') return 0x32D;
+    if (c == '\'') return 0x32C;
+    if (c == '>') return 0x32B;
+    return 0x300;
+}
+
+void ga1PokeCell(M68KState& s, u32 addr, u16 cell) {
+    Vdp& vdp = s.bus->vdp();
+    vdp.pokeVram(addr, static_cast<u8>(cell >> 8));
+    vdp.pokeVram(addr + 1, static_cast<u8>(cell & 0xFF));
+}
+
+void ga1DrawText(M68KState& s, int row, int col, const char* text) {
+    u32 addr = kGa1PlaneA + static_cast<u32>(row) * 128 + static_cast<u32>(col) * 2;
+    for (; *text; ++text, addr += 2)
+        ga1PokeCell(s, addr, static_cast<u16>(ga1TileForChar(*text)));
+}
+
+void ga1DrawLabel(M68KState& s, Ga1ModState& st) {
+    Vdp& vdp = s.bus->vdp();
+    const u32 first = kGa1PlaneA + kGa1ExtrasRow * 128 + kGa1ExtrasCol * 2;
+    if (!st.labelDrawn) {
+        for (u32 i = 0; i < 6; ++i) {
+            const u32 addr = first + i * 2;
+            st.labelSaved[i] = static_cast<u16>((vdp.peekVram(addr) << 8) | vdp.peekVram(addr + 1));
+        }
+        st.labelDrawn = true;
+    }
+    ga1DrawText(s, kGa1ExtrasRow, kGa1ExtrasCol, "EXTRAS");
+}
+
+void ga1ClearLabel(M68KState& s, Ga1ModState& st) {
+    if (!st.labelDrawn) return;
+    const u32 first = kGa1PlaneA + kGa1ExtrasRow * 128 + kGa1ExtrasCol * 2;
+    for (u32 i = 0; i < 6; ++i) ga1PokeCell(s, first + i * 2, st.labelSaved[i]);
+    st.labelDrawn = false;
+}
+
+void ga1HideSprites(M68KState& s) {
+    for (int i = 0; i < kSatEntries; ++i) {
+        write16(s, kGa1SatRam + static_cast<u32>(i) * 8, 0);
+        ga1PokeCell(s, kGa1SatBase + static_cast<u32>(i) * 8, 0);
+    }
+}
+
+int ga1DoneIndex(const Ga1ModState& st) { return st.menu.itemCount ? st.menu.itemCount() : 0; }
+
+void ga1DrawScreen(M68KState& s, Ga1ModState& st) {
+    for (int row = kScreenFirstRow; row < kScreenFirstRow + kScreenRows; ++row) {
+        u32 addr = kGa1PlaneA + static_cast<u32>(row) * 128;
+        for (int col = 0; col < 64; ++col, addr += 2) ga1PokeCell(s, addr, 0x0300);
+    }
+
+    ga1DrawText(s, 3, 13, "EXTRAS");
+    const int total = ga1DoneIndex(st) + 1;
+    if (st.selected < st.scroll) st.scroll = st.selected;
+    if (st.selected >= st.scroll + kVisibleItems) st.scroll = st.selected - kVisibleItems + 1;
+    if (st.scroll < 0) st.scroll = 0;
+    {
+        char info[32];
+        std::snprintf(info, sizeof info, "%d-%d OF %d", st.scroll + 1,
+                      std::min(st.scroll + kVisibleItems, total), total);
+        ga1DrawText(s, 5, 22, info);
+    }
+
+    for (int k = 0; k < kVisibleItems; ++k) {
+        const int i = st.scroll + k;
+        if (i >= ga1DoneIndex(st) || i >= kMaxItems) break;
+        const int row = kListFirstRow + k * kRowStep;
+        const ExtrasMenuItem it = st.menu.item ? st.menu.item(i) : ExtrasMenuItem{};
+        char label[48];
+        std::snprintf(label, sizeof label, "%c %-16s", i == st.selected ? '>' : ' ',
+                      it.label.c_str());
+        ga1DrawText(s, row, 2, label);
+        ga1DrawText(s, row, 20, it.value.c_str());
+    }
+
+    char done[48];
+    std::snprintf(done, sizeof done, "%c %-16s",
+                  st.selected == ga1DoneIndex(st) ? '>' : ' ', "DONE");
+    ga1DrawText(s, kDoneRow, 2, done);
+    ga1DrawText(s, kHintRow, 2, "UP DN SEL LT RT A OK B BACK");
+}
+
+void ga1EnterScreen(M68KState& s, Ga1ModState& st) {
+    Vdp& vdp = s.bus->vdp();
+    st.savedPlaneA.resize(kScreenBytes);
+    for (u32 i = 0; i < kScreenBytes; ++i) st.savedPlaneA[i] = vdp.peekVram(kScreenBase + i);
+    st.savedPlaneB.resize(0x2000);
+    for (u32 i = 0; i < 0x2000; ++i) st.savedPlaneB[i] = vdp.peekVram(kGa1PlaneB + i);
+    for (u32 i = 0; i < 0x2000; i += 2) ga1PokeCell(s, kGa1PlaneB + i, 0x0300);
+    for (int i = 0; i < kSatEntries; ++i) {
+        st.satRamSavedY[static_cast<size_t>(i)] =
+            read16(s, kGa1SatRam + static_cast<u32>(i) * 8);
+        const u32 va = kGa1SatBase + static_cast<u32>(i) * 8;
+        st.satVramSavedY[static_cast<size_t>(i)] =
+            static_cast<u16>((vdp.peekVram(va) << 8) | vdp.peekVram(va + 1));
+    }
+    ga1HideSprites(s);
+    st.active = true;
+    st.selected = 0;
+    st.scroll = 0;
+    st.prevHeld = s.bus->read8(kGa1Pad);
+    ga1DrawScreen(s, st);
+}
+
+void ga1LeaveScreen(M68KState& s, Ga1ModState& st) {
+    Vdp& vdp = s.bus->vdp();
+    for (u32 i = 0; i < st.savedPlaneA.size(); ++i) vdp.pokeVram(kScreenBase + i, st.savedPlaneA[i]);
+    st.savedPlaneA.clear();
+    for (u32 i = 0; i < st.savedPlaneB.size(); ++i) vdp.pokeVram(kGa1PlaneB + i, st.savedPlaneB[i]);
+    st.savedPlaneB.clear();
+    for (int i = 0; i < kSatEntries; ++i) {
+        write16(s, kGa1SatRam + static_cast<u32>(i) * 8, st.satRamSavedY[static_cast<size_t>(i)]);
+        ga1PokeCell(s, kGa1SatBase + static_cast<u32>(i) * 8, st.satVramSavedY[static_cast<size_t>(i)]);
+    }
+    st.active = false;
+    s.bus->write8(kGa1Cursor, 3); // back to OPTIONS
+}
+
+void ga1HandleInput(M68KState& s, Ga1ModState& st) {
+    const u8 held = s.bus->read8(kGa1Pad);
+    const u8 edge = static_cast<u8>(held & ~st.prevHeld);
+    st.prevHeld = held;
+    if (!edge) return;
+
+    const int total = ga1DoneIndex(st) + 1;
+    if (edge & 0x02) st.selected = (st.selected + 1) % total;
+    if (edge & 0x01) st.selected = (st.selected + total - 1) % total;
+    if (st.selected == ga1DoneIndex(st)) {
+        if (edge & 0x40 || edge & 0x80) {
+            ga1LeaveScreen(s, st);
+            return;
+        }
+    } else {
+        if ((edge & 0x04) && st.menu.adjust) st.menu.adjust(st.selected, -1);
+        if ((edge & 0x08) && st.menu.adjust) st.menu.adjust(st.selected, 1);
+        if ((edge & 0x40) && st.menu.adjust) st.menu.adjust(st.selected, 1);
+    }
+    if (edge & 0x10) {
+        ga1LeaveScreen(s, st);
+        return;
+    }
+    ga1DrawScreen(s, st);
+}
 } // namespace
 
 void installExtrasMod(Machine& machine, ExtrasMenu menu) {
@@ -595,6 +785,47 @@ void installGa2ExtrasMod(Machine& machine, ExtrasMenu menu) {
         if (static_cast<u32>(s.bus->read8(kGa2Cursor)) != ga2ExtrasIndex(s)) return;
         ga2EnterScreen(s, *state);
         s.pc = kGa2DispatchLoop;
+    });
+}
+
+void installGa1ExtrasMod(Machine& machine, ExtrasMenu menu) {
+    auto state = std::make_shared<Ga1ModState>();
+    state->menu = std::move(menu);
+
+    // Mode-menu tick (state $08). Not active: keep the EXTRAS label under
+    // OPTIONS and extend the cursor wrap from four entries to five (the
+    // game's ANDI #3 would otherwise swallow the added entry). Active:
+    // drive the page input for this frame and exit via the normal path.
+    machine.setHook(kGa1MenuTick, [state](M68KState& s) {
+        if (state->active) {
+            ga1HandleInput(s, *state);
+            if (state->active) ga1HideSprites(s);
+            s.pc = kGa1MenuExit;
+            return;
+        }
+        ga1DrawLabel(s, *state);
+        const u8 pad = s.bus->read8(kGa1Pad);
+        if (pad & 0xF0) return; // confirm dispatch below handles buttons
+        const int cursor = s.bus->read8(kGa1Cursor);
+        int next = cursor;
+        if (pad & 0x01) next = (cursor + kGa1MenuItems - 1) % kGa1MenuItems;
+        else if (pad & 0x02) next = (cursor + 1) % kGa1MenuItems;
+        else return;
+        s.bus->write8(kGa1Cursor, static_cast<u8>(next));
+        s.d[0] = static_cast<u32>(next);
+        s.pc = kGa1MenuNext;
+    });
+
+    // Confirm dispatch: EXTRAS (cursor 4) opens the page; any other entry
+    // clears the label before the game's own dispatch runs.
+    machine.setHook(kGa1Dispatch, [state](M68KState& s) {
+        if (state->active) return;
+        if (s.bus->read8(kGa1Cursor) != kGa1MenuItems - 1) {
+            ga1ClearLabel(s, *state);
+            return;
+        }
+        ga1EnterScreen(s, *state);
+        s.pc = kGa1MenuExit;
     });
 }
 

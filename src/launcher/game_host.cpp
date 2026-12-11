@@ -425,6 +425,8 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
         installExtrasMod(*machine, makeExtrasMenu(host, *machine, audio, settingsPath));
     else if (gameId == GameId::GoldenAxe2)
         installGa2ExtrasMod(*machine, makeExtrasMenu(host, *machine, audio, settingsPath));
+    else if (gameId == GameId::GoldenAxe)
+        installGa1ExtrasMod(*machine, makeExtrasMenu(host, *machine, audio, settingsPath));
     logDebug("GameHost: entering frame loop");
 
     std::string shotDir = joinPath(base, "screenshots");

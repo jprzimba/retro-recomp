@@ -49,4 +49,12 @@ void installExtrasMod(Machine& machine, ExtrasMenu menu);
 // drawn on plane B with the game's own font.
 void installGa2ExtrasMod(Machine& machine, ExtrasMenu menu);
 
+// Same, for Golden Axe I: adds an EXTRAS entry below OPTIONS in the mode
+// menu (ARCADE / BEGINNER / THE DUEL / OPTIONS). The GA1 menu keeps its
+// cursor index in the byte at $FFC1A1, draws text as plane-A tiles from
+// the font at tile $300, positions a cursor sprite from the same byte,
+// and dispatches the confirm button through a jump table at $3A2A. The
+// US and JP dumps share these addresses.
+void installGa1ExtrasMod(Machine& machine, ExtrasMenu menu);
+
 } // namespace md

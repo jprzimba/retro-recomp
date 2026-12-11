@@ -118,6 +118,9 @@ TEST(game_identity_is_keyed_on_sha256) {
                 GameId::GoldenAxe);
     EXPECT_TRUE(identifyGame("5fb310a3b4f25121d4340ad9e7d1ca8a305032d74a6a14b151d6911e41dd1005") ==
                 GameId::GoldenAxe2);
+    // Japanese Golden Axe dump (GM 00054018-00) shares the US code base.
+    EXPECT_TRUE(identifyGame("f141e79401280c89eb2ce49f9130d15250c68ae590ff6d5546fc19b493d07905") ==
+                GameId::GoldenAxe);
     // Case-insensitive (ROM headers/tools may print uppercase).
     EXPECT_TRUE(identifyGame("E0C50ED80FA1B75325344C2260A26841936D077E2AE1689C2522E3CC484739E3") ==
                 GameId::ShinobiIII);
