@@ -754,12 +754,7 @@ int main(int argc, char** argv) {
             const u32 watch = static_cast<u32>(std::strtoul(e, nullptr, 0));
             m.bus().accessHook = [watch, &m](u32 addr, bool write, u32 value) {
                 if (!write || addr != watch) return;
-                static u32 lastPc = 0xFFFFFFFFu;
-                static u32 lastValue = 0xFFFFFFFFu;
                 const u32 pc = m.cpu().pc;
-                if (pc == lastPc && value == lastValue) return;
-                lastPc = pc;
-                lastValue = value;
                 std::printf("WATCH frame=%llu %06X = %04X pc=%06X\n",
                             static_cast<unsigned long long>(m.frameCount()), addr, value, pc);
                 std::fflush(stdout);

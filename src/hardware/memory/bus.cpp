@@ -30,8 +30,18 @@ void Bus::reset() {
 u8 Bus::romByte(u32 addr) const {
     if (!rom_ || rom_->data.empty()) return 0xFF;
     u32 size = static_cast<u32>(rom_->data.size());
+    if (addr < size) return rom_->data[addr];
+    // Small cartridges mirror across the 4 MB ROM window (their ROM
+    // chips leave the high address lines unconnected). At 2 MB and
+    // above $200000+ is the lock-on lower-slot window instead: with no
+    // lower cartridge it reads open bus, not a mirror of the upper ROM.
+    // Sonic & Knuckles' boot relies on this: it compares the long at
+    // $200100 against "SEGA" to detect a locked-on cartridge; mirroring
+    // its own header there sends it down the lock-on path and it shows
+    // the "NO WAY!" screen instead of booting standalone.
+    if (size >= 0x200000u) return 0xFF;
     if ((size & (size - 1)) == 0) return rom_->data[addr & (size - 1)];
-    return addr < size ? rom_->data[addr] : 0xFF;
+    return 0xFF;
 }
 
 u8 Bus::read8(u32 addr) {

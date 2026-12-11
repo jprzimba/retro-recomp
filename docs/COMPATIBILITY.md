@@ -387,6 +387,21 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     ~frame 5406, TIME 0:15) while audio continued. Both selectors now
     mask PC to 24 bits for the ROM/RAM decision (builder offsets
     unchanged). `kRecompilerCacheVersion` bumped to 14.
+31. **ROM mirroring extended into the lock-on window (Sonic & Knuckles
+    "NO WAY!" screen).** Cartridges under 2 MB mirror across the 4 MB
+    ROM window, but at 2 MB and above $200000+ is the lock-on slot
+    window (lower cartridge), not a mirror of the upper ROM. The bus
+    mirrored a 2 MB ROM there, so Sonic & Knuckles' boot lock-on
+    checks (comparing the long at $200100 against "SEGA" and the
+    serial at $200180 against Sonic 2's) read its own header and took
+    the locked-on path, ending at the "NO WAY!" screen instead of
+    standalone boot. Reads at/above ROM size now return open bus
+    ($FF) for ROMs of 2 MB and up; smaller ROMs keep mirroring.
+    Combined 4 MB lock-on dumps (Sonic 3 & Knuckles as one image) read
+    the lower header directly from the image and are unaffected.
+    Verified: S&K standalone now reaches the title screen; Sonic 1
+    (512 KB, mirrored) frame-identical, Sonic 2/3 and Shinobi III
+    boots unchanged.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
