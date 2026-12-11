@@ -419,6 +419,24 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     to 15. Regression tests:
     `interp_movem_word_load_sign_extends_data_registers` and
     `jit_movem_word_load_sign_extends_data_registers`.
+33. **DMA fill took the stale data-latch byte for even-address byte
+    writes (Golden Axe grey stage).** After a fill-DMA trigger, the
+    fill byte is the byte next written to the data port. Golden Axe's
+    plane clear writes it with a byte store (`MOVE.B D5,$C00000` with
+    D5 = 0); for an even-address byte write that byte sits in the high
+    half of the merged word, but the fill used the merged word's low
+    byte — whatever the latch last held ($EE left over from cleared
+    tile data). Plane A was filled with $EEEE entries (an opaque grey
+    tile on the priority layer) covering the whole stage after the
+    story intro, leaving only the window-plane HUD visible. Word
+    writes were unaffected (Sonic's ClearVRAM path). Fixed by taking
+    the fill byte from the byte actually written in `writeDataByte`.
+    Regression test:
+    `vdp_dma_fill_byte_written_as_byte_after_trigger`. Verified:
+    Golden Axe now proceeds from the story intro into Stage 1
+    gameplay unaided (walk-in, enemies, combat, camera scroll),
+    matching Kega Fusion 3.64 captures; Shinobi III story screen and
+    Sonic 1 title boots unchanged.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 

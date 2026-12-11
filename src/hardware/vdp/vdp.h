@@ -28,6 +28,7 @@ public:
     // 68k interface (0xC00000..0xC0000F).
     u16 readData();
     void writeData(u16 value);
+    void writeDataWord(u16 value, u8 fillByte);
     // Byte write to the data port: merges with the last word written and
     // performs a single word write (one address increment).
     void writeDataByte(u16 value, bool odd);

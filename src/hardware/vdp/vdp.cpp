@@ -59,9 +59,13 @@ u16 Vdp::readData() {
 }
 
 void Vdp::writeData(u16 value) {
+    writeDataWord(value, static_cast<u8>(value));
+}
+
+void Vdp::writeDataWord(u16 value, u8 fillByte) {
     ++dataWrites_;
     dataLatch_ = value;
-    fillValue_ = static_cast<u8>(value);
+    fillValue_ = fillByte;
     // A data write right after a DMA fill trigger supplies the fill byte
     // before the first transfer cycle (Sonic's ClearVRAM pattern).
     flushPendingFill();
@@ -79,7 +83,11 @@ void Vdp::writeDataByte(u16 value, bool odd) {
     const u16 b = static_cast<u16>(value & 0xFF);
     const u16 merged = odd ? static_cast<u16>((dataLatch_ & 0xFF00u) | b)
                            : static_cast<u16>((dataLatch_ & 0x00FFu) | (b << 8));
-    writeData(merged);
+    // The fill byte is the byte actually written, even for an even-address
+    // byte write (where it lands in the high half of the merged word);
+    // taking the merged low byte would reuse whatever the latch held last
+    // (Golden Axe fills plane A with a $00 byte write and got $EE).
+    writeDataWord(merged, static_cast<u8>(b));
 }
 
 u16 Vdp::readControl() {

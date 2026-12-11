@@ -476,6 +476,48 @@ TEST(vdp_dma_fill_byte_written_after_trigger) {
     EXPECT_EQ(v.peekVram(0x3102), 0x00); // length was 2 words at increment 1
 }
 
+TEST(vdp_dma_fill_byte_written_as_byte_after_trigger) {
+    // Golden Axe's plane clear triggers DMA fill and writes the fill byte
+    // with a byte store to the data port. For an even-address byte write the
+    // byte lands in the high half of the merged word, so the fill must use
+    // the byte actually written, not the stale low byte of the data latch
+    // (which filled plane A with $EE and hid the whole stage).
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 1, 0x54);   // display off, DMA on
+    writeReg(v, 15, 1);     // address increment 1
+    setVramAddress(v, 0x3000);
+    v.writeData(0xFFEE);    // stale latch low byte 0xEE must not become the fill
+    writeReg(v, 19, 4);
+    writeReg(v, 20, 0);
+    writeReg(v, 21, 0);
+    writeReg(v, 22, 0);
+    writeReg(v, 23, 0x80);  // DMA fill
+    v.writeControl(0x7000);
+    v.writeControl(0x0080); // trigger
+    v.writeDataByte(0x00, false); // even-address byte write supplies the fill byte
+    EXPECT_EQ(v.peekVram(0x3000), 0x00);
+    EXPECT_EQ(v.peekVram(0x3001), 0x00);
+    EXPECT_EQ(v.peekVram(0x3002), 0x00);
+    EXPECT_EQ(v.peekVram(0x3003), 0x00);
+
+    // Odd-address byte writes supply the fill byte from the low half.
+    setVramAddress(v, 0x3100);
+    v.writeData(0xFFFF);
+    writeReg(v, 19, 2);
+    writeReg(v, 20, 0);
+    writeReg(v, 23, 0x80);
+    v.writeControl(0x7100);
+    v.writeControl(0x0080); // trigger
+    v.writeDataByte(0x5A, true);
+    EXPECT_EQ(v.peekVram(0x3100), 0x5A);
+    EXPECT_EQ(v.peekVram(0x3101), 0x5A);
+}
+
 TEST(vdp_dma_from_ram) {
     Rom rom;
     rom.data.assign(0x1000, 0);

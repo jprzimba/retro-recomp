@@ -129,10 +129,12 @@ void Bus::write8(u32 addr, u8 value) {
             // the addressed word and then advance the address. Reading the
             // port to "preserve the other byte" would advance the address a
             // second time and corrupt the stream.
+            if (accessHook) accessHook(addr, true, value);
             vdp_.writeDataByte(value, (addr & 1) != 0);
             return;
         }
         case 0x04: case 0x06:
+            if (accessHook) accessHook(addr, true, value);
             vdp_.writeControl(static_cast<u16>(value));
             return;
         case 0x11:
@@ -166,8 +168,14 @@ void Bus::write16(u32 addr, u16 value) {
     }
     if (addr >= 0xC00000 && addr < 0xC00010) {
         switch (addr & 0x0F) {
-        case 0x00: case 0x02: vdp_.writeData(value); return;
-        case 0x04: case 0x06: vdp_.writeControl(value); return;
+        case 0x00: case 0x02:
+            if (accessHook) accessHook(addr, true, value);
+            vdp_.writeData(value);
+            return;
+        case 0x04: case 0x06:
+            if (accessHook) accessHook(addr, true, value);
+            vdp_.writeControl(value);
+            return;
         case 0x08: case 0x0A: return; // HV counter is read-only
         case 0x10:
             if (psg_) { psg_->write(static_cast<u8>(value >> 8)); psg_->write(static_cast<u8>(value)); }
