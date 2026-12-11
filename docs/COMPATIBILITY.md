@@ -351,24 +351,42 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     ~10 Hz one-pole AC-coupling high-pass on the DAC output so a held
     sample decays to silence. Covered by
     `psg_volume15_latch_is_silent_not_period`.
-29. **YM2612 timer IRQ re-entry storm on Sonic 3 (accelerated music
-    after the attract demo).** Sonic 3's SMPS driver enables both YM
-    timers ($27 = $0F) around demo load/unload phases and its IRQ
-    handler never writes the $27 flag-reset bits (traced over a full
-    attract cycle: 1020 $27 writes, none with bits 4/5 set). With
-    level-triggered delivery the unsettled flag re-entered the handler
-    hundreds of times per second (measured ~850 entries/s), ticking
-    the sequencer at roughly double rate after the first demo and
-    leaving the inter-demo title phase silent; Kega Fusion stays at
-    correct tempo throughout. The machine now clears the timer flags
-    when it delivers the YM IRQ to the Z80 (acknowledge), giving one
-    handler entry per overflow — the same audible result as Fusion.
-    Polling drivers (Sonic 1/2, Shinobi III; timer IRQ enables off,
-    `irqPending()` never asserts) are unaffected: their captures are
-    bit-identical before/after. Verified by long WAV captures of
-    Sonic 3 (title → demo 1 → title → demo 2) whose per-10s onset
-    medians and beat peaks now track the Fusion capture block by
-    block, including title music playing again between demos.
+29. **YM2612 timer IRQ must not be delivered to the Z80 (Sonic 3
+    accelerated music + freeze in demo 2).** On Genesis hardware the
+    YM2612 /IRQ pin is not connected to the Z80 (Sega Retro YM2612
+    notes); its timers are polling-only (status flags, cleared via
+    register $27 reset bits). The machine nevertheless delivered them
+    as Z80 interrupts. Sonic 3's driver enables both timers
+    ($27 = $0F) around demo load/unload phases and polls the flags for
+    DAC/sequencer pacing; with spurious INT delivery the handler
+    re-entered hundreds of times per second (measured ~850 entries/s
+    from t=50s), double-ticking the sequencer (accelerated music
+    after the first demo) and corrupting driver state (10 s of
+    digital silence instead of inter-demo title music). Clearing the
+    flags at delivery (acknowledge) fixed the tempo but broke the
+    driver's flag polling — the 68k then waited forever on a Z80
+    mailbox reply and the picture froze in demo 2 (Marble Garden
+    underwater, ~frame 5501) while audio continued. Fixed properly
+    by not delivering YM timer interrupts to the Z80 at all (VBlank
+    INT from the interrupt controller is unaffected). Verified by
+    long WAV captures (title → demo 1 → title → demo 2) whose
+    per-10s onset medians and beat peaks track the Fusion capture
+    block by block, the inter-demo title music playing again, demo 2
+    progressing past the former freeze point, and Sonic 1/2 +
+    Shinobi III captures unchanged.
+30. **24-bit PC masking in code-image selection (Sonic 3 demo 2
+    freeze).** The 68000 PC is 32 bits wide but the bus is 24 bits.
+    Sonic 3's VBlank trampoline in RAM is entered with the full
+    vector-table long $FFFFF608 in PC (via register jumps in the
+    demo-2 load path); the interpreter and JIT image selection
+    compared the unmasked PC against ROM/RAM ranges
+    (`pc <= 0xFFFFFF`), missed the RAM window, failed to build the
+    block ("block runs past end of code image") and raised an
+    illegal-instruction exception into the crash vector at $200 —
+    frozen picture in Marble Garden's underwater section (demo 2,
+    ~frame 5406, TIME 0:15) while audio continued. Both selectors now
+    mask PC to 24 bits for the ROM/RAM decision (builder offsets
+    unchanged). `kRecompilerCacheVersion` bumped to 14.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 

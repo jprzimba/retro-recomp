@@ -755,10 +755,13 @@ int main(int argc, char** argv) {
             m.bus().accessHook = [watch, &m](u32 addr, bool write, u32 value) {
                 if (!write || addr != watch) return;
                 static u32 lastPc = 0xFFFFFFFFu;
+                static u32 lastValue = 0xFFFFFFFFu;
                 const u32 pc = m.cpu().pc;
-                if (pc == lastPc) return;
+                if (pc == lastPc && value == lastValue) return;
                 lastPc = pc;
-                std::printf("WATCH %06X = %04X pc=%06X\n", addr, value, pc);
+                lastValue = value;
+                std::printf("WATCH frame=%llu %06X = %04X pc=%06X\n",
+                            static_cast<unsigned long long>(m.frameCount()), addr, value, pc);
                 std::fflush(stdout);
             };
         }
@@ -837,10 +840,11 @@ int main(int argc, char** argv) {
                 if (blockHistFrom >= 0 && currentFrame >= blockHistFrom && currentFrame <= blockHistTo)
                     ++blockHist[s.pc];
                 if (blockTraceFrom < 0 || currentFrame < blockTraceFrom || blockCaught) return;
+                if (!blockRing.empty() && blockRing.back() == s.pc) return;
                 blockRing.push_back(s.pc);
                 spRing.push_back(s.a[7]);
-                if (blockRing.size() > 48) { blockRing.erase(blockRing.begin()); spRing.erase(spRing.begin()); }
-                if (s.pc >= 0x320 && s.pc < 0x4E0) {
+                if (blockRing.size() > 256) { blockRing.erase(blockRing.begin()); spRing.erase(spRing.begin()); }
+                if ((s.pc >= 0x320 && s.pc < 0x4E0) || s.pc == 0x200) {
                     blockCaught = true;
                     std::printf("DERAIL frame=%d\n", currentFrame);
                     for (size_t k = 0; k < blockRing.size(); ++k)

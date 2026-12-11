@@ -255,6 +255,12 @@ void Ym2612::write(u32 port, u8 value) {
         timerBReload_ = static_cast<s32>((256u - timerBPeriod_) << 4);
         break;
     case 0x27: {
+        if (std::getenv("MD_TIMER_TRACE")) {
+            std::printf("TIMER27 t=%.2fs val=%02X TAper=%u TBper=%u status=%02X\n",
+                        (double)genSamples_ / (double)(sampleRate_ ? sampleRate_ : 48000),
+                        value, timerAPeriod_, timerBPeriod_, status_);
+            std::fflush(stdout);
+        }
         // b0/b1 load timers A/B, b2/b3 enable their status/IRQ flag, b4/b5
         // reset the flags. The counters only reload when a load bit goes from
         // 0 to 1, exactly like the chip.
@@ -307,7 +313,19 @@ void Ym2612::write(u32 port, u8 value) {
 }
 
 u8 Ym2612::read(u32) {
-    return status_;
+    // Timer flags are cleared by reading the status register (the
+    // behaviour reference emulators implement and SMPS drivers rely on
+    // for DAC/sequencer pacing loops; the $27 reset bits clear them on
+    // write as well). Sonic 3's driver never writes the reset bits --
+    // with write-only clearing its flags stick at 1 after the first
+    // overflow and its DAC pacing loop free-runs, eventually wedging
+    // the 68k on a mailbox reply in demo 2.
+    const u8 value = status_;
+    if (!std::getenv("MD_NO_READ_CLEAR")) {
+        status_ &= static_cast<u8>(~0x03);
+        irq_ = false;
+    }
+    return value;
 }
 
 int Ym2612::activeChannels() const {
@@ -540,6 +558,7 @@ void Ym2612::tickTimers() {
 }
 
 void Ym2612::generate(s16* outStereo, int frames) {
+    genSamples_ += static_cast<unsigned long long>(frames);
     static const bool noDac = std::getenv("MD_NO_DAC") != nullptr;
     static const int soloChannel = [] {
         const char* e = std::getenv("MD_YM_SOLO");
