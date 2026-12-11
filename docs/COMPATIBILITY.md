@@ -513,6 +513,51 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     unchanged. The earlier busy-window model for fill/copy and the
     `totalCycles` maintenance landed with the previous investigation
     of this defect.
+37. **3 Ninjas Kick Back black screen after player select (HInt and Z80
+    bus status).** Three small hardware-model deviations combined into a
+    deadlock. (a) Reading `$A11100` returned a constant 0: bit 8 must read
+    1 while the Z80 owns the bus (released) and 0 once granted, and the
+    game's HInterrupt handler (`$1F22`) only runs its sound update when
+    the released-state bit reads 1. (b) HInterrupts were gated on the
+    display being enabled, but the H-counter keeps running while blanked
+    — the game blanks the display during the stage load yet still needs
+    the HInt-driven sound update to complete sound commands. (c) Writing
+    the HInt reload register (10) reset the running counter immediately;
+    on hardware the new period applies at the next expiry, and the
+    handler writes reg10=$FF on entry while expecting the already
+    reloaded period to elapse once more, running the update on the
+    second HInt of the frame (the handler skips odd-numbered HInts via
+    its `$F1B0` counter). With all three, the driver update never ran
+    after the main loop issued sound command 3 (`$F1F8`): the main
+    thread spun at `$000ACC` on `CMPI.B #$FF,$FBF2` forever, the display
+    stayed blanked and CRAM stayed zero (black screen). A Fusion
+    gameplay savestate confirmed the expected steady state
+    (`$A006=$228E`, `$FFFD3C` cell pointer `$00A00864`). Fixed in
+    `Bus::readIo` (status bit follows the grant, matching the existing
+    immediate-grant execution model; the delayed-grant variant starved
+    the Z80 in the driver's acquire/release wait loop `$1D8C0E`),
+    `Vdp::beginLine` (H-counter runs blanked) and `Vdp::writeRegister`
+    (reg10 writes no longer reset the counter). Regression tests:
+    `bus_z80_bus_status_bit`,
+    `vdp_hint_runs_blanked_and_reg10_reload_is_deferred`. Verified
+    headless with a scripted run (title → player select → story →
+    gameplay, including walking/jumping input): the first level renders
+    and plays, CRAM is populated, and Golden Axe I's scripted session is
+    frame-identical to the pre-fix baseline. Two follow-up presentation
+    defects in the same game were fixed with it: the window plane
+    replaced plane A outright, punching backdrop-coloured holes through
+    the HUD where the window nametable is transparent (a transparent
+    window pixel must show plane A through); and the HInt counter was
+    reset at every frame boundary and frozen during VBlank, which
+    phase-locked the display-enable HInterrupt to line 13 and clipped
+    the top HUD rows — the counter now free-runs through VBlank,
+    re-anchors there from the reload value the VBlank handler just
+    wrote, and pending VDP interrupts latch until the 68000 accepts
+    them instead of being dropped while SR masks them
+    (`vdp_window_transparent_pixel_shows_plane_a`). The game runs in
+    H32 (256px) mode during gameplay; the presentation now crops the
+    32px backdrop borders the 320px framebuffer carries for that mode
+    instead of stretching them into blue bars around the picture.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -613,6 +658,12 @@ image. `MD_VERSION` overrides it for experiments.
   and the attract demo plays. An EXTRAS entry below OPTIONS is
   installed by native hook for this ROM. Gameplay past the title and
   attract screens is not yet validated.
+- 3 Ninjas Kick Back (verified dump, `8cfdc448...`, GM T-113076-00 region
+  U; not registered in `common/game_id`, so it runs through the generic
+  pipeline) boots through the title and player-select screens into the
+  first level after defect 37: the stage renders, the player walks and
+  jumps (scripted input) and the HUD timer runs. Later levels and the
+  two-player mode are not yet validated.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame

@@ -553,7 +553,8 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
                               host.settings.wideScreen, host.settings.fillWindow,
                               host.settings.windowWidth, host.settings.windowHeight,
                               static_cast<int>(host.settings.antiAliasing),
-                              false, false, false);
+                              false, false, false,
+                              machine->bus().vdp().displayWidth());
 
         ++totalFrames;
         ++fpsFrames;

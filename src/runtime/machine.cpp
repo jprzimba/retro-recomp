@@ -235,13 +235,24 @@ void Machine::runFrame(const InputState& input) {
             logInfo("line %u pc=$%06X cycles=%u", line, state_.pc, state_.cycles);
         }
 
+        // The VDP interrupt lines are level-sensitive: a pending
+        // interrupt stays asserted until the 68000 accepts it (its
+        // interrupt mask is below the level) or software clears it by
+        // reading the status register. Consuming it unconditionally at
+        // the line start dropped interrupts presented while SR masked
+        // them (e.g. HInts expiring during a VBlank callback that runs
+        // with SR=$2700), which phase-shifted 3 Ninjas Kick Back's
+        // display-enable HInterrupt into the active picture.
         int level = 0;
         u32 vector = 0;
-        if (bus_.vdp().takeVint()) {
+        const int intMask = (state_.sr >> 8) & 7;
+        if (bus_.vdp().vintPending() && intMask < 6) {
+            bus_.vdp().takeVint();
             level = 6;
             vector = 24 + 6;
             if (z80) z80->requestInterrupt(true);
-        } else if (bus_.vdp().takeHint()) {
+        } else if (bus_.vdp().hintPending() && intMask < 4) {
+            bus_.vdp().takeHint();
             level = 4;
             vector = 24 + 4;
         }

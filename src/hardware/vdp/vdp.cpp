@@ -189,7 +189,10 @@ void Vdp::writeRegister(u8 index, u8 value) {
         if (!(value & 0x10)) hintPending_ = false;
         if (value & 0x10) hintCounter_ = reg_[10];
     } else if (index == 10) {
-        hintCounter_ = value;
+        // Writing the reload value does not reset the running counter:
+        // it takes effect at the next expiry. 3 Ninjas Kick Back's HInt
+        // handler writes reg10=$FF on entry and expects the already
+        // reloaded shorter period to elapse once more in the same frame.
     } else if (index == 1 && (value & 0x20) && (old & 0x20) == 0) {
         // VInt enable: an interrupt is requested at the next VBlank.
     }
@@ -429,7 +432,11 @@ void Vdp::z80WriteControl(u16 value) { writeControl(value); }
 void Vdp::beginFrame() {
     frameCount_++;
     line_ = 0;
-    hintCounter_ = reg_[10];
+    // The HInt counter is a free-running divider: it is not reset at the
+    // frame boundary (and keeps counting through VBlank in beginLine).
+    // Resetting it here phase-locked the first HInterrupt of every frame
+    // to line reg10+1, which blanked the top rows of 3 Ninjas Kick Back's
+    // HUD (its handler enables the display at the first HInt).
     status_ &= static_cast<u16>(~0x08);
 }
 
@@ -447,16 +454,27 @@ void Vdp::beginLine(int line) {
     } else {
         status_ &= static_cast<u16>(~0x08);
     }
-    if (displayEnabled() && line < height) {
-        // HInt counter mode: reload reg10, decrement each line, interrupt at 0.
-        if (hintCounter_ == 0) {
-            if (reg_[0] & 0x10) {
-                hintPending_ = true;
-            }
-            hintCounter_ = reg_[10];
-        } else {
-            --hintCounter_;
+    // The H-counter/interrupt keeps running while the display is blanked
+    // (reg1 bit 6 off) and through the VBlank lines: games turn the
+    // picture off during VRAM loads but still rely on HInt to service
+    // the sound driver (3 Ninjas Kick Back deadlocks on its
+    // sound-command wait otherwise), and the counter phase at the start
+    // of the active picture depends on it counting through VBlank.
+    // The counter re-anchors at the vertical blank from the reload
+    // value the VBlank handler has just written: without an anchor the
+    // handler's reg10=$FF write would let the phase drift by the
+    // frame-length remainder every frame, blanking most of the picture
+    // for stretches (3 Ninjas Kick Back enables the display from its
+    // first HInterrupt, which must land before the HUD rows).
+    if (line == height + 1) hintCounter_ = reg_[10];
+    // HInt counter mode: reload reg10, decrement each line, interrupt at 0.
+    if (hintCounter_ == 0) {
+        if (reg_[0] & 0x10) {
+            hintPending_ = true;
         }
+        hintCounter_ = reg_[10];
+    } else {
+        --hintCounter_;
     }
 }
 
@@ -656,16 +674,30 @@ int Vdp::renderLine(int line, u32* out) {
             bool vInside = winBottom ? (logicalLine >= displayHeight() * tileH - winV) : (logicalLine < winV);
             inWindow = (winH && hInside) || (winV && vInside);
         }
-        const u32 nameBase = inWindow ? nameW : nameA;
-        const u32 pwidth = inWindow ? 64 : planeAW;
-        const u32 pheight = inWindow ? 32 : planeAH;
-        const int hs = inWindow ? 0 : hscrollAt(line, 0);
-        const int vs = inWindow ? 0 : (columnVScroll ? vscrollAt(sx, 0) : vsA0);
-        int wx = (sx - hs) & static_cast<int>(pwidth * 8 - 1);
-        int wy = (logicalLine + vs) & static_cast<int>(pheight * tileH - 1);
-        u16 cell = static_cast<u16>(readVramWord((nameBase + ((wy >> tileShift) * pwidth + (wx >> 3)) * 2) & 0xFFFF));
-        u32 pix = tilePixel(vram_.data(), (cell & 0x7FF) * tileH * 4, wx & 7, wy & (tileH - 1),
+        // Plane A is always fetched: inside the window area the window
+        // plane overlays it, but a transparent window pixel shows plane A
+        // through. Replacing A outright loses the picture behind the
+        // transparent parts of the window nametable (3 Ninjas Kick Back's
+        // HUD is exactly that: an all-zero window row over the score
+        // digits and mostly-transparent icon rows over the brown bar).
+        const int hsA = hscrollAt(line, 0);
+        const int vsA = columnVScroll ? vscrollAt(sx, 0) : vsA0;
+        const int wxA = (sx - hsA) & static_cast<int>(planeAW * 8 - 1);
+        const int wyA = (logicalLine + vsA) & static_cast<int>(planeAH * tileH - 1);
+        u16 cell = static_cast<u16>(readVramWord((nameA + ((wyA >> tileShift) * planeAW + (wxA >> 3)) * 2) & 0xFFFF));
+        u32 pix = tilePixel(vram_.data(), (cell & 0x7FF) * tileH * 4, wxA & 7, wyA & (tileH - 1),
                             (cell & 0x0800) != 0, (cell & 0x1000) != 0, tileH);
+        if (inWindow) {
+            const int wxW = sx & static_cast<int>(64 * 8 - 1);
+            const int wyW = logicalLine & static_cast<int>(32 * tileH - 1);
+            u16 wcell = static_cast<u16>(readVramWord((nameW + ((wyW >> tileShift) * 64 + (wxW >> 3)) * 2) & 0xFFFF));
+            u32 wpix = tilePixel(vram_.data(), (wcell & 0x7FF) * tileH * 4, wxW & 7, wyW & (tileH - 1),
+                                 (wcell & 0x0800) != 0, (wcell & 0x1000) != 0, tileH);
+            if (wpix) {
+                cell = wcell;
+                pix = wpix;
+            }
+        }
         if (pix && !skipA) {
             const int palIdx = ((cell >> 13) & 3) * 16 + static_cast<int>(pix);
             const bool exempt = palIdx == 0x0E || palIdx == 0x1E || palIdx == 0x2E;

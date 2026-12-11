@@ -45,7 +45,14 @@ public:
     void setPsg(Psg* p) { psg_ = p; }
     Psg* psg() { return psg_; }
 
-    bool z80BusGranted() const { return z80BusRequested_; }
+    bool z80BusRequested() const { return z80BusRequested_; }
+    // The grant follows the request without a slice delay in this model:
+    // the emulation interleaves the CPUs per scanline, so delaying the
+    // grant to the next Z80 slice would starve the Z80 whenever a driver
+    // polls the bus in a tight acquire/release loop (3 Ninjas Kick Back's
+    // $1D8C0E command wait). The status bit still reads "not granted"
+    // whenever the bus is free, which is what those drivers test for.
+    bool z80BusGranted() const { return z80BusGranted_; }
     void requestZ80Bus(bool request);
     bool z80ResetReleased() const { return z80ResetReleased_; }
     void setZ80Reset(bool released);
@@ -86,6 +93,7 @@ private:
     u64 z80RamWrites_ = 0;
     u32 z80BankAddr_ = 0; // 24-bit base of the Z80 $8000-$FFFF window
     bool z80BusRequested_ = false;
+    bool z80BusGranted_ = false;
     bool z80ResetReleased_ = true;
     u8 version_ = 0x80;
     u64 z80Accesses_ = 0;

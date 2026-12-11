@@ -711,3 +711,113 @@ TEST(vdp_interlace_double_res_tiles_and_sprite_y) {
     EXPECT_EQ(row8[16], 0xFFFFFFFFu); // sprite pixel row 0 at output line 8
     EXPECT_EQ(row8[0], 0xFF000000u); // plane row 1 is transparent (backdrop)
 }
+
+TEST(vdp_window_transparent_pixel_shows_plane_a) {
+    // Inside the window area a transparent window pixel must show plane A
+    // behind it (the window overlays only where it draws). Replacing
+    // plane A wholesale punched backdrop-coloured holes through
+    // 3 Ninjas Kick Back's HUD: its window row 0 is all-zero over the
+    // score digits and the icon rows are mostly transparent over the
+    // brown status bar, which rendered as a blue band clipping the top
+    // of the screen.
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 15, 2); // auto-increment 2 for the VRAM/CRAM streams below
+    // Palette entries 1 (red) and 2 (green) in bus format
+    // (0000BBB0GGG0RRR0); backdrop entry 0 stays black.
+    setCramAddress(v, 0x0002);
+    v.writeData(0x000E);
+    setCramAddress(v, 0x0004);
+    v.writeData(0x00E0);
+    // Tile 1 = colour 1 everywhere, tile 2 = colour 2 everywhere.
+    setVramAddress(v, 0x20);
+    for (int i = 0; i < 16; ++i) v.writeData(0x1111);
+    setVramAddress(v, 0x40);
+    for (int i = 0; i < 16; ++i) v.writeData(0x2222);
+    writeReg(v, 16, 0x01);  // planes 64x32
+    writeReg(v, 2, 0x30);   // plane A nametable at $C000
+    writeReg(v, 3, 0x34);   // window nametable at $D000
+    writeReg(v, 4, 0x38);   // plane B at $8000 (zero tiles: transparent)
+    writeReg(v, 17, 0x00);  // window from the left edge...
+    writeReg(v, 18, 0x01);  // ...over the top 8 lines
+    writeReg(v, 1, 0x40);   // display on
+    writeReg(v, 12, 0x01);  // H32 (320px wide, no border offset)
+    // Plane A row 0: tile 1 in both columns.
+    setVramAddress(v, 0xC000);
+    v.writeData(0x0001);
+    v.writeData(0x0001);
+    // Window row 0: tile 2 (drawn) over column 0, empty over column 1.
+    setVramAddress(v, 0xD000);
+    v.writeData(0x0002);
+    v.writeData(0x0000);
+
+    u32 row[320]{};
+    v.renderLine(0, row);
+    EXPECT_EQ(row[0], 0xFF00FF00u); // window tile 2 over plane A tile 1
+    EXPECT_EQ(row[8], 0xFFFF0000u); // transparent window: plane A tile 1
+}
+
+TEST(bus_z80_bus_status_bit) {
+    // $A11100 bit 8 reads 1 while the Z80 owns the bus and 0 once the 68k
+    // request has been granted. Returning a constant 0 broke 3 Ninjas
+    // Kick Back: its HInt handler only runs the sound update when the
+    // steady-state (released) bit reads 1.
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    bus.vdp().reset();
+    EXPECT_EQ(bus.read16(0xA11100), 0x0100);
+    EXPECT_EQ(bus.read8(0xA11100), 0x01);
+    bus.write16(0xA11100, 0x0100); // request the bus
+    EXPECT_EQ(bus.read16(0xA11100), 0x0000);
+    EXPECT_EQ(bus.read8(0xA11100), 0x00);
+    EXPECT_TRUE(bus.z80BusGranted());
+    bus.write16(0xA11100, 0x0000); // release the bus
+    EXPECT_EQ(bus.read16(0xA11100), 0x0100);
+    EXPECT_FALSE(bus.z80BusGranted());
+    // The low byte of the register is not the request control.
+    bus.write8(0xA11101, 0x01);
+    EXPECT_EQ(bus.read16(0xA11100), 0x0100);
+    // The status read must not alias the version register at $A10001.
+    EXPECT_EQ(bus.read8(0xA10001), 0x80);
+}
+
+TEST(vdp_hint_runs_blanked_and_reg10_reload_is_deferred) {
+    // The H-counter keeps running with the display blanked (reg1 bit 6
+    // off), and writing the reg10 reload value does not reset the running
+    // counter: the new period applies at the next expiry. 3 Ninjas Kick
+    // Back relies on both: its HInt handler writes reg10=$FF on entry and
+    // expects the already-reloaded period to elapse once more (the
+    // handler runs its sound update on the second HInt of the frame).
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 1, 0x00);   // display blanked
+    writeReg(v, 10, 2);     // reload period 2
+    writeReg(v, 0, 0x10);   // HInt enable (also loads the counter from reg10)
+    v.beginLine(0);
+    EXPECT_FALSE(v.takeHint());
+    v.beginLine(1);
+    EXPECT_FALSE(v.takeHint());
+    v.beginLine(2);         // expiry: interrupt, counter reloads 2
+    EXPECT_TRUE(v.takeHint());
+    writeReg(v, 10, 0xFF);  // handler-style write; period 2 still running
+    v.beginLine(3);
+    EXPECT_FALSE(v.takeHint());
+    v.beginLine(4);
+    EXPECT_FALSE(v.takeHint());
+    v.beginLine(5);         // next expiry on the old period, reloads $FF
+    EXPECT_TRUE(v.takeHint());
+    for (int line = 6; line <= 130; ++line) {
+        v.beginLine(line);
+        EXPECT_FALSE(v.takeHint());
+    }
+}
