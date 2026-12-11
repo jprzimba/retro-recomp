@@ -437,6 +437,24 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     gameplay unaided (walk-in, enemies, combat, camera scroll),
     matching Kega Fusion 3.64 captures; Shinobi III story screen and
     Sonic 1 title boots unchanged.
+34. **Controller control registers reset to 0x40, breaking Golden Axe's
+    pad setup (A/B buttons dead, B/C could pause).** Golden Axe's boot
+    code reads bit 6 of the port-3 control register ($A1000D) for TMSS
+    detection; with it set, boot jumps past the block that clears RAM
+    and installs the pad-remap table pointer at $FE38 ($017194). The
+    pad routine then ORs button bits from table bytes read through a
+    null pointer (ROM vector area: 00 FF 00), so the attack (A) and
+    jump (B) bits never reached the assembled pad byte, while B/C
+    presses could leak a spurious Start bit and pause the game.
+    Kega Fusion reads that control bit as 0 at reset, taking the
+    full-init path. Fixed by resetting the control registers to 0x00
+    (`Controllers::reset`); the TH data protocol itself was already
+    correct. Verified headless: A/B/C now trigger attack/jump/magic
+    action states with no pause, and Sonic 1 (Start to gameplay),
+    Shinobi III and the Sonic 2 attract demo boot unchanged.
+    Regression coverage in `controllers_idle_is_active_low_released`
+    (reset values) — the boot-path interaction itself is covered by
+    the Golden Axe headless runs above.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
