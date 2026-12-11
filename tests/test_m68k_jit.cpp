@@ -91,6 +91,23 @@ TEST(jit_movem_postincrement_base_in_list) {
     t.run();
 }
 
+TEST(jit_movem_word_load_sign_extends_data_registers) {
+    // Differential twin of interp_movem_word_load_sign_extends_data_registers:
+    // the JIT must sign-extend MOVEM.W loads into Dn like the original 68000.
+    JitTest t({
+        0x2A, 0x3C, 0xFF, 0xFF, 0xC1, 0xA0, // MOVE.L #$FFFFC1A0,D5
+        0x2C, 0x3C, 0x12, 0x34, 0x56, 0x78, // MOVE.L #$12345678,D6
+        0x48, 0xA7, 0x06, 0x00,             // MOVEM.W D5/D6,-(A7)
+        0x7A, 0x00,                         // MOVEQ #0,D5
+        0x7E, 0x00,                         // MOVEQ #0,D6
+        0x4C, 0x9F, 0x00, 0x60,             // MOVEM.W (A7)+,D5/D6
+        0x4E, 0x75                          // RTS
+    });
+    t.run();
+    EXPECT_EQ(t.jitEnv.state.d[5], 0xFFFFC1A0u);
+    EXPECT_EQ(t.jitEnv.state.d[6], 0x00005678u);
+}
+
 TEST(jit_branch_and_dbcc) {
     JitTest t({
         0x70, 0x03,             // MOVEQ #3,D0

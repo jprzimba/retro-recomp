@@ -219,8 +219,12 @@ void movemTransfer(M68KState& s, const Insn& in) {
             if (!(in.mask & (1u << bit))) continue;
             u32 v = sz == 4 ? s.bus->read32(addr) : s.bus->read16(addr);
             if (bit < 8) {
+                // The original 68000 sign-extends MOVEM.W loads into data
+                // registers too (68010+ preserves the high word). Golden
+                // Axe's player-select setup restores a $FFC1A0 pointer held
+                // in D5 across a MOVEQ #0,D5 and relies on the extension.
                 if (sz == 4) s.d[bit] = v;
-                else s.d[bit] = (s.d[bit] & 0xFFFF0000u) | (v & 0xFFFF);
+                else s.d[bit] = signExtend16(v);
             } else {
                 s.a[bit - 8] = sz == 4 ? v : signExtend16(v);
             }

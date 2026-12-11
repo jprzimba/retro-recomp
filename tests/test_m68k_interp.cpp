@@ -126,6 +126,28 @@ TEST(interp_movem_roundtrip) {
     EXPECT_EQ(env.state.a[7], 0xFFFF00u);
 }
 
+TEST(interp_movem_word_load_sign_extends_data_registers) {
+    // The original 68000 sign-extends MOVEM.W loads into Dn (68010+ preserves
+    // the high word). Golden Axe's player-select setup saves a $FFFFC1A0
+    // pointer in D5 with MOVEM.W, zeroes D5, and restores it expecting the
+    // sign extension; preserving the high word pointed the object at ROM
+    // $00C1A0 and hid Tyris and Gilius on the select screen.
+    testutil::Env env;
+    testutil::setCode(env.rom, 0x200, {
+        0x2A, 0x3C, 0xFF, 0xFF, 0xC1, 0xA0, // MOVE.L #$FFFFC1A0,D5
+        0x2C, 0x3C, 0x12, 0x34, 0x56, 0x78, // MOVE.L #$12345678,D6
+        0x48, 0xA7, 0x06, 0x00,             // MOVEM.W D5/D6,-(A7)
+        0x7A, 0x00,                         // MOVEQ #0,D5
+        0x7E, 0x00,                         // MOVEQ #0,D6
+        0x4C, 0x9F, 0x00, 0x60,             // MOVEM.W (A7)+,D5/D6
+        0x4E, 0x75                          // RTS
+    });
+    auto block = env.build();
+    ir::executeBlock(env.state, block);
+    EXPECT_EQ(env.state.d[5], 0xFFFFC1A0u);
+    EXPECT_EQ(env.state.d[6], 0x00005678u);
+}
+
 TEST(interp_cmp_bhi_unsigned) {
     // CMP.W D2,D1 computes D1-D2; BHI is taken iff D1 > D2 unsigned.
     // Sonic the Hedgehog's palette fade-in relies on this exact sense.

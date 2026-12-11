@@ -402,6 +402,23 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     Verified: S&K standalone now reaches the title screen; Sonic 1
     (512 KB, mirrored) frame-identical, Sonic 2/3 and Shinobi III
     boots unchanged.
+32. **MOVEM.W loads did not sign-extend into data registers (Golden Axe
+    player select).** On the original 68000, a word-size MOVEM restore
+    sign-extends into Dn as well as An (the 68010+ preserves the high
+    word in Dn). We preserved it, so Golden Axe's select-screen setup
+    — which saves a $FFFFC1A0 pointer in D5 with `MOVEM.W`, zeroes D5
+    with `MOVEQ`, and restores expecting the extension — produced
+    $0000C1A0 (ROM) instead of $FFFFC1A0 (RAM) for the Tyris and
+    Gilius objects. Their behaviour read the wrong struct from ROM,
+    set the sprite-hide bit at object+2, and the sprite builder
+    skipped them, leaving only Axe Battler on the SELECT PLAYER
+    screen. Verified against Kega Fusion 3.64 captures and
+    VRAM/RAM dumps: all three character objects now restore
+    $FFFFC1A0 and the sprite table grows from 7 to 25 sprites.
+    Interpreter and JIT fixed; `kRecompilerCacheVersion` bumped
+    to 15. Regression tests:
+    `interp_movem_word_load_sign_extends_data_registers` and
+    `jit_movem_word_load_sign_extends_data_registers`.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 

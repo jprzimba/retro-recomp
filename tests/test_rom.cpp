@@ -58,6 +58,8 @@ TEST(game_identity_is_keyed_on_sha256) {
                 GameId::Sonic3);
     EXPECT_TRUE(identifyGame("6e12e6b33c26ebfcd0be433251d21cf6284eafe9f71b027bda3767ae59affec1") ==
                 GameId::SonicKnuckles);
+    EXPECT_TRUE(identifyGame("75613dde5ae0cc9d16ed5110c3e353bf73f1fabc5656af6165deecd93585df4b") ==
+                GameId::GoldenAxe);
     // Case-insensitive (ROM headers/tools may print uppercase).
     EXPECT_TRUE(identifyGame("E0C50ED80FA1B75325344C2260A26841936D077E2AE1689C2522E3CC484739E3") ==
                 GameId::ShinobiIII);

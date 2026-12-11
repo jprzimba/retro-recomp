@@ -22,6 +22,8 @@ constexpr KnownGame kKnownGames[] = {
      "d6404843c5ba32486f4c8c744acb7e1932069376960d886b1de37969787d3f9c"},
     {GameId::SonicKnuckles, "Sonic & Knuckles",
      "6e12e6b33c26ebfcd0be433251d21cf6284eafe9f71b027bda3767ae59affec1"},
+    {GameId::GoldenAxe, "Golden Axe",
+     "75613dde5ae0cc9d16ed5110c3e353bf73f1fabc5656af6165deecd93585df4b"},
 };
 } // namespace
 

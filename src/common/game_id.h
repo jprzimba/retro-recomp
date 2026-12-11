@@ -16,6 +16,7 @@ enum class GameId {
     Sonic2,
     Sonic3,
     SonicKnuckles,
+    GoldenAxe,
 };
 
 // Returns the known game matching `sha256` (64 lowercase hex characters), or
