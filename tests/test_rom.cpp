@@ -26,6 +26,62 @@ TEST(rom_validation_synthetic) {
     EXPECT_FALSE(validateRom(bad, header, err));
 }
 
+TEST(rom_smd_image_converts_to_raw) {
+    // SMD dumps (512-byte header, 16 KB blocks with odd bytes first) load
+    // as the raw image, so hashing/GameId match the .bin/.md dump.
+    std::vector<u8> raw(0x4000, 0);
+    for (size_t i = 0; i < raw.size(); ++i) raw[i] = static_cast<u8>(i * 31 + 7);
+    md::writeBE32(raw.data() + 0, 0x00FF0000);
+    md::writeBE32(raw.data() + 4, 0x00000200);
+    std::memcpy(raw.data() + 0x100, "SEGA MEGA DRIVE ", 16);
+    md::writeBE16(raw.data() + 0x18E, computeRomChecksum(raw));
+
+    auto toSmd = [&raw](bool signature) {
+        std::vector<u8> smd(512, 0);
+        if (signature) {
+            smd[8] = 0xAA;
+            smd[9] = 0xBB;
+        }
+        smd.resize(512 + raw.size());
+        const size_t half = raw.size() / 2;
+        for (size_t i = 0; i < half; ++i) {
+            smd[512 + i] = raw[i * 2 + 1];        // odd bytes first
+            smd[512 + half + i] = raw[i * 2];     // then even bytes
+        }
+        return smd;
+    };
+
+    Rom bySignature;
+    EXPECT_TRUE(bySignature.loadFromMemory(toSmd(true), "game.bin"));
+    EXPECT_TRUE(bySignature.data == raw);
+    EXPECT_TRUE(bySignature.header.valid);
+    EXPECT_EQ(bySignature.header.checksum, computeRomChecksum(raw));
+
+    Rom byExtension;
+    EXPECT_TRUE(byExtension.loadFromMemory(toSmd(false), "game.smd"));
+    EXPECT_TRUE(byExtension.data == raw);
+
+    Rom plain;
+    EXPECT_TRUE(plain.loadFromMemory(raw, "game.bin"));
+    EXPECT_TRUE(bySignature.sha256 == plain.sha256);
+}
+
+TEST(header_name_shift_jis_decodes) {
+    // Japanese dumps carry Shift-JIS names in the header; decoding them
+    // as UTF-8 mojibakes the window title.
+    const std::string sjis =
+        "\x82\x66\x82\x6E\x82\x6B\x82\x63\x82\x64\x82\x6D\x81\x40"
+        "\x82\x60\x82\x77\x82\x64\x81\x40\x81\x40\x81\x40"; // fullwidth name + padding
+    std::wstring wide = headerNameToWide(sjis);
+    EXPECT_FALSE(wide.empty());
+    EXPECT_EQ(wide.empty() ? 0 : wide[0], 0xFF27); // fullwidth G
+    // Fullwidth spaces collapse to one ASCII space; padding is trimmed.
+    EXPECT_TRUE(wide == L"\uFF27\uFF2F\uFF2C\uFF24\uFF25\uFF2E "
+                         L"\uFF21\uFF38\uFF25");
+    EXPECT_TRUE(headerNameToWide("Golden Axe") == L"Golden Axe");
+    EXPECT_TRUE(headerNameToWide(std::string("\xFF\xFF", 2)).empty());
+}
+
 TEST(rom_shinobi_iii_present) {
     std::string path = joinPath(findProjectRoot(), "Shinobi III.bin");
     if (!std::filesystem::exists(toWide(path))) {

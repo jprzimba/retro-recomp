@@ -6,6 +6,11 @@ renamed or relocated ROM still gets the right per-game treatment. Any other
 Mega Drive ROM still recompiles and runs through the generic pipeline, but
 it is treated as unknown and carries no compatibility guarantee.
 
+Accepted images: raw `.bin`/`.md`/`.gen` dumps and SMD dumps (`.smd`:
+512-byte header plus 16 KB odd/even-interleaved blocks), which are
+converted to the raw image on load, so hashing and GameId identification
+see the same bytes as the raw dump.
+
 | Game | ROM SHA-256 | Size | Status |
 |---|---|---|---|
 | Shinobi III: Return of the Ninja Master (JP: The Super Shinobi II) | `e0c50ed80fa1b75325344c2260a26841936d077e2ae1689c2522e3cc484739e3` | 1,048,576 bytes (MK-1136, region U) | **Playable.** Title → OPTIONS → Round 1 (forest, lava cavern, waterfall cavern) → Round 1 boss, verified in game and by input-movie replay; 40,000+ frames without resetting. Rounds 2–8 and the ending are not yet validated. Audio is functional; timbre is approximate (see `docs/COMPATIBILITY.md`). |

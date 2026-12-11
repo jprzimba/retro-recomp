@@ -48,10 +48,18 @@ std::wstring romDisplayName(const Rom& rom) {
         while (!out.empty() && out.back() == ' ') out.pop_back();
         return out;
     };
-    std::string name = clean(rom.header.internationalName);
-    if (name.empty()) name = clean(rom.header.domesticName);
-    if (name.empty()) name = "Mega Drive";
-    return toWide(name);
+    std::wstring wide = headerNameToWide(clean(rom.header.internationalName));
+    if (wide.empty()) wide = headerNameToWide(clean(rom.header.domesticName));
+    if (wide.empty()) {
+        // Japanese headers that are not valid Shift-JIS either: fall back
+        // to the ROM file name without its extension.
+        std::string stem = rom.fileName;
+        const size_t dot = stem.find_last_of('.');
+        if (dot != std::string::npos) stem.erase(dot);
+        wide = toWide(stem);
+    }
+    if (wide.empty()) wide = L"Mega Drive";
+    return wide;
 }
 
 // Window icon per recognised game, keyed on the ROM hash like the rest of

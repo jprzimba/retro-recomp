@@ -180,7 +180,7 @@ bool LauncherWindow::create(HINSTANCE instance, int showCommand) {
     }
     if (!defaultRom.empty()) loadRom(defaultRom);
     else {
-        SetWindowTextW(romEdit_, L"Select a Sega Mega Drive ROM (.bin, .md, .gen)");
+        SetWindowTextW(romEdit_, L"Select a Sega Mega Drive ROM (.bin, .md, .gen, .smd)");
         SetWindowTextW(info_, L"");
         setStatus("No ROM selected. Place Shinobi III.bin in the project root or browse for a ROM.");
     }
@@ -315,7 +315,8 @@ void LauncherWindow::loadRom(const std::string& path) {
     if (!rom_.header.valid)
         appendLog("[ROM] Validation: " + rom_.header.validationMessage);
     else
-        appendLog("[ROM] Valid Mega Drive ROM: " + rom_.header.internationalName);
+        appendLog("[ROM] Valid Mega Drive ROM: " +
+                  toUtf8(headerNameToWide(rom_.header.internationalName)));
     if (compiled_) {
         appendLog("[Release] Existing build ready: " + releaseExePath(rom_.path, releaseDir));
         setStatus("Ready to play. Start Game is enabled.");
@@ -327,7 +328,7 @@ void LauncherWindow::loadRom(const std::string& path) {
 void LauncherWindow::updateRomInfo() {
     std::ostringstream os;
     if (!romLoaded_) { SetWindowTextW(info_, L""); return; }
-    os << rom_.header.internationalName << "\r\n";
+    os << toUtf8(headerNameToWide(rom_.header.internationalName)) << "\r\n";
     os << "System: " << rom_.header.systemName << "   Region: " << rom_.header.region
        << "   Size: " << rom_.size() << " bytes\r\n";
     os << "SHA-256: " << rom_.sha256 << "\r\n";
@@ -346,7 +347,7 @@ void LauncherWindow::browseRom() {
     OPENFILENAMEW ofn{};
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = hwnd_;
-    ofn.lpstrFilter = L"Mega Drive ROMs (*.bin;*.md;*.gen)\0*.bin;*.md;*.gen\0All files (*.*)\0*.*\0";
+    ofn.lpstrFilter = L"Mega Drive ROMs (*.bin;*.md;*.gen;*.smd)\0*.bin;*.md;*.gen;*.smd\0All files (*.*)\0*.*\0";
     ofn.lpstrFile = file;
     ofn.nMaxFile = MAX_PATH;
     ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
