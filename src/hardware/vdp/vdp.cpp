@@ -216,8 +216,10 @@ void Vdp::executeDma() {
     dmaTransfers_++;
     dmaBytes_ += length * 2;
     if (std::getenv("MD_DMA") && (code_ & 0x0F) == 0x03) {
-        std::printf("CRAM DMA f=%u pc=%06X type=%u len=%u reg=%06X byte=%06X src=%06X dst=%04X fill=%02X\n",
+        std::printf("CRAM DMA f=%u pc=%06X sr=%04X cyc=%u line=%d type=%u len=%u reg=%06X byte=%06X src=%06X dst=%04X fill=%02X\n",
                     frameCount_, bus_ && bus_->cpuState() ? bus_->cpuState()->pc : 0,
+                    bus_ && bus_->cpuState() ? getSR(*bus_->cpuState()) : 0,
+                    bus_ && bus_->cpuState() ? bus_->cpuState()->cycles : 0, line_,
                     type, length, sourceReg, byteAddr, dmaSource, dest, fillValue_);
         std::fflush(stdout);
     }
@@ -238,6 +240,14 @@ void Vdp::executeDma() {
     switch (type) {
     case 0: case 1:
         dmaFrom68k(dmaSource, length, dest);
+        // 68k-to-VDP DMA owns the bus: on hardware the 68000 is halted for
+        // the whole transfer (~16 cycles per word). Charge those cycles to
+        // the CPU clock so slice budgets, raster polling and VBlank phase
+        // advance like the real bus arbitration instead of the transfer
+        // being free. Fill/copy DMA (types 2/3) run in the background and
+        // do not halt the CPU (only the copy busy window is modelled).
+        if (M68KState* st = (bus_ && bus_->cpuState()) ? bus_->cpuState() : nullptr)
+            st->cycles += static_cast<u32>(length) * 16u;
         break;
     case 3:
         dmaCopy(sourceReg & 0xFFFF, length, dest);
@@ -270,11 +280,13 @@ void Vdp::flushPendingFill() {
     if (!pendingFill_) return;
     pendingFill_ = false;
     dmaFill(pendingFillLen_, pendingFillDest_, fillValue_, pendingFillCode_);
-    // The fill runs in the background on hardware while the 68000 keeps
-    // executing; loaders poll status bit 1 for completion (Golden Axe's
-    // chunk fills). Keep the bit asserted for the transfer duration
-    // (~8 cycles/word) instead of clearing it at the first poll.
-    dmaBusyUntil_ = cpuCyclesNow(bus_) + static_cast<u64>(pendingFillLen_) * 8;
+    // No DMA-busy window is modelled for fill: the reference emulator
+    // (Kega Fusion 3.64) applies fill DMA instantly and never asserts the
+    // busy bit for it (measured with a status-polling test ROM: the poll
+    // count is zero), and guest data correctness does not depend on the
+    // window because the fill itself is applied here, before any
+    // following access. Polling loaders (Golden Axe's chunk fills) simply
+    // proceed immediately, as they do under the reference.
     // DMA source/length registers are advanced/zeroed by the hardware.
     reg_[19] = 0;
     reg_[20] = 0;

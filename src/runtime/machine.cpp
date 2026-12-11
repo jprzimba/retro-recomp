@@ -154,9 +154,13 @@ bool Machine::runCpuInterpreted(u32 targetCycles, int pendingLevel, u32 pendingV
         }
         ir::optimize(built.block);
         u32 before = state_.pc;
+        const u32 cyclesBefore = state_.cycles;
         ir::executeBlock(state_, built.block);
+        // Helpers executed during the block may charge extra cycles (the
+        // 68000 halt during 68k-to-VDP DMA); totalCycles must include them
+        // or the VDP DMA-busy windows would drift in interpreted mode.
+        state_.totalCycles += (state_.cycles - cyclesBefore) + built.block.cycles;
         state_.cycles += built.block.cycles;
-        state_.totalCycles += built.block.cycles;
         if (blockObserver_) blockObserver_(state_);
         if (state_.pc == before && built.block.cycles == 0) return false;
         if (++guard > 300000) return false;

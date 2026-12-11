@@ -585,6 +585,69 @@ TEST(vdp_dma_from_ram) {
     EXPECT_EQ(v.peekVram(0x2002), 0xBE);
 }
 
+TEST(vdp_68k_dma_halts_cpu_cycles) {
+    // 68k-to-VDP DMA owns the bus on hardware: the 68000 is halted for the
+    // transfer (~16 cycles per word). The halt is charged to the CPU clock
+    // so frame/slice budgets and VBlank phase advance like the real bus
+    // arbitration. (Golden Axe I's stage loader depends on this phase: with
+    // free DMAs its tile-streaming chunk straddled a VBlank and the
+    // handler's palette DMA hijacked the data port, tinting the load
+    // screen brown instead of black.)
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    M68KState state{};
+    state.bus = &bus;
+    bus.setCpuState(&state);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 1, 0x54);   // display off, DMA on
+    writeReg(v, 15, 2);
+    writeReg(v, 19, 100);   // length 100 words
+    writeReg(v, 20, 0);
+    writeReg(v, 21, 0x00);
+    writeReg(v, 22, 0x88);
+    writeReg(v, 23, 0x7F);  // source byte address 0xFF1000
+    bus.write16(0xFF1000, 0xCAFE);
+    const u32 cyclesBefore = state.cycles;
+    v.writeControl(0x6000);
+    v.writeControl(0x0080); // trigger the DMA
+    EXPECT_EQ(state.cycles - cyclesBefore, 100u * 16u);
+    EXPECT_EQ(v.peekVram(0x2000), 0xCA);
+}
+
+TEST(vdp_fill_dma_has_no_busy_window) {
+    // Fill DMA is applied instantly and never asserts the DMA-busy status
+    // bit (measured against Kega Fusion 3.64 with a status-polling test
+    // ROM: the poll count is zero). Modelling a busy window delays
+    // polling loaders (Golden Axe's chunk fills) by thousands of cycles
+    // per fill and drifts their VBlank phase.
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    M68KState state{};
+    state.bus = &bus;
+    bus.setCpuState(&state);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 1, 0x54);
+    writeReg(v, 15, 2);
+    writeReg(v, 19, 64);
+    writeReg(v, 20, 0);
+    writeReg(v, 21, 0);
+    writeReg(v, 22, 0);
+    writeReg(v, 23, 0x80);  // DMA fill
+    v.writeControl(0x6000);
+    v.writeControl(0x0080); // trigger
+    v.writeData(0x00AB);    // supplies the fill byte and flushes the fill
+    const u16 st = v.readStatus();
+    EXPECT_EQ(st & 0x02, 0); // DMA-busy bit clear immediately
+    EXPECT_EQ(v.peekVram(0x2000), 0xAB);
+    EXPECT_EQ(v.peekVram(0x2001), 0xAB);
+}
+
 TEST(vdp_interlace_double_res_tiles_and_sprite_y) {
     // Register $0C bits 2-1 == 3 selects double-resolution interlace
     // (Sonic 2 two-player/attract split screen): tiles are 8x16 (64

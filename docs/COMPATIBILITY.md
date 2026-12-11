@@ -476,26 +476,33 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     attract demo and Stage 1 gameplay (Start → menu → character select →
     stage) render correctly; Shinobi III, Sonic 1/2/3, Sonic & Knuckles
     and Golden Axe boots are unchanged.
-36. **Golden Axe I stage-load backdrop tint (known cycle-phase race).**
-    Between character select and Stage 1 the loader uploads tiles and the
-    stage palette, then decompresses the plane-A map into RAM for ~40
-    frames with the display disabled. The VBlank handler's fade palette
-    DMA normally lands after that decompression (Kega Fusion shows a
-    black screen throughout, verified with captures and a savestate:
-    identical VRAM/registers, CRAM still black). Our approximate
-    per-instruction cycle counts drift the VBlank phase by a frame or
-    two over the preceding streaming decompressors, so the handler DMA
-    lands just before the decompression instead, and the dimmed stage
-    palette's entry 0 shows as a brownish backdrop tint for those ~40
-    frames. Gameplay, VRAM and CRAM end states are identical (verified
-    against Fusion VRAM/CRAM dumps); only the load-screen backdrop
-    colour differs. Two related timing fixes landed with the
-    investigation: fill/copy DMA now keeps the status DMA-busy bit
-    asserted for the transfer duration (loaders poll it), and
-    `M68KState::totalCycles` is now maintained by both the JIT and the
-    interpreter (it previously never advanced, which the busy window
-    needs). Closing the remaining race needs cycle-accurate 68000
-    timings; until then this is a documented cosmetic divergence.
+36. **Golden Axe I stage-load backdrop tint (DMA timing).** Between
+    character select and Stage 1 the loader streams tile chunks through
+    the VDP data port with the display disabled and interrupts unmasked.
+    Tracing showed the exact failure: our VBlank handler's CRAM DMA
+    landed in the middle of a streaming chunk, overwriting the VDP
+    address/code registers the chunk relied on, so the remaining tile
+    words were routed to CRAM (wrapping) instead of VRAM. The last of
+    them left CRAM entry 0 (the backdrop colour, register 7 = 0) holding
+    a tile-derived brown (`$000A`, RGB 72,36,0) for ~45 frames until the
+    next palette DMA — the brown load screen. Kega Fusion 3.64 shows
+    black throughout (verified with captures and a savestate at the same
+    loader phase: identical registers, CRAM still zero), because its DMA
+    timing keeps the chunk inside the frame. Two timing divergences fed
+    the phase drift: 68k-to-VDP DMA was free (on hardware the 68000 is
+    halted ~16 cycles/word for the transfer), and fill DMA asserted a
+    modelled busy window the reference does not have (measured with a
+    status-polling test ROM under Fusion: the poll count is zero, the
+    fill is instant). Fixed by charging the DMA halt cycles to the CPU
+    clock in `executeDma` (types 0/1; the interpreter's `totalCycles`
+    accounting includes them) and dropping the fill busy window (copy
+    DMA keeps its window). Covered by `vdp_68k_dma_halts_cpu_cycles` and
+    `vdp_fill_dma_has_no_busy_window`. Verified headless: Golden Axe I
+    proceeds from character select into Stage 1 with a black load
+    screen under several input timings; Golden Axe II, Shinobi III,
+    Sonic 1/2/3 and Sonic & Knuckles boots/attract are unchanged. The
+    earlier busy-window model for fill/copy and the `totalCycles`
+    maintenance landed with the previous investigation of this defect.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
