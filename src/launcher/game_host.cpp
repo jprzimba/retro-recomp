@@ -228,9 +228,7 @@ ExtrasMenu makeExtrasMenu(HostState& host, Machine& machine, WasapiAudio& audio,
         case 3: return {"WIDE SCREEN", host.settings.wideScreen ? "ON" : "OFF"};
         case 4: return {"FILL WINDOW", host.settings.fillWindow ? "ON" : "OFF"};
         case 5: return {"SHOW FPS", host.settings.showFps ? "ON" : "OFF"};
-        case 6: return {"ANTI-ALIASING", host.settings.antiAliasing == AntiAliasing::Off ? "OFF"
-                                        : host.settings.antiAliasing == AntiAliasing::Fxaa ? "FXAA"
-                                                                                          : "FXAA+LINEAR"};
+        case 6: return {"ANTI-ALIASING", host.settings.antiAliasing == AntiAliasing::Off ? "OFF" : "FXAA"};
         case 7: return {"AUDIO", host.settings.audioEnabled ? "ON" : "OFF"};
         case 8: return {"MASTER VOLUME", std::to_string(static_cast<int>(host.settings.volume * 100 + 0.5f))};
         case 9: return {"MUSIC VOLUME", std::to_string(host.settings.musicVolume)};
@@ -256,7 +254,7 @@ ExtrasMenu makeExtrasMenu(HostState& host, Machine& machine, WasapiAudio& audio,
         case 5: toggle(host.settings.showFps, delta); break;
         case 6: {
             int aa = static_cast<int>(host.settings.antiAliasing);
-            aa = (aa + (delta > 0 ? 1 : 2)) % 3;
+            aa = (aa + 1) % 2;
             host.settings.antiAliasing = static_cast<AntiAliasing>(aa);
             break;
         }

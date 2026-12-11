@@ -17,7 +17,7 @@ TEST(settings_roundtrip_and_minimum_window) {
     saved.windowHeight = 400;
     saved.windowMode = WindowMode::Borderless;
     saved.wideScreen = true;
-    saved.antiAliasing = AntiAliasing::FxaaSmooth;
+    saved.antiAliasing = AntiAliasing::Fxaa;
     saved.musicVolume = 25;
     saved.sfxVolume = 75;
     saved.sixButton = false;
@@ -31,11 +31,24 @@ TEST(settings_roundtrip_and_minimum_window) {
               static_cast<int>(WindowMode::Borderless));
     EXPECT_TRUE(loaded.wideScreen);
     EXPECT_EQ(static_cast<int>(loaded.antiAliasing),
-              static_cast<int>(AntiAliasing::FxaaSmooth));
+              static_cast<int>(AntiAliasing::Fxaa));
     EXPECT_EQ(loaded.musicVolume, 25);
     EXPECT_EQ(loaded.sfxVolume, 75);
     EXPECT_TRUE(!loaded.sixButton);
 
+    std::filesystem::remove(path, ec);
+
+    // Default is pixel-sharp (no anti-aliasing), and a legacy
+    // antiAliasing=2 (the removed FXAA+LINEAR mode) clamps to FXAA.
+    Settings fresh;
+    EXPECT_EQ(static_cast<int>(fresh.antiAliasing), static_cast<int>(AntiAliasing::Off));
+    {
+        std::ofstream f(path, std::ios::trunc);
+        f << "antiAliasing=2\n";
+    }
+    Settings legacy;
+    EXPECT_TRUE(legacy.load(path.string()));
+    EXPECT_EQ(static_cast<int>(legacy.antiAliasing), static_cast<int>(AntiAliasing::Fxaa));
     std::filesystem::remove(path, ec);
 }
 

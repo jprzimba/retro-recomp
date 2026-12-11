@@ -636,8 +636,9 @@ image. `MD_VERSION` overrides it for experiments.
 - The launcher's D3D11 path displays the 320×224 framebuffer at a paced 59.92 Hz.
 - The viewport is derived from the actual swap-chain size every frame, so resizing
   and maximizing scale the picture. Presentation options: integer scaling, Wide
-  screen (16:9), Fill window (stretch, no bars) and anti-aliasing (Off, FXAA or
-  FXAA with a linear pre-filter).
+  screen (16:9), Fill window (stretch, no bars) and anti-aliasing (Off — the
+  default, pixel-sharp — or FXAA). The former FXAA+LINEAR mode (bilinear
+  upscale pre-filter) was removed: it just blurred the pixel art.
 - FXAA is a post-process pass over an off-screen copy of the scaled scene at
   back-buffer resolution; the filter is skipped on flat areas so pixel art and
   text keep their shape.

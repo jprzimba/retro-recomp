@@ -451,8 +451,6 @@ void D3D11Renderer::present(bool vsync, bool integerScale, bool wideScreen, bool
                        bloomRtvA_ && bloomRtvB_ && bloomViewA_ && bloomViewB_;
     const bool sharpen = sharpenOn && compositePs_;
     const bool crt = crtOn && compositePs_;
-    const bool smoothPrefilter = antiAliasing == 2;
-
     const float clear[4] = {0.02f, 0.02f, 0.03f, 1.0f};
     context_->RSSetState(raster_.Get());
     context_->OMSetDepthStencilState(depth_.Get(), 0);
@@ -466,8 +464,10 @@ void D3D11Renderer::present(bool vsync, bool integerScale, bool wideScreen, bool
     context_->OMSetRenderTargets(1, &scene, nullptr);
     context_->PSSetShader(ps_.Get(), nullptr, 0);
     context_->PSSetShaderResources(0, 1, textureView_.GetAddressOf());
-    context_->PSSetSamplers(0, 1,
-                            (fxaa && smoothPrefilter ? linearSampler_ : sampler_).GetAddressOf());
+    // Nearest upscaling only: a linear pre-filter blurred the pixel art
+    // (the removed FxaaSmooth mode), including at integer scales where
+    // texel centers do not align under bilinear sampling.
+    context_->PSSetSamplers(0, 1, sampler_.GetAddressOf());
 
     float vpWidth = 0.0f, vpHeight = 0.0f;
     // Wide screen fills a 16:9 (or wider) window completely; on a narrower

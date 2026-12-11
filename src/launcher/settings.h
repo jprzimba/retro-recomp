@@ -11,12 +11,13 @@ inline constexpr int kMinWindowWidth = 960;
 inline constexpr int kMinWindowHeight = 540;
 
 // Post-processing anti-aliasing applied after the 320x224 image is scaled to
-// the window. Fxaa uses nearest upscaling; FxaaSmooth pre-filters with linear
-// sampling for a softer image.
+// the window with nearest sampling. Off (the default) is pixel-sharp; Fxaa
+// softens edges at window resolution. (The former FxaaSmooth mode, which
+// upscaled with linear sampling, was removed: bilinear upscaling of pixel
+// art just looks blurry. Old settings.ini values of 2 clamp to Fxaa on load.)
 enum class AntiAliasing : int {
     Off = 0,
-    Fxaa = 1,
-    FxaaSmooth = 2
+    Fxaa = 1
 };
 
 enum class WindowMode : int {
@@ -35,7 +36,7 @@ struct Settings {
     bool fillWindow = false;
     bool showFps = true;
     bool audioEnabled = true;
-    AntiAliasing antiAliasing = AntiAliasing::Fxaa;
+    AntiAliasing antiAliasing = AntiAliasing::Off;
     float volume = 0.8f;
     int musicVolume = 100;
     int sfxVolume = 100;
@@ -82,8 +83,8 @@ struct Settings {
             else if (k == "antiAliasing") {
                 int aa = num();
                 if (aa < 0) aa = 0;
-                if (aa > static_cast<int>(AntiAliasing::FxaaSmooth))
-                    aa = static_cast<int>(AntiAliasing::FxaaSmooth);
+                if (aa > static_cast<int>(AntiAliasing::Fxaa))
+                    aa = static_cast<int>(AntiAliasing::Fxaa);
                 antiAliasing = static_cast<AntiAliasing>(aa);
             }
             else if (k == "volume") volume = static_cast<float>(std::atof(v.c_str()));
