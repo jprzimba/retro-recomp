@@ -135,7 +135,13 @@ bool Machine::runCpuInterpreted(u32 targetCycles, int pendingLevel, u32 pendingV
         const u8* image = rom_.data.data();
         size_t imageSize = rom_.data.size();
         u32 memBase = 0;
-        if (state_.pc >= rom_.size() && state_.pc >= 0xE00000u && state_.pc <= 0xFFFFFFu) {
+        // The PC is 32 bits wide but the address bus is 24 bits: mask
+        // before range tests or a vector-table address such as
+        // $FFFFF608 (full long from the table) misses the RAM window,
+        // the builder fails, and the guest takes an illegal-instruction
+        // exception into the crash vector at $200 (Sonic 3 demo 2).
+        const u32 pc24 = state_.pc & 0xFFFFFFu;
+        if (pc24 >= rom_.size() && pc24 >= 0xE00000u) {
             image = bus_.ram();
             imageSize = bus_.ramSize();
             memBase = state_.pc & 0xFFFF0000u;
@@ -243,10 +249,25 @@ void Machine::runFrame(const InputState& input) {
         }
 
         if (z80 && bus_.z80ResetReleased() && !bus_.z80BusGranted()) {
-            // The YM2612's IRQ line is wired to the Z80's INT input. It stays
-            // asserted while an enabled timer flag is set, so the driver sees a
-            // level interrupt until it clears the status bits.
-            if (ym && ym->irqPending()) z80->requestInterrupt(true);
+            // NOTE: the YM2612's /IRQ pin is not connected to the Z80 on
+            // Genesis hardware; its timers are polling-only (status flags
+            // cleared via register $27 reset bits / status reads). The
+            // delivery mode is selectable for diagnostics (MD_YM_IRQ:
+            // 0 = none (default), 1 = level, 2 = acknowledge-clear);
+            // see the Sonic 3 timer-IRQ investigation in
+            // docs/COMPATIBILITY.md (defect 29).
+            {
+                static const int ymIrqMode = [] {
+                    const char* e = std::getenv("MD_YM_IRQ");
+                    return e ? std::atoi(e) : 0;
+                }();
+                if (ymIrqMode == 1 && ym && ym->irqPending()) {
+                    z80->requestInterrupt(true);
+                } else if (ymIrqMode == 2 && ym && ym->irqPending()) {
+                    z80->requestInterrupt(true);
+                    ym->clearTimerFlags();
+                }
+            }
             // z80->cycles() is cumulative across frames, so the target must
             // be too: totalCycles_ advances by exactly kFrameCycles per
             // frame (added at the end of runFrame), giving the frame index.

@@ -52,9 +52,18 @@ TEST(game_identity_is_keyed_on_sha256) {
                 GameId::ShinobiIII);
     EXPECT_TRUE(identifyGame("1b7f6635bd713f37f3c2f44f302b872c2e3c5f56e63637918dad4637146900fd") ==
                 GameId::Sonic1);
+    EXPECT_TRUE(identifyGame("07329f4561044a504923eb0742894485c61fc42ebb0891eebff247ca2e086d61") ==
+                GameId::Sonic2);
+    EXPECT_TRUE(identifyGame("d6404843c5ba32486f4c8c744acb7e1932069376960d886b1de37969787d3f9c") ==
+                GameId::Sonic3);
+    EXPECT_TRUE(identifyGame("6e12e6b33c26ebfcd0be433251d21cf6284eafe9f71b027bda3767ae59affec1") ==
+                GameId::SonicKnuckles);
     // Case-insensitive (ROM headers/tools may print uppercase).
     EXPECT_TRUE(identifyGame("E0C50ED80FA1B75325344C2260A26841936D077E2AE1689C2522E3CC484739E3") ==
                 GameId::ShinobiIII);
     EXPECT_TRUE(identifyGame(std::string(64, '0')) == GameId::Unknown);
     EXPECT_TRUE(std::string(gameIdName(GameId::Sonic1)) == "Sonic the Hedgehog");
+    EXPECT_TRUE(std::string(gameIdName(GameId::Sonic2)) == "Sonic the Hedgehog 2");
+    EXPECT_TRUE(std::string(gameIdName(GameId::Sonic3)) == "Sonic the Hedgehog 3");
+    EXPECT_TRUE(std::string(gameIdName(GameId::SonicKnuckles)) == "Sonic & Knuckles");
 }

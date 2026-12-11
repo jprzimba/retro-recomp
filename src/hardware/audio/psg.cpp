@@ -22,12 +22,18 @@ void Psg::reset() {
 
 void Psg::write(u8 value) {
     ++writes_;
-    // SN76489 latch byte: 1 cc t dddd (cc = channel, t = freq/noise-control
-    // when 1 and volume when 0). Data byte: 0 dddddd.
+    // SN76489 latch byte: 1 R2 R1 R0 D3 D2 D1 D0, where R2-R0 selects the
+    // register: 000/010/100 = tone 1/2/3 frequency, 001/011/101 = tone
+    // 1/2/3 volume, 110 = noise control, 111 = noise volume. So bit 4
+    // (R0) set means VOLUME, clear means frequency/control. (Inverting
+    // this turns the driver's volume-15 silence writes into inaudible
+    // period writes and its frequency writes into max-volume tones --
+    // a constant 7457 Hz whine at period 15, volume 0.)
+    // Data byte: 0 dddddd (uses the latched register type).
     if (value & 0x80) {
         latchedChannel_ = static_cast<u8>((value >> 5) & 3);
         isNoise_ = latchedChannel_ == 3;
-        isFreq_ = (value & 0x10) != 0;
+        isFreq_ = (value & 0x10) == 0;
         if (isNoise_) {
             if (isFreq_) noiseControl_ = static_cast<u8>(value & 0x07);
             else noise_.volume = static_cast<u8>(value & 0x0F);
@@ -63,9 +69,13 @@ void Psg::generate(s16* outStereo, int frames) {
                 t.counter -= t.period;
                 t.output = !t.output;
             }
-            if (t.output && t.volume < 15) {
-                int amp = (15 - t.volume) * 256;
-                mix += amp;
+            if (t.volume < 15) {
+                // Bipolar output: the console AC-couples the unipolar chip
+                // signal, so a 50% square wave is centred on zero here.
+                // Unipolar output would add a constant DC offset (audible
+                // hum/distortion) whenever a tone channel is active.
+                const int amp = (15 - t.volume) * 256;
+                mix += t.output ? amp : -amp;
             }
         }
         // Noise channel.
@@ -76,8 +86,9 @@ void Psg::generate(s16* outStereo, int frames) {
             u32 bit = ((noiseLfsr_ & 1) ^ ((noiseLfsr_ >> 3) & 1)) & 1;
             noiseLfsr_ = (noiseLfsr_ >> 1) | (bit << 15);
         }
-        if ((noiseLfsr_ & 1) && noise_.volume < 15) {
-            mix += (15 - noise_.volume) * 256;
+        if (noise_.volume < 15) {
+            const int amp = (15 - noise_.volume) * 256;
+            mix += (noiseLfsr_ & 1) ? amp : -amp;
         }
         mix = std::clamp(mix, -32768, 32767);
         if (gain_ != 100) mix = mix * gain_ / 100;

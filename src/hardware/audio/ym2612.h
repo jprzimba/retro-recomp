@@ -26,6 +26,12 @@ public:
     void setSampleRate(u32 rate) { sampleRate_ = rate; }
     u32 sampleRate() const { return sampleRate_; }
     bool irqPending() const { return irq_; }
+    // Clear both timer flags and deassert the IRQ line (acknowledge-clear
+    // delivery mode; see machine.cpp MD_YM_IRQ=2).
+    void clearTimerFlags() {
+        status_ &= static_cast<u8>(~0x03);
+        irq_ = false;
+    }
     void clearIrq() { irq_ = false; }
     // Advance timer A/B by one chip sample (clock/144).
     void tickTimers();
@@ -95,6 +101,9 @@ private:
     std::array<u8, 64> dacFifo_{}; // DAC writes captured during the current line
     u32 dacCount_ = 0;
     u8 dacLast_ = 0x80;
+    // Running estimate of the DAC output level (0..255 code units) for
+    // the AC-coupling high-pass below; starts at the 0x80 midpoint.
+    double dacDc_ = 128.0;
     unsigned long long dacWrites_ = 0;
     unsigned long long writes_ = 0;
     unsigned long long keyOnWrites_ = 0;
@@ -129,6 +138,7 @@ private:
     bool timerBIrq_ = false;
     bool irq_ = false;
     u32 sampleCounter_ = 0;
+    unsigned long long genSamples_ = 0; // output frames generated (diagnostics)
     u32 egCounter_ = 0;    // shared 12-bit envelope-generator counter (skips 0)
     double egAccum_ = 0.0; // fractional EG ticks owed at the output rate
     double timerAccum_ = 0.0; // fractional chip samples owed at the output rate

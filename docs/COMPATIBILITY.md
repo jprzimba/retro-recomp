@@ -252,6 +252,156 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     the ROM sample at `$79688`, captured WAV shows the voiced burst at
     ~2.7-4.3 s) and Green Hill music/DAC drums play; Shinobi III's FM levels
     are unchanged and its DAC drums now play as on hardware.
+21. **VDP HBlank status bit never asserted.** `readControl` never set bit 2,
+    so guest code polling the status port for HBlank with interrupts masked
+    spun forever. Sonic 2's VRAM upload routine (`$000F62`) waits for that
+    bit during level loads: the idle attract demo hung on a black screen.
+    The bit is now derived from the 68000 cycle position inside the line
+    (same dot model as `readHV`): asserted once the dot counter passes the
+    active pixels. With this, Sonic 2's attract demo loads instead of
+    hanging on a black screen (its split-screen layout renders garbled —
+    see below).
+22. **Z80 DD/FD `LD H/L,(IX+d)` wrote IXH/IXL.** In the DD/FD dispatch, the
+    generic `LD r,r'` path redirected H/L accesses to IXH/IXL whenever a
+    prefix was active, including when the other operand was `(IX+d)` memory
+    — where H/L must be the real registers. Every sequencer note fetch in
+    Sonic 2's Z80 driver (`LD L,(IX+3)` / `LD H,(IX+4)`) corrupted IX,
+    eventually stepping it into the code area and patching the driver's
+    `CALL NZ` into a `JP` into data (Z80 frozen in HALT with interrupts
+    disabled). Also added the missing DD/FD `INC/DEC` IXH/IXL and `LD r,n`
+    forms, which were silently dropped. Covered by
+    `z80_dd_ld_hl_indexed_keeps_ix`.
+23. **Z80 DD/FD CB displacement fetched after the CB opcode.** The encoding
+    is `DD CB <displacement> <cb-op>`, but the dispatch fetched the CB opcode
+    first, interpreting the displacement byte as the operation and using a
+    stale displacement for the address. Sonic 2's sequencer tests channel
+    flags with `BIT/RES/SET (IX+0)` dozens of times; each one ran as a rotate
+    on a wrong address and desynchronised the instruction stream, so the
+    driver keyed channels with garbage patches (pan 0, silent FM) while the
+    DAC-only SEGA voice still played. Covered by
+    `z80_dd_cb_bit_set_res_indexed`.
+24. **Z80 `LD (nn),HL` byte order.** The HL pair stored/loaded big-endian
+    (its round-trip was self-consistent, but pointer tables built
+    little-endian — ROM data, ED forms, manual byte accesses — read back
+    swapped), and the DD store used big-endian against its little-endian
+    load. All forms are now little-endian like the hardware. Covered by
+    `z80_ld_indirect_hl_ix_little_endian`. With defects 22–24 fixed, Sonic
+    2's title music and level music play (all FM channels sounding with
+    correct pan in the audio probe; previously only the DAC SEGA voice was
+    audible). Sonic 1 and Shinobi III regressions re-checked by SHA-256.
+25. **VDP auto-increment treated as unsigned.** Register 15 was believed
+    to be a signed increment ($80-$FF step backwards) so transfers with a
+    negative stride would write backwards. Found while investigating the
+    Sonic 2 attract split (364 VRAM bytes in the object tile area were
+    wrong); the attract split itself was a different defect (see defect
+    26 below). **This diagnosis was wrong — superseded by defect 27.**
+    Covered (incorrectly) by `vdp_negative_autoincrement` at the time.
+26. **Interlace double-resolution mode not implemented (Sonic 2 attract
+    demo / two-player split screen).** Sonic 2's split mode sets register
+    $0C to $87 (LSM bits 2-1 = 11): the VDP runs at double vertical
+    resolution (320x448) with 8x16 tiles, one field per frame, HInt
+    ($0A = 107) switching plane A to the $A000 copy and the VScroll pair
+    at field line 108, and a 320-word SAT DMA. The renderer ignored the
+    interlace bits, so it rendered both viewports as progressive 8x8-tile
+    224-line screens: the bottom viewport showed the solid underground
+    tile rows repeated, and the background was scrambled. The chunk
+    loader, VRAM and CPU were always correct — verified by comparing
+    VRAM/RAM dumps cell by cell against a Kega Fusion 3.64 savestate at
+    matched camera positions (planes A1/A2/B 98.7%/99.2%/100% identical);
+    the earlier hypothesis that the loader wrote wrong destinations was
+    wrong (it came from offline renders reusing the same renderer bug).
+    Register $10 VSZ/HSZ are also shared by both planes on the 315-5313
+    (there are no per-plane size fields), which the renderer now states
+    explicitly. The renderer now handles double-res interlace as a
+    single field (logical line = 2 x output line, 8x16 tiles, sprite Y
+    offset +256 logical pixels with a 10-bit Y field), matching Fusion's
+    squished split-screen presentation. Covered by
+    `vdp_interlace_double_res_tiles_and_sprite_y`.
+27. **VDP auto-increment is unsigned (defect 25 reversed).** Register 15
+    adds its byte value unsigned: $80 means +128 (one 64-cell nametable
+    row), which Sonic 2's loader uses to fill empty cells down a column
+    from a plane base ($C000 queue entries, auto-increment $80, fill
+    value $85D8). Defect 25's signed interpretation stepped backwards
+    ($C000-$80...) out of the nametable and overwrote tile graphics
+    below the plane — visible as striped segments cutting through the
+    Chemical Plant level-card lettering in the attract demo (letter
+    sprite tiles at $B000-$BFFF overwritten every 128 bytes), while the
+    1P title/level screens were unaffected because their loaders don't
+    use the $80 fill stride over text tiles. Verified against Kega
+    Fusion savestates taken during the CPZ card (Fusion plane A column
+    0 filled downwards with $85D8 from $C000, letter tiles intact) and
+    by the card rendering cleanly afterwards. All data/DMA paths now
+    add register 15 unsigned. Covered by
+    `vdp_autoincrement_is_unsigned`.
+28. **PSG latch type bit inverted, unipolar PSG output, held DAC DC.**
+    Three audio defects produced a constant buzz/whine under otherwise
+    correct music: (a) the SN76489 latch type bit (bit 4 = register
+    address LSB: clear = frequency, set = volume) was decoded inverted,
+    so the SMPS driver's volume-15 silence writes (`9F/BF/DF/FF`) became
+    period-15 writes and its tone-3 frequency writes (`C0` + data)
+    became volume 0 — a constant 7457 Hz square (period 15 at
+    3579545/(32*15)) at maximum PSG volume under Sonic 2's title/demo
+    music (FFT peak ~750 vs ~5 in a Kega Fusion WAV log of the same
+    music); (b) PSG tone/noise outputs were unipolar (0..amp), adding a
+    DC offset whenever a channel was active; (c) the YM2612 DAC held its
+    last sample forever when the driver stopped streaming, sitting at a
+    constant DC offset (measured +0.047 FS on Sonic 2, vs ~0.001 after
+    the fix). Fixes: correct latch decoding (with a regression test using
+    the driver's own silence-write sequence), bipolar PSG output, and a
+    ~10 Hz one-pole AC-coupling high-pass on the DAC output so a held
+    sample decays to silence. Covered by
+    `psg_volume15_latch_is_silent_not_period`.
+29. **YM2612 timer IRQ must not be delivered to the Z80 (Sonic 3
+    accelerated music + freeze in demo 2).** On Genesis hardware the
+    YM2612 /IRQ pin is not connected to the Z80 (Sega Retro YM2612
+    notes); its timers are polling-only (status flags, cleared via
+    register $27 reset bits). The machine nevertheless delivered them
+    as Z80 interrupts. Sonic 3's driver enables both timers
+    ($27 = $0F) around demo load/unload phases and polls the flags for
+    DAC/sequencer pacing; with spurious INT delivery the handler
+    re-entered hundreds of times per second (measured ~850 entries/s
+    from t=50s), double-ticking the sequencer (accelerated music
+    after the first demo) and corrupting driver state (10 s of
+    digital silence instead of inter-demo title music). Clearing the
+    flags at delivery (acknowledge) fixed the tempo but broke the
+    driver's flag polling — the 68k then waited forever on a Z80
+    mailbox reply and the picture froze in demo 2 (Marble Garden
+    underwater, ~frame 5501) while audio continued. Fixed properly
+    by not delivering YM timer interrupts to the Z80 at all (VBlank
+    INT from the interrupt controller is unaffected). Verified by
+    long WAV captures (title → demo 1 → title → demo 2) whose
+    per-10s onset medians and beat peaks track the Fusion capture
+    block by block, the inter-demo title music playing again, demo 2
+    progressing past the former freeze point, and Sonic 1/2 +
+    Shinobi III captures unchanged.
+30. **24-bit PC masking in code-image selection (Sonic 3 demo 2
+    freeze).** The 68000 PC is 32 bits wide but the bus is 24 bits.
+    Sonic 3's VBlank trampoline in RAM is entered with the full
+    vector-table long $FFFFF608 in PC (via register jumps in the
+    demo-2 load path); the interpreter and JIT image selection
+    compared the unmasked PC against ROM/RAM ranges
+    (`pc <= 0xFFFFFF`), missed the RAM window, failed to build the
+    block ("block runs past end of code image") and raised an
+    illegal-instruction exception into the crash vector at $200 —
+    frozen picture in Marble Garden's underwater section (demo 2,
+    ~frame 5406, TIME 0:15) while audio continued. Both selectors now
+    mask PC to 24 bits for the ROM/RAM decision (builder offsets
+    unchanged). `kRecompilerCacheVersion` bumped to 14.
+31. **ROM mirroring extended into the lock-on window (Sonic & Knuckles
+    "NO WAY!" screen).** Cartridges under 2 MB mirror across the 4 MB
+    ROM window, but at 2 MB and above $200000+ is the lock-on slot
+    window (lower cartridge), not a mirror of the upper ROM. The bus
+    mirrored a 2 MB ROM there, so Sonic & Knuckles' boot lock-on
+    checks (comparing the long at $200100 against "SEGA" and the
+    serial at $200180 against Sonic 2's) read its own header and took
+    the locked-on path, ending at the "NO WAY!" screen instead of
+    standalone boot. Reads at/above ROM size now return open bus
+    ($FF) for ROMs of 2 MB and up; smaller ROMs keep mirroring.
+    Combined 4 MB lock-on dumps (Sonic 3 & Knuckles as one image) read
+    the lower header directly from the image and are unaffected.
+    Verified: S&K standalone now reaches the title screen; Sonic 1
+    (512 KB, mirrored) frame-identical, Sonic 2/3 and Shinobi III
+    boots unchanged.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -306,7 +456,9 @@ image. `MD_VERSION` overrides it for experiments.
 
 ## Remaining compatibility issues
 
-- Interlace, VDP FIFO stalls and exact Z80/YM timing are not implemented.
+- VDP FIFO stalls and exact Z80/YM timing are not implemented. Standard
+  interlace (mode 1) renders progressively; double-resolution interlace
+  (mode 3) renders a single field (see defect 26).
 - Sonic the Hedgehog (verified dump, `1b7f6635...`) boots to the SEGA screen
   and recompiles completely. The SEGA screen, title screen and the start of
   Green Hill Zone now render with correct colours: the CRAM contents match
@@ -319,6 +471,28 @@ image. `MD_VERSION` overrides it for experiments.
   Hill start area is not yet validated. Its analysis reports two
   undecodable data words that are never executed; if they were, the CPU
   raises an illegal-instruction exception.
+- Sonic the Hedgehog 2 (verified dump, `07329f45...`, registered in
+  `common/game_id` as `GameId::Sonic2`) boots to the SEGA screen (voice plays), the title
+  screen renders correctly and the title/level music now plays (defects
+  22-24). Manual 1P gameplay in Emerald Hill renders correctly (including
+  scrolling/streaming with scripted right+jump input). The idle attract
+  demo now renders correctly (defect 26): it runs the two-player
+  split-screen in interlace double-resolution mode (register $0C = $87,
+  HInt at `$000F48` switching plane A to the `$A000` copy, a separate
+  VScroll pair and a 320-word SAT DMA at field line 108, restored in
+  VBlank), which the renderer now implements as a single field. At
+  matched camera positions the frame matches a Kega Fusion 3.64 capture
+  of the same demo (both viewports with sky/clouds/ocean, HUD, player
+  sprites and rings); earlier dumps compared cell by cell against a
+  Fusion savestate showed the VRAM data itself was always identical, so
+  the previous loader-destination hypothesis was wrong.
+- Sonic the Hedgehog 3 (verified dump, `d6404843...`, registered in
+  `common/game_id` as `GameId::Sonic3`) boots to the SEGA screen (voice
+  pitch/rate matches Fusion), the title screen and the attract demo
+  (Angel Island → Marble Garden) render correctly, and long WAV captures
+  measure title/demo music tempos matching Fusion throughout the cycle
+  after defect 29. 1P gameplay past the intro flight is not yet
+  validated.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame
@@ -374,7 +548,10 @@ image. `MD_VERSION` overrides it for experiments.
 - Round 1-2 (the waterfall cavern) renders pixel-identically to the reference
   map at the cave entrance: a 320x224 frame compares with a mean absolute error
   of ~3/255 including the player, enemies and item box.
-- Interlace and exact FIFO timing are not implemented.
+- Standard interlace (register $0C LSM = 01) is rendered progressively;
+  double-resolution interlace (LSM = 11) renders one field (even logical
+  lines) per frame, matching reference-emulator presentation. Exact FIFO
+  timing is not implemented.
 
 ## Audio
 
@@ -459,4 +636,5 @@ image. `MD_VERSION` overrides it for experiments.
    recorded input movies.
 2. Extend the audio comparison to other rounds and sound effects, and close the
    timbre gap (LFO, SSG-EG, native-rate decimation).
-3. Implement interlace for full visual accuracy.
+3. Implement standard-interlace field alternation (double-resolution
+   interlace already renders one field; see defect 26).

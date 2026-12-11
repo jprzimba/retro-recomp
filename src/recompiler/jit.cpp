@@ -82,10 +82,13 @@ CompiledBlock* Jit::compile(u32 pc) {
     size_t imageSize = 0;
     u32 memBase = 0;
     bool ramCode = false;
-    if (pc < rom_->size()) {
+    // Mask to the 24-bit bus address first (see machine.cpp): a PC of
+    // $FFFFF608 from a vector-table/register jump must select RAM.
+    const u32 pc24 = pc & 0xFFFFFFu;
+    if (pc24 < rom_->size()) {
         image = rom_->data.data();
         imageSize = rom_->data.size();
-    } else if (state_->bus && pc >= 0xE00000u && pc <= 0xFFFFFFu) {
+    } else if (state_->bus && pc24 >= 0xE00000u) {
         // The 68000 can execute code placed in work RAM (interrupt trampolines,
         // decompression stubs). Work RAM mirrors every 64 KB, so the low 16
         // bits index it and memBase keeps absolute addresses intact.

@@ -135,3 +135,120 @@ TEST(z80_inc_dec_register_pairs) {
     EXPECT_EQ(env.bus.z80Read(0x1008), 0x06u);
     EXPECT_EQ(env.bus.z80Read(0x1009), 0xFFu);
 }
+
+TEST(z80_dd_ld_hl_indexed_keeps_ix) {
+    // With a DD prefix, LD H,(IX+d) / LD L,(IX+d) / LD (IX+d),H must use the
+    // real H/L registers; only the memory operand is (IX+d). (The generic
+    // DD dispatch once redirected H/L to IXH/IXL even for these forms,
+    // corrupting IX on every sequencer note fetch in Sonic 2's Z80 driver.)
+    testutil::Env env;
+    Z80 z;
+    z.init(&env.bus);
+    env.bus.setZ80(&z);
+    const u8 program[] = {
+        0xDD, 0x21, 0x00, 0x10,       // LD IX,$1000
+        0xDD, 0x36, 0x05, 0xAB,       // LD (IX+5),$AB
+        0xDD, 0x66, 0x05,             // LD H,(IX+5)   -> H = $AB, IX unchanged
+        0x7C,                         // LD A,H
+        0x32, 0x10, 0x10,             // LD ($1010),A
+        0xDD, 0x6E, 0x05,             // LD L,(IX+5)   -> L = $AB
+        0x7D,                         // LD A,L
+        0x32, 0x11, 0x10,             // LD ($1011),A
+        0xDD, 0x24,                   // INC IXH       -> IX = $1100
+        0xDD, 0x7E, 0x05,             // LD A,(IX+5)   -> reads $1105 = $00
+        0x32, 0x12, 0x10,             // LD ($1012),A
+        0xDD, 0x25,                   // DEC IXH       -> IX = $1000
+        0xDD, 0x74, 0x05,             // LD (IX+5),H   -> writes $AB (same)
+        0x76                          // HALT
+    };
+    for (u16 i = 0; i < sizeof(program); ++i) env.bus.z80Write(i, program[i]);
+    z.reset();
+    z.run(600);
+    EXPECT_TRUE(z.halted());
+    EXPECT_EQ(env.bus.z80Read(0x1010), 0xABu); // H got the (IX+5) byte
+    EXPECT_EQ(env.bus.z80Read(0x1011), 0xABu); // L got the (IX+5) byte
+    EXPECT_EQ(env.bus.z80Read(0x1012), 0x00u); // IXH incremented then decremented back
+    EXPECT_EQ(env.bus.z80Read(0x1005), 0xABu); // (IX+5) intact
+    EXPECT_EQ(z.save().ix, 0x1000u);           // IX itself never clobbered
+}
+
+TEST(z80_dd_cb_bit_set_res_indexed) {
+    // DD CB encoding is DD CB <displacement> <cb-op>: the displacement byte
+    // precedes the CB opcode. (The decoder once fetched the displacement as
+    // the CB opcode, so every BIT/RES/SET (IX+d) in Sonic 2's sequencer ran
+    // as RLC on a stale address and desynchronised the instruction stream.)
+    testutil::Env env;
+    Z80 z;
+    z.init(&env.bus);
+    env.bus.setZ80(&z);
+    const u8 program[] = {
+        0xDD, 0x21, 0x00, 0x10,       // LD IX,$1000
+        0xDD, 0x36, 0x00, 0x80,       // LD (IX+0),$80
+        0xDD, 0xCB, 0x00, 0x7E,       // BIT 7,(IX+0) -> set, Z=0
+        0x20, 0x04,                   // JR NZ,+4 (skip fail store)
+        0x3E, 0xEE,                   // LD A,$EE (fail)
+        0x18, 0x03,                   // JR +3
+        0x3E, 0x01,                   // LD A,$01
+        0x32, 0x00, 0x11,             // LD ($1100),A
+        0xDD, 0xCB, 0x00, 0x46,       // BIT 0,(IX+0) -> clear, Z=1
+        0x28, 0x04,                   // JR Z,+4
+        0x3E, 0xEE,
+        0x18, 0x03,
+        0x3E, 0x02,                   // LD A,$02
+        0x32, 0x01, 0x11,             // LD ($1101),A
+        0xDD, 0xCB, 0x00, 0xCE,       // SET 1,(IX+0) -> $82
+        0xDD, 0xCB, 0x00, 0xBE,       // RES 7,(IX+0) -> $02
+        0xDD, 0x7E, 0x00,             // LD A,(IX+0)
+        0x32, 0x02, 0x11,             // LD ($1102),A
+        0x76                          // HALT
+    };
+    for (u16 i = 0; i < sizeof(program); ++i) env.bus.z80Write(i, program[i]);
+    z.reset();
+    z.run(800);
+    EXPECT_TRUE(z.halted());
+    EXPECT_EQ(env.bus.z80Read(0x1100), 0x01u);
+    EXPECT_EQ(env.bus.z80Read(0x1101), 0x02u);
+    EXPECT_EQ(env.bus.z80Read(0x1102), 0x02u);
+    EXPECT_EQ(env.bus.z80Read(0x1000), 0x02u);
+}
+
+TEST(z80_ld_indirect_hl_ix_little_endian) {
+    // LD (nn),HL / LD HL,(nn) and the DD IX forms store the low byte first.
+    // (The HL pair once used big-endian on both sides and the IX store used
+    // big-endian against a little-endian load, swapping pointer bytes.)
+    testutil::Env env;
+    Z80 z;
+    z.init(&env.bus);
+    env.bus.setZ80(&z);
+    const u8 program[] = {
+        0x21, 0x34, 0x12,             // LD HL,$1234
+        0x22, 0x00, 0x14,             // LD ($1400),HL
+        0x21, 0x00, 0x00,             // LD HL,$0000
+        0x2A, 0x00, 0x14,             // LD HL,($1400)
+        0x7C,                         // LD A,H
+        0x32, 0x00, 0x15,             // LD ($1500),A
+        0x7D,                         // LD A,L
+        0x32, 0x01, 0x15,             // LD ($1501),A
+        0xDD, 0x21, 0x78, 0x56,       // LD IX,$5678
+        0xDD, 0x22, 0x02, 0x14,       // LD ($1402),IX
+        0xDD, 0x21, 0x00, 0x00,       // LD IX,$0000
+        0xDD, 0x2A, 0x02, 0x14,       // LD IX,($1402)
+        0xDD, 0x7C,                   // LD A,IXH
+        0x32, 0x02, 0x15,             // LD ($1502),A
+        0xDD, 0x7D,                   // LD A,IXL
+        0x32, 0x03, 0x15,             // LD ($1503),A
+        0x76                          // HALT
+    };
+    for (u16 i = 0; i < sizeof(program); ++i) env.bus.z80Write(i, program[i]);
+    z.reset();
+    z.run(800);
+    EXPECT_TRUE(z.halted());
+    EXPECT_EQ(env.bus.z80Read(0x1400), 0x34u); // low byte first
+    EXPECT_EQ(env.bus.z80Read(0x1401), 0x12u);
+    EXPECT_EQ(env.bus.z80Read(0x1402), 0x78u);
+    EXPECT_EQ(env.bus.z80Read(0x1403), 0x56u);
+    EXPECT_EQ(env.bus.z80Read(0x1500), 0x12u);
+    EXPECT_EQ(env.bus.z80Read(0x1501), 0x34u);
+    EXPECT_EQ(env.bus.z80Read(0x1502), 0x56u);
+    EXPECT_EQ(env.bus.z80Read(0x1503), 0x78u);
+}

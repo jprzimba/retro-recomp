@@ -11,9 +11,10 @@ class Bus;
 //
 // Implemented: VRAM/CRAM/VSRAM access, VDP registers, 68k->VDP DMA, VRAM fill
 // and copy, H/V interrupts, status flags, planar background rendering,
-// window plane, sprite list rendering, line-level hscroll/vscroll.
-// Not implemented (documented in docs/VDP.md): shadow/highlight, interlace
-// rendering fidelity, exact FIFO timing, 128-cell playfields.
+// window plane, sprite list rendering, line-level hscroll/vscroll,
+// shadow/highlight, and double-resolution interlace (single field).
+// Not implemented (documented in docs/VDP.md): standard-interlace field
+// alternation, exact FIFO timing, 128-cell playfields.
 class Vdp {
 public:
     static constexpr u32 kVramSize = 0x10000;

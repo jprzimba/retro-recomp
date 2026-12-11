@@ -21,6 +21,11 @@
   operator pixels, backdrop dimming, high-priority block lifting
 - Backdrop color
 - Per-scanline rendering with 320×224 output
+- Interlace double-resolution mode (register $0C LSM = 11, Sonic 2
+  two-player/attract split screen): 8×16 tiles, logical line =
+  2 × output line (single field rendered), sprite Y is a 10-bit field
+  offset by +256 logical pixels. Register $10 VSZ/HSZ are shared by
+  both planes (no per-plane size fields)
 
 ## Control port
 
@@ -87,7 +92,7 @@ disappear).
 
 ## Tests
 
-- VRAM write + auto-increment byte order
+- VRAM write + unsigned auto-increment byte order ($80 = +128 row stride)
 - CRAM write and backdrop packing, including palettes 2/3 (`A6` address bit)
 - VBlank/VInt status behavior and the hardwired status bits / FIFO-empty flag
 - Plane A tile rendering to a single pixel using CRAM
@@ -95,11 +100,14 @@ disappear).
 - Shadow/highlight operator sense (`3Eh` highlight, `3Fh` shadow) and palette-3
   `3Eh`/`3Fh` drawn as plain colours when S/TE is clear
 - VSRAM A/B interleaving and per-column vertical scroll
+- Interlace double-resolution tile height/line mapping and sprite Y offset
 - 68k→VRAM DMA from work RAM
 
 ## Limitations
 
-- Interlace modes are not rendered correctly.
+- Standard interlace (LSM = 01) is rendered progressively (fields are
+  not alternated); double-resolution interlace (LSM = 11) renders the
+  even field only.
 - Exact FIFO timing and write stalls are not modeled (the FIFO reports empty).
 - Sprite collision and overflow flags are not maintained.
 - 128-cell playfields are not fully supported.

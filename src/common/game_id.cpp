@@ -16,6 +16,12 @@ constexpr KnownGame kKnownGames[] = {
      "e0c50ed80fa1b75325344c2260a26841936d077e2ae1689c2522e3cc484739e3"},
     {GameId::Sonic1, "Sonic the Hedgehog",
      "1b7f6635bd713f37f3c2f44f302b872c2e3c5f56e63637918dad4637146900fd"},
+    {GameId::Sonic2, "Sonic the Hedgehog 2",
+     "07329f4561044a504923eb0742894485c61fc42ebb0891eebff247ca2e086d61"},
+    {GameId::Sonic3, "Sonic the Hedgehog 3",
+     "d6404843c5ba32486f4c8c744acb7e1932069376960d886b1de37969787d3f9c"},
+    {GameId::SonicKnuckles, "Sonic & Knuckles",
+     "6e12e6b33c26ebfcd0be433251d21cf6284eafe9f71b027bda3767ae59affec1"},
 };
 } // namespace
 

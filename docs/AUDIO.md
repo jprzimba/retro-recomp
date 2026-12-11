@@ -155,10 +155,19 @@ The generated waveform is functional and now close in band balance, but it is
 ## PSG (SN76489)
 
 Three square-wave tone channels and a noise channel with 4-bit attenuation and
-volume register updates. The latch format (`1ccT dddd`) and the per-sample phase
-increment follow the SN76489 timing, so tone periods produce the expected pitch.
-The noise LFSR and periods are approximations. Stereo is dual-mono, as on the
-original hardware (the PSG is mono).
+volume register updates. The latch byte is `1 R2 R1 R0 D3..D0`: R2-R0 selects
+000/010/100 = tone frequency, 001/011/101 = tone volume, 110 = noise control,
+111 = noise volume — so bit 4 set means **volume**, clear means frequency
+(inverted decoding once turned the driver's volume-15 silence writes into
+period-15 writes and frequency writes into max-volume tones: a constant
+7457 Hz whine under Sonic 2's title music). Tone/noise outputs are bipolar
+(the console AC-couples the unipolar chip signal; unipolar output adds a
+constant DC offset). The YM2612 DAC is likewise AC-coupled with a ~10 Hz
+one-pole high-pass, so a held last sample decays to silence instead of
+sitting as DC. The per-sample phase increment follows the SN76489 timing,
+so tone periods produce the expected pitch. The noise LFSR and periods are
+approximations. Stereo is dual-mono, as on the original hardware (the PSG
+is mono).
 
 ## Mixer
 
