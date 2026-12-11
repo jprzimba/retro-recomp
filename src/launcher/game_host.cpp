@@ -54,6 +54,20 @@ std::wstring romDisplayName(const Rom& rom) {
     return toWide(name);
 }
 
+// Window icon per recognised game, keyed on the ROM hash like the rest of
+// the per-game behaviour. Unrecognised ROMs keep the generic game icon.
+int iconResourceForGame(GameId gameId) {
+    switch (gameId) {
+    case GameId::ShinobiIII: return MD_ICON_SHINOBI;
+    case GameId::Sonic1: return MD_ICON_SONIC1;
+    case GameId::Sonic2: return MD_ICON_SONIC2;
+    case GameId::Sonic3: return MD_ICON_SONIC3;
+    case GameId::SonicKnuckles: return MD_ICON_SONIC_KNUCKLES;
+    case GameId::Unknown: return MD_ICON_GAME;
+    }
+    return MD_ICON_GAME;
+}
+
 constexpr UINT kExtrasCommand = 0x9000;
 
 LONG CALLBACK crashLogger(EXCEPTION_POINTERS* info) {
@@ -336,11 +350,18 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     wc.hbrBackground = reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
     wc.lpszClassName = L"MDNativeGameWindow";
-    wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(MD_ICON_GAME));
+    const GameId gameId = identifyGame(machine->rom().sha256);
+    const int gameIconId = iconResourceForGame(gameId);
+    wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(gameIconId));
+    if (!wc.hIcon) wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(MD_ICON_GAME));
     if (!wc.hIcon) wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
     wc.hIconSm = reinterpret_cast<HICON>(
-        LoadImageW(instance, MAKEINTRESOURCEW(MD_ICON_GAME), IMAGE_ICON, 16, 16,
+        LoadImageW(instance, MAKEINTRESOURCEW(gameIconId), IMAGE_ICON, 16, 16,
                    LR_DEFAULTCOLOR));
+    if (!wc.hIconSm)
+        wc.hIconSm = reinterpret_cast<HICON>(
+            LoadImageW(instance, MAKEINTRESOURCEW(MD_ICON_GAME), IMAGE_ICON, 16, 16,
+                       LR_DEFAULTCOLOR));
     if (!wc.hIconSm) wc.hIconSm = wc.hIcon;
     RegisterClassExW(&wc);
 
@@ -392,7 +413,7 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
     // Native mods: EXTRAS in the title menu opens the in-game settings page.
     // The mod hooks Shinobi III code, so it is only installed for that exact
     // ROM (identified by hash, not by file name).
-    if (identifyGame(machine->rom().sha256) == GameId::ShinobiIII)
+    if (gameId == GameId::ShinobiIII)
         installExtrasMod(*machine, makeExtrasMenu(host, *machine, audio, settingsPath));
     logDebug("GameHost: entering frame loop");
 

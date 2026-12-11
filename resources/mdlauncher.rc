@@ -1,6 +1,12 @@
 #include <windows.h>
 
 // Explorer uses the first (lowest-id) icon: the launcher.
-// The game window and --play mode use icon id 2.
+// The game window and --play mode use icon id 2 (generic) or the per-game
+// icon matching the loaded ROM (ids 3-7, selected by ROM SHA-256).
 1 ICON "icons/launcher.ico"
 2 ICON "icons/game.ico"
+3 ICON "icons/shinobi.ico"
+4 ICON "icons/sonic1.ico"
+5 ICON "icons/sonic2.ico"
+6 ICON "icons/sonic3.ico"
+7 ICON "icons/sonicknuckles.ico"

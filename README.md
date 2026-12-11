@@ -116,8 +116,10 @@ Outputs:
 - `build/Release/mdtool.exe` — analysis / diagnostics
 - `build/Release/mdtests.exe` — automated tests
 
-Icons live in `resources/icons` (`launcher.ico`, `game.ico`); run
-`python tools/make_icons.py` to regenerate them.
+Icons live in `resources/icons` (`launcher.ico`, the generic `game.ico`
+fallback, and one per-game icon: `shinobi.ico`, `sonic1.ico`, `sonic2.ico`,
+`sonic3.ico`, `sonicknuckles.ico`); run `python tools/make_icons.py` to
+regenerate them. The game window selects its icon by ROM SHA-256.
 
 ---
 

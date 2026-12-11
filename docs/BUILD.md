@@ -47,8 +47,10 @@ ctest --test-dir build -C Release --output-on-failure
 | `mdtests` | Automated tests |
 
 Windows resource scripts in `resources/` embed `launcher.ico` into `mdlauncher`
-and `game.ico` into `mdgame` (and therefore into the generated release exe).
-Regenerate both icons with `python tools/make_icons.py`.
+and `game.ico` into `mdgame` (and therefore into the generated release exe),
+plus the per-game icons (`shinobi.ico`, `sonic1.ico`, `sonic2.ico`,
+`sonic3.ico`, `sonicknuckles.ico`) that the game window selects by ROM
+SHA-256. Regenerate all icons with `python tools/make_icons.py`.
 
 ## Linking
 

@@ -85,6 +85,84 @@ def game_icon():
     return img.resize((FINAL, FINAL), Image.LANCZOS)
 
 
+def game_panel(draw, fill, rim, inner):
+    rounded(draw, (36, 36, S - 36, S - 36), 196, fill=fill, outline=rim, width=22)
+    draw.ellipse((140, 140, S - 140, S - 140), fill=inner, outline=rim, width=12)
+
+
+def gold_ring(draw, cx, cy, radius, width):
+    gold = (245, 197, 66, 255)
+    draw.ellipse((cx + 22 - radius, cy + 26 - radius, cx + 22 + radius, cy + 26 + radius),
+                 outline=(0, 0, 0, 120), width=width)
+    draw.ellipse((cx - radius, cy - radius, cx + radius, cy + radius),
+                 outline=gold, width=width)
+    draw.arc((cx - radius, cy - radius, cx + radius, cy + radius), start=140, end=230,
+             fill=(255, 232, 152, 255), width=max(8, width // 3))
+
+
+def shinobi_icon():
+    # Shinobi III keeps the original shuriken artwork (also the generic
+    # fallback "game" icon used for unrecognised ROMs).
+    return game_icon()
+
+
+def sonic1_icon():
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    game_panel(d, (10, 28, 72, 255), (56, 120, 220, 255), (16, 44, 96, 255))
+
+    # A single golden ring.
+    gold_ring(d, S / 2, S / 2, 270, 92)
+    return img.resize((FINAL, FINAL), Image.LANCZOS)
+
+
+def sonic2_icon():
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    game_panel(d, (8, 52, 64, 255), (32, 180, 170, 255), (10, 38, 52, 255))
+
+    # Twin overlapping rings.
+    gold_ring(d, S / 2 - 82, S / 2, 200, 76)
+    gold_ring(d, S / 2 + 82, S / 2, 200, 76)
+    return img.resize((FINAL, FINAL), Image.LANCZOS)
+
+
+def sonic3_icon():
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    game_panel(d, (30, 18, 72, 255), (150, 110, 255, 255), (22, 12, 54, 255))
+
+    # A radiant gold star.
+    cx = cy = S / 2
+    outer, inner_r = 300, 128
+    pts = []
+    for k in range(10):
+        angle = -math.pi / 2 + k * math.pi / 5
+        r = outer if k % 2 == 0 else inner_r
+        pts.append((cx + r * math.cos(angle), cy + r * math.sin(angle)))
+    d.polygon([(x + 22, y + 26) for x, y in pts], fill=(0, 0, 0, 120))
+    d.polygon(pts, fill=(245, 197, 66, 255), outline=(200, 130, 30, 255))
+    d.ellipse((cx - 34, cy - 34, cx + 34, cy + 34), fill=(200, 130, 30, 255))
+    return img.resize((FINAL, FINAL), Image.LANCZOS)
+
+
+def sonicknuckles_icon():
+    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    inner = (40, 7, 10, 255)
+    game_panel(d, (58, 10, 12, 255), (215, 64, 54, 255), inner)
+
+    # A white crescent. The cut circle stays inside the inner disc, so
+    # repainting it with the inner colour leaves a clean crescent.
+    cx = cy = S / 2
+    d.ellipse((cx - 265 + 22, cy - 265 + 26, cx + 265 + 22, cy + 265 + 26),
+              fill=(0, 0, 0, 120))
+    d.ellipse((cx - 265, cy - 265, cx + 265, cy + 265), fill=(240, 244, 255, 255))
+    ox, oy, orr = cx + 115, cy - 55, 225
+    d.ellipse((ox - orr, oy - orr, ox + orr, oy + orr), fill=inner)
+    return img.resize((FINAL, FINAL), Image.LANCZOS)
+
+
 def save(name, image):
     os.makedirs(OUT, exist_ok=True)
     png = os.path.join(OUT, name + ".png")
@@ -97,6 +175,11 @@ def save(name, image):
 def main():
     save("launcher", launcher_icon())
     save("game", game_icon())
+    save("shinobi", shinobi_icon())
+    save("sonic1", sonic1_icon())
+    save("sonic2", sonic2_icon())
+    save("sonic3", sonic3_icon())
+    save("sonicknuckles", sonicknuckles_icon())
 
 
 if __name__ == "__main__":
