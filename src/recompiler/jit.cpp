@@ -254,6 +254,7 @@ bool Jit::run(u32 targetCycles, int pendingLevel, u32 pendingVector) {
                     state_->bus ? state_->bus->read32(state_->a[7]) : 0);
         }
         blk->fn()(state_);
+        state_->totalCycles += state_->cycles - beforeCycles;
         if (blockObserver) blockObserver(state_);
         if (state_->pc == beforePc && state_->cycles == beforeCycles && !state_->stopped) {
             // A block that neither advanced the clock nor changed PC would
@@ -290,7 +291,9 @@ bool Jit::executeSingleBlock() {
         state_->exc = 4;
         return false;
     }
+    const u32 beforeCycles = state_->cycles;
     blk->fn()(state_);
+    state_->totalCycles += state_->cycles - beforeCycles;
     return true;
 }
 

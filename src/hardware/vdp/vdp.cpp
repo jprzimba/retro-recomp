@@ -8,6 +8,13 @@
 
 namespace md {
 
+namespace {
+u64 cpuCyclesNow(Bus* bus) {
+    const M68KState* st = (bus && bus->cpuState()) ? bus->cpuState() : nullptr;
+    return st ? st->totalCycles : 0;
+}
+} // namespace
+
 Vdp::Vdp() { reset(false); }
 
 void Vdp::reset(bool pal) {
@@ -20,7 +27,7 @@ void Vdp::reset(bool pal) {
     hvLatch_ = 0; hvLatched_ = false;
     pal_ = pal;
     vintPending_ = false; hintPending_ = false;
-    line_ = 0; hintCounter_ = 0; dmaBusy_ = false;
+    line_ = 0; hintCounter_ = 0; dmaBusy_ = false; dmaBusyUntil_ = 0;
     fillValue_ = 0; pendingFill_ = false; frameCount_ = 0;
     dmaTransfers_ = 0; dmaBytes_ = 0;
     controlWrites_ = 0; dataWrites_ = 0; vramWrites_ = 0; cramWrites_ = 0;
@@ -106,7 +113,7 @@ u16 Vdp::readControl() {
     u16 s = static_cast<u16>(status_ | 0x3600);
     if (!displayEnabled()) s |= 0x08;
     if (line_ >= displayHeight()) s |= 0x08;
-    if (dmaBusy_) s |= 0x02;
+    if (dmaBusy_ || cpuCyclesNow(bus_) < dmaBusyUntil_) s |= 0x02;
     // HBlank flag (bit 2): asserted while the dot counter is past the active
     // pixels. Derived from the 68000 cycle position inside the line (same
     // model as readHV) so raster-synchronised code polling the status port
@@ -209,7 +216,8 @@ void Vdp::executeDma() {
     dmaTransfers_++;
     dmaBytes_ += length * 2;
     if (std::getenv("MD_DMA") && (code_ & 0x0F) == 0x03) {
-        std::printf("CRAM DMA type=%u len=%u reg=%06X byte=%06X src=%06X dst=%04X fill=%02X\n",
+        std::printf("CRAM DMA f=%u pc=%06X type=%u len=%u reg=%06X byte=%06X src=%06X dst=%04X fill=%02X\n",
+                    frameCount_, bus_ && bus_->cpuState() ? bus_->cpuState()->pc : 0,
                     type, length, sourceReg, byteAddr, dmaSource, dest, fillValue_);
         std::fflush(stdout);
     }
@@ -233,6 +241,10 @@ void Vdp::executeDma() {
         break;
     case 3:
         dmaCopy(sourceReg & 0xFFFF, length, dest);
+        // VRAM copy runs in the background on hardware; keep the busy bit
+        // asserted for the transfer duration so guest poll loops that
+        // wait for completion advance guest time like the real thing.
+        dmaBusyUntil_ = cpuCyclesNow(bus_) + static_cast<u64>(length) * 16;
         break;
     default:
         break;
@@ -258,6 +270,11 @@ void Vdp::flushPendingFill() {
     if (!pendingFill_) return;
     pendingFill_ = false;
     dmaFill(pendingFillLen_, pendingFillDest_, fillValue_, pendingFillCode_);
+    // The fill runs in the background on hardware while the 68000 keeps
+    // executing; loaders poll status bit 1 for completion (Golden Axe's
+    // chunk fills). Keep the bit asserted for the transfer duration
+    // (~8 cycles/word) instead of clearing it at the first poll.
+    dmaBusyUntil_ = cpuCyclesNow(bus_) + static_cast<u64>(pendingFillLen_) * 8;
     // DMA source/length registers are advanced/zeroed by the hardware.
     reg_[19] = 0;
     reg_[20] = 0;
@@ -331,6 +348,12 @@ void Vdp::vramWriteWord(u32 addr, u16 value) {
 }
 
 void Vdp::cramWrite(u32 addr, u16 value) {
+    if (std::getenv("MD_TRACE_CRAM")) {
+        const u32 pc = (bus_ && bus_->cpuState()) ? bus_->cpuState()->pc : 0;
+        std::printf("CRAMWR f=%u pc=%06X addr=%04X val=%04X code=%02X\n",
+                    frameCount_, pc, addr, value, code_);
+        std::fflush(stdout);
+    }
     u32 index = (addr >> 1) & 0x3F;
     u16 packed = static_cast<u16>(((value & 0x0E00) >> 3) | ((value & 0x00E0) >> 2) | ((value & 0x000E) >> 1));
     cram_[index] = packed;

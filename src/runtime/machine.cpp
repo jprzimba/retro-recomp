@@ -156,6 +156,7 @@ bool Machine::runCpuInterpreted(u32 targetCycles, int pendingLevel, u32 pendingV
         u32 before = state_.pc;
         ir::executeBlock(state_, built.block);
         state_.cycles += built.block.cycles;
+        state_.totalCycles += built.block.cycles;
         if (blockObserver_) blockObserver_(state_);
         if (state_.pc == before && built.block.cycles == 0) return false;
         if (++guard > 300000) return false;
