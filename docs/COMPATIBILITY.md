@@ -659,11 +659,17 @@ image. `MD_VERSION` overrides it for experiments.
   installed by native hook for this ROM. Gameplay past the title and
   attract screens is not yet validated.
 - 3 Ninjas Kick Back (verified dump, `8cfdc448...`, GM T-113076-00 region
-  U; not registered in `common/game_id`, so it runs through the generic
-  pipeline) boots through the title and player-select screens into the
-  first level after defect 37: the stage renders, the player walks and
-  jumps (scripted input) and the HUD timer runs. Later levels and the
-  two-player mode are not yet validated.
+  U, registered in `common/game_id` as `GameId::ThreeNinjasKickBack`) boots
+  through the title and player-select screens into the first level after
+  defect 37: the stage renders, the player walks and jumps (scripted
+  input) and the HUD timer runs. The gameplay runs in H32 (256px) mode,
+  whose framebuffer borders the presentation now crops. An **EXTRAS**
+  entry below OPTIONS is installed by native hook for this ROM (the menu
+  is a chain of per-item routines at `$92D44` linked through `$FFFF0214`,
+  with text and cursor drawn as 16px glyphs into the plane shadow buffer
+  at `$FFFF0414`; the page is drawn into plane-A VRAM with the queued
+  uploads suppressed while it is open). Later levels and the two-player
+  mode are not yet validated.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame

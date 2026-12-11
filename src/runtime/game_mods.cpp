@@ -874,6 +874,270 @@ void ga3HandleInput(M68KState& s, Ga3ModState& st) {
     }
     ga3DrawScreen(s, st);
 }
+
+// ---------------------------------------------------------------------------
+// 3 Ninjas Kick Back title menu (addresses verified by tracing the running
+// ROM). The menu state is a chain of per-item routines linked through the
+// next-routine pointer at 20(A5): $92D44 (1 PLAYER), $92DAE (2 PLAYER),
+// $92E0E (OPTIONS). Each routine reads the combined pad-edge byte at
+// 17(A5) (bit0 Up, bit1 Down, bits6-7 A/Start), erases its cursor when
+// moving (helpers $92D7A/$92DE4/$92E48 via $92BE6), draws it when idle
+// ($92BC2: four tiles from the word at 6068(A5) into the plane-B shadow
+// buffer at 214(A5), uploaded to VRAM $E000 every frame by the menu loop
+// at $92632), and confirms through $92D5A/$92DC4 (mode word at 70(A6),
+// lock byte at 5(A5)) or $92E24 (OPTIONS, into the options screen via the
+// fade routine at $92CC8). Text glyphs are 8x16 (two stacked tiles) from
+// the table at $93B3C (A-Z, '.', '?', '-', '!', ',', '\'', ':', 0-9) with
+// the tile base word at 6(A5); menu text rows are 42/44/46 with the text
+// at column 6 and the cursor at column 4. A5 points at the game state
+// block ($FFFF0200 in practice). The added EXTRAS item lives on row 48;
+// the mod tracks the selection itself and routes through the OPTIONS
+// routine address while EXTRAS is current, intercepting at its entry.
+// ---------------------------------------------------------------------------
+constexpr u32 kNinjaItem0 = 0x92D44;
+constexpr u32 kNinjaItem1 = 0x92DAE;
+constexpr u32 kNinjaItem2 = 0x92E0E;
+constexpr u32 kNinjaItem0Prev = 0x92D84;   // 1 PLAYER "previous" handler (wrap)
+constexpr u32 kNinjaItem2Next = 0x92E6C;   // OPTIONS "next" handler (wrap)
+constexpr u32 kNinjaItem0Done = 0x92D78;   // RTS after the item-0 cursor draw
+constexpr u32 kNinjaItem1Done = 0x92DE2;   // RTS after the item-1 cursor draw
+constexpr u32 kNinjaItem2Done = 0x92E46;   // RTS after the item-2 cursor draw
+constexpr u32 kNinjaItem0PrevDone = 0x92D92; // RTS at the end of the prev handler
+constexpr u32 kNinjaItem2NextDone = 0x92E7A; // RTS at the end of the next handler
+constexpr u32 kNinjaFadeOut = 0x92CC8;     // menu fade-out (all exit paths)
+constexpr u32 kNinjaFontTable = 0x93B3C;   // char -> glyph index table
+constexpr int kNinjaFontTableLen = 43;     // A-Z, . ? - ! , ' :, 0-9
+constexpr u32 kNinjaPlaneA = 0xE000;       // title plane A base (reg2 = $38)
+constexpr u32 kNinjaSatShadowBytes = 0x200;
+constexpr int kNinjaExtrasRow = 48;
+constexpr int kNinjaExtrasCol = 6;
+constexpr int kNinjaCursorCol = 4;
+// A5-relative offsets of the state block fields the mod touches.
+constexpr u32 kNinjaOffFontBase = 0x06;
+constexpr u32 kNinjaOffPadEdge = 0x11;
+constexpr u32 kNinjaOffP2Present = 0x12;
+constexpr u32 kNinjaOffRoutine = 0x14;
+constexpr u32 kNinjaOffSatShadow = 0x1160;
+constexpr u32 kNinjaOffCursorTile = 0x17B4;
+
+struct NinjaModState {
+    ExtrasMenu menu;
+    bool active = false;
+    int current = 0; // 0 = 1 PLAYER, 1 = 2 PLAYER, 2 = OPTIONS, 3 = EXTRAS
+    int selected = 0;
+    int scroll = 0;
+    bool labelDrawn = false;
+    u16 labelSaved[12] = {};
+    std::vector<u8> savedPlaneA;
+    std::vector<u8> savedPlaneB;
+    std::vector<u8> savedSat;
+};
+
+int ninjaGlyphIndex(M68KState& s, char c) {
+    if (c == ' ') return -1;
+    for (int i = 0; i < kNinjaFontTableLen; ++i)
+        if (static_cast<char>(s.bus->read8(kNinjaFontTable + static_cast<u32>(i))) == c) return i;
+    return -1;
+}
+
+void ninjaPokeCell(M68KState& s, u32 addr, u16 cell);
+void ninjaDrawVramText(M68KState& s, int row, int col, const char* text);
+
+// The label and the EXTRAS cursor are drawn straight into plane-A VRAM
+// (row 48, right below OPTIONS at row 46): cells written into the shadow
+// buffer land displaced in VRAM (the upload queue does not map the
+// buffer linearly past the menu text), which stranded the label at the
+// bottom border and left stale cursor copies behind. The entry hooks
+// redraw both every frame while the menu is up, after the game's own
+// upload for that frame has run. The original VRAM cells are remembered
+// so the label can be removed again on exit.
+void ninjaVramEraseCursor(M68KState& s, int row) {
+    const u32 addr = kNinjaPlaneA + static_cast<u32>(row) * 64 + static_cast<u32>(kNinjaCursorCol) * 2;
+    ninjaPokeCell(s, addr, 0);
+    ninjaPokeCell(s, addr + 2, 0);
+    ninjaPokeCell(s, addr + 64, 0);
+    ninjaPokeCell(s, addr + 66, 0);
+}
+
+void ninjaDrawLabel(M68KState& s, NinjaModState& st) {
+    Vdp& vdp = s.bus->vdp();
+    const u32 first = kNinjaPlaneA + kNinjaExtrasRow * 64 + kNinjaExtrasCol * 2;
+    if (!st.labelDrawn) {
+        for (u32 i = 0; i < 6; ++i) {
+            st.labelSaved[i] = static_cast<u16>((vdp.peekVram(first + i * 2) << 8) | vdp.peekVram(first + i * 2 + 1));
+            st.labelSaved[6 + i] = static_cast<u16>((vdp.peekVram(first + 64 + i * 2) << 8) | vdp.peekVram(first + 64 + i * 2 + 1));
+        }
+        st.labelDrawn = true;
+    }
+    ninjaDrawVramText(s, kNinjaExtrasRow, kNinjaExtrasCol, "EXTRAS");
+}
+
+void ninjaClearLabel(M68KState& s, NinjaModState& st) {
+    if (!st.labelDrawn) return;
+    const u32 first = kNinjaPlaneA + kNinjaExtrasRow * 64 + kNinjaExtrasCol * 2;
+    for (u32 i = 0; i < 6; ++i) {
+        ninjaPokeCell(s, first + i * 2, st.labelSaved[i]);
+        ninjaPokeCell(s, first + 64 + i * 2, st.labelSaved[6 + i]);
+    }
+    st.labelDrawn = false;
+    ninjaVramEraseCursor(s, kNinjaExtrasRow);
+}
+
+void ninjaHideSprites(M68KState& s) {
+    Vdp& vdp = s.bus->vdp();
+    const u32 satBase = (static_cast<u32>(vdp.registers()[5] & 0x7F) << 9) & 0xFFFF;
+    for (int i = 0; i < kSatEntries; ++i) {
+        write16(s, s.a[5] + kNinjaOffSatShadow + static_cast<u32>(i) * 8, 0);
+        // The VRAM sprite table keeps its last upload while uploads are
+        // suppressed, so clear the Y words there too.
+        vdp.pokeVram(satBase + static_cast<u32>(i) * 8, 0);
+        vdp.pokeVram(satBase + static_cast<u32>(i) * 8 + 1, 0);
+    }
+}
+
+int ninjaDoneIndex(const NinjaModState& st) { return st.menu.itemCount ? st.menu.itemCount() : 0; }
+
+// The EXTRAS page is drawn straight into plane-A VRAM ($E000 in title
+// mode, 32 columns x 64 rows with the title scroll of 224px, so VRAM row
+// 28 is screen line 0). The menu loop re-uploads the shadow buffer and
+// the plane-B artwork every frame, so the hook redraws the page and
+// re-blanks plane B ($C000) each frame while the page is open.
+constexpr u32 kNinjaPlaneB = 0xC000;
+constexpr u32 kNinjaPlaneBytes = 0x1000; // 32x64 cells
+
+void ninjaPokeCell(M68KState& s, u32 addr, u16 cell) {
+    Vdp& vdp = s.bus->vdp();
+    vdp.pokeVram(addr, static_cast<u8>(cell >> 8));
+    vdp.pokeVram(addr + 1, static_cast<u8>(cell & 0xFF));
+}
+
+void ninjaDrawVramText(M68KState& s, int row, int col, const char* text) {
+    const u16 fontBase = read16(s, s.a[5] + kNinjaOffFontBase);
+    u32 addr = kNinjaPlaneA + static_cast<u32>(row) * 64 + static_cast<u32>(col) * 2;
+    for (; *text; ++text, addr += 2) {
+        const int idx = ninjaGlyphIndex(s, *text);
+        if (idx < 0) {
+            ninjaPokeCell(s, addr, 0);
+            ninjaPokeCell(s, addr + 64, 0);
+            continue;
+        }
+        const u16 tile = static_cast<u16>(0x8000 | (fontBase + idx * 2));
+        ninjaPokeCell(s, addr, tile);
+        ninjaPokeCell(s, addr + 64, static_cast<u16>(tile + 1));
+    }
+}
+
+void ninjaVramCursor(M68KState& s, int row, int col) {
+    const u32 addr = kNinjaPlaneA + static_cast<u32>(row) * 64 + static_cast<u32>(col) * 2;
+    const u16 tile = read16(s, s.a[5] + kNinjaOffCursorTile);
+    ninjaPokeCell(s, addr, tile);
+    ninjaPokeCell(s, addr + 64, static_cast<u16>(tile + 1));
+    ninjaPokeCell(s, addr + 2, static_cast<u16>(tile + 2));
+    ninjaPokeCell(s, addr + 66, static_cast<u16>(tile + 3));
+}
+
+void ninjaBlankPlaneB(M68KState& s) {
+    Vdp& vdp = s.bus->vdp();
+    for (u32 i = 0; i < kNinjaPlaneBytes; ++i) vdp.pokeVram(kNinjaPlaneB + i, 0);
+}
+
+void ninjaDrawScreen(M68KState& s, NinjaModState& st) {
+    Vdp& vdp = s.bus->vdp();
+    // Clear the visible page rows (VRAM rows 28..55 = screen lines 0..215).
+    for (u32 i = 28 * 64; i < 56 * 64; ++i) vdp.pokeVram(kNinjaPlaneA + i, 0);
+
+    ninjaDrawVramText(s, 30, 12, "EXTRAS");
+    const int total = ninjaDoneIndex(st) + 1;
+    if (st.selected < st.scroll) st.scroll = st.selected;
+    if (st.selected >= st.scroll + kVisibleItems) st.scroll = st.selected - kVisibleItems + 1;
+    if (st.scroll < 0) st.scroll = 0;
+    {
+        char info[32];
+        std::snprintf(info, sizeof info, "%d-%d OF %d",
+                      st.scroll + 1,
+                      std::min(st.scroll + kVisibleItems, total), total);
+        ninjaDrawVramText(s, 33, 20, info);
+    }
+
+    for (int k = 0; k < kVisibleItems; ++k) {
+        const int i = st.scroll + k;
+        if (i >= ninjaDoneIndex(st) || i >= kMaxItems) break;
+        const int row = 36 + k * kRowStep;
+        const ExtrasMenuItem it = st.menu.item ? st.menu.item(i) : ExtrasMenuItem{};
+        char label[48];
+        std::snprintf(label, sizeof label, "%-16s", it.label.c_str());
+        ninjaDrawVramText(s, row, 3, label);
+        ninjaDrawVramText(s, row, 20, it.value.c_str());
+        if (i == st.selected) ninjaVramCursor(s, row, 0);
+    }
+
+    {
+        char done[48];
+        std::snprintf(done, sizeof done, "%-16s", "DONE");
+        ninjaDrawVramText(s, 52, 3, done);
+        if (st.selected == ninjaDoneIndex(st)) ninjaVramCursor(s, 52, 0);
+    }
+    ninjaDrawVramText(s, 54, 2, "UP DN SEL LT RT A OK B BACK");
+}
+
+void ninjaEnterScreen(M68KState& s, NinjaModState& st) {
+    Vdp& vdp = s.bus->vdp();
+    st.savedPlaneA.resize(kNinjaPlaneBytes);
+    for (u32 i = 0; i < kNinjaPlaneBytes; ++i) st.savedPlaneA[i] = vdp.peekVram(kNinjaPlaneA + i);
+    st.savedPlaneB.resize(kNinjaPlaneBytes);
+    for (u32 i = 0; i < kNinjaPlaneBytes; ++i) st.savedPlaneB[i] = vdp.peekVram(kNinjaPlaneB + i);
+    st.savedSat.resize(kNinjaSatShadowBytes);
+    for (u32 i = 0; i < kNinjaSatShadowBytes; ++i)
+        st.savedSat[i] = s.bus->read8(s.a[5] + kNinjaOffSatShadow + i);
+    ninjaHideSprites(s);
+    st.active = true;
+    st.selected = 0;
+    st.scroll = 0;
+    ninjaBlankPlaneB(s);
+    ninjaDrawScreen(s, st);
+}
+
+void ninjaLeaveScreen(M68KState& s, NinjaModState& st) {
+    Vdp& vdp = s.bus->vdp();
+    for (u32 i = 0; i < st.savedPlaneA.size(); ++i) vdp.pokeVram(kNinjaPlaneA + i, st.savedPlaneA[i]);
+    st.savedPlaneA.clear();
+    for (u32 i = 0; i < st.savedPlaneB.size(); ++i) vdp.pokeVram(kNinjaPlaneB + i, st.savedPlaneB[i]);
+    st.savedPlaneB.clear();
+    for (u32 i = 0; i < st.savedSat.size(); ++i)
+        s.bus->write8(s.a[5] + kNinjaOffSatShadow + i, st.savedSat[i]);
+    st.savedSat.clear();
+    st.active = false;
+    ninjaVramEraseCursor(s, kNinjaExtrasRow);
+    s.bus->write32(s.a[5] + kNinjaOffRoutine, kNinjaItem2);
+    st.current = 2; // back to OPTIONS
+}
+
+// Runs once per emulated frame while the EXTRAS page is open (from the
+// menu item routine hook, which then exits via that routine's draw-path
+// RTS). The pad byte at 17(A5) is already edge-latched by ReadPad.
+void ninjaHandleInput(M68KState& s, NinjaModState& st) {
+    const u8 edge = s.bus->read8(s.a[5] + kNinjaOffPadEdge);
+    if (!edge) return;
+
+    const int total = ninjaDoneIndex(st) + 1;
+    if (edge & 0x02) st.selected = (st.selected + 1) % total;        // Down
+    if (edge & 0x01) st.selected = (st.selected + total - 1) % total; // Up
+    if (st.selected == ninjaDoneIndex(st)) {
+        if (edge & 0xC0) { // A or Start confirms DONE
+            ninjaLeaveScreen(s, st);
+            return;
+        }
+    } else {
+        if ((edge & 0x04) && st.menu.adjust) st.menu.adjust(st.selected, -1); // Left
+        if ((edge & 0x08) && st.menu.adjust) st.menu.adjust(st.selected, 1);  // Right
+        if ((edge & 0x40) && st.menu.adjust) st.menu.adjust(st.selected, 1);  // A cycles
+    }
+    if (edge & 0x10) { // B: back to the menu
+        ninjaLeaveScreen(s, st);
+        return;
+    }
+    ninjaDrawScreen(s, st);
+}
 } // namespace
 
 void installExtrasMod(Machine& machine, ExtrasMenu menu) {
@@ -1083,6 +1347,150 @@ void installGa3ExtrasMod(Machine& machine, ExtrasMenu menu) {
         }
         ga3EnterScreen(s, *state);
         s.pc = kGa3MenuTickRts;
+    });
+}
+
+void installNinjaExtrasMod(Machine& machine, ExtrasMenu menu) {
+    auto state = std::make_shared<NinjaModState>();
+    state->menu = std::move(menu);
+
+    // Menu item entries. While the page is open each entry drives the
+    // page input for this frame and exits via that routine's draw-path
+    // RTS. Otherwise the entry only records the current selection and
+    // keeps the EXTRAS label drawn below OPTIONS.
+    machine.setHook(kNinjaItem0, [state](M68KState& s) {
+        if (state->active) {
+            ninjaHandleInput(s, *state);
+            if (state->active) {
+                // Hold off the attract-mode timeout (menu idle counter at
+                // 6092(A5), checked by the loop after the routine call).
+                write16(s, s.a[5] + 0x17CC, 0);
+                ninjaBlankPlaneB(s);
+                ninjaDrawScreen(s, *state);
+                ninjaHideSprites(s);
+            }
+            s.pc = kNinjaItem0Done;
+            return;
+        }
+        state->current = 0;
+        ninjaVramEraseCursor(s, kNinjaExtrasRow);
+        ninjaDrawLabel(s, *state);
+    });
+    machine.setHook(kNinjaItem1, [state](M68KState& s) {
+        if (state->active) {
+            ninjaHandleInput(s, *state);
+            if (state->active) {
+                // Hold off the attract-mode timeout (menu idle counter at
+                // 6092(A5), checked by the loop after the routine call).
+                write16(s, s.a[5] + 0x17CC, 0);
+                ninjaBlankPlaneB(s);
+                ninjaDrawScreen(s, *state);
+                ninjaHideSprites(s);
+            }
+            s.pc = kNinjaItem1Done;
+            return;
+        }
+        state->current = 1;
+        ninjaVramEraseCursor(s, kNinjaExtrasRow);
+        ninjaDrawLabel(s, *state);
+    });
+    machine.setHook(kNinjaItem2, [state](M68KState& s) {
+        if (state->active) {
+            ninjaHandleInput(s, *state);
+            if (state->active) {
+                // Hold off the attract-mode timeout (menu idle counter at
+                // 6092(A5), checked by the loop after the routine call).
+                write16(s, s.a[5] + 0x17CC, 0);
+                ninjaBlankPlaneB(s);
+                ninjaDrawScreen(s, *state);
+                ninjaHideSprites(s);
+            }
+            s.pc = kNinjaItem2Done;
+            return;
+        }
+        if (state->current == 3) {
+            // EXTRAS is routed through the OPTIONS routine address; the
+            // game's own OPTIONS logic is replaced here while current.
+            // The buffer erase for the previous item's cursor does not
+            // reliably reach VRAM (the upload queue lands it elsewhere),
+            // so clear the stale cursor cells in VRAM directly.
+            for (int r : {42, 46}) {
+                for (int i = 0; i < 2; ++i) {
+                    ninjaPokeCell(s, kNinjaPlaneA + static_cast<u32>(r) * 64 + 8 + i * 2, 0);
+                    ninjaPokeCell(s, kNinjaPlaneA + static_cast<u32>(r + 1) * 64 + 8 + i * 2, 0);
+                }
+            }
+            const u32 a5 = s.a[5];
+            const u8 edge = s.bus->read8(a5 + kNinjaOffPadEdge);
+            ninjaDrawLabel(s, *state);
+            ninjaVramCursor(s, kNinjaExtrasRow, kNinjaCursorCol);
+            if (edge & 0x02) { // Down: wrap to 1 PLAYER
+                ninjaVramEraseCursor(s, kNinjaExtrasRow);
+                state->current = 0;
+                s.bus->write32(a5 + kNinjaOffRoutine, kNinjaItem0);
+            } else if (edge & 0x01) { // Up: previous item (2 PLAYER only if present)
+                ninjaVramEraseCursor(s, kNinjaExtrasRow);
+                if (s.bus->read8(a5 + kNinjaOffP2Present) != 0) {
+                    state->current = 1;
+                    s.bus->write32(a5 + kNinjaOffRoutine, kNinjaItem1);
+                } else {
+                    state->current = 0;
+                    s.bus->write32(a5 + kNinjaOffRoutine, kNinjaItem0);
+                }
+            } else if (edge & 0xC0) { // A/Start: open the page
+                ninjaEnterScreen(s, *state);
+            }
+            s.pc = kNinjaItem2Done;
+            return;
+        }
+        state->current = 2;
+        ninjaVramEraseCursor(s, kNinjaExtrasRow);
+        ninjaDrawLabel(s, *state);
+    });
+
+    // Wrap from 1 PLAYER upward lands on EXTRAS instead of OPTIONS.
+    machine.setHook(kNinjaItem0Prev, [state](M68KState& s) {
+        if (state->active) return;
+        ninjaVramEraseCursor(s, 42);
+        ninjaVramCursor(s, kNinjaExtrasRow, kNinjaCursorCol);
+        state->current = 3;
+        s.bus->write32(s.a[5] + kNinjaOffRoutine, kNinjaItem2);
+        s.pc = kNinjaItem0PrevDone;
+    });
+
+    // Wrap from OPTIONS downward lands on EXTRAS instead of 1 PLAYER.
+    machine.setHook(kNinjaItem2Next, [state](M68KState& s) {
+        if (state->active || state->current != 2) return;
+        ninjaVramEraseCursor(s, 46);
+        ninjaVramCursor(s, kNinjaExtrasRow, kNinjaCursorCol);
+        state->current = 3;
+        s.bus->write32(s.a[5] + kNinjaOffRoutine, kNinjaItem2);
+        s.pc = kNinjaItem2NextDone;
+    });
+
+    // While the page is open, suppress the game's queued VRAM uploads:
+    // they run mid-frame from the frame-update callees and would paint
+    // the title artwork (plane B) and menu buffer (plane A) back over
+    // the page. The queue is reset every frame by the menu loop, so
+    // skipping the executor ($904B2, RTS at $9050C) loses nothing.
+    machine.setHook(0x904B2, [state](M68KState& s) {
+        if (state->active) s.pc = 0x9050C;
+    });
+
+    // The label must not linger once the menu is left: every exit path
+    // (a confirmed entry fading out at $92CC8, or a confirm setting the
+    // mode/lock bytes first) clears it here.
+    machine.setHook(kNinjaFadeOut, [state](M68KState& s) {
+        if (!state->active) ninjaClearLabel(s, *state);
+    });
+    machine.setHook(0x92D5A, [state](M68KState& s) {
+        if (!state->active) ninjaClearLabel(s, *state);
+    });
+    machine.setHook(0x92DC4, [state](M68KState& s) {
+        if (!state->active) ninjaClearLabel(s, *state);
+    });
+    machine.setHook(0x92E24, [state](M68KState& s) {
+        if (!state->active) ninjaClearLabel(s, *state);
     });
 }
 
