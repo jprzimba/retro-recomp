@@ -28,6 +28,7 @@ public:
     // 68k interface (0xC00000..0xC0000F).
     u16 readData();
     void writeData(u16 value);
+    void writeDataWord(u16 value, u8 fillByte);
     // Byte write to the data port: merges with the last word written and
     // performs a single word write (one address increment).
     void writeDataByte(u16 value, bool odd);
@@ -132,6 +133,13 @@ private:
     int ntTrace_ = 0;
     std::map<u32, u32> ntHist_;
     bool dmaBusy_ = false;
+    // Fill/copy DMAs keep the status DMA-busy bit asserted for the
+    // transfer duration (the 68000 is not frozen for those types, and
+    // loaders poll the bit). Data is applied up front; only the busy
+    // window is modelled, in 68000 cycles from the CPU total counter.
+    // 68k-to-VDP DMA instead charges its halt cycles directly to the
+    // CPU clock in executeDma().
+    u64 dmaBusyUntil_ = 0;
     u8 fillValue_ = 0;
     bool pendingFill_ = false;
     u32 pendingFillLen_ = 0;

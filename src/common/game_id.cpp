@@ -22,6 +22,15 @@ constexpr KnownGame kKnownGames[] = {
      "d6404843c5ba32486f4c8c744acb7e1932069376960d886b1de37969787d3f9c"},
     {GameId::SonicKnuckles, "Sonic & Knuckles",
      "6e12e6b33c26ebfcd0be433251d21cf6284eafe9f71b027bda3767ae59affec1"},
+    {GameId::GoldenAxe, "Golden Axe",
+     "75613dde5ae0cc9d16ed5110c3e353bf73f1fabc5656af6165deecd93585df4b"},
+    // Japanese dump (GM 00054018-00), same code/menu addresses as above.
+    {GameId::GoldenAxe, "Golden Axe",
+     "f141e79401280c89eb2ce49f9130d15250c68ae590ff6d5546fc19b493d07905"},
+    {GameId::GoldenAxe2, "Golden Axe II",
+     "5fb310a3b4f25121d4340ad9e7d1ca8a305032d74a6a14b151d6911e41dd1005"},
+    {GameId::GoldenAxe3, "Golden Axe III",
+     "9b6794865f9af5f45c1fbe5bbb74b248dda3c7042203bd2b0a7ce07a686c8f82"},
 };
 } // namespace
 

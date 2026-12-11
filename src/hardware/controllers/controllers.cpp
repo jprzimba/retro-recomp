@@ -1,10 +1,16 @@
 #include "hardware/controllers/controllers.h"
+#include <cstdio>
+#include <cstdlib>
 
 namespace md {
 
 void Controllers::reset() {
     ports_ = {};
-    for (auto& p : ports_) { p.control = 0x40; p.th = true; p.lastTh = true; }
+    // Control registers reset to 0. Golden Axe's boot code reads bit 6 of
+    // the port-3 control register ($A1000D) to detect TMSS hardware and
+    // skips its pad-table setup ($FE38) when it reads high; with the old
+    // 0x40 reset value the A/B buttons never reached the game.
+    for (auto& p : ports_) { p.control = 0x00; p.th = true; p.lastTh = true; }
 }
 
 void Controllers::setButtons(int port, u16 buttons) {
@@ -34,7 +40,14 @@ u8 Controllers::readData(int port) {
         if (b & A) v = static_cast<u8>(v & ~0x10);
         if (b & Start) v = static_cast<u8>(v & ~0x20);
     }
-    return static_cast<u8>(v | (p.th ? 0x40 : 0x00));
+    const u8 result = static_cast<u8>(v | (p.th ? 0x40 : 0x00));
+    static const bool trace = std::getenv("MD_PAD_TRACE") != nullptr;
+    if (trace) {
+        std::printf("PAD port=%d th=%d buttons=%03X -> %02X\n", port, p.th ? 1 : 0,
+                    static_cast<unsigned>(b), static_cast<unsigned>(result));
+        std::fflush(stdout);
+    }
+    return result;
 }
 
 void Controllers::writeData(int port, u8 value) {

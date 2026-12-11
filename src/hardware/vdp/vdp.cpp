@@ -8,6 +8,13 @@
 
 namespace md {
 
+namespace {
+u64 cpuCyclesNow(Bus* bus) {
+    const M68KState* st = (bus && bus->cpuState()) ? bus->cpuState() : nullptr;
+    return st ? st->totalCycles : 0;
+}
+} // namespace
+
 Vdp::Vdp() { reset(false); }
 
 void Vdp::reset(bool pal) {
@@ -20,7 +27,7 @@ void Vdp::reset(bool pal) {
     hvLatch_ = 0; hvLatched_ = false;
     pal_ = pal;
     vintPending_ = false; hintPending_ = false;
-    line_ = 0; hintCounter_ = 0; dmaBusy_ = false;
+    line_ = 0; hintCounter_ = 0; dmaBusy_ = false; dmaBusyUntil_ = 0;
     fillValue_ = 0; pendingFill_ = false; frameCount_ = 0;
     dmaTransfers_ = 0; dmaBytes_ = 0;
     controlWrites_ = 0; dataWrites_ = 0; vramWrites_ = 0; cramWrites_ = 0;
@@ -36,6 +43,10 @@ int Vdp::displayHeight() const {
 
 u16 Vdp::readData() {
     flushPendingFill();
+    // Any data-port access clears the control-port write-pending flag, so a
+    // following control write starts a fresh command/register write instead
+    // of being taken as the second half of the previous command word.
+    controlLatch_ = false;
     u16 v = 0;
     switch (code_ & 0x1F) {
     case 0x00: // VRAM read
@@ -59,9 +70,14 @@ u16 Vdp::readData() {
 }
 
 void Vdp::writeData(u16 value) {
+    writeDataWord(value, static_cast<u8>(value));
+}
+
+void Vdp::writeDataWord(u16 value, u8 fillByte) {
     ++dataWrites_;
+    controlLatch_ = false;
     dataLatch_ = value;
-    fillValue_ = static_cast<u8>(value);
+    fillValue_ = fillByte;
     // A data write right after a DMA fill trigger supplies the fill byte
     // before the first transfer cycle (Sonic's ClearVRAM pattern).
     flushPendingFill();
@@ -79,11 +95,16 @@ void Vdp::writeDataByte(u16 value, bool odd) {
     const u16 b = static_cast<u16>(value & 0xFF);
     const u16 merged = odd ? static_cast<u16>((dataLatch_ & 0xFF00u) | b)
                            : static_cast<u16>((dataLatch_ & 0x00FFu) | (b << 8));
-    writeData(merged);
+    // The fill byte is the byte actually written, even for an even-address
+    // byte write (where it lands in the high half of the merged word);
+    // taking the merged low byte would reuse whatever the latch held last
+    // (Golden Axe fills plane A with a $00 byte write and got $EE).
+    writeDataWord(merged, static_cast<u8>(b));
 }
 
 u16 Vdp::readControl() {
     flushPendingFill();
+    controlLatch_ = false;
     // The status register always returns bits 13, 12 and 10 set; bit 9 (FIFO
     // empty) stays asserted because the FIFO is not modelled. Code that polls
     // 0x0200 before touching the data port (and there is such code in the
@@ -92,7 +113,7 @@ u16 Vdp::readControl() {
     u16 s = static_cast<u16>(status_ | 0x3600);
     if (!displayEnabled()) s |= 0x08;
     if (line_ >= displayHeight()) s |= 0x08;
-    if (dmaBusy_) s |= 0x02;
+    if (dmaBusy_ || cpuCyclesNow(bus_) < dmaBusyUntil_) s |= 0x02;
     // HBlank flag (bit 2): asserted while the dot counter is past the active
     // pixels. Derived from the 68000 cycle position inside the line (same
     // model as readHV) so raster-synchronised code polling the status port
@@ -129,6 +150,11 @@ void Vdp::writeControl(u16 value) {
     if (!controlLatch_) {
         if ((value & 0xC000) == 0x8000) {
             writeRegister(static_cast<u8>((value >> 8) & 0x1F), static_cast<u8>(value & 0xFF));
+            // Writing a VDP register clears the code register (hardware
+            // behaviour verified on real hardware; Golden Axe II relies on
+            // it for the SEGA logo sequence, where data-port writes after
+            // register writes must be ignored instead of landing in VRAM).
+            code_ = 0;
             return;
         }
         address_ = static_cast<u16>(value & 0x3FFF);
@@ -190,7 +216,10 @@ void Vdp::executeDma() {
     dmaTransfers_++;
     dmaBytes_ += length * 2;
     if (std::getenv("MD_DMA") && (code_ & 0x0F) == 0x03) {
-        std::printf("CRAM DMA type=%u len=%u reg=%06X byte=%06X src=%06X dst=%04X fill=%02X\n",
+        std::printf("CRAM DMA f=%u pc=%06X sr=%04X cyc=%u line=%d type=%u len=%u reg=%06X byte=%06X src=%06X dst=%04X fill=%02X\n",
+                    frameCount_, bus_ && bus_->cpuState() ? bus_->cpuState()->pc : 0,
+                    bus_ && bus_->cpuState() ? getSR(*bus_->cpuState()) : 0,
+                    bus_ && bus_->cpuState() ? bus_->cpuState()->cycles : 0, line_,
                     type, length, sourceReg, byteAddr, dmaSource, dest, fillValue_);
         std::fflush(stdout);
     }
@@ -211,9 +240,24 @@ void Vdp::executeDma() {
     switch (type) {
     case 0: case 1:
         dmaFrom68k(dmaSource, length, dest);
+        // 68k-to-VDP DMA owns the bus: on hardware the 68000 is halted for
+        // the whole transfer (one bus read plus the VDP write per word,
+        // ~4 cycles/word; Kega Fusion charges effectively nothing, which
+        // its HInt-counted test ROM shows as a 1-2 line delta for a
+        // 1024-word DMA). Charge the halt to the CPU clock so slice
+        // budgets, raster polling and VBlank phase advance like the real
+        // bus arbitration instead of the transfer being free. Fill/copy
+        // DMA (types 2/3) run in the background and do not halt the CPU
+        // (only their busy windows are modelled).
+        if (M68KState* st = (bus_ && bus_->cpuState()) ? bus_->cpuState() : nullptr)
+            st->cycles += static_cast<u32>(length) * 4u;
         break;
     case 3:
         dmaCopy(sourceReg & 0xFFFF, length, dest);
+        // VRAM copy runs in the background on hardware; keep the busy bit
+        // asserted for the transfer duration so guest poll loops that
+        // wait for completion advance guest time like the real thing.
+        dmaBusyUntil_ = cpuCyclesNow(bus_) + static_cast<u64>(length) * 16;
         break;
     default:
         break;
@@ -239,6 +283,15 @@ void Vdp::flushPendingFill() {
     if (!pendingFill_) return;
     pendingFill_ = false;
     dmaFill(pendingFillLen_, pendingFillDest_, fillValue_, pendingFillCode_);
+    // The fill runs in the background on hardware while the 68000 keeps
+    // executing; loaders poll status bit 1 for completion (Golden Axe's
+    // chunk fills). Keep the bit asserted for the transfer duration at
+    // the hardware rate (one word per 8 VDP cycles = ~12 68000 cycles)
+    // instead of clearing it at the first poll. Kega Fusion applies fill
+    // instantly (poll count zero on the test ROM), but the busy window
+    // is what the polling loaders' phase converges to on hardware, and
+    // Golden Axe I's stage-load chunk race depends on it.
+    dmaBusyUntil_ = cpuCyclesNow(bus_) + static_cast<u64>(pendingFillLen_) * 12;
     // DMA source/length registers are advanced/zeroed by the hardware.
     reg_[19] = 0;
     reg_[20] = 0;
@@ -312,6 +365,12 @@ void Vdp::vramWriteWord(u32 addr, u16 value) {
 }
 
 void Vdp::cramWrite(u32 addr, u16 value) {
+    if (std::getenv("MD_TRACE_CRAM")) {
+        const u32 pc = (bus_ && bus_->cpuState()) ? bus_->cpuState()->pc : 0;
+        std::printf("CRAMWR f=%u pc=%06X addr=%04X val=%04X code=%02X\n",
+                    frameCount_, pc, addr, value, code_);
+        std::fflush(stdout);
+    }
     u32 index = (addr >> 1) & 0x3F;
     u16 packed = static_cast<u16>(((value & 0x0E00) >> 3) | ((value & 0x00E0) >> 2) | ((value & 0x000E) >> 1));
     cram_[index] = packed;

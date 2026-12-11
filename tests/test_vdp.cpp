@@ -476,6 +476,91 @@ TEST(vdp_dma_fill_byte_written_after_trigger) {
     EXPECT_EQ(v.peekVram(0x3102), 0x00); // length was 2 words at increment 1
 }
 
+TEST(vdp_dma_fill_byte_written_as_byte_after_trigger) {
+    // Golden Axe's plane clear triggers DMA fill and writes the fill byte
+    // with a byte store to the data port. For an even-address byte write the
+    // byte lands in the high half of the merged word, so the fill must use
+    // the byte actually written, not the stale low byte of the data latch
+    // (which filled plane A with $EE and hid the whole stage).
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 1, 0x54);   // display off, DMA on
+    writeReg(v, 15, 1);     // address increment 1
+    setVramAddress(v, 0x3000);
+    v.writeData(0xFFEE);    // stale latch low byte 0xEE must not become the fill
+    writeReg(v, 19, 4);
+    writeReg(v, 20, 0);
+    writeReg(v, 21, 0);
+    writeReg(v, 22, 0);
+    writeReg(v, 23, 0x80);  // DMA fill
+    v.writeControl(0x7000);
+    v.writeControl(0x0080); // trigger
+    v.writeDataByte(0x00, false); // even-address byte write supplies the fill byte
+    EXPECT_EQ(v.peekVram(0x3000), 0x00);
+    EXPECT_EQ(v.peekVram(0x3001), 0x00);
+    EXPECT_EQ(v.peekVram(0x3002), 0x00);
+    EXPECT_EQ(v.peekVram(0x3003), 0x00);
+
+    // Odd-address byte writes supply the fill byte from the low half.
+    setVramAddress(v, 0x3100);
+    v.writeData(0xFFFF);
+    writeReg(v, 19, 2);
+    writeReg(v, 20, 0);
+    writeReg(v, 23, 0x80);
+    v.writeControl(0x7100);
+    v.writeControl(0x0080); // trigger
+    v.writeDataByte(0x5A, true);
+    EXPECT_EQ(v.peekVram(0x3100), 0x5A);
+    EXPECT_EQ(v.peekVram(0x3101), 0x5A);
+}
+
+TEST(vdp_register_write_clears_code_register) {
+    // Hardware behaviour (verified on real hardware): writing a VDP
+    // register clears the code register, so data-port writes afterwards
+    // are reads (code 0) and are ignored. Golden Axe II relies on this:
+    // its loader streams data-port writes after register writes during
+    // the SEGA-logo/story load, and honouring them filled tile 0 with
+    // stream garbage that plane A then drew over the whole screen.
+    // A data-port access also clears the control write-pending flag.
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 15, 2);
+    setVramAddress(v, 0x2000);
+    v.writeData(0x1234);
+    EXPECT_EQ(v.peekVram(0x2000), 0x12);
+    EXPECT_EQ(v.peekVram(0x2001), 0x34);
+    writeReg(v, 1, 0x54); // clears the code register
+    v.writeData(0xBEEF);  // ignored: code is now a read code
+    EXPECT_EQ(v.peekVram(0x2002), 0x00);
+    EXPECT_EQ(v.peekVram(0x2003), 0x00);
+    setVramAddress(v, 0x2004);
+    v.writeData(0xCAFE);
+    EXPECT_EQ(v.peekVram(0x2004), 0xCA);
+    EXPECT_EQ(v.peekVram(0x2005), 0xFE);
+
+    // Pending flag: a data-port access after the first command half makes
+    // the next control write a fresh register write, not the second half.
+    v.reset();
+    writeReg(v, 15, 2);
+    v.writeControl(0x4100); // first half only: address low bits $0100, pending
+    v.writeData(0x7777);    // writes at $0100 and clears the pending flag
+    EXPECT_EQ(v.peekVram(0x0100), 0x77);
+    writeReg(v, 15, 4);     // register write (increment 4), not a command half
+    setVramAddress(v, 0x3000);
+    v.writeData(0xAABB);
+    v.writeData(0xCCDD);
+    EXPECT_EQ(v.peekVram(0x3000), 0xAA);
+    EXPECT_EQ(v.peekVram(0x3004), 0xCC);
+}
+
 TEST(vdp_dma_from_ram) {
     Rom rom;
     rom.data.assign(0x1000, 0);
@@ -498,6 +583,79 @@ TEST(vdp_dma_from_ram) {
     EXPECT_EQ(v.peekVram(0x2000), 0xCA);
     EXPECT_EQ(v.peekVram(0x2001), 0xFE);
     EXPECT_EQ(v.peekVram(0x2002), 0xBE);
+}
+
+TEST(vdp_68k_dma_halts_cpu_cycles) {
+    // 68k-to-VDP DMA owns the bus on hardware: the 68000 is halted for the
+    // transfer (one bus read plus the VDP write per word, ~4 cycles/word).
+    // The halt is charged to the CPU clock so frame/slice budgets and
+    // VBlank phase advance like the real bus arbitration. (Golden Axe I's
+    // stage loader depends on this phase: with free DMAs its
+    // tile-streaming chunk straddled a VBlank and the handler's palette
+    // DMA hijacked the data port, tinting the load screen brown instead
+    // of black. Kega Fusion charges effectively nothing here — measured
+    // with an HInt-counting test ROM at 1-2 lines for a 1024-word DMA —
+    // but a small halt is what both Golden Axe loaders' phases converge
+    // to, and it keeps DMA-heavy VBlank budgets honest.)
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    M68KState state{};
+    state.bus = &bus;
+    bus.setCpuState(&state);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 1, 0x54);   // display off, DMA on
+    writeReg(v, 15, 2);
+    writeReg(v, 19, 100);   // length 100 words
+    writeReg(v, 20, 0);
+    writeReg(v, 21, 0x00);
+    writeReg(v, 22, 0x88);
+    writeReg(v, 23, 0x7F);  // source byte address 0xFF1000
+    bus.write16(0xFF1000, 0xCAFE);
+    const u32 cyclesBefore = state.cycles;
+    v.writeControl(0x6000);
+    v.writeControl(0x0080); // trigger the DMA
+    EXPECT_EQ(state.cycles - cyclesBefore, 100u * 4u);
+    EXPECT_EQ(v.peekVram(0x2000), 0xCA);
+}
+
+TEST(vdp_fill_dma_busy_window) {
+    // Fill DMA runs in the background on hardware and asserts the
+    // DMA-busy status bit for the transfer duration (~12 68000 cycles
+    // per word = one word per 8 VDP cycles). Loaders poll the bit
+    // (Golden Axe's chunk fills); clearing it at the first poll lets
+    // them race ahead by thousands of cycles per fill and drift their
+    // VBlank phase (Golden Axe I's stage-load chunk then straddles the
+    // VBlank palette DMA). Kega Fusion applies fill instantly (poll
+    // count zero on the test ROM), but the window is the hardware rate
+    // the loaders' phase converges to.
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    M68KState state{};
+    state.bus = &bus;
+    bus.setCpuState(&state);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 1, 0x54);
+    writeReg(v, 15, 2);
+    writeReg(v, 19, 64);
+    writeReg(v, 20, 0);
+    writeReg(v, 21, 0);
+    writeReg(v, 22, 0);
+    writeReg(v, 23, 0x80);  // DMA fill
+    v.writeControl(0x6000);
+    v.writeControl(0x0080); // trigger
+    v.writeData(0x00AB);    // supplies the fill byte and flushes the fill
+    EXPECT_EQ(v.peekVram(0x2000), 0xAB);
+    EXPECT_EQ(v.peekVram(0x2001), 0xAB);
+    // Busy bit asserted for len*12 cycles from the flush, then clear.
+    EXPECT_EQ(v.readStatus() & 0x02, 0x02);
+    state.totalCycles += 64 * 12;
+    EXPECT_EQ(v.readStatus() & 0x02, 0);
 }
 
 TEST(vdp_interlace_double_res_tiles_and_sprite_y) {

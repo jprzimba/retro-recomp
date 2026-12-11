@@ -26,6 +26,62 @@ TEST(rom_validation_synthetic) {
     EXPECT_FALSE(validateRom(bad, header, err));
 }
 
+TEST(rom_smd_image_converts_to_raw) {
+    // SMD dumps (512-byte header, 16 KB blocks with odd bytes first) load
+    // as the raw image, so hashing/GameId match the .bin/.md dump.
+    std::vector<u8> raw(0x4000, 0);
+    for (size_t i = 0; i < raw.size(); ++i) raw[i] = static_cast<u8>(i * 31 + 7);
+    md::writeBE32(raw.data() + 0, 0x00FF0000);
+    md::writeBE32(raw.data() + 4, 0x00000200);
+    std::memcpy(raw.data() + 0x100, "SEGA MEGA DRIVE ", 16);
+    md::writeBE16(raw.data() + 0x18E, computeRomChecksum(raw));
+
+    auto toSmd = [&raw](bool signature) {
+        std::vector<u8> smd(512, 0);
+        if (signature) {
+            smd[8] = 0xAA;
+            smd[9] = 0xBB;
+        }
+        smd.resize(512 + raw.size());
+        const size_t half = raw.size() / 2;
+        for (size_t i = 0; i < half; ++i) {
+            smd[512 + i] = raw[i * 2 + 1];        // odd bytes first
+            smd[512 + half + i] = raw[i * 2];     // then even bytes
+        }
+        return smd;
+    };
+
+    Rom bySignature;
+    EXPECT_TRUE(bySignature.loadFromMemory(toSmd(true), "game.bin"));
+    EXPECT_TRUE(bySignature.data == raw);
+    EXPECT_TRUE(bySignature.header.valid);
+    EXPECT_EQ(bySignature.header.checksum, computeRomChecksum(raw));
+
+    Rom byExtension;
+    EXPECT_TRUE(byExtension.loadFromMemory(toSmd(false), "game.smd"));
+    EXPECT_TRUE(byExtension.data == raw);
+
+    Rom plain;
+    EXPECT_TRUE(plain.loadFromMemory(raw, "game.bin"));
+    EXPECT_TRUE(bySignature.sha256 == plain.sha256);
+}
+
+TEST(header_name_shift_jis_decodes) {
+    // Japanese dumps carry Shift-JIS names in the header; decoding them
+    // as UTF-8 mojibakes the window title.
+    const std::string sjis =
+        "\x82\x66\x82\x6E\x82\x6B\x82\x63\x82\x64\x82\x6D\x81\x40"
+        "\x82\x60\x82\x77\x82\x64\x81\x40\x81\x40\x81\x40"; // fullwidth name + padding
+    std::wstring wide = headerNameToWide(sjis);
+    EXPECT_FALSE(wide.empty());
+    EXPECT_EQ(wide.empty() ? 0 : wide[0], 0xFF27); // fullwidth G
+    // Fullwidth spaces collapse to one ASCII space; padding is trimmed.
+    EXPECT_TRUE(wide == L"\uFF27\uFF2F\uFF2C\uFF24\uFF25\uFF2E "
+                         L"\uFF21\uFF38\uFF25");
+    EXPECT_TRUE(headerNameToWide("Golden Axe") == L"Golden Axe");
+    EXPECT_TRUE(headerNameToWide(std::string("\xFF\xFF", 2)).empty());
+}
+
 TEST(rom_shinobi_iii_present) {
     std::string path = joinPath(findProjectRoot(), "Shinobi III.bin");
     if (!std::filesystem::exists(toWide(path))) {
@@ -58,6 +114,15 @@ TEST(game_identity_is_keyed_on_sha256) {
                 GameId::Sonic3);
     EXPECT_TRUE(identifyGame("6e12e6b33c26ebfcd0be433251d21cf6284eafe9f71b027bda3767ae59affec1") ==
                 GameId::SonicKnuckles);
+    EXPECT_TRUE(identifyGame("75613dde5ae0cc9d16ed5110c3e353bf73f1fabc5656af6165deecd93585df4b") ==
+                GameId::GoldenAxe);
+    EXPECT_TRUE(identifyGame("5fb310a3b4f25121d4340ad9e7d1ca8a305032d74a6a14b151d6911e41dd1005") ==
+                GameId::GoldenAxe2);
+    EXPECT_TRUE(identifyGame("9b6794865f9af5f45c1fbe5bbb74b248dda3c7042203bd2b0a7ce07a686c8f82") ==
+                GameId::GoldenAxe3);
+    // Japanese Golden Axe dump (GM 00054018-00) shares the US code base.
+    EXPECT_TRUE(identifyGame("f141e79401280c89eb2ce49f9130d15250c68ae590ff6d5546fc19b493d07905") ==
+                GameId::GoldenAxe);
     // Case-insensitive (ROM headers/tools may print uppercase).
     EXPECT_TRUE(identifyGame("E0C50ED80FA1B75325344C2260A26841936D077E2AE1689C2522E3CC484739E3") ==
                 GameId::ShinobiIII);
@@ -66,4 +131,6 @@ TEST(game_identity_is_keyed_on_sha256) {
     EXPECT_TRUE(std::string(gameIdName(GameId::Sonic2)) == "Sonic the Hedgehog 2");
     EXPECT_TRUE(std::string(gameIdName(GameId::Sonic3)) == "Sonic the Hedgehog 3");
     EXPECT_TRUE(std::string(gameIdName(GameId::SonicKnuckles)) == "Sonic & Knuckles");
+    EXPECT_TRUE(std::string(gameIdName(GameId::GoldenAxe2)) == "Golden Axe II");
+    EXPECT_TRUE(std::string(gameIdName(GameId::GoldenAxe3)) == "Golden Axe III");
 }

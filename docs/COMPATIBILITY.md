@@ -402,6 +402,117 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     Verified: S&K standalone now reaches the title screen; Sonic 1
     (512 KB, mirrored) frame-identical, Sonic 2/3 and Shinobi III
     boots unchanged.
+32. **MOVEM.W loads did not sign-extend into data registers (Golden Axe
+    player select).** On the original 68000, a word-size MOVEM restore
+    sign-extends into Dn as well as An (the 68010+ preserves the high
+    word in Dn). We preserved it, so Golden Axe's select-screen setup
+    — which saves a $FFFFC1A0 pointer in D5 with `MOVEM.W`, zeroes D5
+    with `MOVEQ`, and restores expecting the extension — produced
+    $0000C1A0 (ROM) instead of $FFFFC1A0 (RAM) for the Tyris and
+    Gilius objects. Their behaviour read the wrong struct from ROM,
+    set the sprite-hide bit at object+2, and the sprite builder
+    skipped them, leaving only Axe Battler on the SELECT PLAYER
+    screen. Verified against Kega Fusion 3.64 captures and
+    VRAM/RAM dumps: all three character objects now restore
+    $FFFFC1A0 and the sprite table grows from 7 to 25 sprites.
+    Interpreter and JIT fixed; `kRecompilerCacheVersion` bumped
+    to 15. Regression tests:
+    `interp_movem_word_load_sign_extends_data_registers` and
+    `jit_movem_word_load_sign_extends_data_registers`.
+33. **DMA fill took the stale data-latch byte for even-address byte
+    writes (Golden Axe grey stage).** After a fill-DMA trigger, the
+    fill byte is the byte next written to the data port. Golden Axe's
+    plane clear writes it with a byte store (`MOVE.B D5,$C00000` with
+    D5 = 0); for an even-address byte write that byte sits in the high
+    half of the merged word, but the fill used the merged word's low
+    byte — whatever the latch last held ($EE left over from cleared
+    tile data). Plane A was filled with $EEEE entries (an opaque grey
+    tile on the priority layer) covering the whole stage after the
+    story intro, leaving only the window-plane HUD visible. Word
+    writes were unaffected (Sonic's ClearVRAM path). Fixed by taking
+    the fill byte from the byte actually written in `writeDataByte`.
+    Regression test:
+    `vdp_dma_fill_byte_written_as_byte_after_trigger`. Verified:
+    Golden Axe now proceeds from the story intro into Stage 1
+    gameplay unaided (walk-in, enemies, combat, camera scroll),
+    matching Kega Fusion 3.64 captures; Shinobi III story screen and
+    Sonic 1 title boots unchanged.
+34. **Controller control registers reset to 0x40, breaking Golden Axe's
+    pad setup (A/B buttons dead, B/C could pause).** Golden Axe's boot
+    code reads bit 6 of the port-3 control register ($A1000D) for TMSS
+    detection; with it set, boot jumps past the block that clears RAM
+    and installs the pad-remap table pointer at $FE38 ($017194). The
+    pad routine then ORs button bits from table bytes read through a
+    null pointer (ROM vector area: 00 FF 00), so the attack (A) and
+    jump (B) bits never reached the assembled pad byte, while B/C
+    presses could leak a spurious Start bit and pause the game.
+    Kega Fusion reads that control bit as 0 at reset, taking the
+    full-init path. Fixed by resetting the control registers to 0x00
+    (`Controllers::reset`); the TH data protocol itself was already
+    correct. Verified headless: A/B/C now trigger attack/jump/magic
+    action states with no pause, and Sonic 1 (Start to gameplay),
+    Shinobi III and the Sonic 2 attract demo boot unchanged.
+    Regression coverage in `controllers_idle_is_active_low_released`
+    (reset values) — the boot-path interaction itself is covered by
+    the Golden Axe headless runs above.
+35. **Register writes did not clear the VDP code register (Golden Axe II
+    garbage everywhere).** On hardware, writing a VDP register clears the
+    code register, and any data-port access clears the control-port
+    write-pending flag. We kept the previous code across register writes,
+    so Golden Axe II's loader — which streams data-port writes after
+    per-frame register writes during the SEGA-logo/story load — had those
+    writes honoured instead of ignored. They landed at odd VRAM addresses
+    (byte-swapped, as hardware does for odd addresses) and filled tile 0
+    with stream garbage; every empty plane-A cell (tile 0) then drew that
+    garbage over plane B, producing blue noise at the SEGA logo and a
+    tiled mosaic over the story screen, while plane B alone and the
+    sprites rendered perfectly. Fixed by clearing `code_` on register
+    writes and the pending flag on data-port/control-port reads. The
+    hardware documentation (Charles MacDonald, verified on real hardware)
+    names Golden Axe II as relying on exactly this behaviour. Regression
+    test: `vdp_register_write_clears_code_register`. Verified headless
+    against Kega Fusion 3.64 captures and VRAM dumps: tile 0 is now all
+    zero, the SEGA logo, all four story pages, the title screen, the
+    attract demo and Stage 1 gameplay (Start → menu → character select →
+    stage) render correctly; Shinobi III, Sonic 1/2/3, Sonic & Knuckles
+    and Golden Axe boots are unchanged.
+36. **Golden Axe I stage-load backdrop tint (DMA timing).** Between
+    character select and Stage 1 the loader streams tile chunks through
+    the VDP data port with the display disabled and interrupts unmasked.
+    Tracing showed the exact failure: our VBlank handler's CRAM DMA
+    landed in the middle of a streaming chunk, overwriting the VDP
+    address/code registers the chunk relied on, so the remaining tile
+    words were routed to CRAM (wrapping) instead of VRAM. The last of
+    them left CRAM entry 0 (the backdrop colour, register 7 = 0) holding
+    a tile-derived brown (`$000A`, RGB 72,36,0) for ~45 frames until the
+    next palette DMA — the brown load screen. Kega Fusion 3.64 shows
+    black throughout (verified with captures and a savestate at the same
+    loader phase: identical registers, CRAM still zero), because its DMA
+    timing keeps the chunk inside the frame. The phase drift came from
+    DMA timing: 68k-to-VDP DMA was free (on hardware the 68000 is halted
+    for the transfer, one bus read plus the VDP write per word), and the
+    fill busy window modelled the rate by guess. Test ROMs under Kega
+    Fusion 3.64 measured its model precisely: a 1024-word 68k DMA
+    advances an HInt line counter by only 1-2 lines (effectively no CPU
+    halt charged), and a fill-busy poll loop counts zero iterations
+    (fill applied instantly, busy never asserted). Fusion's zeroes are
+    its own simplification, though: Golden Axe III's title handler
+    (DMA bursts plus a `DBF` delay loop gating the display-enable
+    write) shows the opposite sensitivity — charging 16 cycles/word
+    pushed its display-on write to line 34 and clipped the logo's top
+    rows, while ~4 cycles/word leaves it intact. The emulator now
+    charges 4 cycles/word of halt for 68k DMA in `executeDma` (types
+    0/1; the interpreter's `totalCycles` accounting includes them) and
+    keeps the fill/copy busy windows at the hardware rates (~12
+    cycles/word for fill = one word per 8 VDP cycles; copy 16). Covered
+    by `vdp_68k_dma_halts_cpu_cycles` and `vdp_fill_dma_busy_window`.
+    Verified headless: Golden Axe I proceeds from character select into
+    Stage 1 with a black load screen under several input timings;
+    Golden Axe III's title logo renders complete; Golden Axe II,
+    Shinobi III, Sonic 1/2/3 and Sonic & Knuckles boots/attract are
+    unchanged. The earlier busy-window model for fill/copy and the
+    `totalCycles` maintenance landed with the previous investigation
+    of this defect.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -493,6 +604,15 @@ image. `MD_VERSION` overrides it for experiments.
   measure title/demo music tempos matching Fusion throughout the cycle
   after defect 29. 1P gameplay past the intro flight is not yet
   validated.
+- Golden Axe III (verified dump, `9b679486...`, registered in
+  `common/game_id` as `GameId::GoldenAxe3`) boots through the SEGA logo
+  and intro to the title screen — logo, PRESS START and the
+  1P/2P/VS/OPTIONS menu render correctly (the title logo's top rows were
+  clipped until the DMA timing of defect 36 was modelled; its title
+  handler's delay loop + DMA bursts gate the display-enable write) —
+  and the attract demo plays. An EXTRAS entry below OPTIONS is
+  installed by native hook for this ROM. Gameplay past the title and
+  attract screens is not yet validated.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame

@@ -40,4 +40,31 @@ struct ExtrasMenu {
 //     fed by `menu`) when the third entry is chosen.
 void installExtrasMod(Machine& machine, ExtrasMenu menu);
 
+// Same, for Golden Axe II: adds an EXTRAS entry below OPTIONS in the title
+// menu (1P PLAY / 2P PLAY / OPTIONS, plus the two-item variant without
+// "2P PLAY"). The GA2 menu keeps its cursor index in the byte at $FF07BB,
+// draws its text and cursor arrow as plane-B tiles ($E000) with the
+// $EC30/$EC38 stream routines, and dispatches the confirm button in the
+// wait loop at $C3B4. Selecting EXTRAS opens the same host-driven page,
+// drawn on plane B with the game's own font.
+void installGa2ExtrasMod(Machine& machine, ExtrasMenu menu);
+
+// Same, for Golden Axe I: adds an EXTRAS entry below OPTIONS in the mode
+// menu (ARCADE / BEGINNER / THE DUEL / OPTIONS). The GA1 menu keeps its
+// cursor index in the byte at $FFC1A1, draws text as plane-A tiles from
+// the font at tile $300, positions a cursor sprite from the same byte,
+// and dispatches the confirm button through a jump table at $3A2A. The
+// US and JP dumps share these addresses.
+void installGa1ExtrasMod(Machine& machine, ExtrasMenu menu);
+
+// Same, for Golden Axe III: adds an EXTRAS entry below OPTIONS in the title
+// menu (1P PLAY / 2P PLAY / VS MODE / OPTIONS). The GA3 menu tick is at
+// $14FBE, its cursor (word) at $FFF160 wrapped with ANDI #3 at $15028
+// (index 1 is skipped unless the mode byte at $FFF089 is $0D), text is
+// plane-A tiles whose tile index is the ASCII code, the cursor arrow is
+// tile $10 drawn at column 15 of the item row, and the confirm dispatch
+// at $14FE6 compares the cursor against the OPTIONS index 3. Selecting
+// EXTRAS opens the same host-driven page, drawn on plane A.
+void installGa3ExtrasMod(Machine& machine, ExtrasMenu menu);
+
 } // namespace md

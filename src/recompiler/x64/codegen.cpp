@@ -346,7 +346,14 @@ private:
                 addressFor(slot * size, RDX);
                 emitRead(size);
                 if (bit < 8) {
-                    e_.movMemReg(R15, offD(bit), RAX, sz(size));
+                    if (size == 2) {
+                        // Original 68000: MOVEM.W loads sign-extend into data
+                        // registers as well (68010+ preserves the high word).
+                        signExtendLow16(RAX);
+                        e_.movMemReg(R15, offD(bit), RAX, D);
+                    } else {
+                        e_.movMemReg(R15, offD(bit), RAX, sz(size));
+                    }
                 } else {
                     if (size == 2) signExtendLow16(RAX);
                     e_.movMemReg(R15, offA(bit - 8), RAX, D);

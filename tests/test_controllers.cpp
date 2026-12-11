@@ -10,7 +10,8 @@ TEST(controllers_idle_is_active_low_released) {
     // TH=1: C/B and all directions released read high.
     c.writeData(0, 0x40);
     EXPECT_EQ(c.readData(0) & 0x3F, 0x3Fu);
-    // TH=0: Start/A and Down/Up released read high.
+    // TH=0: Start/A and Down/Up released read high; bits 3-2 read low
+    // (Golden Axe's pad routine keys its 6-button detection on them).
     c.writeData(0, 0x00);
     EXPECT_EQ(c.readData(0) & 0x3F, 0x33u);
 }

@@ -97,7 +97,16 @@ known-game registry (`game_id`: per-game behaviour is keyed on the ROM hash).
   extending the cursor wrap and drawing the label with the game's own font.
   Choosing it parks the game's main-loop routine on a ROM `RTS` and opens a
   host-driven settings page (drawn in the game's font into plane A) that mirrors
-  the launcher's settings; B restores the title screen.
+  the launcher's settings; B restores the title screen. `installGa2ExtrasMod`
+  is the same mod for Golden Axe II, whose menu lives on plane B with a
+  tile-stream textbox: it extends the item count in the cursor update,
+  intercepts the arrow draw for the added row, opens the page from the
+  confirm dispatch instead of the game's next state, and draws the page
+  on plane B with the GA2 font (glyphs for digits and A-Z only).
+  `installGa1ExtrasMod` does the same for Golden Axe I (US and JP dumps
+  share the menu code): the mode-menu cursor wrap is extended at the
+  state-$08 tick, the page is drawn on plane A with the tile-$300 font,
+  and the label is cleared when the dispatch leaves the menu.
 
 ### renderer / launcher
 - Direct3D 11 full-screen textured triangle, nearest sampling, integer scaling,
@@ -124,8 +133,8 @@ known-game registry (`game_id`: per-game behaviour is keyed on the ROM hash).
   opens it as an Extras panel. The frame loop is blocked while the modal dialog
   runs (emulation paused), audio is stopped and restarted, and accepted changes
   are applied live and saved to the build's `settings.ini`.
-- A literal third title-menu item is not generated: that menu is 68000 ROM code,
-  and patching it would violate the project's no-ROM-modification rule.
+- Title-menu EXTRAS entries (Shinobi III, Golden Axe II) are host hooks on
+  the running code, not ROM patches; the ROM image is never modified.
 
 ## Threading
 

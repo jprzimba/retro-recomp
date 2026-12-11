@@ -1,5 +1,6 @@
 // Headless command line utility for ROM analysis and (later) boot diagnostics.
 #include "common/rom.h"
+#include "common/game_id.h"
 #include "common/paths.h"
 #include "common/log.h"
 #include "recompiler/m68k/analysis.h"
@@ -681,7 +682,14 @@ int main(int argc, char** argv) {
                 return ExtrasMenuItem{labels[i], values[i]};
             };
             menu.adjust = [](int, int) {};
-            installExtrasMod(*m, std::move(menu));
+            if (identifyGame(m->rom().sha256) == GameId::GoldenAxe2)
+                installGa2ExtrasMod(*m, std::move(menu));
+            else if (identifyGame(m->rom().sha256) == GameId::GoldenAxe)
+                installGa1ExtrasMod(*m, std::move(menu));
+            else if (identifyGame(m->rom().sha256) == GameId::GoldenAxe3)
+                installGa3ExtrasMod(*m, std::move(menu));
+            else
+                installExtrasMod(*m, std::move(menu));
         }
         long pokeAddr = -1;
         int pokeValue = 0, pokeFrame = 0, pokeUntil = -1, pokeWidth = 8;
@@ -709,6 +717,9 @@ int main(int argc, char** argv) {
                 }
             }
         }
+        std::printf("vdp regs:");
+        for (int i = 0; i < 24; ++i) std::printf(" %02X", m->bus().vdp().registers()[i]);
+        std::printf("\n");
         std::string prefix = argc >= 5 ? argv[4] : joinPath(findProjectRoot(), "build/mem");
         {
             std::ofstream f(prefix + "_vram.bin", std::ios::binary);
@@ -772,7 +783,14 @@ int main(int argc, char** argv) {
                 return ExtrasMenuItem{labels[i], values[i]};
             };
             menu.adjust = [](int, int) {};
-            installExtrasMod(m, std::move(menu));
+            if (identifyGame(m.rom().sha256) == GameId::GoldenAxe2)
+                installGa2ExtrasMod(m, std::move(menu));
+            else if (identifyGame(m.rom().sha256) == GameId::GoldenAxe)
+                installGa1ExtrasMod(m, std::move(menu));
+            else if (identifyGame(m.rom().sha256) == GameId::GoldenAxe3)
+                installGa3ExtrasMod(m, std::move(menu));
+            else
+                installExtrasMod(m, std::move(menu));
         }
         int frames = argc >= 4 ? std::atoi(argv[3]) : 120;
         InputState in;
