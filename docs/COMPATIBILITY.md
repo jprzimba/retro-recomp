@@ -637,8 +637,9 @@ image. `MD_VERSION` overrides it for experiments.
 - The viewport is derived from the actual swap-chain size every frame, so resizing
   and maximizing scale the picture. Presentation options: integer scaling, Wide
   screen (16:9), Fill window (stretch, no bars) and anti-aliasing (Off — the
-  default, pixel-sharp — or FXAA). The former FXAA+LINEAR mode (bilinear
-  upscale pre-filter) was removed: it just blurred the pixel art.
+  default, pixel-sharp — FXAA, or Smooth: Catmull-Rom bicubic upscale with
+  CAS sharpening, replacing the former bilinear FXAA+LINEAR mode whose
+  upscaling just blurred the pixel art).
 - FXAA is a post-process pass over an off-screen copy of the scaled scene at
   back-buffer resolution; the filter is skipped on flat areas so pixel art and
   text keep their shape.

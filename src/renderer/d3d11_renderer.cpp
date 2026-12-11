@@ -75,6 +75,49 @@ float4 FxaaPS(VSOut i) : SV_TARGET {
 }
 )";
 
+// Catmull-Rom bicubic upscaling of the 320x224 source, used by the Smooth
+// presentation mode. Taps are exact texel centers sampled with the point
+// sampler; the weights do the interpolation. Unlike bilinear upscaling this
+// keeps edges defined (with slight ringing), and the CAS pass afterwards
+// restores the remaining bite.
+const char* kBicubicShaderSource = R"(
+struct VSOut {
+    float4 pos : SV_POSITION;
+    float2 uv : TEXCOORD0;
+};
+Texture2D sceneTex : register(t0);
+SamplerState sceneSmp : register(s0);
+cbuffer BicubicParams : register(b0) {
+    float2 srcSize;
+    float2 padding;
+};
+float4 BicubicPS(VSOut i) : SV_TARGET {
+    float2 p = i.uv * srcSize - 0.5;
+    float2 base = floor(p);
+    float2 f = p - base;
+    float2 f2 = f * f;
+    float2 f3 = f2 * f;
+    float wx[4];
+    float wy[4];
+    wx[0] = -0.5 * f.x + f2.x - 0.5 * f3.x;
+    wx[1] = 1.0 - 2.5 * f2.x + 1.5 * f3.x;
+    wx[2] = 0.5 * f.x + 2.0 * f2.x - 1.5 * f3.x;
+    wx[3] = -0.5 * f2.x + 0.5 * f3.x;
+    wy[0] = -0.5 * f.y + f2.y - 0.5 * f3.y;
+    wy[1] = 1.0 - 2.5 * f2.y + 1.5 * f3.y;
+    wy[2] = 0.5 * f.y + 2.0 * f2.y - 1.5 * f3.y;
+    wy[3] = -0.5 * f2.y + 0.5 * f3.y;
+    float3 c = float3(0.0, 0.0, 0.0);
+    for (int dy = 0; dy < 4; ++dy) {
+        for (int dx = 0; dx < 4; ++dx) {
+            float2 tapUv = (base + float2(dx - 1.0, dy - 1.0) + 0.5) / srcSize;
+            c += sceneTex.Sample(sceneSmp, tapUv).rgb * (wx[dx] * wy[dy]);
+        }
+    }
+    return float4(saturate(c), 1.0);
+}
+)";
+
 // Bloom, FidelityFX CAS sharpening and a CRT/LCD presentation filter. All three
 // share one constant buffer and run at back-buffer resolution; bloom uses a
 // half-resolution float target so highlights can exceed 1.0 without clipping.
@@ -274,6 +317,20 @@ bool D3D11Renderer::createShaders() {
     if (FAILED(device_->CreatePixelShader(psBlob->GetBufferPointer(), psBlob->GetBufferSize(), nullptr, &ps_))) return false;
     if (FAILED(device_->CreatePixelShader(fxaaBlob->GetBufferPointer(), fxaaBlob->GetBufferSize(), nullptr, &fxaaPs_))) return false;
     logDebug("Renderer: shader objects created");
+    // Bicubic upscaling is optional (Smooth mode falls back to nearest).
+    {
+        ComPtr<ID3DBlob> bicubicBlob;
+        err.Reset();
+        HRESULT br = D3DCompile(kBicubicShaderSource, std::strlen(kBicubicShaderSource), nullptr, nullptr, nullptr,
+                                "BicubicPS", "ps_4_0", flags, 0, &bicubicBlob, &err);
+        if (FAILED(br)) {
+            logError("Bicubic PS compile failed: %s",
+                     err ? static_cast<const char*>(err->GetBufferPointer()) : "?");
+        } else if (FAILED(device_->CreatePixelShader(bicubicBlob->GetBufferPointer(), bicubicBlob->GetBufferSize(), nullptr, &bicubicPs_))) {
+            logError("Bicubic PS object creation failed");
+            bicubicPs_.Reset();
+        }
+    }
 
     D3D11_SAMPLER_DESC sd{};
     sd.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
@@ -294,6 +351,7 @@ bool D3D11Renderer::createShaders() {
     fb.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
     fb.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
     if (FAILED(device_->CreateBuffer(&fb, nullptr, &fxaaCb_))) return false;
+    if (FAILED(device_->CreateBuffer(&fb, nullptr, &bicubicCb_))) return false;
     fb.ByteWidth = 64;
     if (FAILED(device_->CreateBuffer(&fb, nullptr, &postCb_))) return false;
     logDebug("Renderer: FXAA/post-processing resources created");
@@ -410,8 +468,8 @@ void D3D11Renderer::shutdown() {
     if (context_) context_->ClearState();
     releaseSizeDependent();
     textureView_.Reset(); texture_.Reset(); sampler_.Reset();
-    linearSampler_.Reset(); fxaaCb_.Reset(); postCb_.Reset();
-    vs_.Reset(); ps_.Reset(); fxaaPs_.Reset();
+    linearSampler_.Reset(); fxaaCb_.Reset(); bicubicCb_.Reset(); postCb_.Reset();
+    vs_.Reset(); ps_.Reset(); fxaaPs_.Reset(); bicubicPs_.Reset();
     brightPs_.Reset(); blurHPs_.Reset(); blurVPs_.Reset(); compositePs_.Reset();
     raster_.Reset(); depth_.Reset();
     swapChain_.Reset(); context_.Reset(); device_.Reset();
@@ -446,10 +504,11 @@ void D3D11Renderer::present(bool vsync, bool integerScale, bool wideScreen, bool
     }
     if (w <= 0 || h <= 0 || !sceneRtv_ || !sceneView_) return;
 
-    const bool fxaa = antiAliasing > 0 && fxaaPs_ && aaRtv_ && aaView_ && fxaaCb_;
+    const bool fxaa = antiAliasing == 1 && fxaaPs_ && aaRtv_ && aaView_ && fxaaCb_;
+    const bool smooth = antiAliasing == 2 && bicubicPs_ && bicubicCb_;
     const bool bloom = bloomOn && brightPs_ && blurHPs_ && blurVPs_ &&
                        bloomRtvA_ && bloomRtvB_ && bloomViewA_ && bloomViewB_;
-    const bool sharpen = sharpenOn && compositePs_;
+    const bool sharpen = (sharpenOn || smooth) && compositePs_;
     const bool crt = crtOn && compositePs_;
     const float clear[4] = {0.02f, 0.02f, 0.03f, 1.0f};
     context_->RSSetState(raster_.Get());
@@ -462,12 +521,27 @@ void D3D11Renderer::present(bool vsync, bool integerScale, bool wideScreen, bool
     ID3D11RenderTargetView* scene = sceneRtv_.Get();
     context_->ClearRenderTargetView(scene, clear);
     context_->OMSetRenderTargets(1, &scene, nullptr);
-    context_->PSSetShader(ps_.Get(), nullptr, 0);
     context_->PSSetShaderResources(0, 1, textureView_.GetAddressOf());
-    // Nearest upscaling only: a linear pre-filter blurred the pixel art
-    // (the removed FxaaSmooth mode), including at integer scales where
-    // texel centers do not align under bilinear sampling.
-    context_->PSSetSamplers(0, 1, sampler_.GetAddressOf());
+    if (smooth) {
+        // Bicubic upscale pass (the source texture is always 320x224);
+        // CAS sharpening in the composite pass restores definition.
+        struct BicubicParams { float srcW, srcH, pad0, pad1; };
+        BicubicParams bp{320.0f, 224.0f, 0.0f, 0.0f};
+        D3D11_MAPPED_SUBRESOURCE bicubicMapped{};
+        if (SUCCEEDED(context_->Map(bicubicCb_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &bicubicMapped))) {
+            std::memcpy(bicubicMapped.pData, &bp, sizeof(bp));
+            context_->Unmap(bicubicCb_.Get(), 0);
+        }
+        context_->PSSetShader(bicubicPs_.Get(), nullptr, 0);
+        context_->PSSetConstantBuffers(0, 1, bicubicCb_.GetAddressOf());
+        context_->PSSetSamplers(0, 1, sampler_.GetAddressOf());
+    } else {
+        // Nearest upscaling: a linear pre-filter blurred the pixel art
+        // (the removed FxaaSmooth mode), including at integer scales
+        // where texel centers do not align under bilinear sampling.
+        context_->PSSetShader(ps_.Get(), nullptr, 0);
+        context_->PSSetSamplers(0, 1, sampler_.GetAddressOf());
+    }
 
     float vpWidth = 0.0f, vpHeight = 0.0f;
     // Wide screen fills a 16:9 (or wider) window completely; on a narrower

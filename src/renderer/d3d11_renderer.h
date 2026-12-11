@@ -36,6 +36,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D11VertexShader> vs_;
     Microsoft::WRL::ComPtr<ID3D11PixelShader> ps_;
     Microsoft::WRL::ComPtr<ID3D11PixelShader> fxaaPs_;
+    Microsoft::WRL::ComPtr<ID3D11PixelShader> bicubicPs_;
     Microsoft::WRL::ComPtr<ID3D11PixelShader> brightPs_;
     Microsoft::WRL::ComPtr<ID3D11PixelShader> blurHPs_;
     Microsoft::WRL::ComPtr<ID3D11PixelShader> blurVPs_;
@@ -43,6 +44,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D11SamplerState> sampler_;
     Microsoft::WRL::ComPtr<ID3D11SamplerState> linearSampler_;
     Microsoft::WRL::ComPtr<ID3D11Buffer> fxaaCb_;
+    Microsoft::WRL::ComPtr<ID3D11Buffer> bicubicCb_;
     Microsoft::WRL::ComPtr<ID3D11Buffer> postCb_;
     Microsoft::WRL::ComPtr<ID3D11Texture2D> sceneTexture_;
     Microsoft::WRL::ComPtr<ID3D11RenderTargetView> sceneRtv_;

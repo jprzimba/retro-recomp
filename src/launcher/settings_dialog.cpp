@@ -64,7 +64,7 @@ void readSettingsControls(SettingsDialog& dlg) {
     GetWindowTextW(dlg.sfxVolume, buf, 32);
     dlg.settings->sfxVolume = std::clamp(static_cast<int>(wcstol(buf, nullptr, 10)), 0, 100);
     int aaSel = static_cast<int>(SendMessageW(dlg.antiAliasing, CB_GETCURSEL, 0, 0));
-    dlg.settings->antiAliasing = static_cast<AntiAliasing>(std::clamp(aaSel, 0, 1));
+    dlg.settings->antiAliasing = static_cast<AntiAliasing>(std::clamp(aaSel, 0, 2));
     const WindowMode windowModes[] = {WindowMode::Borderless, WindowMode::Fullscreen,
                                       WindowMode::Window};
     int modeSel = static_cast<int>(SendMessageW(dlg.windowMode, CB_GETCURSEL, 0, 0));
@@ -180,7 +180,7 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                                             180, 160, 180, 160, hwnd, nullptr, nullptr, nullptr);
         SendMessageW(dlg->antiAliasing, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
         SetWindowTheme(dlg->antiAliasing, L"DarkMode_Explorer", nullptr);
-        const wchar_t* aaModes[] = {L"Off (pixel sharp)", L"FXAA"};
+        const wchar_t* aaModes[] = {L"Off (pixel sharp)", L"FXAA", L"Smooth + sharp"};
         for (auto* m : aaModes)
             SendMessageW(dlg->antiAliasing, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(m));
         SendMessageW(dlg->antiAliasing, CB_SETCURSEL,

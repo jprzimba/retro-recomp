@@ -39,7 +39,8 @@ TEST(settings_roundtrip_and_minimum_window) {
     std::filesystem::remove(path, ec);
 
     // Default is pixel-sharp (no anti-aliasing), and a legacy
-    // antiAliasing=2 (the removed FXAA+LINEAR mode) clamps to FXAA.
+    // antiAliasing=2 (the old FXAA+LINEAR value) now loads as the
+    // bicubic SmoothSharp mode that replaced it.
     Settings fresh;
     EXPECT_EQ(static_cast<int>(fresh.antiAliasing), static_cast<int>(AntiAliasing::Off));
     {
@@ -48,7 +49,7 @@ TEST(settings_roundtrip_and_minimum_window) {
     }
     Settings legacy;
     EXPECT_TRUE(legacy.load(path.string()));
-    EXPECT_EQ(static_cast<int>(legacy.antiAliasing), static_cast<int>(AntiAliasing::Fxaa));
+    EXPECT_EQ(static_cast<int>(legacy.antiAliasing), static_cast<int>(AntiAliasing::SmoothSharp));
     std::filesystem::remove(path, ec);
 }
 
