@@ -1,5 +1,6 @@
 // Headless command line utility for ROM analysis and (later) boot diagnostics.
 #include "common/rom.h"
+#include "common/game_id.h"
 #include "common/paths.h"
 #include "common/log.h"
 #include "recompiler/m68k/analysis.h"
@@ -681,7 +682,10 @@ int main(int argc, char** argv) {
                 return ExtrasMenuItem{labels[i], values[i]};
             };
             menu.adjust = [](int, int) {};
-            installExtrasMod(*m, std::move(menu));
+            if (identifyGame(m->rom().sha256) == GameId::GoldenAxe2)
+                installGa2ExtrasMod(*m, std::move(menu));
+            else
+                installExtrasMod(*m, std::move(menu));
         }
         long pokeAddr = -1;
         int pokeValue = 0, pokeFrame = 0, pokeUntil = -1, pokeWidth = 8;
@@ -775,7 +779,10 @@ int main(int argc, char** argv) {
                 return ExtrasMenuItem{labels[i], values[i]};
             };
             menu.adjust = [](int, int) {};
-            installExtrasMod(m, std::move(menu));
+            if (identifyGame(m.rom().sha256) == GameId::GoldenAxe2)
+                installGa2ExtrasMod(m, std::move(menu));
+            else
+                installExtrasMod(m, std::move(menu));
         }
         int frames = argc >= 4 ? std::atoi(argv[3]) : 120;
         InputState in;

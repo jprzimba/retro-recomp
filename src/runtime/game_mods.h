@@ -40,4 +40,13 @@ struct ExtrasMenu {
 //     fed by `menu`) when the third entry is chosen.
 void installExtrasMod(Machine& machine, ExtrasMenu menu);
 
+// Same, for Golden Axe II: adds an EXTRAS entry below OPTIONS in the title
+// menu (1P PLAY / 2P PLAY / OPTIONS, plus the two-item variant without
+// "2P PLAY"). The GA2 menu keeps its cursor index in the byte at $FF07BB,
+// draws its text and cursor arrow as plane-B tiles ($E000) with the
+// $EC30/$EC38 stream routines, and dispatches the confirm button in the
+// wait loop at $C3B4. Selecting EXTRAS opens the same host-driven page,
+// drawn on plane B with the game's own font.
+void installGa2ExtrasMod(Machine& machine, ExtrasMenu menu);
+
 } // namespace md

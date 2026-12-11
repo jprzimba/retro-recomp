@@ -411,10 +411,12 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
         logInfo("Audio: disabled in settings");
     }
     // Native mods: EXTRAS in the title menu opens the in-game settings page.
-    // The mod hooks Shinobi III code, so it is only installed for that exact
+    // Each mod hooks one game's code, so it is only installed for that exact
     // ROM (identified by hash, not by file name).
     if (gameId == GameId::ShinobiIII)
         installExtrasMod(*machine, makeExtrasMenu(host, *machine, audio, settingsPath));
+    else if (gameId == GameId::GoldenAxe2)
+        installGa2ExtrasMod(*machine, makeExtrasMenu(host, *machine, audio, settingsPath));
     logDebug("GameHost: entering frame loop");
 
     std::string shotDir = joinPath(base, "screenshots");
