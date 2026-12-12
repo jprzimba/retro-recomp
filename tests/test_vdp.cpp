@@ -761,6 +761,171 @@ TEST(vdp_window_transparent_pixel_shows_plane_a) {
     EXPECT_EQ(row[8], 0xFFFF0000u); // transparent window: plane A tile 1
 }
 
+TEST(vdp_window_h32_nametable_stride_is_32_cells) {
+    // The window nametable is fixed-size by display width: 32x32
+    // cells in H32 mode, 64x32 in H40. Fetching it with a 64-cell
+    // stride in H32 (3 Ninjas Kick Back's HUD, verified against a
+    // Kega Fusion 3.64 savestate: window rows 1-4 hold the portrait,
+    // globe/counter icons and the timer digits, row 5 is empty)
+    // shifted every row below the first and landed rows 3-4 on the
+    // tile-pattern data stored after the table, clipping the HUD
+    // icons and erasing the timer digits.
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 15, 2);
+    setCramAddress(v, 0x0002);
+    v.writeData(0x000E); // entry 1 red
+    setCramAddress(v, 0x0004);
+    v.writeData(0x00E0); // entry 2 green
+    setCramAddress(v, 0x0006);
+    v.writeData(0x0E00); // entry 3 blue
+    setVramAddress(v, 0x20);
+    for (int i = 0; i < 16; ++i) v.writeData(0x1111); // tile 1 red
+    setVramAddress(v, 0x40);
+    for (int i = 0; i < 16; ++i) v.writeData(0x2222); // tile 2 green
+    setVramAddress(v, 0x60);
+    for (int i = 0; i < 16; ++i) v.writeData(0x3333); // tile 3 blue
+    writeReg(v, 16, 0x01);  // planes 64x32
+    writeReg(v, 2, 0x30);   // plane A at $C000 (64-cell rows)
+    writeReg(v, 3, 0x34);   // window at $D000
+    writeReg(v, 17, 0x00);  // no horizontal window component
+    writeReg(v, 18, 0x05);  // window over the top 40 lines (as in 3 Ninjas)
+    writeReg(v, 1, 0x40);   // display on
+    writeReg(v, 12, 0x00);  // H32: 256px wide, output offset by 32
+    // Plane A rows 1 and 2 (64-cell stride): tile 1 in column 0.
+    setVramAddress(v, 0xC080);
+    v.writeData(0x0001);
+    setVramAddress(v, 0xC100);
+    v.writeData(0x0001);
+    // Window rows at the hardware 32-cell stride: row 1 (line 8) is
+    // tile 2, row 2 (line 16) is tile 3. A 64-cell stride would read
+    // the row-2 tile at line 8 instead.
+    setVramAddress(v, 0xD040);
+    v.writeData(0x0002);
+    setVramAddress(v, 0xD080);
+    v.writeData(0x0003);
+
+    u32 row8[320]{};
+    u32 row16[320]{};
+    v.renderLine(8, row8);
+    v.renderLine(16, row16);
+    EXPECT_EQ(row8[32], 0xFF00FF00u);  // window row 1 tile 2 over plane A
+    EXPECT_EQ(row16[32], 0xFF0000FFu); // window row 2 tile 3 over plane A
+}
+
+TEST(vdp_window_right_down_and_zero_field_boundaries) {
+    // Register 17/18 direction bits select which side of the
+    // boundary the window occupies (MacDonald: RIGHT=1 shows
+    // [WHP*16, width), DOWN=1 shows [WVP*8, bottom)); a zero field
+    // with the direction bit set selects the whole axis. Measuring
+    // the window back from the far edge instead placed every
+    // right/bottom window at the wrong position.
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 15, 2);
+    setCramAddress(v, 0x0002);
+    v.writeData(0x000E); // entry 1 red
+    setCramAddress(v, 0x0004);
+    v.writeData(0x00E0); // entry 2 green
+    setVramAddress(v, 0x20);
+    for (int i = 0; i < 16; ++i) v.writeData(0x1111); // tile 1 red
+    setVramAddress(v, 0x40);
+    for (int i = 0; i < 16; ++i) v.writeData(0x2222); // tile 2 green
+    writeReg(v, 16, 0x01);  // planes 64x32
+    writeReg(v, 2, 0x30);   // plane A at $C000
+    writeReg(v, 3, 0x34);   // window at $D000 (64-cell rows, H40)
+    writeReg(v, 1, 0x40);   // display on
+    writeReg(v, 12, 0x01);  // H40: 320px wide, no offset
+    // Plane A rows 0-1 tile 1 across the first columns.
+    setVramAddress(v, 0xC000);
+    for (int i = 0; i < 8; ++i) v.writeData(0x0001);
+    setVramAddress(v, 0xC080);
+    for (int i = 0; i < 8; ++i) v.writeData(0x0001);
+    // Window rows 0-1 tile 2.
+    setVramAddress(v, 0xD000);
+    for (int i = 0; i < 8; ++i) v.writeData(0x0002);
+    setVramAddress(v, 0xD080);
+    for (int i = 0; i < 8; ++i) v.writeData(0x0002);
+
+    u32 row[320]{};
+    // DOWN=1, WVP=1: window from line 8 to the bottom, full width.
+    writeReg(v, 17, 0x00);
+    writeReg(v, 18, 0x81);
+    v.renderLine(0, row);
+    EXPECT_EQ(row[0], 0xFFFF0000u); // plane A above the window
+    v.renderLine(8, row);
+    EXPECT_EQ(row[0], 0xFF00FF00u); // window row 1 from line 8 down
+    // RIGHT=1, WHP=2: window from pixel 32 to the right edge, all lines.
+    writeReg(v, 18, 0x00);
+    writeReg(v, 17, 0x82);
+    v.renderLine(0, row);
+    EXPECT_EQ(row[0], 0xFFFF0000u);  // plane A left of the window
+    EXPECT_EQ(row[32], 0xFF00FF00u); // window from pixel 32
+    // RIGHT=1, WHP=0: whole width is window.
+    writeReg(v, 17, 0x80);
+    v.renderLine(0, row);
+    EXPECT_EQ(row[0], 0xFF00FF00u);
+    // DOWN=1, WVP=0: whole height is window.
+    writeReg(v, 17, 0x00);
+    writeReg(v, 18, 0x80);
+    v.renderLine(0, row);
+    EXPECT_EQ(row[0], 0xFF00FF00u);
+}
+
+TEST(vdp_window_high_priority_above_high_sprite) {
+    // The priority ladder interleaves the window with the sprites:
+    // high-priority window tiles sit above high-priority sprites
+    // (and low window above low sprites). Treating the window as
+    // plane A let high sprites punch through HUD icons drawn with
+    // the priority bit set.
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 15, 2);
+    setCramAddress(v, 0x0002);
+    v.writeData(0x000E); // entry 1 red
+    setCramAddress(v, 0x0004);
+    v.writeData(0x00E0); // entry 2 green
+    setCramAddress(v, 0x0006);
+    v.writeData(0x0E00); // entry 3 blue
+    setVramAddress(v, 0x40);
+    for (int i = 0; i < 16; ++i) v.writeData(0x2222); // tile 2 green
+    setVramAddress(v, 0x60);
+    for (int i = 0; i < 16; ++i) v.writeData(0x3333); // tile 3 blue (sprite)
+    writeReg(v, 16, 0x01);
+    writeReg(v, 3, 0x34);   // window at $D000
+    writeReg(v, 5, 0x7C);   // sprite table at $F800
+    writeReg(v, 17, 0x80);  // window over the whole width
+    writeReg(v, 18, 0x00);
+    writeReg(v, 1, 0x40);   // display on
+    writeReg(v, 12, 0x01);  // H40
+    // Window row 0, column 2 (pixels 16-23): high-priority tile 2.
+    setVramAddress(v, 0xD004);
+    v.writeData(0x8002);
+    // Sprite 0: top at line 0 (Y raw 128), 1x1, high priority tile 3,
+    // left at pixel 16 (X raw 144), end of the list.
+    setVramAddress(v, 0xF800);
+    v.writeData(128);
+    v.writeData(0x0000);
+    v.writeData(0x8003);
+    v.writeData(144);
+
+    u32 row[320]{};
+    v.renderLine(0, row);
+    EXPECT_EQ(row[16], 0xFF00FF00u); // window tile, not the sprite's blue
+}
+
 TEST(bus_z80_bus_status_bit) {
     // $A11100 bit 8 reads 1 while the Z80 owns the bus and 0 once the 68k
     // request has been granted. Returning a constant 0 broke 3 Ninjas
@@ -820,4 +985,55 @@ TEST(vdp_hint_runs_blanked_and_reg10_reload_is_deferred) {
         v.beginLine(line);
         EXPECT_FALSE(v.takeHint());
     }
+}
+
+TEST(vdp_hint_counter_held_through_inactive_lines) {
+    // On inactive (VBlank/border) lines the counter is reloaded from
+    // register 10 on every line instead of decrementing (MacDonald;
+    // BlastEM's model), so the first expiry of the next frame lands
+    // at a stable active line. 3 Ninjas Kick Back arms reg10=$0D in
+    // its VBlank handler and its HInt handler stores $FF on entry;
+    // letting the counter run through VBlank drifted that first
+    // expiry by the frame-length remainder every frame, blanking a
+    // varying number of top lines (visible as stage scenery where
+    // Kega Fusion shows the backdrop band above the HUD).
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 10, 13);
+    writeReg(v, 0, 0x10); // HInt enable (also loads the counter)
+    for (int line = 0; line < 13; ++line) {
+        v.beginLine(line);
+        EXPECT_FALSE(v.takeHint());
+    }
+    v.beginLine(13); // expiry on the armed $0D period
+    EXPECT_TRUE(v.takeHint());
+    writeReg(v, 10, 0xFF); // handler entry write, as in the game
+    // Rest of the active picture: one more expiry on the loaded $0D
+    // at line 27, then the $FF period runs without expiring.
+    int hints = 0;
+    for (int line = 14; line < 224; ++line) {
+        v.beginLine(line);
+        if (v.takeHint()) ++hints;
+    }
+    EXPECT_EQ(hints, 1);
+    // Inactive lines: no expiry, and a VBlank-style write re-arms
+    // the counter from the next inactive line on.
+    v.beginLine(224);
+    EXPECT_FALSE(v.takeHint());
+    writeReg(v, 10, 13);
+    for (int line = 225; line < 262; ++line) {
+        v.beginLine(line);
+        EXPECT_FALSE(v.takeHint());
+    }
+    // Next frame: first expiry at line 13 again.
+    for (int line = 0; line < 13; ++line) {
+        v.beginLine(line);
+        EXPECT_FALSE(v.takeHint());
+    }
+    v.beginLine(13);
+    EXPECT_TRUE(v.takeHint());
 }
