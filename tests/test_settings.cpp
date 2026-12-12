@@ -1,5 +1,7 @@
 #include "test_framework.h"
 #include "launcher/settings.h"
+#include "runtime/sony_pad.h"
+#include <windows.h>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -50,6 +52,38 @@ TEST(settings_roundtrip_and_minimum_window) {
     Settings legacy;
     EXPECT_TRUE(legacy.load(path.string()));
     EXPECT_EQ(static_cast<int>(legacy.antiAliasing), static_cast<int>(AntiAliasing::SmoothSharp));
+    std::filesystem::remove(path, ec);
+}
+
+TEST(settings_bindings_roundtrip_and_reset) {
+    const auto path = std::filesystem::temp_directory_path() / "mdtests_settings_bindings.ini";
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+
+    Settings saved;
+    saved.bindings.keyboardVk[PA_A] = 'J';
+    saved.bindings.keyboardVk[PA_X] = 'K';
+    saved.bindings.xinputMask[PA_B] = 0x8000;    // Xbox Y button -> B
+    saved.bindings.xinputMask[PA_Mode] = 0x0020; // Back -> Mode
+    saved.bindings.sonyMask[PA_A] = SonySquare;
+    saved.bindings.sonyMask[PA_Start] = SonyPs;
+    EXPECT_TRUE(saved.save(path.string()));
+
+    Settings loaded;
+    EXPECT_TRUE(loaded.load(path.string()));
+    EXPECT_EQ(loaded.bindings.keyboardVk[PA_A], static_cast<int>('J'));
+    EXPECT_EQ(loaded.bindings.keyboardVk[PA_X], static_cast<int>('K'));
+    EXPECT_EQ(loaded.bindings.xinputMask[PA_B], static_cast<u16>(0x8000));
+    EXPECT_EQ(loaded.bindings.xinputMask[PA_Mode], static_cast<u16>(0x0020));
+    EXPECT_EQ(loaded.bindings.sonyMask[PA_A], static_cast<u32>(SonySquare));
+    EXPECT_EQ(loaded.bindings.sonyMask[PA_Start], static_cast<u32>(SonyPs));
+    // Untouched actions keep their defaults.
+    EXPECT_EQ(loaded.bindings.keyboardVk[PA_Up], static_cast<int>(VK_UP));
+    EXPECT_EQ(loaded.bindings.sonyMask[PA_B], static_cast<u32>(SonyCircle));
+
+    loaded.resetBindings();
+    EXPECT_TRUE(loaded.bindings == defaultInputBindings());
+
     std::filesystem::remove(path, ec);
 }
 

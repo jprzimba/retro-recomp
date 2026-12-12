@@ -1,6 +1,7 @@
 #pragma once
 #include "common/types.h"
 #include "common/paths.h"
+#include "runtime/input.h"
 #include <string>
 #include <fstream>
 
@@ -48,6 +49,10 @@ struct Settings {
     // low-shelf bass boost on the final mix.
     bool highQualityAudio = false;
     bool bassBoost = false;
+    // Remappable pad bindings (keyboard / XInput / PlayStation).
+    InputBindings bindings = defaultInputBindings();
+
+    void resetBindings() { bindings = defaultInputBindings(); }
 
     static std::string defaultPath() {
         std::string root = findProjectRoot();
@@ -96,6 +101,18 @@ struct Settings {
             else if (k == "sixButton") sixButton = num() != 0;
             else if (k == "highQualityAudio") highQualityAudio = num() != 0;
             else if (k == "bassBoost") bassBoost = num() != 0;
+            else {
+                // Remappable bindings: key<Name>, padXbox<Name>,
+                // padSony<Name> where <Name> is a PadAction name.
+                static constexpr const char* kActionNames[PA_Count] = {
+                    "Up", "Down", "Left", "Right", "B", "C", "A", "Start", "Z", "Y", "X", "Mode"};
+                for (int i = 0; i < PA_Count; ++i) {
+                    const std::string name = kActionNames[i];
+                    if (k == "key" + name) bindings.keyboardVk[i] = num();
+                    else if (k == "padXbox" + name) bindings.xinputMask[i] = static_cast<u16>(num());
+                    else if (k == "padSony" + name) bindings.sonyMask[i] = static_cast<u32>(num());
+                }
+            }
         }
         // The settings dialog only offers 960x540 and above, but an older or
         // hand-edited settings.ini must not produce an undersized game window.
@@ -125,6 +142,13 @@ struct Settings {
           << "sixButton=" << (sixButton ? 1 : 0) << "\n"
           << "highQualityAudio=" << (highQualityAudio ? 1 : 0) << "\n"
           << "bassBoost=" << (bassBoost ? 1 : 0) << "\n";
+        static constexpr const char* kActionNames[PA_Count] = {
+            "Up", "Down", "Left", "Right", "B", "C", "A", "Start", "Z", "Y", "X", "Mode"};
+        for (int i = 0; i < PA_Count; ++i) {
+            f << "key" << kActionNames[i] << "=" << bindings.keyboardVk[i] << "\n"
+              << "padXbox" << kActionNames[i] << "=" << bindings.xinputMask[i] << "\n"
+              << "padSony" << kActionNames[i] << "=" << bindings.sonyMask[i] << "\n";
+        }
         return true;
     }
 

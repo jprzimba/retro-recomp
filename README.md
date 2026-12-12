@@ -12,6 +12,20 @@ hardware model, and presents the result through a native Direct3D 11 window.
 
 ---
 
+## Screenshots
+
+| Launcher — Play tab | Launcher — Settings tab |
+|---|---|
+| ![Launcher Play tab: ROM selection, recompile and start controls](docs/images/launcher-play.png) | ![Launcher Settings tab: Video settings with per-setting descriptions](docs/images/launcher-settings.png) |
+
+![Launcher Settings Controls tab with remappable keyboard, Xbox and PlayStation bindings](docs/images/launcher-settings-controls.png)
+
+*Streets of Rage 2, Round 1 running on the native recompilation (headless capture):*
+
+![Streets of Rage 2 Round 1 gameplay: Axel fighting Galsia enemies under the HUD](docs/images/gameplay-streets-of-rage-2.png)
+
+---
+
 ## Current status (read this first)
 
 The project contains a real, testable recompilation pipeline and a working Windows
@@ -198,6 +212,13 @@ Cache locations: `cache/<sha256>.mdc` for conversion and
 
 PlayStation controllers connect over USB or Bluetooth (Raw Input). The
 PS button and touchpad click are not mapped; right-stick input is ignored.
+
+All bindings are remappable in the launcher's **Settings > Controls** tab
+(click a binding and press a key/button; Esc cancels, Backspace/Delete
+unbinds a keyboard key) and persist in `settings.ini`. The launcher's
+Settings view is a tab inside the launcher window (Video/Audio/Controls,
+with per-setting descriptions); the separate in-game Extras dialog
+(F2) is unchanged.
 
 Screenshots are written to `screenshots/`.
 

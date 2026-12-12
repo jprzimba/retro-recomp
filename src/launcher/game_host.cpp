@@ -495,7 +495,7 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
         }
         if (!running || !host.running) break;
 
-        GameInputResult input = pollGameInput(GetForegroundWindow() == hwnd);
+        GameInputResult input = pollGameInput(GetForegroundWindow() == hwnd, host.settings.bindings);
         if (host.windowModeToggle) {
             host.windowModeToggle = false;
             cycleWindowMode(host);

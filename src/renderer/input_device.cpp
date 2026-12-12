@@ -86,35 +86,25 @@ void handleSonyRawInput(LPARAM lParam) {
     }
 }
 
-GameInputResult pollGameInput(bool windowActive) {
+u32 pollSonyAbstract() { return g_sonyConnected ? g_sony.abstract : 0; }
+
+GameInputResult pollGameInput(bool windowActive, const InputBindings& bindings) {
     GameInputResult r;
-    auto down = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
+    auto down = [](int vk) { return vk != 0 && (GetAsyncKeyState(vk) & 0x8000) != 0; };
     if (down(VK_F12)) r.screenshot = true;
     if (down(VK_F5)) r.reset = true;
     if (windowActive) {
         u16 b = 0;
-        if (down(VK_UP)) b |= Controllers::Up;
-        if (down(VK_DOWN)) b |= Controllers::Down;
-        if (down(VK_LEFT)) b |= Controllers::Left;
-        if (down(VK_RIGHT)) b |= Controllers::Right;
-        if (down('Z')) b |= Controllers::A;
-        if (down('X')) b |= Controllers::B;
-        if (down('C')) b |= Controllers::C;
-        if (down(VK_RETURN)) b |= Controllers::Start;
+        for (int i = 0; i < PA_Count; ++i)
+            if (down(bindings.keyboardVk[i])) b = static_cast<u16>(b | (1u << i));
         r.state.port1 = b;
     }
     XINPUT_STATE xi{};
     if (XInputGetState(0, &xi) == ERROR_SUCCESS) {
         u16 b = r.state.port1;
-        if (xi.Gamepad.wButtons & XINPUT_GAMEPAD_DPAD_UP) b |= Controllers::Up;
-        if (xi.Gamepad.wButtons & XINPUT_GAMEPAD_DPAD_DOWN) b |= Controllers::Down;
-        if (xi.Gamepad.wButtons & XINPUT_GAMEPAD_DPAD_LEFT) b |= Controllers::Left;
-        if (xi.Gamepad.wButtons & XINPUT_GAMEPAD_DPAD_RIGHT) b |= Controllers::Right;
-        if (xi.Gamepad.wButtons & XINPUT_GAMEPAD_A) b |= Controllers::A;
-        if (xi.Gamepad.wButtons & XINPUT_GAMEPAD_B) b |= Controllers::B;
-        if (xi.Gamepad.wButtons & XINPUT_GAMEPAD_X) b |= Controllers::C;
-        if (xi.Gamepad.wButtons & XINPUT_GAMEPAD_START) b |= Controllers::Start;
-        if (xi.Gamepad.wButtons & XINPUT_GAMEPAD_BACK) b |= Controllers::Start;
+        for (int i = 0; i < PA_Count; ++i)
+            if (bindings.xinputMask[i] && (xi.Gamepad.wButtons & bindings.xinputMask[i]) != 0)
+                b = static_cast<u16>(b | (1u << i));
         // Left stick as a d-pad, with the standard XInput deadzone.
         if (xi.Gamepad.sThumbLX < -XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) b |= Controllers::Left;
         if (xi.Gamepad.sThumbLX > XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) b |= Controllers::Right;
@@ -130,12 +120,12 @@ GameInputResult pollGameInput(bool windowActive) {
         r.state.port1 = b;
     }
     if (g_sonyConnected) {
-        if (g_sony.settingsChord) {
+        if (sonySettingsChord(g_sony.abstract)) {
             // Share+Options: the Extras gesture, like Xbox Back+Start.
             r.settings = true;
             r.state.port1 = 0;
         } else {
-            r.state.port1 = static_cast<u16>(r.state.port1 | g_sony.buttons);
+            r.state.port1 = static_cast<u16>(r.state.port1 | applySonyBindings(g_sony.abstract, bindings));
         }
     }
     return r;
