@@ -49,6 +49,12 @@ constexpr KnownGame kKnownGames[] = {
      "cb837a2b10b8d219d844a55d8ec25581a57152f5ee8361ab62389354170a21d5"},
     {GameId::PhantasyStar4, "Phantasy Star IV",
      "511f35cc11f88316f8b8940e28ab298bd75a4da193672a80172884d6eb913b6a"},
+    {GameId::MortalKombat, "Mortal Kombat",
+     "658547d3115c52f165a269099a9f7eaf66e5303a5004abf4a8774bcce6565bd2"},
+    {GameId::MortalKombat2, "Mortal Kombat II",
+     "e8d4514ebcb91e09ffa636268660e7b3e24317e95179c3a9572f58c40866b747"},
+    {GameId::MortalKombat3, "Mortal Kombat 3",
+     "d43f5fced516838836487b58603e30b0f8d3b1f30d923e20706d7c6bffa7c18b"},
 };
 } // namespace
 

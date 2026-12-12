@@ -145,17 +145,23 @@ u8 Bus::read8(u32 addr) {
     }
     if (addr >= 0xA10000 && addr < 0xA14000) return readIo(addr);
     if (addr >= 0xC00000 && addr < 0xC00010) {
-        switch (addr & 0x0F) {
-        case 0x00: case 0x02: case 0x08: case 0x0A: {
-            // Byte read from the 16-bit data port.
+        // The VDP ports decode as three 4-byte groups (data, control,
+        // H/V counter); within a group the even address is the high
+        // byte lane and the odd address the low lane of the same
+        // 16-bit port register. Dispatching on even addresses only
+        // (the previous model) returned 0 for odd-lane reads such as
+        // the status low byte at $C00005, which Mortal Kombat II's
+        // boot palette-sync loop polls forever (BTST #3,1(A6)).
+        switch (addr & 0x0C) {
+        case 0x00: {
             u16 w = vdp_.readData();
             return (addr & 1) ? static_cast<u8>(w) : static_cast<u8>(w >> 8);
         }
-        case 0x04: case 0x06: {
+        case 0x04: {
             u16 w = vdp_.readControl();
             return (addr & 1) ? static_cast<u8>(w) : static_cast<u8>(w >> 8);
         }
-        case 0x09: case 0x0B: {
+        case 0x08: {
             u16 hv = vdp_.readHV();
             return (addr & 1) ? static_cast<u8>(hv) : static_cast<u8>(hv >> 8);
         }
@@ -217,19 +223,23 @@ void Bus::write8(u32 addr, u8 value) {
     }
     if (addr >= 0xA10000 && addr < 0xA14000) { writeIo(addr, value); return; }
     if (addr >= 0xC00000 && addr < 0xC00010) {
-        switch (addr & 0x0F) {
-        case 0x00: case 0x02: {
+        switch (addr & 0x0C) {
+        case 0x00: {
             // Byte writes to the VDP data port perform a read-modify-write of
             // the addressed word and then advance the address. Reading the
             // port to "preserve the other byte" would advance the address a
-            // second time and corrupt the stream.
+            // second time and corrupt the stream. Both lanes of the data
+            // group ($C00000-$C00003) are valid byte lanes.
             if (accessHook) accessHook(addr, true, value);
             vdp_.writeDataByte(value, (addr & 1) != 0);
             return;
         }
-        case 0x04: case 0x06:
+        case 0x04:
+            // Control port byte lanes: an even address drives the high
+            // byte (D8-D15), an odd address the low byte (D0-D7) of the
+            // 16-bit control word.
             if (accessHook) accessHook(addr, true, value);
-            vdp_.writeControl(static_cast<u16>(value));
+            vdp_.writeControl(static_cast<u16>((addr & 1) ? value : (value << 8)));
             return;
         case 0x11:
             if (psg_) psg_->write(value);

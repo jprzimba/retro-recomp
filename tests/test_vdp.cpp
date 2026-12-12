@@ -1037,3 +1037,58 @@ TEST(vdp_hint_counter_held_through_inactive_lines) {
     v.beginLine(13);
     EXPECT_TRUE(v.takeHint());
 }
+
+TEST(bus_vdp_byte_lanes) {
+    // Mortal Kombat II's boot palette-sync loop polls the VBlank bit
+    // with a byte test on the status low byte at $C00005 (BTST #3,
+    // 1(A6)). The bus used to dispatch VDP byte reads on even
+    // addresses only, returning 0 for the odd control lane, so the
+    // loop never exited and the game hung on a black screen. Both
+    // lanes of every port group must return their byte of the same
+    // 16-bit register a word read returns.
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 15, 2); // auto-increment per word access
+
+    const u16 status = bus.read16(0xC00004);
+    EXPECT_EQ(bus.read8(0xC00004), static_cast<u16>(status >> 8));
+    EXPECT_EQ(bus.read8(0xC00005), static_cast<u16>(status & 0xFF));
+    EXPECT_TRUE((bus.read8(0xC00005) & 0x08) != 0); // display-off/VBlank-side bit set at reset
+
+    const u16 hv = bus.read16(0xC00008);
+    EXPECT_EQ(bus.read8(0xC00008), static_cast<u16>(hv >> 8));
+    EXPECT_EQ(bus.read8(0xC00009), static_cast<u16>(hv & 0xFF));
+
+    setVramAddress(v, 0x1000);
+    v.writeData(0x1234);
+    // VRAM read setup (code 00), then the data port byte lanes.
+    auto setVramRead = [&v](u16 addr) {
+        v.writeControl(static_cast<u16>(addr & 0x3FFF));
+        v.writeControl(static_cast<u16>((addr >> 14) & 3));
+    };
+    setVramRead(0x1000);
+    EXPECT_EQ(bus.read8(0xC00000), static_cast<u16>(0x12));
+    setVramRead(0x1000);
+    EXPECT_EQ(bus.read8(0xC00001), static_cast<u16>(0x34));
+
+    // Byte writes to the control port drive the addressed lane of the
+    // control word: an even-address write presents the high byte, so
+    // $8F at $C00004 is the register-write word $8F00 (reg 15 := 0),
+    // not the address-set word $008F.
+    bus.write8(0xC00004, 0x8F);
+    EXPECT_EQ(v.registers()[15], 0);
+
+    // Odd data-port byte writes land in the low byte of the word
+    // (merged into the data latch, reset to 0 by the dummy write).
+    writeReg(v, 15, 2);
+    setVramAddress(v, 0x3000);
+    v.writeData(0x0000);
+    setVramAddress(v, 0x2000);
+    bus.write8(0xC00001, 0xAB);
+    EXPECT_EQ(v.peekVram(0x2000), 0x00);
+    EXPECT_EQ(v.peekVram(0x2001), 0xAB);
+}

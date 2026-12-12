@@ -138,6 +138,12 @@ TEST(game_identity_is_keyed_on_sha256) {
                 GameId::PhantasyStar3);
     EXPECT_TRUE(identifyGame("511f35cc11f88316f8b8940e28ab298bd75a4da193672a80172884d6eb913b6a") ==
                 GameId::PhantasyStar4);
+    EXPECT_TRUE(identifyGame("658547d3115c52f165a269099a9f7eaf66e5303a5004abf4a8774bcce6565bd2") ==
+                GameId::MortalKombat);
+    EXPECT_TRUE(identifyGame("e8d4514ebcb91e09ffa636268660e7b3e24317e95179c3a9572f58c40866b747") ==
+                GameId::MortalKombat2);
+    EXPECT_TRUE(identifyGame("d43f5fced516838836487b58603e30b0f8d3b1f30d923e20706d7c6bffa7c18b") ==
+                GameId::MortalKombat3);
     // Japanese Golden Axe dump (GM 00054018-00) shares the US code base.
     EXPECT_TRUE(identifyGame("f141e79401280c89eb2ce49f9130d15250c68ae590ff6d5546fc19b493d07905") ==
                 GameId::GoldenAxe);
@@ -160,4 +166,7 @@ TEST(game_identity_is_keyed_on_sha256) {
     EXPECT_TRUE(std::string(gameIdName(GameId::PhantasyStar2)) == "Phantasy Star II");
     EXPECT_TRUE(std::string(gameIdName(GameId::PhantasyStar3)) == "Phantasy Star III");
     EXPECT_TRUE(std::string(gameIdName(GameId::PhantasyStar4)) == "Phantasy Star IV");
+    EXPECT_TRUE(std::string(gameIdName(GameId::MortalKombat)) == "Mortal Kombat");
+    EXPECT_TRUE(std::string(gameIdName(GameId::MortalKombat2)) == "Mortal Kombat II");
+    EXPECT_TRUE(std::string(gameIdName(GameId::MortalKombat3)) == "Mortal Kombat 3");
 }
