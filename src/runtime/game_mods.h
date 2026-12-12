@@ -67,6 +67,30 @@ void installGa1ExtrasMod(Machine& machine, ExtrasMenu menu);
 // Selecting EXTRAS opens the same host-driven page, drawn into that buffer.
 void installNinjaExtrasMod(Machine& machine, ExtrasMenu menu);
 
+// Same, for Streets of Rage 2: adds an EXTRAS entry below OPTIONS in the
+// title menu (1 PLAYER / 2 PLAYERS / DUEL / OPTIONS). The menu tick at
+// $670A keeps its cursor word at $FFFC18, draws its text on plane B with
+// cell = $8760 + ASCII (routine $1AF2), reads pad edges at
+// $FFFC09/$FFFC0B, and dispatches confirms at $6878. Selecting EXTRAS
+// opens the same host-driven page, drawn on plane B.
+void installSor2ExtrasMod(Machine& machine, ExtrasMenu menu);
+
+// Same, for Streets of Rage: adds an EXTRAS entry below OPTIONS in the
+// mode-select menu (1 PLAYER / 2 PLAYERS / OPTIONS). The menu step at
+// $1104 keeps its cursor word at $FFB840, draws items on plane A with
+// raw font tile indices, and reads the P1 pad edge at $FFFFFC05.
+// Selecting EXTRAS opens the same host-driven page, drawn on plane A.
+void installSor1ExtrasMod(Machine& machine, ExtrasMenu menu);
+
+// Same, for Streets of Rage 3: adds an EXTRAS entry below BATTLE in
+// the mode-select menu (1 PLAYER / 2 PLAYERS / OPTIONS / BATTLE /
+// EXTRAS), leaving the original entries untouched. The menu tick at
+// $13D2C keeps its cursor word (index*2) at $FFF61E, draws items on
+// plane A with fixed-order font tiles $6B5-$6E7, and reads pad edges
+// at $FFF705/$FFF709. Selecting EXTRAS opens the same host-driven
+// page, drawn on plane A.
+void installSor3ExtrasMod(Machine& machine, ExtrasMenu menu);
+
 // Same, for Golden Axe III: adds an EXTRAS entry below OPTIONS in the title
 // menu (1P PLAY / 2P PLAY / VS MODE / OPTIONS). The GA3 menu tick is at
 // $14FBE, its cursor (word) at $FFF160 wrapped with ANDI #3 at $15028

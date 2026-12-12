@@ -1138,6 +1138,631 @@ void ninjaHandleInput(M68KState& s, NinjaModState& st) {
     }
     ninjaDrawScreen(s, st);
 }
+
+// Streets of Rage 2 menu addresses: items 1 PLAYER / 2 PLAYERS / DUEL
+// (or BATTLING) / OPTIONS on plane B rows 11/13/15/17, cursor word at
+// $FFFC18 (0..3, EXTRAS = 4), pad edges at $FFFC09 (P1) / $FFFC0B (P2).
+// Menu text cells are $8760 + ASCII (routine $1AF2); the label row below
+// OPTIONS is row 19, column 16 (VRAM $E9A0).
+constexpr u32 kSor2Cursor = 0xFFFC18;
+constexpr u32 kSor2PadP1Edge = 0xFFFC09;
+constexpr u32 kSor2PadP2Edge = 0xFFFC0B;
+constexpr u32 kSor2TickEntry = 0x670A;    // menu tick entry (before the text redraw)
+constexpr u32 kSor2PostWait = 0x6778;     // tick entry after the one-frame wait
+constexpr u32 kSor2TickRts = 0x6876;      // tick RTS (after the cursor-sprite write)
+constexpr u32 kSor2SpriteWrite = 0x683E;  // cursor-sprite write from the cursor word
+constexpr u32 kSor2Dispatch = 0x6878;     // confirm dispatch entry
+constexpr u32 kSor2CursorGuard = 0x6726;  // CMPI #3,cursor (the $FC6D reset path)
+constexpr u32 kSor2CursorGuardDone = 0x6732;
+constexpr u32 kSor2PlaneA = 0xC000;
+constexpr u32 kSor2PlaneB = 0xE000;
+constexpr u32 kSor2Sat = 0xD400;
+constexpr u32 kSor2SatShadow = 0xFFFFFA00;
+constexpr u32 kSor2PlaneBytes = 0x1000;
+constexpr u32 kSor2SatShadowBytes = 80 * 8;
+constexpr int kSor2MenuItems = 5; // 1P / 2P / DUEL / OPTIONS / EXTRAS
+constexpr int kSor2ExtrasIndex = 4;
+constexpr u32 kSor2LabelAddr = kSor2PlaneB + 19 * 128 + 16 * 2;
+
+struct Sor2ModState {
+    ExtrasMenu menu;
+    bool active = false;
+    bool dirty = true;
+    int selected = 0;
+    int scroll = 0;
+    bool labelDrawn = false;
+    u16 labelSaved[6] = {};
+    std::vector<u8> planeASaved;
+    std::vector<u8> planeBSaved;
+    std::vector<u8> satSaved;
+};
+
+void sor2PokeCell(M68KState& s, u32 addr, u16 cell) {
+    Vdp& vdp = s.bus->vdp();
+    vdp.pokeVram(addr, static_cast<u8>(cell >> 8));
+    vdp.pokeVram(addr + 1, static_cast<u8>(cell & 0xFF));
+}
+
+u16 sor2Cell(char c) {
+    if (c < 0x20 || c > 0x7E) c = ' ';
+    return static_cast<u16>(0x8760 + static_cast<u8>(c));
+}
+
+void sor2DrawText(M68KState& s, int row, int col, const char* text) {
+    u32 addr = kSor2PlaneB + static_cast<u32>(row) * 128 + static_cast<u32>(col) * 2;
+    for (; *text; ++text, addr += 2) sor2PokeCell(s, addr, sor2Cell(*text));
+}
+
+void sor2SaveCells(M68KState& s, Sor2ModState& st) {
+    if (st.labelDrawn) return;
+    Vdp& vdp = s.bus->vdp();
+    for (u32 i = 0; i < 6; ++i) {
+        const u32 addr = kSor2LabelAddr + i * 2;
+        st.labelSaved[i] = static_cast<u16>((vdp.peekVram(addr) << 8) | vdp.peekVram(addr + 1));
+    }
+    st.labelDrawn = true;
+}
+
+void sor2DrawLabel(M68KState& s, Sor2ModState& st) {
+    sor2SaveCells(s, st);
+    static constexpr char kText[] = "EXTRAS";
+    for (u32 i = 0; i < 6; ++i) sor2PokeCell(s, kSor2LabelAddr + i * 2, sor2Cell(kText[i]));
+}
+
+void sor2ClearLabel(M68KState& s, Sor2ModState& st) {
+    if (!st.labelDrawn) return;
+    for (u32 i = 0; i < 6; ++i) sor2PokeCell(s, kSor2LabelAddr + i * 2, st.labelSaved[i]);
+    st.labelDrawn = false;
+}
+
+void sor2BlankPlanes(M68KState& s) {
+    Vdp& vdp = s.bus->vdp();
+    for (u32 i = 0; i < kSor2PlaneBytes; i += 2) {
+        vdp.pokeVram(kSor2PlaneA + i, 0x00);
+        vdp.pokeVram(kSor2PlaneA + i + 1, 0x00);
+        vdp.pokeVram(kSor2PlaneB + i, 0x87);
+        vdp.pokeVram(kSor2PlaneB + i + 1, 0x80); // blank space glyph cell
+    }
+}
+
+void sor2HideSprites(M68KState& s) {
+    Vdp& vdp = s.bus->vdp();
+    for (int i = 0; i < kSatEntries; ++i) {
+        // Zero the Y word in the RAM shadow (builder format: +6) and in
+        // VRAM SAT (word 0), so no sprite shows through the page.
+        write16(s, kSor2SatShadow + static_cast<u32>(i) * 8 + 6, 0);
+        const u32 addr = kSor2Sat + static_cast<u32>(i) * 8;
+        vdp.pokeVram(addr, 0x00);
+        vdp.pokeVram(addr + 1, 0x00);
+    }
+}
+
+int sor2DoneIndex(const Sor2ModState& st) { return st.menu.itemCount ? st.menu.itemCount() : 0; }
+
+void sor2DrawScreen(M68KState& s, Sor2ModState& st) {
+    sor2DrawText(s, 2, 14, "EXTRAS");
+    const int total = sor2DoneIndex(st) + 1;
+    if (st.selected < st.scroll) st.scroll = st.selected;
+    if (st.selected >= st.scroll + kVisibleItems) st.scroll = st.selected - kVisibleItems + 1;
+    if (st.scroll < 0) st.scroll = 0;
+    {
+        char info[32];
+        std::snprintf(info, sizeof info, "%d-%d OF %d",
+                      st.scroll + 1,
+                      std::min(st.scroll + kVisibleItems, total), total);
+        sor2DrawText(s, 4, 24, info);
+    }
+    for (int k = 0; k < kVisibleItems; ++k) {
+        const int i = st.scroll + k;
+        if (i >= sor2DoneIndex(st) || i >= kMaxItems) break;
+        const int row = kListFirstRow + k * kRowStep;
+        const ExtrasMenuItem it = st.menu.item ? st.menu.item(i) : ExtrasMenuItem{};
+        char label[48];
+        std::snprintf(label, sizeof label, "%c %-16s",
+                      i == st.selected ? '>' : ' ',
+                      it.label.c_str());
+        sor2DrawText(s, row, 4, label);
+        sor2DrawText(s, row, 26, it.value.c_str());
+    }
+    char done[48];
+    std::snprintf(done, sizeof done, "%c %-16s",
+                  st.selected == sor2DoneIndex(st) ? '>' : ' ', "DONE");
+    sor2DrawText(s, kDoneRow, 4, done);
+    sor2DrawText(s, kHintRow, 4, "UP/DN SEL LT/RT A OK B BACK");
+}
+
+void sor2EnterScreen(M68KState& s, Sor2ModState& st) {
+    Vdp& vdp = s.bus->vdp();
+    st.planeASaved.resize(kSor2PlaneBytes);
+    st.planeBSaved.resize(kSor2PlaneBytes);
+    st.satSaved.resize(kSor2SatShadowBytes);
+    for (u32 i = 0; i < kSor2PlaneBytes; ++i) {
+        st.planeASaved[i] = vdp.peekVram(kSor2PlaneA + i);
+        st.planeBSaved[i] = vdp.peekVram(kSor2PlaneB + i);
+    }
+    for (u32 i = 0; i < kSor2SatShadowBytes; ++i) st.satSaved[i] = s.bus->read8(kSor2SatShadow + i);
+    st.active = true;
+    st.selected = 0;
+    st.scroll = 0;
+    st.dirty = true;
+    sor2BlankPlanes(s);
+    sor2HideSprites(s);
+    sor2DrawScreen(s, st);
+}
+
+void sor2LeaveScreen(M68KState& s, Sor2ModState& st) {
+    Vdp& vdp = s.bus->vdp();
+    for (u32 i = 0; i < st.planeASaved.size(); ++i) vdp.pokeVram(kSor2PlaneA + i, st.planeASaved[i]);
+    for (u32 i = 0; i < st.planeBSaved.size(); ++i) vdp.pokeVram(kSor2PlaneB + i, st.planeBSaved[i]);
+    st.planeASaved.clear();
+    st.planeBSaved.clear();
+    for (u32 i = 0; i < st.satSaved.size(); ++i) s.bus->write8(kSor2SatShadow + i, st.satSaved[i]);
+    st.satSaved.clear();
+    st.active = false;
+    write16(s, kSor2Cursor, 3); // resume on OPTIONS
+}
+
+void sor2HandleInput(M68KState& s, Sor2ModState& st) {
+    const u8 edge = static_cast<u8>(s.bus->read8(kSor2PadP1Edge) | s.bus->read8(kSor2PadP2Edge));
+    if (!edge) return;
+    const int total = sor2DoneIndex(st) + 1;
+    if (edge & 0x02) { // Down
+        st.selected = (st.selected + 1) % total;
+        st.dirty = true;
+    }
+    if (edge & 0x01) { // Up
+        st.selected = (st.selected + total - 1) % total;
+        st.dirty = true;
+    }
+    if (st.selected == sor2DoneIndex(st)) {
+        if (edge & 0xE0) { // A/C/Start confirms DONE
+            sor2LeaveScreen(s, st);
+            return;
+        }
+    } else {
+        if ((edge & 0x04) && st.menu.adjust) { // Left
+            st.menu.adjust(st.selected, -1);
+            st.dirty = true;
+        }
+        if ((edge & 0x08) && st.menu.adjust) { // Right
+            st.menu.adjust(st.selected, 1);
+            st.dirty = true;
+        }
+        if ((edge & 0x40) && st.menu.adjust) { // A cycles
+            st.menu.adjust(st.selected, 1);
+            st.dirty = true;
+        }
+    }
+    if (edge & 0x10) { // B: back to the menu
+        sor2LeaveScreen(s, st);
+    }
+}
+
+// Streets of Rage 1 menu addresses: items 1 PLAYER / 2 PLAYERS / OPTIONS
+// on plane A rows 11/13/15, cursor word at $FFB840 (0..2, EXTRAS = 3),
+// P1 pad edge at $FFFFFC05. Menu text cells are raw font tile indices
+// (space = 0, 'A'-'Z' = 1..26, '0'-'9' = $1B..$24); the label row below
+// OPTIONS is row 17, column 16 (VRAM $C8A0).
+constexpr u32 kSor1Cursor = 0xFFB840;
+constexpr u32 kSor1PrevCursor = 0xFFB842;
+constexpr u32 kSor1PadEdge = 0xFFFFFC05;
+constexpr u32 kSor1PadType = 0xFFFA09;
+constexpr u32 kSor1StepHandler = 0x1104;  // menu step ($FB0E == 2), once per frame
+constexpr u32 kSor1TickRts = 0x1620;      // menu tick RTS
+constexpr u32 kSor1CursorMove = 0x1598;   // after the move-sound JSR, before prev-save/move
+constexpr u32 kSor1DownDone = 0x15C4;     // blink/draw entry after the wrap
+constexpr u32 kSor1CursorY = 0x1608;      // ADD.W D1,D1 before the SAT Y table load
+constexpr u32 kSor1CursorYDone = 0x1610;
+constexpr u32 kSor1Dispatch = 0x114A;     // confirm dispatch compare (label cleanup)
+constexpr u32 kSor1PlaneA = 0xC000;
+constexpr u32 kSor1PlaneB = 0xE000;
+constexpr u32 kSor1Sat = 0xF000;
+constexpr u32 kSor1SatShadow = 0xFFDA00;
+constexpr u32 kSor1PlaneBytes = 0x1000;
+constexpr u32 kSor1SatBytes = 80 * 8;
+constexpr int kSor1ExtrasIndex = 3;
+constexpr u32 kSor1LabelAddr = kSor1PlaneA + 17 * 128 + 16 * 2;
+
+struct Sor1ModState {
+    ExtrasMenu menu;
+    bool active = false;
+    bool dirty = true;
+    int selected = 0;
+    int scroll = 0;
+    bool labelDrawn = false;
+    u16 labelSaved[6] = {};
+    std::vector<u8> planeASaved;
+    std::vector<u8> planeBSaved;
+    std::vector<u8> satSaved;
+    std::vector<u8> satShadowSaved;
+};
+
+void sor1PokeCell(M68KState& s, u32 addr, u16 cell) {
+    Vdp& vdp = s.bus->vdp();
+    vdp.pokeVram(addr, static_cast<u8>(cell >> 8));
+    vdp.pokeVram(addr + 1, static_cast<u8>(cell & 0xFF));
+}
+
+u16 sor1Cell(char c) {
+    // Raw font tile indices (see the report in docs/COMPATIBILITY.md):
+    // space = 0, 'A'-'Z' = 1..26, '0'-'9' = $1B..$24, then punctuation.
+    if (c >= 'A' && c <= 'Z') return static_cast<u16>(1 + (c - 'A'));
+    if (c >= '0' && c <= '9') return static_cast<u16>(0x1B + (c - '0'));
+    switch (c) {
+    case '-': return 0x26;
+    case '>': return 0x27;
+    case '%': return 0x28;
+    case '.': return 0x29;
+    case ',': return 0x2A;
+    case '\'': return 0x2B;
+    case '"': return 0x2C;
+    case '?': return 0x2D;
+    case '/': return 0x2E;
+    case ':': return 0x2F;
+    case ';': return 0x30;
+    case '*': return 0x25;
+    default: return 0;
+    }
+}
+
+void sor1DrawText(M68KState& s, int row, int col, const char* text) {
+    u32 addr = kSor1PlaneA + static_cast<u32>(row) * 128 + static_cast<u32>(col) * 2;
+    for (; *text; ++text, addr += 2) sor1PokeCell(s, addr, sor1Cell(*text));
+}
+
+void sor1DrawLabel(M68KState& s, Sor1ModState& st) {
+    Vdp& vdp = s.bus->vdp();
+    if (!st.labelDrawn) {
+        for (u32 i = 0; i < 6; ++i) {
+            const u32 addr = kSor1LabelAddr + i * 2;
+            st.labelSaved[i] = static_cast<u16>((vdp.peekVram(addr) << 8) | vdp.peekVram(addr + 1));
+        }
+        st.labelDrawn = true;
+    }
+    static constexpr char kText[] = "EXTRAS";
+    for (u32 i = 0; i < 6; ++i) sor1PokeCell(s, kSor1LabelAddr + i * 2, sor1Cell(kText[i]));
+}
+
+void sor1ClearLabel(M68KState& s, Sor1ModState& st) {
+    if (!st.labelDrawn) return;
+    for (u32 i = 0; i < 6; ++i) sor1PokeCell(s, kSor1LabelAddr + i * 2, st.labelSaved[i]);
+    st.labelDrawn = false;
+}
+
+void sor1HideSprites(M68KState& s) {
+    Vdp& vdp = s.bus->vdp();
+    for (int i = 0; i < kSatEntries; ++i) {
+        write16(s, kSor1SatShadow + static_cast<u32>(i) * 8, 0);
+        const u32 addr = kSor1Sat + static_cast<u32>(i) * 8;
+        vdp.pokeVram(addr, 0x00);
+        vdp.pokeVram(addr + 1, 0x00);
+    }
+}
+
+int sor1DoneIndex(const Sor1ModState& st) { return st.menu.itemCount ? st.menu.itemCount() : 0; }
+
+void sor1DrawScreen(M68KState& s, Sor1ModState& st) {
+    // Blank the page area first (tile 0 is the blank glyph).
+    for (u32 i = 0; i < kSor1PlaneBytes; i += 2) {
+        sor1PokeCell(s, kSor1PlaneA + i, 0x0000);
+        sor1PokeCell(s, kSor1PlaneB + i, 0x0000);
+    }
+    sor1DrawText(s, 2, 14, "EXTRAS");
+    const int total = sor1DoneIndex(st) + 1;
+    if (st.selected < st.scroll) st.scroll = st.selected;
+    if (st.selected >= st.scroll + kVisibleItems) st.scroll = st.selected - kVisibleItems + 1;
+    if (st.scroll < 0) st.scroll = 0;
+    {
+        char info[32];
+        std::snprintf(info, sizeof info, "%d-%d OF %d",
+                      st.scroll + 1,
+                      std::min(st.scroll + kVisibleItems, total), total);
+        sor1DrawText(s, 4, 24, info);
+    }
+    for (int k = 0; k < kVisibleItems; ++k) {
+        const int i = st.scroll + k;
+        if (i >= sor1DoneIndex(st) || i >= kMaxItems) break;
+        const int row = kListFirstRow + k * kRowStep;
+        const ExtrasMenuItem it = st.menu.item ? st.menu.item(i) : ExtrasMenuItem{};
+        char label[48];
+        std::snprintf(label, sizeof label, "%c %-16s",
+                      i == st.selected ? '>' : ' ',
+                      it.label.c_str());
+        sor1DrawText(s, row, 4, label);
+        sor1DrawText(s, row, 26, it.value.c_str());
+    }
+    char done[48];
+    std::snprintf(done, sizeof done, "%c %-16s",
+                  st.selected == sor1DoneIndex(st) ? '>' : ' ', "DONE");
+    sor1DrawText(s, kDoneRow, 4, done);
+    sor1DrawText(s, kHintRow, 4, "UP/DN SEL LT/RT A OK B BACK");
+}
+
+void sor1EnterScreen(M68KState& s, Sor1ModState& st) {
+    Vdp& vdp = s.bus->vdp();
+    st.planeASaved.resize(kSor1PlaneBytes);
+    st.planeBSaved.resize(kSor1PlaneBytes);
+    st.satSaved.resize(kSor1SatBytes);
+    st.satShadowSaved.resize(kSor1SatBytes);
+    for (u32 i = 0; i < kSor1PlaneBytes; ++i) {
+        st.planeASaved[i] = vdp.peekVram(kSor1PlaneA + i);
+        st.planeBSaved[i] = vdp.peekVram(kSor1PlaneB + i);
+    }
+    for (u32 i = 0; i < kSor1SatBytes; ++i) {
+        st.satSaved[i] = vdp.peekVram(kSor1Sat + i);
+        st.satShadowSaved[i] = s.bus->read8(kSor1SatShadow + i);
+    }
+    st.active = true;
+    st.selected = 0;
+    st.scroll = 0;
+    st.dirty = true;
+    sor1HideSprites(s);
+    sor1DrawScreen(s, st);
+    st.dirty = false;
+}
+
+void sor1LeaveScreen(M68KState& s, Sor1ModState& st) {
+    Vdp& vdp = s.bus->vdp();
+    for (u32 i = 0; i < st.planeASaved.size(); ++i) vdp.pokeVram(kSor1PlaneA + i, st.planeASaved[i]);
+    for (u32 i = 0; i < st.planeBSaved.size(); ++i) vdp.pokeVram(kSor1PlaneB + i, st.planeBSaved[i]);
+    for (u32 i = 0; i < st.satSaved.size(); ++i) vdp.pokeVram(kSor1Sat + i, st.satSaved[i]);
+    for (u32 i = 0; i < st.satShadowSaved.size(); ++i) s.bus->write8(kSor1SatShadow + i, st.satShadowSaved[i]);
+    st.planeASaved.clear();
+    st.planeBSaved.clear();
+    st.satSaved.clear();
+    st.satShadowSaved.clear();
+    st.active = false;
+    write16(s, kSor1Cursor, 2); // resume on OPTIONS
+}
+
+void sor1HandleInput(M68KState& s, Sor1ModState& st) {
+    const u8 edge = s.bus->read8(kSor1PadEdge);
+    if (!edge) return;
+    const int total = sor1DoneIndex(st) + 1;
+    if (edge & 0x02) { // Down
+        st.selected = (st.selected + 1) % total;
+        st.dirty = true;
+    }
+    if (edge & 0x01) { // Up
+        st.selected = (st.selected + total - 1) % total;
+        st.dirty = true;
+    }
+    if (st.selected == sor1DoneIndex(st)) {
+        if (edge & 0xC0) { // A or Start confirms DONE
+            sor1LeaveScreen(s, st);
+            return;
+        }
+    } else {
+        if ((edge & 0x04) && st.menu.adjust) { // Left
+            st.menu.adjust(st.selected, -1);
+            st.dirty = true;
+        }
+        if ((edge & 0x08) && st.menu.adjust) { // Right
+            st.menu.adjust(st.selected, 1);
+            st.dirty = true;
+        }
+        if ((edge & 0x40) && st.menu.adjust) { // A cycles
+            st.menu.adjust(st.selected, 1);
+            st.dirty = true;
+        }
+    }
+    if (edge & 0x10) { // B: back to the menu
+        sor1LeaveScreen(s, st);
+        return;
+    }
+    if (st.dirty) {
+        sor1DrawScreen(s, st);
+        st.dirty = false;
+    }
+}
+
+// Streets of Rage 3 menu addresses: items 1 PLAYER / 2 PLAYERS /
+// OPTIONS / BATTLE on plane A rows 11/13/15/17, cursor word at $FFF61E
+// (index*2). EXTRAS is appended below BATTLE (index 4, word 8, row 19)
+// so the original entries keep their positions, dispatch flags and
+// cursor-table Y values. Pad edges at $FFF705 (P1) / $FFF709 (P2);
+// font tiles $6B5-$6E7 in fixed order.
+constexpr u32 kSor3Cursor = 0xFFF61E;
+constexpr u32 kSor3PadP1Edge = 0xFFF705;
+constexpr u32 kSor3PadP2Edge = 0xFFF709;
+constexpr u32 kSor3TickHook = 0x13D30;    // after the pad-parse JSR at tick entry
+constexpr u32 kSor3TickRts = 0x13F7C;     // tick RTS (after cursor placement)
+constexpr u32 kSor3P2Down = 0x13EE6;      // ADDQ.W #2,cursor (after move sound)
+constexpr u32 kSor3P2Up = 0x13F06;        // SUBQ.W #2,cursor
+constexpr u32 kSor3P1Down = 0x13F20;      // ADDQ.W #2,cursor
+constexpr u32 kSor3P1Up = 0x13F3E;        // SUBQ.W #2,cursor
+constexpr u32 kSor3PlaceEntry = 0x13F64;  // cursor placement entry (Y table load)
+constexpr u32 kSor3PlaceSprite = 0x13F6E; // cursor tile/X write in placement
+constexpr u32 kSor3PlaneA = 0xC000;
+constexpr u32 kSor3PlaneB = 0xE000;
+constexpr u32 kSor3Sat = 0xF000;
+constexpr u32 kSor3SatShadowY = 0xFFF200;
+constexpr u32 kSor3PlaneBytes = 0x1000;
+constexpr u32 kSor3SatBytes = 80 * 8;
+constexpr int kSor3ExtrasWord = 8;
+constexpr u32 kSor3LabelAddr = kSor3PlaneA + 19 * 128 + 16 * 2;
+
+struct Sor3ModState {
+    ExtrasMenu menu;
+    bool active = false;
+    bool dirty = true;
+    int selected = 0;
+    int scroll = 0;
+    bool labelDrawn = false;
+    u16 labelSaved[6] = {};
+    std::vector<u8> planeASaved;
+    std::vector<u8> planeBSaved;
+    std::vector<u8> satSaved;
+    u8 satShadowSaved[8] = {};
+};
+
+void sor3PokeCell(M68KState& s, u32 addr, u16 cell) {
+    Vdp& vdp = s.bus->vdp();
+    vdp.pokeVram(addr, static_cast<u8>(cell >> 8));
+    vdp.pokeVram(addr + 1, static_cast<u8>(cell & 0xFF));
+}
+
+u16 sor3Cell(char c, int palette) {
+    // Fixed glyph order in font tiles $6B5-$6E7 (see the investigation
+    // report): space $B5, '-' $BD, '.' $BE, '/' $BF, digits $C0-$C9,
+    // 'A'-'Z' $CE-$E7; '>' uses the arrow glyph $BB; ':' and '%' have no
+    // glyph and fall back to blank.
+    u16 low;
+    if (c >= 'A' && c <= 'Z') low = static_cast<u16>(0xCE + (c - 'A'));
+    else if (c >= '0' && c <= '9') low = static_cast<u16>(0xC0 + (c - '0'));
+    else if (c == '>') low = 0xBB;
+    else if (c == '-') low = 0xBD;
+    else if (c == '.') low = 0xBE;
+    else if (c == '/') low = 0xBF;
+    else if (c == ',') low = 0xBC;
+    else if (c == '?') low = 0xCC;
+    else if (c == '*') low = 0xCA;
+    else low = 0xB5;
+    return static_cast<u16>(0x8000 | (palette << 13) | (0x600 + low));
+}
+
+void sor3DrawText(M68KState& s, int row, int col, const char* text) {
+    u32 addr = kSor3PlaneA + static_cast<u32>(row) * 128 + static_cast<u32>(col) * 2;
+    for (; *text; ++text, addr += 2) sor3PokeCell(s, addr, sor3Cell(*text, 0));
+}
+
+void sor3DrawLabel(M68KState& s, Sor3ModState& st) {
+    Vdp& vdp = s.bus->vdp();
+    if (!st.labelDrawn) {
+        for (u32 i = 0; i < 6; ++i) {
+            const u32 addr = kSor3LabelAddr + i * 2;
+            st.labelSaved[i] = static_cast<u16>((vdp.peekVram(addr) << 8) | vdp.peekVram(addr + 1));
+        }
+        st.labelDrawn = true;
+    }
+    static constexpr char kText[] = "EXTRAS";
+    for (u32 i = 0; i < 6; ++i) sor3PokeCell(s, kSor3LabelAddr + i * 2, sor3Cell(kText[i], 0));
+}
+
+void sor3ClearLabel(M68KState& s, Sor3ModState& st) {
+    if (!st.labelDrawn) return;
+    for (u32 i = 0; i < 6; ++i) sor3PokeCell(s, kSor3LabelAddr + i * 2, st.labelSaved[i]);
+    st.labelDrawn = false;
+}
+
+void sor3HideSprites(M68KState& s) {
+    Vdp& vdp = s.bus->vdp();
+    write16(s, kSor3SatShadowY, 0);
+    vdp.pokeVram(kSor3Sat, 0x00);
+    vdp.pokeVram(kSor3Sat + 1, 0x00);
+}
+
+int sor3DoneIndex(const Sor3ModState& st) { return st.menu.itemCount ? st.menu.itemCount() : 0; }
+
+void sor3DrawScreen(M68KState& s, Sor3ModState& st) {
+    for (u32 i = 0; i < kSor3PlaneBytes; i += 2) {
+        sor3PokeCell(s, kSor3PlaneA + i, 0x86B5);
+        sor3PokeCell(s, kSor3PlaneB + i, 0x86B5);
+    }
+    sor3DrawText(s, 2, 14, "EXTRAS");
+    const int total = sor3DoneIndex(st) + 1;
+    if (st.selected < st.scroll) st.scroll = st.selected;
+    if (st.selected >= st.scroll + kVisibleItems) st.scroll = st.selected - kVisibleItems + 1;
+    if (st.scroll < 0) st.scroll = 0;
+    {
+        char info[32];
+        std::snprintf(info, sizeof info, "%d-%d OF %d",
+                      st.scroll + 1,
+                      std::min(st.scroll + kVisibleItems, total), total);
+        sor3DrawText(s, 4, 24, info);
+    }
+    for (int k = 0; k < kVisibleItems; ++k) {
+        const int i = st.scroll + k;
+        if (i >= sor3DoneIndex(st) || i >= kMaxItems) break;
+        const int row = kListFirstRow + k * kRowStep;
+        const ExtrasMenuItem it = st.menu.item ? st.menu.item(i) : ExtrasMenuItem{};
+        char label[48];
+        std::snprintf(label, sizeof label, "%c %-16s",
+                      i == st.selected ? '>' : ' ',
+                      it.label.c_str());
+        sor3DrawText(s, row, 4, label);
+        sor3DrawText(s, row, 26, it.value.c_str());
+    }
+    char done[48];
+    std::snprintf(done, sizeof done, "%c %-16s",
+                  st.selected == sor3DoneIndex(st) ? '>' : ' ', "DONE");
+    sor3DrawText(s, kDoneRow, 4, done);
+    sor3DrawText(s, kHintRow, 4, "UP/DN SEL LT/RT A OK B BACK");
+}
+
+void sor3EnterScreen(M68KState& s, Sor3ModState& st) {
+    Vdp& vdp = s.bus->vdp();
+    st.planeASaved.resize(kSor3PlaneBytes);
+    st.planeBSaved.resize(kSor3PlaneBytes);
+    st.satSaved.resize(kSor3SatBytes);
+    for (u32 i = 0; i < kSor3PlaneBytes; ++i) {
+        st.planeASaved[i] = vdp.peekVram(kSor3PlaneA + i);
+        st.planeBSaved[i] = vdp.peekVram(kSor3PlaneB + i);
+    }
+    for (u32 i = 0; i < kSor3SatBytes; ++i) st.satSaved[i] = vdp.peekVram(kSor3Sat + i);
+    for (u32 i = 0; i < 8; ++i) st.satShadowSaved[i] = s.bus->read8(kSor3SatShadowY + i);
+    st.active = true;
+    st.selected = 0;
+    st.scroll = 0;
+    st.dirty = true;
+    sor3HideSprites(s);
+    sor3DrawScreen(s, st);
+    st.dirty = false;
+}
+
+void sor3LeaveScreen(M68KState& s, Sor3ModState& st) {
+    Vdp& vdp = s.bus->vdp();
+    for (u32 i = 0; i < st.planeASaved.size(); ++i) vdp.pokeVram(kSor3PlaneA + i, st.planeASaved[i]);
+    for (u32 i = 0; i < st.planeBSaved.size(); ++i) vdp.pokeVram(kSor3PlaneB + i, st.planeBSaved[i]);
+    for (u32 i = 0; i < st.satSaved.size(); ++i) vdp.pokeVram(kSor3Sat + i, st.satSaved[i]);
+    for (u32 i = 0; i < 8; ++i) s.bus->write8(kSor3SatShadowY + i, st.satShadowSaved[i]);
+    st.planeASaved.clear();
+    st.planeBSaved.clear();
+    st.satSaved.clear();
+    st.active = false;
+    write16(s, kSor3Cursor, 4); // resume on OPTIONS
+}
+
+void sor3HandleInput(M68KState& s, Sor3ModState& st) {
+    const u8 edge = static_cast<u8>(s.bus->read8(kSor3PadP1Edge) | s.bus->read8(kSor3PadP2Edge));
+    if (!edge) return;
+    const int total = sor3DoneIndex(st) + 1;
+    if (edge & 0x02) { // Down
+        st.selected = (st.selected + 1) % total;
+        st.dirty = true;
+    }
+    if (edge & 0x01) { // Up
+        st.selected = (st.selected + total - 1) % total;
+        st.dirty = true;
+    }
+    if (st.selected == sor3DoneIndex(st)) {
+        if (edge & 0xE0) { // C/A/Start confirms DONE (the menu confirm mask)
+            sor3LeaveScreen(s, st);
+            return;
+        }
+    } else {
+        if ((edge & 0x04) && st.menu.adjust) { // Left
+            st.menu.adjust(st.selected, -1);
+            st.dirty = true;
+        }
+        if ((edge & 0x08) && st.menu.adjust) { // Right
+            st.menu.adjust(st.selected, 1);
+            st.dirty = true;
+        }
+        if ((edge & 0x40) && st.menu.adjust) { // A cycles
+            st.menu.adjust(st.selected, 1);
+            st.dirty = true;
+        }
+    }
+    if (edge & 0x10) { // B: back to the menu
+        sor3LeaveScreen(s, st);
+        return;
+    }
+    if (st.dirty) {
+        sor3DrawScreen(s, st);
+        st.dirty = false;
+    }
+}
 } // namespace
 
 void installExtrasMod(Machine& machine, ExtrasMenu menu) {
@@ -1491,6 +2116,209 @@ void installNinjaExtrasMod(Machine& machine, ExtrasMenu menu) {
     });
     machine.setHook(0x92E24, [state](M68KState& s) {
         if (!state->active) ninjaClearLabel(s, *state);
+    });
+}
+
+void installSor2ExtrasMod(Machine& machine, ExtrasMenu menu) {
+    auto state = std::make_shared<Sor2ModState>();
+    state->menu = std::move(menu);
+
+    // The $FC6D-dormant cursor reset (CMPI #3 at $6726, CLR at $672E)
+    // would wipe the added index 4 on a two-pad setup; skip it there.
+    machine.setHook(kSor2CursorGuard, [state](M68KState& s) {
+        if (!state->active && read16(s, kSor2Cursor) == kSor2ExtrasIndex)
+            s.pc = kSor2CursorGuardDone;
+    });
+
+    // Tick entry: while the page is open, drive it here and skip the whole
+    // tick (its menu-text redraw at $6714 would otherwise paint the menu
+    // back over the page rows every frame). The pad edges are already
+    // refreshed by the dispatcher's pad update before the tick runs.
+    machine.setHook(kSor2TickEntry, [state](M68KState& s) {
+        if (!state->active) return;
+        sor2HandleInput(s, *state);
+        if (state->active) {
+            sor2BlankPlanes(s);
+            sor2DrawScreen(s, *state);
+            state->dirty = false;
+            sor2HideSprites(s);
+        }
+        s.pc = kSor2TickRts;
+    });
+
+    // Post-wait tick point: the game's menu text for this frame is already
+    // drawn and the pad edge bytes are live.
+    machine.setHook(kSor2PostWait, [state](M68KState& s) {
+        if (state->active) {
+            sor2HandleInput(s, *state);
+            if (state->active) {
+                // The tick already redrew the menu text this frame, so the
+                // planes are blanked and the page repainted every frame.
+                sor2BlankPlanes(s);
+                sor2DrawScreen(s, *state);
+                state->dirty = false;
+                sor2HideSprites(s);
+            }
+            s.pc = kSor2TickRts;
+            return;
+        }
+        sor2DrawLabel(s, *state);
+        const u8 p1 = s.bus->read8(kSor2PadP1Edge);
+        const u8 p2 = s.bus->read8(kSor2PadP2Edge);
+        if ((p1 | p2) & 0xA0) return; // confirm: the dispatch hook below decides
+        int cursor = read16(s, kSor2Cursor);
+        const int before = cursor;
+        // P2 block first (game order), range 1..4; then P1, range 0..4.
+        if (p2 & 0x02) { ++cursor; if (cursor > kSor2ExtrasIndex) cursor = 1; }
+        if (p2 & 0x01) { --cursor; if (cursor < 1) cursor = kSor2ExtrasIndex; }
+        if (p1 & 0x02) { ++cursor; if (cursor > kSor2ExtrasIndex) cursor = 0; }
+        if (p1 & 0x01) { --cursor; if (cursor < 0) cursor = kSor2ExtrasIndex; }
+        if (cursor != before) {
+            write16(s, kSor2Cursor, static_cast<u16>(cursor));
+            s.pc = kSor2SpriteWrite;
+        }
+    });
+
+    // Confirm dispatch: EXTRAS (cursor 4) opens the page; any other entry
+    // clears the label before the game's own dispatch runs.
+    machine.setHook(kSor2Dispatch, [state](M68KState& s) {
+        if (state->active) return;
+        if (read16(s, kSor2Cursor) != kSor2ExtrasIndex) {
+            sor2ClearLabel(s, *state);
+            return;
+        }
+        sor2EnterScreen(s, *state);
+        s.pc = kSor2TickRts;
+    });
+}
+
+void installSor1ExtrasMod(Machine& machine, ExtrasMenu menu) {
+    auto state = std::make_shared<Sor1ModState>();
+    state->menu = std::move(menu);
+
+    // Menu step handler, once per frame while the mode select is up.
+    machine.setHook(kSor1StepHandler, [state](M68KState& s) {
+        if (state->active) {
+            sor1HandleInput(s, *state);
+            if (state->active) sor1HideSprites(s);
+            s.pc = kSor1TickRts;
+            return;
+        }
+        const u8 edge = s.bus->read8(kSor1PadEdge);
+        if (edge & 0xF0) { // confirm button this frame
+            if (read16(s, kSor1Cursor) == kSor1ExtrasIndex) {
+                sor1EnterScreen(s, *state);
+                s.pc = kSor1TickRts;
+            } else {
+                sor1ClearLabel(s, *state);
+            }
+            return;
+        }
+        sor1DrawLabel(s, *state);
+    });
+
+    // Cursor move: compute the wrap over four entries ourselves (the
+    // game's CMPI #3 / immediate-#2 wraps at $15B6/$15AA sit mid-block
+    // and never dispatch as hook entries). Up wins when both direction
+    // bits are set, as in the game; the move sound has already played
+    // by this point. The pad-type skip of index 1 ($FFFA09 == 1) is
+    // preserved: arriving at 1 remaps to 2 (from 0) or 0 (from 2).
+    machine.setHook(kSor1CursorMove, [state](M68KState& s) {
+        if (state->active) return;
+        const u8 edge = s.bus->read8(kSor1PadEdge);
+        const int old = read16(s, kSor1Cursor);
+        int cursor = old;
+        if (edge & 0x01) { // Up
+            cursor = old - 1;
+            if (cursor < 0) cursor = kSor1ExtrasIndex;
+        } else if (edge & 0x02) { // Down
+            cursor = old + 1;
+            if (cursor > kSor1ExtrasIndex) cursor = 0;
+        } else {
+            return;
+        }
+        if (s.bus->read8(kSor1PadType) == 1 && cursor == 1)
+            cursor = (old == 2) ? 0 : 2;
+        write16(s, kSor1PrevCursor, static_cast<u16>(old));
+        write16(s, kSor1Cursor, static_cast<u16>(cursor));
+        s.pc = kSor1DownDone;
+    });
+
+    // Cursor sprite Y for index 3 (the game's Y table has three entries).
+    machine.setHook(kSor1CursorY, [state](M68KState& s) {
+        if (state->active) return;
+        if (read16(s, kSor1Cursor) == kSor1ExtrasIndex) {
+            write16(s, kSor1SatShadow, 0x0108);
+            s.pc = kSor1CursorYDone;
+        }
+    });
+
+    // Fallback label cleanup at the confirm dispatch.
+    machine.setHook(kSor1Dispatch, [state](M68KState& s) {
+        if (!state->active && read16(s, kSor1Cursor) != kSor1ExtrasIndex)
+            sor1ClearLabel(s, *state);
+    });
+}
+
+void installSor3ExtrasMod(Machine& machine, ExtrasMenu menu) {
+    auto state = std::make_shared<Sor3ModState>();
+    state->menu = std::move(menu);
+
+    // Menu tick, right after the pad-parse JSR (fresh edge bytes).
+    machine.setHook(kSor3TickHook, [state](M68KState& s) {
+        if (state->active) {
+            sor3HandleInput(s, *state);
+            if (state->active) sor3HideSprites(s);
+            s.pc = kSor3TickRts;
+            return;
+        }
+        sor3DrawLabel(s, *state);
+        const u8 confirm = static_cast<u8>(s.bus->read8(kSor3PadP1Edge) |
+                                           s.bus->read8(kSor3PadP2Edge)) & 0xE0;
+        if (!confirm) return;
+        if (read16(s, kSor3Cursor) == kSor3ExtrasWord) {
+            sor3EnterScreen(s, *state);
+            s.pc = kSor3TickRts;
+        } else {
+            sor3ClearLabel(s, *state);
+        }
+    });
+
+    // Cursor moves (after each handler's move-sound JSR): extend the
+    // range to five entries (words 0..8), preserving P2's skip of
+    // index 0, and write the sprite Y the game's table cannot provide
+    // for word 8. Jumping to the placement tail writes tile/X and RTSs.
+    auto moveHook = [](bool down, bool player2) {
+        return [down, player2](M68KState& s) {
+            int word = read16(s, kSor3Cursor);
+            if (down) {
+                word += 2;
+                if (word > kSor3ExtrasWord) word = player2 ? 2 : 0;
+            } else {
+                word -= 2;
+                if (player2 ? (word <= 0) : (word < 0)) word = kSor3ExtrasWord;
+            }
+            write16(s, kSor3Cursor, static_cast<u16>(word));
+            write16(s, kSor3SatShadowY, static_cast<u16>(0xD8 + 8 * word));
+            s.pc = kSor3PlaceSprite;
+        };
+    };
+    machine.setHook(kSor3P1Down, moveHook(true, false));
+    machine.setHook(kSor3P1Up, moveHook(false, false));
+    machine.setHook(kSor3P2Down, moveHook(true, true));
+    machine.setHook(kSor3P2Up, moveHook(false, true));
+
+    // Cursor placement runs every frame: for word 8 its Y-table load
+    // would read past the table (garbage Y, invisible arrow), so write
+    // the row-19 Y ourselves and continue at the tile/X write. The
+    // original entries keep using the game's table untouched, which
+    // also keeps the BATTLE arrow visible as in the unmodded menu.
+    machine.setHook(kSor3PlaceEntry, [state](M68KState& s) {
+        if (state->active) return;
+        if (read16(s, kSor3Cursor) == kSor3ExtrasWord) {
+            write16(s, kSor3SatShadowY, static_cast<u16>(0xD8 + 8 * kSor3ExtrasWord));
+            s.pc = kSor3PlaceSprite;
+        }
     });
 }
 

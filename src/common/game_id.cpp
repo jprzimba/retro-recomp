@@ -33,6 +33,12 @@ constexpr KnownGame kKnownGames[] = {
      "9b6794865f9af5f45c1fbe5bbb74b248dda3c7042203bd2b0a7ce07a686c8f82"},
     {GameId::ThreeNinjasKickBack, "3 Ninjas Kick Back",
      "8cfdc448d06259ade9390aead7b997872f99bf88a89e4b247d8ccb4ce180f70b"},
+    {GameId::StreetsOfRage, "Streets of Rage",
+     "dd44f120446654bb91c448762f3e0cd0d9b034f35d0e3266a4dc34402ada95c0"},
+    {GameId::StreetsOfRage2, "Streets of Rage 2",
+     "4a314edbfee92282850fe95c4c764921916efd9d3c2277fdec2581279b1369b1"},
+    {GameId::StreetsOfRage3, "Streets of Rage 3",
+     "c29f54a1f4aa65e5d2494b9e0b7da66a298fdc35e09e604acac315b5e9aaed7b"},
 };
 } // namespace
 

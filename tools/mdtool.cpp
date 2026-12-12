@@ -690,6 +690,12 @@ int main(int argc, char** argv) {
                 installGa3ExtrasMod(*m, std::move(menu));
             else if (identifyGame(m->rom().sha256) == GameId::ThreeNinjasKickBack)
                 installNinjaExtrasMod(*m, std::move(menu));
+            else if (identifyGame(m->rom().sha256) == GameId::StreetsOfRage2)
+                installSor2ExtrasMod(*m, std::move(menu));
+            else if (identifyGame(m->rom().sha256) == GameId::StreetsOfRage)
+                installSor1ExtrasMod(*m, std::move(menu));
+            else if (identifyGame(m->rom().sha256) == GameId::StreetsOfRage3)
+                installSor3ExtrasMod(*m, std::move(menu));
             else
                 installExtrasMod(*m, std::move(menu));
         }
@@ -793,6 +799,12 @@ int main(int argc, char** argv) {
                 installGa3ExtrasMod(m, std::move(menu));
             else if (identifyGame(m.rom().sha256) == GameId::ThreeNinjasKickBack)
                 installNinjaExtrasMod(m, std::move(menu));
+            else if (identifyGame(m.rom().sha256) == GameId::StreetsOfRage2)
+                installSor2ExtrasMod(m, std::move(menu));
+            else if (identifyGame(m.rom().sha256) == GameId::StreetsOfRage)
+                installSor1ExtrasMod(m, std::move(menu));
+            else if (identifyGame(m.rom().sha256) == GameId::StreetsOfRage3)
+                installSor3ExtrasMod(m, std::move(menu));
             else
                 installExtrasMod(m, std::move(menu));
         }
