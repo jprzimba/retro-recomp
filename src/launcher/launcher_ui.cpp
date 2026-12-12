@@ -1277,9 +1277,24 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CREATE:
         return 0;
     case WM_PAINT: {
+        // Double-buffered: the banded gradients repaint measurably, and
+        // painting them straight to the screen flickered on every
+        // hover/selection change. Render to a compatible bitmap and
+        // BitBlt the finished frame in one go.
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(hwnd_, &ps);
-        paintChrome(dc);
+        RECT rc{};
+        GetClientRect(hwnd_, &rc);
+        const int w = std::max(1, static_cast<int>(rc.right));
+        const int h = std::max(1, static_cast<int>(rc.bottom));
+        HDC mem = CreateCompatibleDC(dc);
+        HBITMAP bmp = CreateCompatibleBitmap(dc, w, h);
+        HGDIOBJ oldBmp = SelectObject(mem, bmp);
+        paintChrome(mem);
+        BitBlt(dc, 0, 0, w, h, mem, 0, 0, SRCCOPY);
+        SelectObject(mem, oldBmp);
+        DeleteObject(bmp);
+        DeleteDC(mem);
         EndPaint(hwnd_, &ps);
         return 0;
     }
@@ -1414,8 +1429,18 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
             if (PtInRect(&rr, pt)) hover = idx;
         }
         if (hover != hoverRow_) {
+            // Invalidate only the two affected rows, not the whole
+            // window (full repaints on every mouse-move flickered).
+            auto invalidateRow = [&](int idx) {
+                if (idx < 0) return;
+                const int v = idx - settingsScroll_;
+                if (v < 0 || v >= visible) return;
+                const RECT rr = settingsRowRect(rc, v);
+                InvalidateRect(hwnd_, &rr, FALSE);
+            };
+            invalidateRow(hoverRow_);
             hoverRow_ = hover;
-            InvalidateRect(hwnd_, nullptr, TRUE);
+            invalidateRow(hoverRow_);
         }
         return 0;
     }
