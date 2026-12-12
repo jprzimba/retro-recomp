@@ -68,7 +68,7 @@ documented with concrete addresses and symptoms rather than hidden.
 - Mega Drive bus, VDP, DMA, controllers, interrupts, Z80 and audio model
 - Direct3D 11 renderer with nearest-neighbour scaling and optional FXAA
 - WASAPI shared-mode audio output
-- Keyboard and XInput controller input
+- Keyboard, XInput and PlayStation (DualShock 4 / DualSense) controller input
 - Headless developer tool (`mdtool`) and automated tests (`mdtests`)
 
 ---
@@ -153,7 +153,8 @@ later recompiles, so in-game changes are not overwritten. It can be edited from
 the in-game **Extras** panel. The launcher remembers the last ROM separately in
 `last_rom.txt` (gitignored); `settings.ini` contains only game options.
 
-Press **F2** (or **Back+Start** on the controller, or the window system menu's
+Press **F2** (or **Back+Start** on an Xbox controller, **Share+Options** on a
+PlayStation controller, or the window system menu's
 **Extras...** item) while playing to open the in-game settings panel. It contains
 all launcher options. **Tab**/**Shift+Tab** move between controls; **F2** applies,
 saves and closes; **Cancel** discards. Emulation pauses while the panel is open.
@@ -180,18 +181,23 @@ Cache locations: `cache/<sha256>.mdc` for conversion and
 
 ### Game controls
 
-| Mega Drive | Keyboard | Xbox controller |
-|---|---|---|
-| D-pad | Arrow keys | D-pad |
-| A | Z | A |
-| B | X | B |
-| C | C | X |
-| Start | Enter | Start / Back |
-| Quit | Esc (confirmation) | — |
-| Window mode cycle | F11 | — |
-| Screenshot (BMP) | F12 | — |
-| Reset machine | F5 | — |
-| Extras / in-game settings | F2 | Back + Start |
+| Mega Drive | Keyboard | Xbox controller | PlayStation controller (DS4/DS5) |
+|---|---|---|---|
+| D-pad | Arrow keys | D-pad or left stick | D-pad or left stick |
+| A | Z | A | Cross (✕) |
+| B | X | B | Circle (○) |
+| C | C | X | Square (□) |
+| X / Y / Z (6-button) | — | — | Triangle (△) / L1 / R1 |
+| Mode (6-button) | — | — | L2 / R2 (digital click) |
+| Start | Enter | Start / Back | Options / Share (Create) |
+| Quit | Esc (confirmation) | — | — |
+| Window mode cycle | F11 | — | — |
+| Screenshot (BMP) | F12 | — | — |
+| Reset machine | F5 | — | — |
+| Extras / in-game settings | F2 | Back + Start | Share + Options |
+
+PlayStation controllers connect over USB or Bluetooth (Raw Input). The
+PS button and touchpad click are not mapped; right-stick input is ignored.
 
 Screenshots are written to `screenshots/`.
 

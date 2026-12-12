@@ -59,6 +59,7 @@ add_library(mdcore STATIC
     src/runtime/machine.cpp
     src/runtime/framebuffer.cpp
     src/runtime/input.cpp
+    src/runtime/sony_pad.cpp
     src/runtime/game_mods.cpp
 )
 target_include_directories(mdcore PUBLIC src)
@@ -89,6 +90,7 @@ add_executable(mdtests
     tests/test_game_release.cpp
     tests/test_embedded_rom.cpp
     tests/test_controllers.cpp
+    tests/test_sony_pad.cpp
     tests/test_z80.cpp
     tests/test_cache.cpp
     tests/test_audio.cpp

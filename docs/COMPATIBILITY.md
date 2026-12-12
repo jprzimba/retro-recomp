@@ -916,7 +916,7 @@ image. `MD_VERSION` overrides it for experiments.
 | Compressed artwork and tilemaps | **Fixed** (optimizer constant-fold bug) |
 | Z80 sound driver startup | Verified (PC/SP/cycles observed) |
 | YM2612/PSG | Functional; hardware EG tables, algorithms, feedback and timer rate fixed; band balance compared with Fusion, timbre still approximate |
-| Controller input | Implemented (3/6-button; XInput and keyboard) |
+| Controller input | Implemented (3/6-button; keyboard, XInput, and PlayStation DS4/DS5 over USB/Bluetooth Raw Input) |
 | Intro/title screens | Reached, stable and rendered correctly |
 | Attract-mode gameplay | Renders correctly (HUD + stage) |
 | Interactive play / menus | Validated with scripted Start/D-pad input (`GAME`/`OPTIONS`) |
