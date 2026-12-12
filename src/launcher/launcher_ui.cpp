@@ -1191,6 +1191,7 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
                     const int arrowR = rr.right - 38;
                     if (x >= arrowL && x < arrowL + 26) settingsAdjustSelected(-1);
                     else if (x >= arrowR && x < arrowR + 26) settingsAdjustSelected(1);
+                    else if (wasSelected) settingsAdjustSelected(1); // click anywhere on the highlighted row cycles it
                 }
             }
             InvalidateRect(hwnd_, nullptr, TRUE);
