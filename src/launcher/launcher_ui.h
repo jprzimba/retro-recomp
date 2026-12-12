@@ -97,6 +97,7 @@ private:
     HBRUSH panelBrush_ = nullptr;
     HBRUSH editBrush_ = nullptr;
     std::string statusText_;
+    std::string infoText_; // ROM info lines, drawn owner-side in paintChrome
 };
 
 } // namespace md
