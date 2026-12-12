@@ -82,12 +82,13 @@ void installSor2ExtrasMod(Machine& machine, ExtrasMenu menu);
 // Selecting EXTRAS opens the same host-driven page, drawn on plane A.
 void installSor1ExtrasMod(Machine& machine, ExtrasMenu menu);
 
-// Same, for Streets of Rage 3: adds an EXTRAS entry below OPTIONS in the
-// mode-select menu (1 PLAYER / 2 PLAYERS / OPTIONS / BATTLE), shifting
-// BATTLE down one row. The menu tick at $13D2C keeps its cursor word
-// (index*2) at $FFF61E, draws items on plane A with fixed-order font
-// tiles $6B5-$6E7, and reads pad edges at $FFF705/$FFF709. Selecting
-// EXTRAS opens the same host-driven page, drawn on plane A.
+// Same, for Streets of Rage 3: adds an EXTRAS entry below BATTLE in
+// the mode-select menu (1 PLAYER / 2 PLAYERS / OPTIONS / BATTLE /
+// EXTRAS), leaving the original entries untouched. The menu tick at
+// $13D2C keeps its cursor word (index*2) at $FFF61E, draws items on
+// plane A with fixed-order font tiles $6B5-$6E7, and reads pad edges
+// at $FFF705/$FFF709. Selecting EXTRAS opens the same host-driven
+// page, drawn on plane A.
 void installSor3ExtrasMod(Machine& machine, ExtrasMenu menu);
 
 // Same, for Golden Axe III: adds an EXTRAS entry below OPTIONS in the title

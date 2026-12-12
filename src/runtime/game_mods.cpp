@@ -1558,9 +1558,10 @@ void sor1HandleInput(M68KState& s, Sor1ModState& st) {
 
 // Streets of Rage 3 menu addresses: items 1 PLAYER / 2 PLAYERS /
 // OPTIONS / BATTLE on plane A rows 11/13/15/17, cursor word at $FFF61E
-// (index*2). EXTRAS is inserted below OPTIONS (index 3, word 6, row 17)
-// and BATTLE shifts to index 4 (word 8, redrawn at row 19). Pad edges
-// at $FFF705 (P1) / $FFF709 (P2); font tiles $6B5-$6E7 in fixed order.
+// (index*2). EXTRAS is appended below BATTLE (index 4, word 8, row 19)
+// so the original entries keep their positions, dispatch flags and
+// cursor-table Y values. Pad edges at $FFF705 (P1) / $FFF709 (P2);
+// font tiles $6B5-$6E7 in fixed order.
 constexpr u32 kSor3Cursor = 0xFFF61E;
 constexpr u32 kSor3PadP1Edge = 0xFFF705;
 constexpr u32 kSor3PadP2Edge = 0xFFF709;
@@ -1570,20 +1571,16 @@ constexpr u32 kSor3P2Down = 0x13EE6;      // ADDQ.W #2,cursor (after move sound)
 constexpr u32 kSor3P2Up = 0x13F06;        // SUBQ.W #2,cursor
 constexpr u32 kSor3P1Down = 0x13F20;      // ADDQ.W #2,cursor
 constexpr u32 kSor3P1Up = 0x13F3E;        // SUBQ.W #2,cursor
+constexpr u32 kSor3PlaceEntry = 0x13F64;  // cursor placement entry (Y table load)
 constexpr u32 kSor3PlaceSprite = 0x13F6E; // cursor tile/X write in placement
-constexpr u32 kSor3DispatchLookup = 0x13DBC; // next-state table lookup
-constexpr u32 kSor3DispatchNext = 0x13DC2;   // after the lookup
-constexpr u32 kSor3StateWord = 0xFFFFFB00;
 constexpr u32 kSor3PlaneA = 0xC000;
 constexpr u32 kSor3PlaneB = 0xE000;
 constexpr u32 kSor3Sat = 0xF000;
 constexpr u32 kSor3SatShadowY = 0xFFF200;
 constexpr u32 kSor3PlaneBytes = 0x1000;
 constexpr u32 kSor3SatBytes = 80 * 8;
-constexpr int kSor3ExtrasWord = 6;
-constexpr int kSor3BattleWord = 8;
-constexpr u32 kSor3LabelAddr = kSor3PlaneA + 17 * 128 + 16 * 2;
-constexpr u32 kSor3BattleAddr = kSor3PlaneA + 19 * 128 + 16 * 2;
+constexpr int kSor3ExtrasWord = 8;
+constexpr u32 kSor3LabelAddr = kSor3PlaneA + 19 * 128 + 16 * 2;
 
 struct Sor3ModState {
     ExtrasMenu menu;
@@ -1592,8 +1589,7 @@ struct Sor3ModState {
     int selected = 0;
     int scroll = 0;
     bool labelDrawn = false;
-    u16 battleSaved[6] = {};
-    u16 row19Saved[6] = {};
+    u16 labelSaved[6] = {};
     std::vector<u8> planeASaved;
     std::vector<u8> planeBSaved;
     std::vector<u8> satSaved;
@@ -1634,26 +1630,18 @@ void sor3DrawLabel(M68KState& s, Sor3ModState& st) {
     Vdp& vdp = s.bus->vdp();
     if (!st.labelDrawn) {
         for (u32 i = 0; i < 6; ++i) {
-            const u32 a17 = kSor3LabelAddr + i * 2;
-            const u32 a19 = kSor3BattleAddr + i * 2;
-            st.battleSaved[i] = static_cast<u16>((vdp.peekVram(a17) << 8) | vdp.peekVram(a17 + 1));
-            st.row19Saved[i] = static_cast<u16>((vdp.peekVram(a19) << 8) | vdp.peekVram(a19 + 1));
+            const u32 addr = kSor3LabelAddr + i * 2;
+            st.labelSaved[i] = static_cast<u16>((vdp.peekVram(addr) << 8) | vdp.peekVram(addr + 1));
         }
         st.labelDrawn = true;
     }
     static constexpr char kText[] = "EXTRAS";
-    for (u32 i = 0; i < 6; ++i) {
-        sor3PokeCell(s, kSor3LabelAddr + i * 2, sor3Cell(kText[i], 1));
-        sor3PokeCell(s, kSor3BattleAddr + i * 2, st.battleSaved[i]);
-    }
+    for (u32 i = 0; i < 6; ++i) sor3PokeCell(s, kSor3LabelAddr + i * 2, sor3Cell(kText[i], 0));
 }
 
 void sor3ClearLabel(M68KState& s, Sor3ModState& st) {
     if (!st.labelDrawn) return;
-    for (u32 i = 0; i < 6; ++i) {
-        sor3PokeCell(s, kSor3LabelAddr + i * 2, st.battleSaved[i]);
-        sor3PokeCell(s, kSor3BattleAddr + i * 2, st.row19Saved[i]);
-    }
+    for (u32 i = 0; i < 6; ++i) sor3PokeCell(s, kSor3LabelAddr + i * 2, st.labelSaved[i]);
     st.labelDrawn = false;
 }
 
@@ -2305,10 +2293,10 @@ void installSor3ExtrasMod(Machine& machine, ExtrasMenu menu) {
             int word = read16(s, kSor3Cursor);
             if (down) {
                 word += 2;
-                if (word > kSor3BattleWord) word = player2 ? 2 : 0;
+                if (word > kSor3ExtrasWord) word = player2 ? 2 : 0;
             } else {
                 word -= 2;
-                if (player2 ? (word <= 0) : (word < 0)) word = kSor3BattleWord;
+                if (player2 ? (word <= 0) : (word < 0)) word = kSor3ExtrasWord;
             }
             write16(s, kSor3Cursor, static_cast<u16>(word));
             write16(s, kSor3SatShadowY, static_cast<u16>(0xD8 + 8 * word));
@@ -2320,24 +2308,17 @@ void installSor3ExtrasMod(Machine& machine, ExtrasMenu menu) {
     machine.setHook(kSor3P2Down, moveHook(true, true));
     machine.setHook(kSor3P2Up, moveHook(false, true));
 
-    // BATTLE shifted to word 8: the next-state table has no entry for
-    // it, so replicate the game's BATTLE flag setup (the block at
-    // $13D86 the CMPI #6 test guards) and select the character-select
-    // state ($14) it would have read from the table.
-    machine.setHook(kSor3DispatchLookup, [state](M68KState& s) {
+    // Cursor placement runs every frame: for word 8 its Y-table load
+    // would read past the table (garbage Y, invisible arrow), so write
+    // the row-19 Y ourselves and continue at the tile/X write. The
+    // original entries keep using the game's table untouched, which
+    // also keeps the BATTLE arrow visible as in the unmodded menu.
+    machine.setHook(kSor3PlaceEntry, [state](M68KState& s) {
         if (state->active) return;
-        if ((s.d[0] & 0xFFFF) != kSor3BattleWord) return;
-        s.bus->write8(0xFF88EE, 1);
-        s.bus->write8(0xFF88F0, static_cast<u8>(s.bus->read8(0xFF88F0) | 0x01));
-        s.bus->write8(0xFFFFDFE7, 0);
-        s.bus->write8(0xFFFFE0E7, 0);
-        s.bus->write32(0xFFFFDF80, 0);
-        s.bus->write32(0xFFFFE080, 0);
-        s.bus->write32(0xFFFFDFEA, 0);
-        s.bus->write32(0xFFFFE0EA, 0);
-        write16(s, 0xFFFFFB0A, 0);
-        write16(s, kSor3StateWord, 0x0014);
-        s.pc = kSor3DispatchNext;
+        if (read16(s, kSor3Cursor) == kSor3ExtrasWord) {
+            write16(s, kSor3SatShadowY, static_cast<u16>(0xD8 + 8 * kSor3ExtrasWord));
+            s.pc = kSor3PlaceSprite;
+        }
     });
 }
 

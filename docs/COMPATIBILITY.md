@@ -774,16 +774,18 @@ image. `MD_VERSION` overrides it for experiments.
   story, bios and Top 10 screens match our rendering (the Top 10
   rank-glyph overlap is an animation frame present in both).
   Gameplay past the first arena, later stages and two-player mode
-  are not yet validated. An **EXTRAS** entry below OPTIONS is
-  installed by native hook for this ROM, inserted between OPTIONS
-  and BATTLE: the tick hook at `$13D30` draws EXTRAS at plane-A
-  row 17 and redraws BATTLE at row 19, the four move hooks extend
-  the cursor words to 0..8 (P2 still skips index 0), and the
-  `$13DBC` lookup hook replicates the BATTLE flag setup for the
-  shifted word 8. The host settings page is drawn on plane A with
-  the game's fixed-order font. Verified headlessly with
-  `MD_MOD_EXTRAS=1` (label/cursor, page, B back to OPTIONS, and the
-  original OPTIONS and BATTLE entries still dispatch correctly).
+  are not yet validated. An **EXTRAS** entry below BATTLE is
+  installed by native hook for this ROM, leaving the original
+  entries untouched: the tick hook at `$13D30` draws EXTRAS at
+  plane-A row 19, the four move hooks extend the cursor words to
+  0..8 (P2 still skips index 0), and a placement hook at `$13F64`
+  supplies the row-19 cursor Y the game's Y table cannot provide
+  (indexing it for word 8 previously left the arrow invisible).
+  The host settings page is drawn on plane A with the game's
+  fixed-order font. Verified headlessly with `MD_MOD_EXTRAS=1`
+  (label/cursor on every entry incl. BATTLE, page, B back to
+  OPTIONS, and the original OPTIONS and BATTLE entries still
+  dispatch correctly).
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame

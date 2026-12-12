@@ -113,9 +113,8 @@ known-game registry (`game_id`: per-game behaviour is keyed on the ROM hash).
   shape. The Streets of Rage trilogy mods mirror them per game:
   `installSor1ExtrasMod` (mode step at `$1104`, raw tile-index font on
   plane A), `installSor2ExtrasMod` (post-wait tick hook, plane-B page
-  with `$8760 + ASCII` cells) and `installSor3ExtrasMod` (inserted
-  between OPTIONS and BATTLE, which shifts down a row; plane-A page
-  with the fixed-order font).
+  with `$8760 + ASCII` cells) and `installSor3ExtrasMod` (appended
+  below BATTLE; plane-A page with the fixed-order font).
 
 ### renderer / launcher
 - Direct3D 11 full-screen textured triangle, nearest sampling, integer scaling,
