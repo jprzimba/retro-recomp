@@ -247,17 +247,54 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 } // namespace
 
 void drawDarkButton(const DRAWITEMSTRUCT* dis) {
-    bool pressed = (dis->itemState & ODS_SELECTED) != 0;
-    bool disabled = (dis->itemState & ODS_DISABLED) != 0;
-    COLORREF bg = disabled ? RGB(40, 43, 52) : pressed ? RGB(45, 75, 140) : RGB(34, 39, 52);
-    COLORREF fg = disabled ? RGB(110, 115, 128) : RGB(235, 240, 250);
-    HBRUSH brush = CreateSolidBrush(bg);
-    FillRect(dis->hDC, &dis->rcItem, brush);
-    DeleteObject(brush);
-    HPEN pen = CreatePen(PS_SOLID, 1, disabled ? RGB(50, 54, 64) : RGB(70, 90, 130));
+    const bool pressed = (dis->itemState & ODS_SELECTED) != 0;
+    const bool disabled = (dis->itemState & ODS_DISABLED) != 0;
+    const bool hot = (dis->itemState & ODS_HOTLIGHT) != 0;
+    COLORREF top = RGB(52, 60, 80);
+    COLORREF bottom = RGB(32, 37, 52);
+    COLORREF border = RGB(84, 102, 140);
+    if (disabled) {
+        top = RGB(44, 47, 56);
+        bottom = RGB(34, 37, 45);
+        border = RGB(54, 58, 68);
+    } else if (pressed) {
+        top = RGB(0, 105, 205);
+        bottom = RGB(0, 78, 175);
+        border = RGB(110, 185, 255);
+    } else if (hot) {
+        top = RGB(66, 76, 102);
+        bottom = RGB(42, 49, 67);
+        border = RGB(110, 132, 172);
+    }
+    const COLORREF fg = disabled ? RGB(110, 115, 128) : RGB(235, 240, 250);
+    HDC dc = dis->hDC;
+    const RECT rc = dis->rcItem;
+    HRGN rgn = CreateRoundRectRgn(rc.left, rc.top, rc.right, rc.bottom, 7, 7);
+    SelectClipRgn(dc, rgn);
+    const int h = rc.bottom - rc.top;
+    const int bands = 16;
+    for (int i = 0; i < bands; ++i) {
+        const double t = bands == 1 ? 0.0 : static_cast<double>(i) / (bands - 1);
+        auto ch = [t](COLORREF a, COLORREF b) {
+            return static_cast<int>(GetRValue(a) + (static_cast<int>(GetRValue(b)) - GetRValue(a)) * t + 0.5);
+        };
+        auto chg = [t](COLORREF a, COLORREF b) {
+            return static_cast<int>(GetGValue(a) + (static_cast<int>(GetGValue(b)) - GetGValue(a)) * t + 0.5);
+        };
+        auto chb = [t](COLORREF a, COLORREF b) {
+            return static_cast<int>(GetBValue(a) + (static_cast<int>(GetBValue(b)) - GetBValue(a)) * t + 0.5);
+        };
+        HBRUSH brush = CreateSolidBrush(RGB(ch(top, bottom), chg(top, bottom), chb(top, bottom)));
+        const RECT band{rc.left, rc.top + h * i / bands, rc.right, rc.top + h * (i + 1) / bands};
+        FillRect(dc, &band, brush);
+        DeleteObject(brush);
+    }
+    SelectClipRgn(dc, nullptr);
+    DeleteObject(rgn);
+    HPEN pen = CreatePen(PS_SOLID, 1, border);
     HGDIOBJ oldPen = SelectObject(dis->hDC, pen);
     HGDIOBJ oldBrush = SelectObject(dis->hDC, GetStockObject(NULL_BRUSH));
-    Rectangle(dis->hDC, dis->rcItem.left, dis->rcItem.top, dis->rcItem.right, dis->rcItem.bottom);
+    RoundRect(dis->hDC, rc.left, rc.top, rc.right, rc.bottom, 7, 7);
     SelectObject(dis->hDC, oldBrush);
     SelectObject(dis->hDC, oldPen);
     DeleteObject(pen);

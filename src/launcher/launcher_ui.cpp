@@ -141,19 +141,26 @@ bool LauncherWindow::create(HINSTANCE instance, int showCommand) {
     backgroundBrush_ = CreateSolidBrush(RGB(16, 18, 24));
     panelBrush_ = CreateSolidBrush(RGB(24, 27, 36));
     editBrush_ = CreateSolidBrush(RGB(12, 14, 19));
-    titleFont_ = CreateFontW(-30, 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+    // Scale font sizes to the window DPI so text stays crisp and
+    // consistently sized on scaled displays (per-monitor V2 aware).
+    const UINT dpi = [this] {
+        const UINT d = GetDpiForWindow(hwnd_);
+        return d != 0 ? d : 96;
+    }();
+    auto fontPx = [dpi](int px) { return -MulDiv(px, static_cast<int>(dpi), 96); };
+    titleFont_ = CreateFontW(fontPx(30), 0, 0, 0, FW_BOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                              OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
                              DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI Semibold");
-    subtitleFont_ = CreateFontW(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+    subtitleFont_ = CreateFontW(fontPx(15), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                                 OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
                                 DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-    bodyFont_ = CreateFontW(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+    bodyFont_ = CreateFontW(fontPx(15), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                             OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
                             DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
-    logFont_ = CreateFontW(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+    logFont_ = CreateFontW(fontPx(14), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                            OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
                            FIXED_PITCH | FF_MODERN, L"Consolas");
-    tabFont_ = CreateFontW(-17, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+    tabFont_ = CreateFontW(fontPx(17), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                            OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
                            DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI Semibold");
 
@@ -230,7 +237,9 @@ void LauncherWindow::createControls() {
                                0, 0, 10, 10, hwnd_, idMenu(ID_TAB_PLAY), instance_, nullptr);
     settingsTab_ = CreateWindowExW(0, L"BUTTON", L"SETTINGS", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
                                    0, 0, 10, 10, hwnd_, idMenu(ID_TAB_SETTINGS), instance_, nullptr);
-    progress_ = CreateWindowExW(0, PROGRESS_CLASSW, L"", WS_CHILD | WS_VISIBLE,
+    // Hidden: paintChrome draws a custom gradient progress bar at this
+    // control's rect and reads the position from it.
+    progress_ = CreateWindowExW(0, PROGRESS_CLASSW, L"", WS_CHILD,
                                 0, 0, 10, 10, hwnd_, idMenu(ID_PROGRESS), instance_, nullptr);
     SendMessageW(progress_, PBM_SETRANGE32, 0, 100);
     status_ = text(L"", SS_LEFT);
@@ -278,18 +287,125 @@ void LauncherWindow::layout() {
     InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
+namespace {
+// Vertical banded gradient fill (top to bottom), the building block for
+// the launcher's layered surfaces. Bands are cheap and avoid depending
+// on alpha blending for the whole client area.
+COLORREF lerpColor(COLORREF a, COLORREF b, double t) {
+    auto ch = [t](COLORREF x, COLORREF y) {
+        return static_cast<int>(x + (static_cast<int>(y) - static_cast<int>(x)) * t + 0.5);
+    };
+    return RGB(ch(GetRValue(a), GetRValue(b)), ch(GetGValue(a), GetGValue(b)), ch(GetBValue(a), GetBValue(b)));
+}
+
+void fillGradient(HDC dc, const RECT& rc, COLORREF top, COLORREF bottom) {
+    const int h = rc.bottom - rc.top;
+    if (h <= 0) return;
+    const int bands = std::min(48, h);
+    for (int i = 0; i < bands; ++i) {
+        const int y0 = rc.top + h * i / bands;
+        const int y1 = rc.top + h * (i + 1) / bands;
+        HBRUSH brush = CreateSolidBrush(lerpColor(top, bottom, bands == 1 ? 0.0 : static_cast<double>(i) / (bands - 1)));
+        const RECT band{rc.left, y0, rc.right, y1};
+        FillRect(dc, &band, brush);
+        DeleteObject(brush);
+    }
+}
+
+void fillRoundGradient(HDC dc, const RECT& rc, COLORREF top, COLORREF bottom, int radius) {
+    HRGN rgn = CreateRoundRectRgn(rc.left, rc.top, rc.right, rc.bottom, radius, radius);
+    SelectClipRgn(dc, rgn);
+    fillGradient(dc, rc, top, bottom);
+    SelectClipRgn(dc, nullptr);
+    DeleteObject(rgn);
+}
+
+// Large soft ellipses in dark blue tones over the background gradient,
+// suggesting the blurred artwork backdrop of the reference design.
+void drawGlow(HDC dc, int cx, int cy, int radius, COLORREF glow, COLORREF bg) {
+    for (int i = 8; i >= 1; --i) {
+        const int r = radius * i / 8;
+        const COLORREF c = lerpColor(bg, glow, 0.55 * (1.0 - static_cast<double>(i) / 9.0));
+        HBRUSH brush = CreateSolidBrush(c);
+        HGDIOBJ oldBrush = SelectObject(dc, brush);
+        HGDIOBJ oldPen = SelectObject(dc, GetStockObject(NULL_PEN));
+        Ellipse(dc, cx - r, cy - r * 2 / 3, cx + r, cy + r * 2 / 3);
+        SelectObject(dc, oldPen);
+        SelectObject(dc, oldBrush);
+        DeleteObject(brush);
+    }
+}
+
+// Angled tab shape (slanted right edge) with a vertical gradient, used
+// for the main tabs, the Settings category tabs and the bottom buttons.
+void drawAngledTab(HDC dc, const RECT& rc, bool selected, const wchar_t* text, HFONT font) {
+    const int slant = 16;
+    POINT pts[4] = {{rc.left, rc.bottom}, {rc.left, rc.top}, {rc.right - slant, rc.top}, {rc.right, rc.bottom}};
+    HRGN rgn = CreatePolygonRgn(pts, 4, WINDING);
+    SelectClipRgn(dc, rgn);
+    if (selected) fillGradient(dc, rc, RGB(28, 145, 255), RGB(0, 98, 210));
+    else fillGradient(dc, rc, RGB(54, 62, 80), RGB(31, 35, 48));
+    SelectClipRgn(dc, nullptr);
+    DeleteObject(rgn);
+    HPEN pen = CreatePen(PS_SOLID, 1, selected ? RGB(125, 195, 255) : RGB(82, 97, 126));
+    HGDIOBJ oldPen = SelectObject(dc, pen);
+    HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(NULL_BRUSH));
+    Polygon(dc, pts, 4);
+    SelectObject(dc, oldBrush);
+    SelectObject(dc, oldPen);
+    DeleteObject(pen);
+    HGDIOBJ oldFont = SelectObject(dc, font);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, selected ? RGB(255, 255, 255) : RGB(175, 186, 205));
+    RECT tr = rc;
+    tr.right -= slant / 2;
+    DrawTextW(dc, text, -1, &tr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    SelectObject(dc, oldFont);
+}
+} // namespace
+
 void LauncherWindow::paintChrome(HDC dc) {
     RECT rc{};
     GetClientRect(hwnd_, &rc);
-    FillRect(dc, &rc, backgroundBrush_);
+    const COLORREF bgTop = RGB(27, 33, 50);
+    const COLORREF bgBottom = RGB(10, 12, 18);
+    fillGradient(dc, rc, bgTop, bgBottom);
+    drawGlow(dc, rc.right - 140, 40, 300, RGB(38, 62, 110), bgTop);
+    drawGlow(dc, 40, rc.bottom - 30, 230, RGB(26, 36, 64), bgBottom);
     if (activeTab_ == Tab::Settings) {
         paintSettings(dc);
         return;
     }
-    RECT accent{28, 132, 120, 135};
-    HBRUSH accentBrush = CreateSolidBrush(RGB(80, 130, 240));
-    FillRect(dc, &accent, accentBrush);
-    DeleteObject(accentBrush);
+    // ROM info card behind the info static.
+    if (romLoaded_ || true) {
+        RECT card{28, 198, rc.right - 28, 280};
+        fillRoundGradient(dc, card, RGB(24, 29, 42), RGB(16, 19, 29), 8);
+        HPEN pen = CreatePen(PS_SOLID, 1, RGB(52, 64, 92));
+        HGDIOBJ oldPen = SelectObject(dc, pen);
+        HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(NULL_BRUSH));
+        RoundRect(dc, card.left, card.top, card.right, card.bottom, 8, 8);
+        SelectObject(dc, oldBrush);
+        SelectObject(dc, oldPen);
+        DeleteObject(pen);
+    }
+    // Custom progress bar (the themed progress control is hidden).
+    {
+        RECT track{28, 340, rc.right - 28, 354};
+        fillRoundGradient(dc, track, RGB(34, 40, 56), RGB(24, 28, 40), 7);
+        const int pos = static_cast<int>(SendMessageW(progress_, PBM_GETPOS, 0, 0));
+        if (pos > 0) {
+            RECT fill = track;
+            fill.right = track.left + (track.right - track.left) * std::clamp(pos, 0, 100) / 100;
+            if (fill.right > fill.left + 8) fillGradient(dc, fill, RGB(60, 170, 255), RGB(0, 110, 225));
+        }
+        HPEN pen = CreatePen(PS_SOLID, 1, RGB(58, 70, 98));
+        HGDIOBJ oldPen = SelectObject(dc, pen);
+        HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(NULL_BRUSH));
+        RoundRect(dc, track.left, track.top, track.right, track.bottom, 7, 7);
+        SelectObject(dc, oldBrush);
+        SelectObject(dc, oldPen);
+        DeleteObject(pen);
+    }
 }
 
 namespace {
@@ -481,25 +597,11 @@ RECT settingsResetRect(const RECT& rc) {
 void LauncherWindow::drawTabButton(const DRAWITEMSTRUCT* dis, int tabIndex) {
     const bool selected = (tabIndex == 0 && activeTab_ == Tab::Play) ||
                           (tabIndex == 1 && activeTab_ == Tab::Settings);
-    HDC dc = dis->hDC;
-    const RECT rc = dis->rcItem;
-    HBRUSH fill = CreateSolidBrush(selected ? RGB(0, 115, 220) : RGB(38, 42, 52));
-    HGDIOBJ oldBrush = SelectObject(dc, fill);
-    HGDIOBJ oldPen = SelectObject(dc, GetStockObject(NULL_PEN));
-    RoundRect(dc, rc.left, rc.top, rc.right, rc.bottom, 8, 8);
-    SelectObject(dc, oldPen);
-    SelectObject(dc, oldBrush);
-    DeleteObject(fill);
-    HGDIOBJ oldFont = SelectObject(dc, tabFont_);
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, selected ? RGB(255, 255, 255) : RGB(170, 180, 200));
-    const wchar_t* text = tabIndex == 0 ? L"PLAY" : L"SETTINGS";
-    DrawTextW(dc, text, -1, const_cast<RECT*>(&rc), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-    SelectObject(dc, oldFont);
+    drawAngledTab(dis->hDC, dis->rcItem, selected, tabIndex == 0 ? L"PLAY" : L"SETTINGS", tabFont_);
     if (dis->itemState & ODS_FOCUS) {
-        RECT focus = rc;
+        RECT focus = dis->rcItem;
         InflateRect(&focus, -4, -4);
-        FrameRect(dc, &focus, reinterpret_cast<HBRUSH>(GetStockObject(GRAY_BRUSH)));
+        FrameRect(dis->hDC, &focus, reinterpret_cast<HBRUSH>(GetStockObject(GRAY_BRUSH)));
     }
 }
 
@@ -510,19 +612,7 @@ void LauncherWindow::paintSettings(HDC dc) {
     static constexpr const wchar_t* kCategories[] = {L"VIDEO", L"AUDIO", L"CONTROLS"};
     for (int i = 0; i < 3; ++i) {
         const RECT cr = categoryRect(rc.right, i);
-        const bool selected = i == settingsCategory_;
-        HBRUSH fill = CreateSolidBrush(selected ? RGB(0, 115, 220) : RGB(38, 42, 52));
-        HGDIOBJ oldBrush = SelectObject(dc, fill);
-        HGDIOBJ oldPen = SelectObject(dc, GetStockObject(NULL_PEN));
-        RoundRect(dc, cr.left, cr.top, cr.right, cr.bottom, 8, 8);
-        SelectObject(dc, oldPen);
-        SelectObject(dc, oldBrush);
-        DeleteObject(fill);
-        HGDIOBJ oldFont = SelectObject(dc, tabFont_);
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, selected ? RGB(255, 255, 255) : RGB(170, 180, 200));
-        DrawTextW(dc, kCategories[i], -1, const_cast<RECT*>(&cr), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        SelectObject(dc, oldFont);
+        drawAngledTab(dc, cr, i == settingsCategory_, kCategories[i], tabFont_);
     }
 
     const auto& rows = settingsRowsForCategory(settingsCategory_);
@@ -546,14 +636,18 @@ void LauncherWindow::paintSettings(HDC dc) {
             SelectObject(dc, oldFont);
             continue;
         }
-        const COLORREF bg = selected ? RGB(0, 115, 220) : (hovered ? RGB(52, 58, 74) : RGB(34, 38, 50));
-        HBRUSH fill = CreateSolidBrush(bg);
-        HGDIOBJ oldBrush = SelectObject(dc, fill);
-        HGDIOBJ oldPen = SelectObject(dc, GetStockObject(NULL_PEN));
-        RoundRect(dc, rr.left, rr.top, rr.right, rr.bottom, 6, 6);
-        SelectObject(dc, oldPen);
-        SelectObject(dc, oldBrush);
-        DeleteObject(fill);
+        if (selected) fillRoundGradient(dc, rr, RGB(30, 150, 255), RGB(0, 102, 214), 6);
+        else if (hovered) fillRoundGradient(dc, rr, RGB(56, 64, 84), RGB(40, 46, 62), 6);
+        else fillRoundGradient(dc, rr, RGB(42, 47, 62), RGB(30, 34, 46), 6);
+        {
+            HPEN pen = CreatePen(PS_SOLID, 1, selected ? RGB(125, 195, 255) : RGB(64, 76, 104));
+            HGDIOBJ oldPen = SelectObject(dc, pen);
+            HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(NULL_BRUSH));
+            RoundRect(dc, rr.left, rr.top, rr.right, rr.bottom, 6, 6);
+            SelectObject(dc, oldBrush);
+            SelectObject(dc, oldPen);
+            DeleteObject(pen);
+        }
         const COLORREF fg = selected ? RGB(255, 255, 255) : RGB(215, 222, 238);
         const COLORREF dimFg = selected ? RGB(190, 220, 255) : RGB(130, 140, 165);
         HGDIOBJ oldFont = SelectObject(dc, bodyFont_);
@@ -577,20 +671,78 @@ void LauncherWindow::paintSettings(HDC dc) {
         const bool isBind = row.kind == RowKind::BindKeyboard || row.kind == RowKind::BindXbox ||
                             row.kind == RowKind::BindSony;
         if (!isBind) {
-            auto arrow = [&](int cx, bool right) {
-                POINT pts[3] = {{cx + (right ? -6 : 6), rr.top + 12},
-                                {cx + (right ? -6 : 6), rr.bottom - 12},
-                                {cx + (right ? 6 : -6), (rr.top + rr.bottom) / 2}};
-                HBRUSH ab = CreateSolidBrush(dimFg);
-                HGDIOBJ ob = SelectObject(dc, ab);
-                HGDIOBJ op = SelectObject(dc, GetStockObject(NULL_PEN));
-                Polygon(dc, pts, 3);
-                SelectObject(dc, op);
+            // Small boxed stepper buttons flanking the value.
+            auto arrowBox = [&](int bx, bool right) {
+                RECT box{bx, rr.top + 5, bx + 26, rr.bottom - 5};
+                HPEN pen = CreatePen(PS_SOLID, 1, selected ? RGB(170, 215, 255) : RGB(96, 110, 140));
+                HGDIOBJ op = SelectObject(dc, pen);
+                HGDIOBJ ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
+                RoundRect(dc, box.left, box.top, box.right, box.bottom, 4, 4);
                 SelectObject(dc, ob);
+                SelectObject(dc, op);
+                DeleteObject(pen);
+                const int cx = bx + 13;
+                const int cy = (rr.top + rr.bottom) / 2;
+                POINT pts[3] = {{cx + (right ? -5 : 5), cy - 6},
+                                {cx + (right ? -5 : 5), cy + 6},
+                                {cx + (right ? 5 : -5), cy}};
+                HBRUSH ab = CreateSolidBrush(dimFg);
+                HGDIOBJ ob2 = SelectObject(dc, ab);
+                HGDIOBJ op2 = SelectObject(dc, GetStockObject(NULL_PEN));
+                Polygon(dc, pts, 3);
+                SelectObject(dc, op2);
+                SelectObject(dc, ob2);
                 DeleteObject(ab);
             };
-            arrow(arrowL + 13, false);
-            arrow(arrowR + 13, true);
+            arrowBox(arrowL, false);
+            arrowBox(arrowR, true);
+            // Option tick marks under the value (count/index by kind).
+            int tickCount = 0;
+            int tickIndex = -1;
+            switch (row.kind) {
+            case RowKind::WindowMode:
+                tickCount = 3;
+                tickIndex = static_cast<int>(settings_.windowMode);
+                break;
+            case RowKind::AntiAliasing:
+                tickCount = 3;
+                tickIndex = static_cast<int>(settings_.antiAliasing);
+                break;
+            case RowKind::Toggle: {
+                tickCount = 2;
+                bool on = false;
+                switch (static_cast<ToggleField>(row.param)) {
+                case ToggleField::Vsync: on = settings_.vsync; break;
+                case ToggleField::IntegerScale: on = settings_.integerScale; break;
+                case ToggleField::WideScreen: on = settings_.wideScreen; break;
+                case ToggleField::FillWindow: on = settings_.fillWindow; break;
+                case ToggleField::ShowFps: on = settings_.showFps; break;
+                case ToggleField::DebugLogging: on = settings_.debugLogging; break;
+                case ToggleField::AudioEnabled: on = settings_.audioEnabled; break;
+                case ToggleField::HighQualityAudio: on = settings_.highQualityAudio; break;
+                case ToggleField::BassBoost: on = settings_.bassBoost; break;
+                case ToggleField::SixButton: on = settings_.sixButton; break;
+                }
+                tickIndex = on ? 1 : 0;
+                break;
+            }
+            case RowKind::Resolution:
+                tickCount = 5;
+                break;
+            default:
+                break;
+            }
+            if (tickCount > 0) {
+                const int totalW = tickCount * 16 - 6;
+                const int cx = (valueRect.left + valueRect.right) / 2;
+                for (int t = 0; t < tickCount; ++t) {
+                    const int x0 = cx - totalW / 2 + t * 16;
+                    HBRUSH tb = CreateSolidBrush(t == tickIndex ? RGB(255, 255, 255) : dimFg);
+                    const RECT tick{x0, rr.bottom - 8, x0 + 10, rr.bottom - 6};
+                    FillRect(dc, &tick, tb);
+                    DeleteObject(tb);
+                }
+            }
         }
         SelectObject(dc, oldFont);
     }
@@ -609,39 +761,33 @@ void LauncherWindow::paintSettings(HDC dc) {
         FillRect(dc, &thumb, wb);
         DeleteObject(wb);
     }
-    // Description panel for the selected row.
+    // Description panel for the selected row, on a translucent-style card.
     if (settingsRow_ >= 0 && settingsRow_ < static_cast<int>(rows.size())) {
         const SettingsRowDef& row = rows[settingsRow_];
         const RECT dr = settingsDescRect(rc);
+        fillRoundGradient(dc, dr, RGB(26, 32, 48), RGB(16, 20, 30), 10);
+        HPEN pen = CreatePen(PS_SOLID, 1, RGB(56, 70, 102));
+        HGDIOBJ oldPen = SelectObject(dc, pen);
+        HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(NULL_BRUSH));
+        RoundRect(dc, dr.left, dr.top, dr.right, dr.bottom, 10, 10);
+        SelectObject(dc, oldBrush);
+        SelectObject(dc, oldPen);
+        DeleteObject(pen);
         HGDIOBJ oldFont = SelectObject(dc, tabFont_);
         SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, RGB(90, 170, 255));
-        RECT title{dr.left, dr.top, dr.right, dr.top + 26};
+        SetTextColor(dc, RGB(110, 185, 255));
+        RECT title{dr.left + 18, dr.top + 14, dr.right - 18, dr.top + 40};
         DrawTextW(dc, row.label, -1, &title, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
         SelectObject(dc, oldFont);
         HGDIOBJ oldBody = SelectObject(dc, bodyFont_);
-        SetTextColor(dc, RGB(200, 208, 224));
-        RECT body{dr.left, dr.top + 34, dr.right, dr.bottom};
+        SetTextColor(dc, RGB(205, 213, 230));
+        RECT body{dr.left + 18, dr.top + 48, dr.right - 18, dr.bottom - 14};
         DrawTextW(dc, row.desc, -1, &body, DT_LEFT | DT_TOP | DT_WORDBREAK);
         SelectObject(dc, oldBody);
     }
-    // Bottom-right action buttons.
-    auto bottomButton = [&](const RECT& br, const wchar_t* text, bool accent) {
-        HBRUSH fill = CreateSolidBrush(accent ? RGB(0, 115, 220) : RGB(38, 42, 52));
-        HGDIOBJ ob = SelectObject(dc, fill);
-        HGDIOBJ op = SelectObject(dc, GetStockObject(NULL_PEN));
-        RoundRect(dc, br.left, br.top, br.right, br.bottom, 8, 8);
-        SelectObject(dc, op);
-        SelectObject(dc, ob);
-        DeleteObject(fill);
-        HGDIOBJ oldFont = SelectObject(dc, tabFont_);
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, RGB(255, 255, 255));
-        DrawTextW(dc, text, -1, const_cast<RECT*>(&br), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-        SelectObject(dc, oldFont);
-    };
-    bottomButton(settingsResetRect(rc), L"RESET TO DEFAULT", false);
-    bottomButton(settingsBackRect(rc), L"BACK", true);
+    // Bottom-right action buttons (angled, like the reference design).
+    drawAngledTab(dc, settingsResetRect(rc), false, L"RESET TO DEFAULT", tabFont_);
+    drawAngledTab(dc, settingsBackRect(rc), true, L"BACK", tabFont_);
 }
 
 void LauncherWindow::commitSettings() {
@@ -655,7 +801,7 @@ void LauncherWindow::switchTab(Tab tab) {
     activeTab_ = tab;
     const int show = tab == Tab::Play ? SW_SHOW : SW_HIDE;
     for (HWND h : {romLabel_, romEdit_, browse_, info_, recompile_, start_, settingsButton_,
-                   clearCache_, progress_, status_, logEdit_})
+                   clearCache_, status_, logEdit_})
         ShowWindow(h, show);
     if (tab == Tab::Settings) {
         SetFocus(hwnd_);
@@ -916,7 +1062,9 @@ void LauncherWindow::updateButtons() {
 void LauncherWindow::setStatus(const std::string& text) {
     statusText_ = text;
     if (status_) SetWindowTextW(status_, w(text).c_str());
-    if (hwnd_) InvalidateRect(hwnd_, nullptr, FALSE);
+    // Statics paint transparently over the gradient; invalidate through
+    // the parent so the old glyphs are erased by the parent paint.
+    if (hwnd_) InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
 void LauncherWindow::appendLog(const std::string& line) {
@@ -977,6 +1125,7 @@ void LauncherWindow::updateRomInfo() {
     if (!rom_.header.validationMessage.empty())
         os << "\r\nNote: " << rom_.header.validationMessage;
     SetWindowTextW(info_, w(os.str()).c_str());
+    if (hwnd_) InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
 void LauncherWindow::browseRom() {
@@ -1257,10 +1406,21 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_CTLCOLORSTATIC: {
+        // Solid brushes matched to the painted gradient/card colours at
+        // each static's position (a hollow brush renders white here).
         HDC dc = reinterpret_cast<HDC>(wp);
         SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, RGB(200, 208, 224));
-        return reinterpret_cast<LRESULT>(backgroundBrush_);
+        const HWND which = reinterpret_cast<HWND>(lp);
+        SetTextColor(dc, which == romLabel_ ? RGB(130, 170, 255) : RGB(200, 208, 224));
+        static HBRUSH topBrush = CreateSolidBrush(RGB(24, 30, 45));
+        static HBRUSH midBrush = CreateSolidBrush(RGB(21, 26, 39));
+        static HBRUSH cardBrush = CreateSolidBrush(RGB(22, 26, 38));
+        static HBRUSH lowBrush = CreateSolidBrush(RGB(16, 20, 30));
+        HBRUSH brush = lowBrush;
+        if (which == title_ || which == subtitle_) brush = topBrush;
+        else if (which == romLabel_) brush = midBrush;
+        else if (which == info_) brush = cardBrush;
+        return reinterpret_cast<LRESULT>(brush);
     }
     case WM_CTLCOLOREDIT: {
         HDC dc = reinterpret_cast<HDC>(wp);
