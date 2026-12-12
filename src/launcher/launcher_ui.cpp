@@ -198,7 +198,6 @@ bool LauncherWindow::create(HINSTANCE instance, int showCommand) {
     if (!defaultRom.empty()) loadRom(defaultRom);
     else {
         SetWindowTextW(romEdit_, L"Select a Sega Mega Drive ROM (.bin, .md, .gen, .smd)");
-        SetWindowTextW(info_, L"");
         setStatus("No ROM selected. Place Shinobi III.bin in the project root or browse for a ROM.");
     }
     appendLog("[Launcher] Ready.");
@@ -256,6 +255,9 @@ void LauncherWindow::createControls() {
     for (HWND h : {playTab_, settingsTab_})
         SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(tabFont_), TRUE);
     SendMessageW(status_, WM_SETFONT, reinterpret_cast<WPARAM>(bodyFont_), TRUE);
+    // These texts are drawn owner-side in paintChrome (see the note
+    // there); the STATIC controls stay hidden and are never shown.
+    for (HWND h : {title_, subtitle_, romLabel_, info_, status_}) ShowWindow(h, SW_HIDE);
     updateButtons();
 }
 
@@ -376,7 +378,38 @@ void LauncherWindow::paintChrome(HDC dc) {
         paintSettings(dc);
         return;
     }
-    // ROM info card behind the info static.
+    // Owner-drawn heading texts (the STATIC controls for these are kept
+    // hidden; their themed erase painted white bands over the gradient
+    // in interactive rendering).
+    {
+        SetBkMode(dc, TRANSPARENT);
+        HGDIOBJ oldFont = SelectObject(dc, titleFont_);
+        SetTextColor(dc, RGB(235, 240, 250));
+        RECT titleRect{28, 14, rc.right - 28, 50};
+        DrawTextW(dc, L"MEGA DRIVE NATIVE RECOMPILER", -1, &titleRect,
+                  DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        SelectObject(dc, oldFont);
+        oldFont = SelectObject(dc, subtitleFont_);
+        SetTextColor(dc, RGB(170, 182, 205));
+        RECT subRect{28, 52, rc.right - 28, 74};
+        DrawTextW(dc, L"Motorola 68000 \x2192 x86-64 native recompilation \x2022 Shinobi III", -1, &subRect,
+                  DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        SelectObject(dc, oldFont);
+        oldFont = SelectObject(dc, subtitleFont_);
+        SetTextColor(dc, RGB(130, 170, 255));
+        RECT labelRect{28, 142, 228, 162};
+        DrawTextW(dc, L"ROM IMAGE", -1, &labelRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        SelectObject(dc, oldFont);
+        if (!statusText_.empty()) {
+            oldFont = SelectObject(dc, bodyFont_);
+            SetTextColor(dc, RGB(180, 192, 214));
+            RECT statusRect{28, 360, rc.right - 28, 382};
+            const std::wstring status = w(statusText_);
+            DrawTextW(dc, status.c_str(), -1, &statusRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+            SelectObject(dc, oldFont);
+        }
+    }
+    // ROM info card behind the info text.
     if (romLoaded_ || true) {
         RECT card{28, 198, rc.right - 28, 280};
         fillRoundGradient(dc, card, RGB(24, 29, 42), RGB(16, 19, 29), 8);
@@ -387,6 +420,15 @@ void LauncherWindow::paintChrome(HDC dc) {
         SelectObject(dc, oldBrush);
         SelectObject(dc, oldPen);
         DeleteObject(pen);
+    }
+    if (!infoText_.empty()) {
+        HGDIOBJ oldFont = SelectObject(dc, bodyFont_);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(200, 208, 224));
+        RECT infoRect{42, 201, rc.right - 42, 276};
+        const std::wstring info = w(infoText_);
+        DrawTextW(dc, info.c_str(), -1, &infoRect, DT_LEFT | DT_TOP | DT_WORDBREAK);
+        SelectObject(dc, oldFont);
     }
     // Custom progress bar (the themed progress control is hidden).
     {
@@ -800,8 +842,7 @@ void LauncherWindow::switchTab(Tab tab) {
     if (captureKind_ != CaptureKind::None) finishCapture(true);
     activeTab_ = tab;
     const int show = tab == Tab::Play ? SW_SHOW : SW_HIDE;
-    for (HWND h : {romLabel_, romEdit_, browse_, info_, recompile_, start_, settingsButton_,
-                   clearCache_, status_, logEdit_})
+    for (HWND h : {romEdit_, browse_, recompile_, start_, settingsButton_, clearCache_, logEdit_})
         ShowWindow(h, show);
     if (tab == Tab::Settings) {
         SetFocus(hwnd_);
@@ -1061,9 +1102,6 @@ void LauncherWindow::updateButtons() {
 
 void LauncherWindow::setStatus(const std::string& text) {
     statusText_ = text;
-    if (status_) SetWindowTextW(status_, w(text).c_str());
-    // Statics paint transparently over the gradient; invalidate through
-    // the parent so the old glyphs are erased by the parent paint.
     if (hwnd_) InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
@@ -1081,7 +1119,7 @@ void LauncherWindow::loadRom(const std::string& path) {
     if (!rom.load(path)) {
         romLoaded_ = compiled_ = false;
         SetWindowTextW(romEdit_, w(path).c_str());
-        SetWindowTextW(info_, L"Could not read the selected file.");
+        infoText_ = "Could not read the selected file.";
         setStatus("ROM load failed.");
         updateButtons();
         return;
@@ -1112,7 +1150,7 @@ void LauncherWindow::loadRom(const std::string& path) {
 
 void LauncherWindow::updateRomInfo() {
     std::ostringstream os;
-    if (!romLoaded_) { SetWindowTextW(info_, L""); return; }
+    if (!romLoaded_) { infoText_.clear(); return; }
     os << toUtf8(headerNameToWide(rom_.header.internationalName)) << "\r\n";
     os << "System: " << rom_.header.systemName << "   Region: " << rom_.header.region
        << "   Size: " << rom_.size() << " bytes\r\n";
@@ -1124,7 +1162,7 @@ void LauncherWindow::updateRomInfo() {
     os << checksum;
     if (!rom_.header.validationMessage.empty())
         os << "\r\nNote: " << rom_.header.validationMessage;
-    SetWindowTextW(info_, w(os.str()).c_str());
+    infoText_ = os.str();
     if (hwnd_) InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
