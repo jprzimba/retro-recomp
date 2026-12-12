@@ -27,7 +27,17 @@ u8 Controllers::readData(int port) {
     u16 b = p.buttons;
     // Active-low outputs: a pressed button reads as 0.
     u8 v = 0x30;
-    if (p.th) {
+    if (p.th && p.sixButton && p.counter == 2) {
+        // 6-button third phase (TH high on the second cycle): bits
+        // 5-2 = Z/Y/X/Mode, bits 1-0 read 0 — the signature games use
+        // to detect a 6-button pad (a 3-button pad echoes Up/Down here).
+        v = static_cast<u8>(v | 0x0C); // bits 3-2 released-high
+        if (b & Z) v = static_cast<u8>(v & ~0x20);
+        if (b & Y) v = static_cast<u8>(v & ~0x10);
+        if (b & X) v = static_cast<u8>(v & ~0x08);
+        if (b & Mode) v = static_cast<u8>(v & ~0x04);
+        v = static_cast<u8>(v & ~0x03);
+    } else if (p.th) {
         // TH=1: bits 5-4 = C/B, bits 3-0 = Right/Left/Down/Up.
         v |= 0x0F;
         v = static_cast<u8>(v & ~(b & 0x0F));

@@ -48,6 +48,13 @@ public:
     bool loadSramFile(const std::string& path);
     bool saveSramFile(const std::string& path);
 
+    // Cartridge bankswitching for ROMs larger than the 4 MiB window
+    // (Super Street Fighter II): 512 KB windows 1-7 of the window are
+    // mapped through bank registers at $A130F3-$A130FF (odd byte
+    // writes), window 0 is fixed to bank 0. Present only when the ROM
+    // image actually exceeds 4 MiB.
+    bool romBanking() const { return romBanking_; }
+
     Vdp& vdp() { return vdp_; }
     Controllers& controllers() { return pads_; }
     Rom* rom() { return rom_; }
@@ -98,6 +105,7 @@ private:
     [[nodiscard]] std::optional<u8> sramReadByte(u32 addr) const;
     bool sramWriteByte(u32 addr, u8 value);
     bool sramOverlaps(u32 addr, u32 size) const;
+    bool writeBankRegister(u32 addr, u8 value);
     void writeIo(u32 addr, u8 value);
 
     Rom* rom_ = nullptr;
@@ -112,6 +120,8 @@ private:
     u32 sramStart_ = 0, sramEnd_ = 0;
     SramMode sramMode_ = SramMode::None;
     bool sramDirty_ = false;
+    bool romBanking_ = false;
+    std::array<u8, 8> romBanks_{0, 1, 2, 3, 4, 5, 6, 7}; // window -> file bank
     u64 z80RamWrites_ = 0;
     u32 z80BankAddr_ = 0; // 24-bit base of the Z80 $8000-$FFFF window
     bool z80BusRequested_ = false;

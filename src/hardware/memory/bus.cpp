@@ -95,6 +95,10 @@ bool Bus::saveSramFile(const std::string& path) {
 }
 
 void Bus::reset() {
+    // ROM banking exists only on images larger than the 4 MiB window
+    // (Super Street Fighter II, 5 MiB): windows 1-7 start identity-mapped.
+    romBanking_ = rom_ && rom_->size() > 0x400000u;
+    romBanks_ = {0, 1, 2, 3, 4, 5, 6, 7};
     workRam_.fill(0);
     z80Ram_.fill(0);
     z80BankAddr_ = 0;
@@ -110,9 +114,27 @@ void Bus::reset() {
     ioWrites_ = 0;
 }
 
+bool Bus::writeBankRegister(u32 addr, u8 value) {
+    if (!romBanking_) return false;
+    if (addr < 0xA130F3 || addr > 0xA130FF || (addr & 1) == 0) return false;
+    const u32 window = (addr - 0xA130F1) / 2; // $A130F3 -> window 1 ... $A130FF -> window 7
+    romBanks_[window] = static_cast<u8>(value & 0x0F);
+    return true;
+}
+
 u8 Bus::romByte(u32 addr) const {
     if (!rom_ || rom_->data.empty()) return 0xFF;
     u32 size = static_cast<u32>(rom_->data.size());
+    if (romBanking_) {
+        // Window 0 is fixed to bank 0; windows 1-7 translate through
+        // the bank registers (see Super Street Fighter II, defect 42).
+        const u32 window = addr >> 19;
+        if (window >= 1 && window < 8) {
+            const u32 phys = static_cast<u32>(romBanks_[window]) * 0x80000u + (addr & 0x7FFFFu);
+            return phys < size ? rom_->data[phys] : 0xFF;
+        }
+        return addr < size ? rom_->data[addr] : 0xFF;
+    }
     if (addr < size) return rom_->data[addr];
     // Small cartridges mirror across the 4 MB ROM window (their ROM
     // chips leave the high address lines unconnected). At 2 MB and
@@ -221,6 +243,7 @@ void Bus::write8(u32 addr, u8 value) {
         if (ym_) ym_->write(static_cast<u32>(addr) & 3, value);
         return;
     }
+    if (writeBankRegister(addr, value)) return;
     if (addr >= 0xA10000 && addr < 0xA14000) { writeIo(addr, value); return; }
     if (addr >= 0xC00000 && addr < 0xC00010) {
         switch (addr & 0x0C) {

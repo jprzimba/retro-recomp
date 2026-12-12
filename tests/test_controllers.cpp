@@ -31,3 +31,45 @@ TEST(controllers_pressed_bits_read_low) {
     EXPECT_EQ(th0 & 0x10, 0u);       // A pressed
     EXPECT_EQ(th0 & 0x01, 1u);       // Up released
 }
+
+TEST(controllers_six_button_third_phase) {
+    // The 6-button extension: after two TH cycles the TH=1 read
+    // returns Z/Y/X/Mode on bits 5-2 with bits 1-0 low (the detection
+    // signature). Street Fighter II: Special Champion Edition maps
+    // its punches there; without this phase X/Y/Z never reach the game.
+    Controllers c;
+    c.reset();
+    c.setSixButton(0, true);
+    c.setButtons(0, Controllers::X | Controllers::Mode | Controllers::Up);
+    c.writeData(0, 0x40);
+    EXPECT_EQ(c.readData(0) & 0x3F, 0x3Eu); // phase 1: Up pressed (bit0 low)
+    c.writeData(0, 0x00);
+    EXPECT_EQ(c.readData(0) & 0x3F, 0x32u); // phase 2: Start/A released, Up low
+    c.writeData(0, 0x40);
+    EXPECT_EQ(c.readData(0) & 0x3F, 0x3Eu); // phase 1 again (counter=1)
+    c.writeData(0, 0x00);
+    EXPECT_EQ(c.readData(0) & 0x3F, 0x32u); // phase 2 (counter=2)
+    c.writeData(0, 0x40);
+    const u8 third = c.readData(0);
+    EXPECT_EQ(third & 0x20, 0x20u); // Z released
+    EXPECT_EQ(third & 0x10, 0x10u); // Y released
+    EXPECT_EQ(third & 0x08, 0u);    // X pressed
+    EXPECT_EQ(third & 0x04, 0u);    // Mode pressed
+    EXPECT_EQ(third & 0x03, 0u);    // 6-button signature: bits 1-0 low
+
+    // A 3-button pad (sixButton off) repeats phase 1 on the third
+    // read: directions in bits 1-0, no Z/Y/X/Mode.
+    Controllers c3;
+    c3.reset();
+    c3.setButtons(0, Controllers::X | Controllers::Up);
+    c3.writeData(0, 0x40);
+    (void)c3.readData(0);
+    c3.writeData(0, 0x00);
+    (void)c3.readData(0);
+    c3.writeData(0, 0x40);
+    (void)c3.readData(0);
+    c3.writeData(0, 0x00);
+    (void)c3.readData(0);
+    c3.writeData(0, 0x40);
+    EXPECT_EQ(c3.readData(0) & 0x3F, 0x3Eu);
+}

@@ -126,6 +126,16 @@ static void saveSramEnv(Bus& bus) {
     if (e && bus.sramDirty()) bus.saveSramFile(e);
 }
 
+// Six-button pad protocol for both ports (the launcher enables it from
+// settings; headless runs need the opt-in to exercise X/Y/Z/Mode).
+static void applySixButtonEnv(Machine& m) {
+    if (const char* e = std::getenv("MD_SIX_BUTTON")) {
+        const bool on = std::atoi(e) != 0;
+        m.bus().controllers().setSixButton(0, on);
+        m.bus().controllers().setSixButton(1, on);
+    }
+}
+
 struct ScriptEvent {
     int frame, duration;
     u16 mask;
@@ -675,6 +685,7 @@ int main(int argc, char** argv) {
         if (const char* e = std::getenv("MD_PATCH")) applyRomPatches(*m, e);
         if (!m->start(err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
         loadSramEnv(m->bus());
+        applySixButtonEnv(*m);
         int frames = argc >= 4 ? std::atoi(argv[3]) : 3000;
         InputState in;
         if (std::getenv("MD_START")) in.port1 = 0x0080;
@@ -778,6 +789,7 @@ int main(int argc, char** argv) {
         if (const char* e = std::getenv("MD_PATCH")) applyRomPatches(m, e);
         if (!m.start(err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
         loadSramEnv(m.bus());
+        applySixButtonEnv(m);
         if (std::getenv("MD_INTERP")) m.setInterpreted(true);
         if (std::getenv("MD_HQ_AUDIO")) m.setHighQualityAudio(true);
         if (std::getenv("MD_BASS_BOOST")) m.setBassBoost(true);
