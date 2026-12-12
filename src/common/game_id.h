@@ -19,6 +19,7 @@ enum class GameId {
     GoldenAxe,
     GoldenAxe2,
     GoldenAxe3,
+    ThreeNinjasKickBack,
 };
 
 // Returns the known game matching `sha256` (64 lowercase hex characters), or

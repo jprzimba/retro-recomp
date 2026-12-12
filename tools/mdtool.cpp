@@ -688,6 +688,8 @@ int main(int argc, char** argv) {
                 installGa1ExtrasMod(*m, std::move(menu));
             else if (identifyGame(m->rom().sha256) == GameId::GoldenAxe3)
                 installGa3ExtrasMod(*m, std::move(menu));
+            else if (identifyGame(m->rom().sha256) == GameId::ThreeNinjasKickBack)
+                installNinjaExtrasMod(*m, std::move(menu));
             else
                 installExtrasMod(*m, std::move(menu));
         }
@@ -789,6 +791,8 @@ int main(int argc, char** argv) {
                 installGa1ExtrasMod(m, std::move(menu));
             else if (identifyGame(m.rom().sha256) == GameId::GoldenAxe3)
                 installGa3ExtrasMod(m, std::move(menu));
+            else if (identifyGame(m.rom().sha256) == GameId::ThreeNinjasKickBack)
+                installNinjaExtrasMod(m, std::move(menu));
             else
                 installExtrasMod(m, std::move(menu));
         }

@@ -57,6 +57,16 @@ void installGa2ExtrasMod(Machine& machine, ExtrasMenu menu);
 // US and JP dumps share these addresses.
 void installGa1ExtrasMod(Machine& machine, ExtrasMenu menu);
 
+// Same, for 3 Ninjas Kick Back: adds an EXTRAS entry below OPTIONS in the
+// title menu (1 PLAYER / 2 PLAYER / OPTIONS). The menu is a chain of
+// per-item routines linked through the next-routine pointer at $FFFF0214
+// ($92D44/$92DAE/$92E0E for the three items, wrap included), reading the
+// combined pad-edge byte at $FFFF0211 (bit0 Up, bit1 Down, bits6-7 A/Start)
+// and drawing its cursor and text as 16px glyphs into the plane-B shadow
+// buffer at $FFFF0414 (font table at $93B3C, tile base word at $FFFF0206).
+// Selecting EXTRAS opens the same host-driven page, drawn into that buffer.
+void installNinjaExtrasMod(Machine& machine, ExtrasMenu menu);
+
 // Same, for Golden Axe III: adds an EXTRAS entry below OPTIONS in the title
 // menu (1P PLAY / 2P PLAY / VS MODE / OPTIONS). The GA3 menu tick is at
 // $14FBE, its cursor (word) at $FFF160 wrapped with ANDI #3 at $15028

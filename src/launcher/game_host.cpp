@@ -429,6 +429,8 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
         installGa1ExtrasMod(*machine, makeExtrasMenu(host, *machine, audio, settingsPath));
     else if (gameId == GameId::GoldenAxe3)
         installGa3ExtrasMod(*machine, makeExtrasMenu(host, *machine, audio, settingsPath));
+    else if (gameId == GameId::ThreeNinjasKickBack)
+        installNinjaExtrasMod(*machine, makeExtrasMenu(host, *machine, audio, settingsPath));
     logDebug("GameHost: entering frame loop");
 
     std::string shotDir = joinPath(base, "screenshots");
@@ -553,7 +555,8 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
                               host.settings.wideScreen, host.settings.fillWindow,
                               host.settings.windowWidth, host.settings.windowHeight,
                               static_cast<int>(host.settings.antiAliasing),
-                              false, false, false);
+                              false, false, false,
+                              machine->bus().vdp().displayWidth());
 
         ++totalFrames;
         ++fpsFrames;

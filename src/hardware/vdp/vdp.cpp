@@ -183,13 +183,19 @@ void Vdp::writeRegister(u8 index, u8 value) {
     ++registerWrites_;
     u8 old = reg_[index];
     reg_[index] = value;
-    if (index == 1) logDebug("VDP reg1 write: %02X -> %02X", old, value);
+    if (index == 1) logDebug("VDP reg1 write: %02X -> %02X f=%u line=%d pc=%06X", old, value,
+                              frameCount_, line_, bus_ && bus_->cpuState() ? bus_->cpuState()->pc : 0);
+    if (index == 10) logDebug("VDP reg10 write: %02X -> %02X f=%u line=%d pc=%06X", old, value,
+                               frameCount_, line_, bus_ && bus_->cpuState() ? bus_->cpuState()->pc : 0);
     if (index == 0) {
         // HInt enable / counter reload.
         if (!(value & 0x10)) hintPending_ = false;
         if (value & 0x10) hintCounter_ = reg_[10];
     } else if (index == 10) {
-        hintCounter_ = value;
+        // Writing the reload value does not reset the running counter:
+        // it takes effect at the next expiry. 3 Ninjas Kick Back's HInt
+        // handler writes reg10=$FF on entry and expects the already
+        // reloaded shorter period to elapse once more in the same frame.
     } else if (index == 1 && (value & 0x20) && (old & 0x20) == 0) {
         // VInt enable: an interrupt is requested at the next VBlank.
     }
@@ -429,7 +435,10 @@ void Vdp::z80WriteControl(u16 value) { writeControl(value); }
 void Vdp::beginFrame() {
     frameCount_++;
     line_ = 0;
-    hintCounter_ = reg_[10];
+    // The HInt counter is not reset here: beginLine holds it at the
+    // register-10 reload value across the inactive lines, so the
+    // first expiry lands at a stable active line (reg10+1) each
+    // frame regardless of the write the previous HInterrupt made.
     status_ &= static_cast<u16>(~0x08);
 }
 
@@ -447,16 +456,35 @@ void Vdp::beginLine(int line) {
     } else {
         status_ &= static_cast<u16>(~0x08);
     }
-    if (displayEnabled() && line < height) {
-        // HInt counter mode: reload reg10, decrement each line, interrupt at 0.
-        if (hintCounter_ == 0) {
-            if (reg_[0] & 0x10) {
-                hintPending_ = true;
-            }
-            hintCounter_ = reg_[10];
-        } else {
-            --hintCounter_;
+    // H-counter reload behaviour (MacDonald, verified on hardware;
+    // BlastEM implements the same model): the counter is loaded from
+    // register 10 at line zero, at every expiry, and on every
+    // inactive (VBlank/border) line. It is NOT loaded when register
+    // 10 is written, so a handler that stores a new period still
+    // gets one more expiry on the already-loaded value.
+    //
+    // Holding the counter at the reload value through the inactive
+    // lines (instead of letting it decrement through VBlank and
+    // re-anchoring once) keeps the first HInterrupt of the frame at
+    // a stable active line. 3 Ninjas Kick Back arms reg10=$0D in its
+    // VBlank handler and restores the display enable in that first
+    // HInterrupt: with a free-running counter through VBlank the
+    // $FF the handler writes on entry let the phase drift by the
+    // frame-length remainder every frame, so the picture blanked
+    // for a varying number of top lines (stage scenery showing
+    // above the HUD on some frames instead of the backdrop band
+    // Kega Fusion shows). The counter still runs on active lines
+    // while the display is blanked by reg1 bit 6, so raster-timed
+    // handlers during VRAM loads keep working.
+    if (line >= height) {
+        hintCounter_ = reg_[10];
+    } else if (hintCounter_ == 0) {
+        if (reg_[0] & 0x10) {
+            hintPending_ = true;
         }
+        hintCounter_ = reg_[10];
+    } else {
+        --hintCounter_;
     }
 }
 
@@ -570,7 +598,17 @@ int Vdp::renderLine(int line, u32* out) {
     const u32 planeBH = planeAH;
     const u32 nameA = static_cast<u32>(reg_[2] & 0x38) << 10;
     const u32 nameB = static_cast<u32>(reg_[4] & 0x07) << 13;
-    const u32 nameW = static_cast<u32>(reg_[3] & 0x3C) << 10;
+    // Window nametable base: register 3 bits 5-1 are A15-A11. In H40
+    // mode A11 is forced to zero (the table is 4 KB aligned); in H32
+    // mode the table is 2 KB aligned, so bit 1 survives.
+    const u32 nameW = static_cast<u32>(reg_[3] & ((width == 320) ? 0x3C : 0x3E)) << 10;
+    // The window nametable is fixed-size, independent of the plane
+    // sizes: 32x32 cells in H32 mode, 64x32 in H40 mode. Fetching it
+    // with a 64-cell stride in H32 (3 Ninjas Kick Back's HUD) reads
+    // rows from twice as far into VRAM, so every window row below the
+    // first shows the wrong tiles and the rows it counted as later
+    // rows land on tile-pattern data stored after the table.
+    const int winStride = (width == 320) ? 64 : 32;
     const u32 hscrollBase = static_cast<u32>(reg_[13] & 0x3F) << 10;
     const u32 satBase = static_cast<u32>(reg_[5] & 0x7F) << 9;
 
@@ -644,38 +682,64 @@ int Vdp::renderLine(int line, u32* out) {
         blockNormal[i] = false;
     }
 
-    int winH = (reg_[17] & 0x1F) * 16; // window X split is in 16px steps
-    bool winRight = (reg_[17] & 0x80) != 0;
-    int winV = (reg_[18] & 0x1F) * 8;
-    bool winBottom = (reg_[18] & 0x80) != 0;
+    // Window position registers 17/18 (MacDonald, verified on
+    // hardware): the horizontal field is in 2-cell (16px) units and
+    // the vertical field in 8-line units. The direction bit selects
+    // which side of the boundary the window occupies: RIGHT=0 shows
+    // columns [0, WHP*16), RIGHT=1 shows [WHP*16, width); DOWN=0
+    // shows lines [0, WVP*8), DOWN=1 shows [WVP*8, bottom). A pixel
+    // is in the window when either axis test passes, and a zero
+    // field with the direction bit set therefore selects the whole
+    // axis, while a zero field with it clear selects nothing (the
+    // usual "window disabled" setting). The previous formulas
+    // measured DOWN/RIGHT windows back from the far edge, which
+    // misplaced every bottom/right window.
+    const int winHpx = (reg_[17] & 0x1F) * 16;
+    const bool winRight = (reg_[17] & 0x80) != 0;
+    const int winVBoundary = (reg_[18] & 0x1F) * tileH;
+    const bool winDown = (reg_[18] & 0x80) != 0;
 
     for (int sx = 0; sx < width; ++sx) {
-        bool inWindow = false;
-        if (winH || winV) {
-            bool hInside = winRight ? (sx >= width - winH) : (sx < winH);
-            bool vInside = winBottom ? (logicalLine >= displayHeight() * tileH - winV) : (logicalLine < winV);
-            inWindow = (winH && hInside) || (winV && vInside);
-        }
-        const u32 nameBase = inWindow ? nameW : nameA;
-        const u32 pwidth = inWindow ? 64 : planeAW;
-        const u32 pheight = inWindow ? 32 : planeAH;
-        const int hs = inWindow ? 0 : hscrollAt(line, 0);
-        const int vs = inWindow ? 0 : (columnVScroll ? vscrollAt(sx, 0) : vsA0);
-        int wx = (sx - hs) & static_cast<int>(pwidth * 8 - 1);
-        int wy = (logicalLine + vs) & static_cast<int>(pheight * tileH - 1);
-        u16 cell = static_cast<u16>(readVramWord((nameBase + ((wy >> tileShift) * pwidth + (wx >> 3)) * 2) & 0xFFFF));
-        u32 pix = tilePixel(vram_.data(), (cell & 0x7FF) * tileH * 4, wx & 7, wy & (tileH - 1),
+        const bool hInside = winRight ? (sx >= winHpx) : (sx < winHpx);
+        const bool vInside = winDown ? (logicalLine >= winVBoundary) : (logicalLine < winVBoundary);
+        const bool inWindow = hInside || vInside;
+        // Plane A is always fetched: inside the window area the window
+        // plane overlays it, but a transparent window pixel shows plane A
+        // through. Replacing A outright loses the picture behind the
+        // transparent parts of the window nametable (3 Ninjas Kick Back's
+        // HUD is exactly that: an all-zero window row over the score
+        // digits and mostly-transparent icon rows over the brown bar).
+        const int hsA = hscrollAt(line, 0);
+        const int vsA = columnVScroll ? vscrollAt(sx, 0) : vsA0;
+        const int wxA = (sx - hsA) & static_cast<int>(planeAW * 8 - 1);
+        const int wyA = (logicalLine + vsA) & static_cast<int>(planeAH * tileH - 1);
+        u16 cell = static_cast<u16>(readVramWord((nameA + ((wyA >> tileShift) * planeAW + (wxA >> 3)) * 2) & 0xFFFF));
+        u32 pix = tilePixel(vram_.data(), (cell & 0x7FF) * tileH * 4, wxA & 7, wyA & (tileH - 1),
                             (cell & 0x0800) != 0, (cell & 0x1000) != 0, tileH);
+        bool windowWon = false;
+        if (inWindow) {
+            const int wxW = sx & static_cast<int>(winStride * 8 - 1);
+            const int wyW = logicalLine & static_cast<int>(32 * tileH - 1);
+            u16 wcell = static_cast<u16>(readVramWord((nameW + ((wyW >> tileShift) * winStride + (wxW >> 3)) * 2) & 0xFFFF));
+            u32 wpix = tilePixel(vram_.data(), (wcell & 0x7FF) * tileH * 4, wxW & 7, wyW & (tileH - 1),
+                                 (wcell & 0x0800) != 0, (wcell & 0x1000) != 0, tileH);
+            if (wpix) {
+                cell = wcell;
+                pix = wpix;
+                windowWon = true;
+            }
+        }
         if (pix && !skipA) {
             const int palIdx = ((cell >> 13) & 3) * 16 + static_cast<int>(pix);
             const bool exempt = palIdx == 0x0E || palIdx == 0x1E || palIdx == 0x2E;
             const bool normal = !shadowHighlight || (cell & 0x8000) || exempt;
             planeColor[sx] = normal ? palette[palIdx] : halfColor(palette[palIdx]);
             planeHalf[sx] = !normal;
-            // VDP priority ladder (low to high): B low, A low, sprite low,
-            // B high, A high, sprite high. Low-priority sprites therefore
-            // disappear behind high-priority plane tiles.
-            planePrio[sx] = (cell & 0x8000) ? 4 : 1;
+            // VDP priority ladder (low to high): B low, A low, sprite
+            // low, window low, B high, A high, sprite high, window
+            // high. The window is its own tier on both sides of the
+            // sprite tiers, not a plain replacement of plane A.
+            planePrio[sx] = windowWon ? ((cell & 0x8000) ? 7 : 3) : ((cell & 0x8000) ? 5 : 1);
         }
         if (shadowHighlight && (cell & 0x8000)) blockNormal[sx] = true;
         if (cellTrace && line == 112 && (sx % 8) == 0 && sx >= 192 && sx <= 208 &&
@@ -693,7 +757,7 @@ int Vdp::renderLine(int line, u32* out) {
         u32 bpix = tilePixel(vram_.data(), (bcell & 0x7FF) * tileH * 4, bwx & 7, bwy & (tileH - 1),
                              (bcell & 0x0800) != 0, (bcell & 0x1000) != 0, tileH);
         if (bpix) {
-            int p = (bcell & 0x8000) ? 3 : 0;
+            int p = (bcell & 0x8000) ? 4 : 0;
             if (p > planePrio[sx]) {
                 const int palIdx = ((bcell >> 13) & 3) * 16 + static_cast<int>(bpix);
                 const bool exempt = palIdx == 0x0E || palIdx == 0x1E || palIdx == 0x2E;
@@ -791,7 +855,7 @@ int Vdp::renderLine(int line, u32* out) {
                 ++linePixels;
                 const int palLine = static_cast<int>((e.flags >> 13) & 3);
                 const int palIdx = palLine * 16 + static_cast<int>(spix);
-                const int prio = (e.flags & 0x8000) ? 5 : 2;
+                const int prio = (e.flags & 0x8000) ? 6 : 2;
                 if (shadowHighlight && palLine == 3 && (spix == 14 || spix == 15)) {
                     // 3Eh/3Fh are shadow/highlight operator pixels only while the
                     // mode is enabled. With S/TE clear they are ordinary palette 3

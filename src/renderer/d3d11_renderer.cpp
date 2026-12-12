@@ -489,7 +489,7 @@ bool D3D11Renderer::upload(const u32* pixels, int width, int height) {
 
 void D3D11Renderer::present(bool vsync, bool integerScale, bool wideScreen, bool fillWindow,
                             int windowWidth, int windowHeight, int antiAliasing,
-                            bool bloomOn, bool crtOn, bool sharpenOn) {
+                            bool bloomOn, bool crtOn, bool sharpenOn, int srcWidth) {
     if (!rtv_ || !swapChain_) return;
 
     // Always size the viewport from the actual back buffer, which WM_SIZE keeps
@@ -552,10 +552,13 @@ void D3D11Renderer::present(bool vsync, bool integerScale, bool wideScreen, bool
         vpWidth = static_cast<float>(w);
         vpHeight = static_cast<float>(h);
     } else {
-        // 320x224 (10:7) is the native pixel grid; Wide screen presents it at
+        // The native pixel grid is srcWidth x 224 (320x224 normally, but
+        // 256x224 in H32 mode, where the framebuffer carries 32px
+        // backdrop borders on both sides); Wide screen presents it at
         // 16:9 so it fills a 16:9 window instead of leaving side bars.
-        const float targetAspect = wideScreen ? (16.0f / 9.0f) : (320.0f / 224.0f);
-        const float baseWidth = 320.0f;
+        const float nativeAspect = static_cast<float>(srcWidth) / 224.0f;
+        const float targetAspect = wideScreen ? (16.0f / 9.0f) : nativeAspect;
+        const float baseWidth = static_cast<float>(srcWidth);
         const float baseHeight = baseWidth / targetAspect; // 224 native, 180 wide
         if (integerScale) {
             int scale = std::max(1, std::min(static_cast<int>(w / baseWidth),
@@ -570,11 +573,19 @@ void D3D11Renderer::present(bool vsync, bool integerScale, bool wideScreen, bool
             vpHeight = vpWidth / targetAspect;
         }
     }
+    // H32 sources are centred in the 320-wide framebuffer with backdrop
+    // borders on both sides. Expand the pass-1 viewport by 320/srcWidth
+    // around the centre so the rasteriser crops those borders out of
+    // the presented image (negative origin is clipped to the target),
+    // instead of stretching them into wide blue bars around the game.
+    if (srcWidth > 0 && srcWidth < 320) {
+        vpWidth *= 320.0f / static_cast<float>(srcWidth);
+    }
     D3D11_VIEWPORT vp{};
     vp.Width = vpWidth;
     vp.Height = vpHeight;
-    vp.TopLeftX = std::max(0.0f, (static_cast<float>(w) - vp.Width) * 0.5f);
-    vp.TopLeftY = std::max(0.0f, (static_cast<float>(h) - vp.Height) * 0.5f);
+    vp.TopLeftX = (static_cast<float>(w) - vp.Width) * 0.5f;
+    vp.TopLeftY = (static_cast<float>(h) - vp.Height) * 0.5f;
     vp.MaxDepth = 1.0f;
     context_->RSSetViewports(1, &vp);
     context_->Draw(3, 0);

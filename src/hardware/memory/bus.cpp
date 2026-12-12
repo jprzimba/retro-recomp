@@ -21,6 +21,7 @@ void Bus::reset() {
     vdp_.setBus(this);
     pads_.reset();
     z80BusRequested_ = false;
+    z80BusGranted_ = false;
     z80ResetReleased_ = false;
     if (z80_) { z80_->reset(); }
     z80Accesses_ = 0;
@@ -200,6 +201,20 @@ void Bus::write32(u32 addr, u32 value) {
 }
 
 u8 Bus::readIo(u32 addr) {
+    // Bus/reset registers first: their low address bits would otherwise
+    // alias the version register at $A10001 and the controller ports.
+    if (addr >= 0xA11100 && addr < 0xA11200) {
+        // Bit 8 (high-byte bit 0) reads 0 once the bus is granted to the
+        // 68k and 1 while the Z80 owns it. Returning a constant 0 here (the
+        // old model) broke drivers that test the steady state: 3 Ninjas
+        // Kick Back's H-Interrupt handler only runs its sound update when
+        // the bit reads 1, so with a hardwired 0 it spun forever and sound
+        // commands never completed.
+        return (addr & 1) == 0 ? (z80BusGranted_ ? 0x00 : 0x01) : 0x00;
+    }
+    if (addr >= 0xA11200 && addr < 0xA11300) {
+        return (addr & 1) == 0 ? (z80ResetReleased_ ? 0x01 : 0x00) : 0x00;
+    }
     switch (addr & 0x1F) {
     case 0x01: {
         static int envVersion = -1;
@@ -217,25 +232,19 @@ u8 Bus::readIo(u32 addr) {
     case 0x0D: return pads_.readControl(2);
     default: break;
     }
-    if (addr >= 0xA11100 && addr < 0xA11200) return 0x00; // bus grant is immediate in this model
-    if (addr >= 0xA11200 && addr < 0xA11300) return z80ResetReleased_ ? 0x01 : 0x00;
     return 0xFF;
 }
 
 void Bus::writeIo(u32 addr, u8 value) {
     ++ioWrites_;
-    switch (addr & 0x1F) {
-    case 0x03: pads_.writeData(0, value); return;
-    case 0x05: pads_.writeData(1, value); return;
-    case 0x07: pads_.writeData(2, value); return;
-    case 0x09: pads_.writeControl(0, value); return;
-    case 0x0B: pads_.writeControl(1, value); return;
-    case 0x0D: pads_.writeControl(2, value); return;
-    default: break;
-    }
+    // Bus/reset registers first (see readIo): their low bits must not
+    // alias the controller port writes below.
     if (addr >= 0xA11100 && addr < 0xA11200) {
         // Only the high byte (bit 8 of the word register) controls the request.
-        if ((addr & 1) == 0) z80BusRequested_ = (value & 1) != 0;
+        if ((addr & 1) == 0) {
+            z80BusRequested_ = (value & 1) != 0;
+            z80BusGranted_ = z80BusRequested_;
+        }
         return;
     }
     if (addr >= 0xA11200 && addr < 0xA11300) {
@@ -251,9 +260,21 @@ void Bus::writeIo(u32 addr, u8 value) {
         }
         return;
     }
+    switch (addr & 0x1F) {
+    case 0x03: pads_.writeData(0, value); return;
+    case 0x05: pads_.writeData(1, value); return;
+    case 0x07: pads_.writeData(2, value); return;
+    case 0x09: pads_.writeControl(0, value); return;
+    case 0x0B: pads_.writeControl(1, value); return;
+    case 0x0D: pads_.writeControl(2, value); return;
+    default: break;
+    }
 }
 
-void Bus::requestZ80Bus(bool request) { z80BusRequested_ = request; }
+void Bus::requestZ80Bus(bool request) {
+    z80BusRequested_ = request;
+    z80BusGranted_ = request;
+}
 void Bus::setZ80Reset(bool released) { z80ResetReleased_ = released; }
 
 u8 Bus::z80Read(u16 addr) {

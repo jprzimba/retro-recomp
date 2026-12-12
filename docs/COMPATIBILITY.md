@@ -513,6 +513,95 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     unchanged. The earlier busy-window model for fill/copy and the
     `totalCycles` maintenance landed with the previous investigation
     of this defect.
+37. **3 Ninjas Kick Back black screen after player select (HInt and Z80
+    bus status).** Three small hardware-model deviations combined into a
+    deadlock. (a) Reading `$A11100` returned a constant 0: bit 8 must read
+    1 while the Z80 owns the bus (released) and 0 once granted, and the
+    game's HInterrupt handler (`$1F22`) only runs its sound update when
+    the released-state bit reads 1. (b) HInterrupts were gated on the
+    display being enabled, but the H-counter keeps running while blanked
+    — the game blanks the display during the stage load yet still needs
+    the HInt-driven sound update to complete sound commands. (c) Writing
+    the HInt reload register (10) reset the running counter immediately;
+    on hardware the new period applies at the next expiry, and the
+    handler writes reg10=$FF on entry while expecting the already
+    reloaded period to elapse once more, running the update on the
+    second HInt of the frame (the handler skips odd-numbered HInts via
+    its `$F1B0` counter). With all three, the driver update never ran
+    after the main loop issued sound command 3 (`$F1F8`): the main
+    thread spun at `$000ACC` on `CMPI.B #$FF,$FBF2` forever, the display
+    stayed blanked and CRAM stayed zero (black screen). A Fusion
+    gameplay savestate confirmed the expected steady state
+    (`$A006=$228E`, `$FFFD3C` cell pointer `$00A00864`). Fixed in
+    `Bus::readIo` (status bit follows the grant, matching the existing
+    immediate-grant execution model; the delayed-grant variant starved
+    the Z80 in the driver's acquire/release wait loop `$1D8C0E`),
+    `Vdp::beginLine` (H-counter runs blanked) and `Vdp::writeRegister`
+    (reg10 writes no longer reset the counter). Regression tests:
+    `bus_z80_bus_status_bit`,
+    `vdp_hint_runs_blanked_and_reg10_reload_is_deferred`. Verified
+    headless with a scripted run (title → player select → story →
+    gameplay, including walking/jumping input): the first level renders
+    and plays, CRAM is populated, and Golden Axe I's scripted session is
+    frame-identical to the pre-fix baseline. Two follow-up presentation
+    defects in the same game were fixed with it: the window plane
+    replaced plane A outright, punching backdrop-coloured holes through
+    the HUD where the window nametable is transparent (a transparent
+    window pixel must show plane A through); and the HInt counter was
+    reset at every frame boundary and frozen during VBlank, which
+    phase-locked the display-enable HInterrupt to line 13 and clipped
+    the top HUD rows — the counter now free-runs through VBlank,
+    re-anchors there from the reload value the VBlank handler just
+    wrote, and pending VDP interrupts latch until the 68000 accepts
+    them instead of being dropped while SR masks them
+    (`vdp_window_transparent_pixel_shows_plane_a`). The game runs in
+    H32 (256px) mode during gameplay; the presentation now crops the
+    32px backdrop borders the 320px framebuffer carries for that mode
+    instead of stretching them into blue bars around the picture.
+38. **3 Ninjas Kick Back HUD icons/timer missing (window nametable
+    stride, RIGHT/DOWN boundaries, HInt inactive reload).** The
+    gameplay HUD (character portrait and lives, globe/counter icons,
+    the centre timer digits and the item boxes) rendered clipped to
+    slivers over a scrambled strip below the score row, while Kega
+    Fusion 3.64 showed the full HUD. The VRAM itself was correct:
+    comparing our VRAM dump against a Fusion savestate at the same
+    gameplay state showed the window nametable identical except for
+    the dynamic digit cells. Three renderer defects caused it.
+    (a) The window nametable is fetched with a fixed 32-cell row
+    stride in H32 mode and 64 in H40 (MacDonald; BlastEM), but the
+    renderer always used 64, so in this H32 game every window row
+    below the first read the wrong row and rows 3-4 landed on the
+    tile-pattern data stored after the table at `$D140`. (b) The
+    register 17/18 direction bits were measured back from the far
+    edge (`width - winH`, `displayHeight - winV`); on hardware
+    RIGHT=1 shows `[WHP*16, width)` and DOWN=1 shows
+    `[WVP*8, bottom)`, a zero field with the direction bit set
+    selects the whole axis, and either axis test alone puts the
+    pixel in the window. The window also now takes its own tiers in
+    the priority ladder (above low sprites / above high sprites)
+    instead of plane A's. (c) The HInt counter decremented through
+    VBlank and was re-anchored once at line 225; on hardware it is
+    loaded from register 10 at line zero, at every expiry and on
+    every inactive line. This game's VBlank handler arms
+    reg10=$0D and its HInt handler stores $FF on entry, so the
+    free-running counter drifted the display-restore HInterrupt by
+    the frame-length remainder every frame, showing stage scenery
+    above the HUD on some frames instead of Fusion's backdrop band
+    (lines 0-12 blank, first displayed line 13/14, HUD rows 15-38).
+    Fixed in `Vdp::renderLine` (width-dependent window stride and
+    base mask, boundary formulas, window priority tiers) and
+    `Vdp::beginLine` (counter held at the reload value on inactive
+    lines). Regression tests:
+    `vdp_window_h32_nametable_stride_is_32_cells`,
+    `vdp_window_right_down_and_zero_field_boundaries`,
+    `vdp_window_high_priority_above_high_sprite`,
+    `vdp_hint_counter_held_through_inactive_lines`. Verified
+    headlessly against the Fusion savestate and captures: idle
+    gameplay and a walked run (portrait/lives, globes, counters,
+    timer counting down, death -> CONTINUE -> game over -> title)
+    render the full HUD, and Shinobi III (attract HUD), Sonic 1
+    (Green Hill HUD), Sonic 2 (attract HUD) and Golden Axe I
+    (attract Stage HUD) boots are unchanged.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -613,6 +702,21 @@ image. `MD_VERSION` overrides it for experiments.
   and the attract demo plays. An EXTRAS entry below OPTIONS is
   installed by native hook for this ROM. Gameplay past the title and
   attract screens is not yet validated.
+- 3 Ninjas Kick Back (verified dump, `8cfdc448...`, GM T-113076-00 region
+  U, registered in `common/game_id` as `GameId::ThreeNinjasKickBack`) boots
+  through the title and player-select screens into the first level after
+  defect 37: the stage renders, the player walks and jumps (scripted
+  input) and the HUD timer runs. The HUD (portrait/lives, globe and
+  counter icons, item boxes and the centre timer) now matches the
+  Kega Fusion 3.64 captures after defect 38. The gameplay runs in
+  H32 (256px) mode,
+  whose framebuffer borders the presentation now crops. An **EXTRAS**
+  entry below OPTIONS is installed by native hook for this ROM (the menu
+  is a chain of per-item routines at `$92D44` linked through `$FFFF0214`,
+  with text and cursor drawn as 16px glyphs into the plane shadow buffer
+  at `$FFFF0414`; the page is drawn into plane-A VRAM with the queued
+  uploads suppressed while it is open). Later levels and the two-player
+  mode are not yet validated.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame

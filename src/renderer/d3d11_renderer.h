@@ -15,7 +15,7 @@ public:
     bool upload(const u32* pixels, int width, int height);
     void present(bool vsync, bool integerScale, bool wideScreen, bool fillWindow,
                  int windowWidth, int windowHeight, int antiAliasing,
-                 bool bloom, bool crt, bool sharpen);
+                 bool bloom, bool crt, bool sharpen, int srcWidth = 320);
     bool fullscreen(bool enabled);
     bool valid() const { return device_ && swapChain_ && texture_; }
 

@@ -11,7 +11,9 @@
   d13/d12/d10 bits read as 1 (see "Status register" below)
 - VInt and HInt lines, line counter reload
 - 68k→VDP DMA (VRAM, CRAM, VSRAM), VRAM fill, VRAM copy
-- Plane A, plane B, window plane
+- Plane A, plane B, window plane (fixed 32x32-cell nametable in H32 mode,
+  64x32 in H40; register 17/18 RIGHT/DOWN boundaries in 16px/8-line units,
+  either-axis window test, transparent window pixels show plane A)
 - Horizontal scrolling (full-screen / per-line / cell modes partially)
 - Vertical scrolling (full and 2-cell column modes)
 - 32/64-cell plane sizes
@@ -78,8 +80,9 @@ For each scanline:
 6. Apply shadow/highlight intensity when register `$0C` bit 3 is set.
 7. Write 320 ARGB pixels (32-pixel horizontal offset in H32 mode).
 
-Priority ordering is: backdrop < low B < low A < low sprite < high B < high A <
-high sprite, with per-tile/sprite priority bits. Palette-3 colours `3Eh`/`3Fh`
+Priority ordering is: backdrop < low B < low A < low sprite < low window <
+high B < high A < high sprite < high window, with per-tile/sprite priority
+bits. Palette-3 colours `3Eh`/`3Fh`
 are only intensity operators while shadow/highlight is enabled; otherwise they
 are ordinary colours (sprites that use them as white/yellow would otherwise
 disappear).
@@ -93,8 +96,11 @@ disappear).
   display already blanked.
 - VBlank status is set from line 224 to the end of the frame.
 - VInt is requested at line 224 when register 1 bit 5 is set.
-- HInt decrements the line counter; when it expires and register 0 bit 4 is set,
-  a level-4 interrupt is requested.
+- HInt decrements the line counter on active lines; when it expires and
+  register 0 bit 4 is set, a level-4 interrupt is requested. The counter is
+  loaded from register 10 at line zero, at every expiry, and on every
+  inactive line (held at the reload value through VBlank); writing register
+  10 does not load it, so the new period applies at the next expiry.
 - Reading the control port returns the status and clears pending VInt/HInt flags.
 - HV counter is line-based with a fixed horizontal approximation.
 
