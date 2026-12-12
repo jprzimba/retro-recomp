@@ -61,30 +61,71 @@ TEST(settings_bindings_roundtrip_and_reset) {
     std::filesystem::remove(path, ec);
 
     Settings saved;
-    saved.bindings.keyboardVk[PA_A] = 'J';
-    saved.bindings.keyboardVk[PA_X] = 'K';
-    saved.bindings.xinputMask[PA_B] = 0x8000;    // Xbox Y button -> B
-    saved.bindings.xinputMask[PA_Mode] = 0x0020; // Back -> Mode
-    saved.bindings.sonyMask[PA_A] = SonySquare;
-    saved.bindings.sonyMask[PA_Start] = SonyPs;
+    saved.playerBindings[0].keyboardVk[PA_A] = 'J';
+    saved.playerBindings[0].keyboardVk[PA_X] = 'K';
+    saved.playerBindings[0].xinputMask[PA_B] = 0x8000;    // Xbox Y button -> B
+    saved.playerBindings[0].xinputMask[PA_Mode] = 0x0020; // Back -> Mode
+    saved.playerBindings[0].sonyMask[PA_A] = SonySquare;
+    saved.playerBindings[0].sonyMask[PA_Start] = SonyPs;
+    // Player 2 has independent bindings.
+    saved.playerBindings[1].keyboardVk[PA_A] = '1';
+    saved.playerBindings[1].keyboardVk[PA_B] = '2';
+    saved.playerBindings[1].xinputMask[PA_C] = 0x4000; // Xbox X button -> C
+    saved.playerBindings[1].sonyMask[PA_C] = SonyTriangle;
     EXPECT_TRUE(saved.save(path.string()));
 
     Settings loaded;
     EXPECT_TRUE(loaded.load(path.string()));
-    EXPECT_EQ(loaded.bindings.keyboardVk[PA_A], static_cast<int>('J'));
-    EXPECT_EQ(loaded.bindings.keyboardVk[PA_X], static_cast<int>('K'));
-    EXPECT_EQ(loaded.bindings.xinputMask[PA_B], static_cast<u16>(0x8000));
-    EXPECT_EQ(loaded.bindings.xinputMask[PA_Mode], static_cast<u16>(0x0020));
-    EXPECT_EQ(loaded.bindings.sonyMask[PA_A], static_cast<u32>(SonySquare));
-    EXPECT_EQ(loaded.bindings.sonyMask[PA_Start], static_cast<u32>(SonyPs));
+    EXPECT_EQ(loaded.playerBindings[0].keyboardVk[PA_A], static_cast<int>('J'));
+    EXPECT_EQ(loaded.playerBindings[0].keyboardVk[PA_X], static_cast<int>('K'));
+    EXPECT_EQ(loaded.playerBindings[0].xinputMask[PA_B], static_cast<u16>(0x8000));
+    EXPECT_EQ(loaded.playerBindings[0].xinputMask[PA_Mode], static_cast<u16>(0x0020));
+    EXPECT_EQ(loaded.playerBindings[0].sonyMask[PA_A], static_cast<u32>(SonySquare));
+    EXPECT_EQ(loaded.playerBindings[0].sonyMask[PA_Start], static_cast<u32>(SonyPs));
+    EXPECT_EQ(loaded.playerBindings[1].keyboardVk[PA_A], static_cast<int>('1'));
+    EXPECT_EQ(loaded.playerBindings[1].keyboardVk[PA_B], static_cast<int>('2'));
+    EXPECT_EQ(loaded.playerBindings[1].xinputMask[PA_C], static_cast<u16>(0x4000));
+    EXPECT_EQ(loaded.playerBindings[1].sonyMask[PA_C], static_cast<u32>(SonyTriangle));
     // Untouched actions keep their defaults.
-    EXPECT_EQ(loaded.bindings.keyboardVk[PA_Up], static_cast<int>(VK_UP));
-    EXPECT_EQ(loaded.bindings.sonyMask[PA_B], static_cast<u32>(SonyCircle));
+    EXPECT_EQ(loaded.playerBindings[0].keyboardVk[PA_Up], static_cast<int>(VK_UP));
+    EXPECT_EQ(loaded.playerBindings[0].sonyMask[PA_B], static_cast<u32>(SonyCircle));
+    EXPECT_EQ(loaded.playerBindings[1].keyboardVk[PA_Up], static_cast<int>('W'));
+    EXPECT_EQ(loaded.playerBindings[1].keyboardVk[PA_Start], static_cast<int>(VK_SPACE));
 
     loaded.resetBindings();
-    EXPECT_TRUE(loaded.bindings == defaultInputBindings());
+    EXPECT_TRUE(loaded.playerBindings[0] == defaultInputBindings());
+    EXPECT_TRUE(loaded.playerBindings[1] == defaultPlayer2InputBindings());
 
     std::filesystem::remove(path, ec);
+}
+
+TEST(settings_legacy_bindings_load_player2_defaults) {
+    // A settings.ini written before Player 2 existed (legacy Player 1
+    // keys only) must still load, with factory Player 2 bindings.
+    const auto path = std::filesystem::temp_directory_path() / "mdtests_settings_legacy.ini";
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+    {
+        std::ofstream f(path, std::ios::trunc);
+        f << "keyA=74\n";       // Player 1: 'J' key -> A
+        f << "padSonyB=2\n";    // Player 1: Sony bit 1 -> B
+    }
+    Settings loaded;
+    EXPECT_TRUE(loaded.load(path.string()));
+    EXPECT_EQ(loaded.playerBindings[0].keyboardVk[PA_A], static_cast<int>('J'));
+    EXPECT_EQ(loaded.playerBindings[0].sonyMask[PA_B], 2);
+    EXPECT_TRUE(loaded.playerBindings[1] == defaultPlayer2InputBindings());
+    std::filesystem::remove(path, ec);
+
+    // The factory keyboard sets are disjoint, so both players can
+    // share one keyboard without a key driving both pads.
+    const InputBindings p1 = defaultInputBindings();
+    const InputBindings p2 = defaultPlayer2InputBindings();
+    for (int i = 0; i < PA_Count; ++i) {
+        if (p1.keyboardVk[i] == 0) continue;
+        for (int j = 0; j < PA_Count; ++j)
+            EXPECT_TRUE(p2.keyboardVk[j] != p1.keyboardVk[i]);
+    }
 }
 
 TEST(settings_never_write_last_rom_path) {

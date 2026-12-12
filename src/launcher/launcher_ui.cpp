@@ -468,7 +468,8 @@ struct SettingsRowDef {
     const wchar_t* label;
     const wchar_t* desc;
     RowKind kind;
-    int param; // ToggleField / PercentField / PadAction, by kind
+    int param;        // ToggleField / PercentField / PadAction, by kind
+    int player = 0;   // binding rows only: 0 = Player 1, 1 = Player 2
 };
 
 const wchar_t* const kActionLabels[PA_Count] = {
@@ -499,18 +500,29 @@ const std::vector<SettingsRowDef>& settingsRowsForCategory(int category) {
         std::vector<SettingsRowDef> rows;
         rows.push_back({L"6-Button Pad", L"Enable the 6-button controller protocol (X/Y/Z/Mode actions). Some games require the 3-button protocol.",
                         RowKind::Toggle, static_cast<int>(ToggleField::SixButton)});
-        rows.push_back({L"KEYBOARD", L"", RowKind::Header, 0});
-        for (int i = 0; i < PA_Count; ++i)
-            rows.push_back({kActionLabels[i], L"Click (or press Enter) and press a key. Esc cancels; Backspace/Delete unbinds.",
-                            RowKind::BindKeyboard, i});
-        rows.push_back({L"XBOX CONTROLLER", L"", RowKind::Header, 0});
-        for (int i = 0; i < PA_Count; ++i)
-            rows.push_back({kActionLabels[i], L"Click (or press Enter) and press a controller button. Esc cancels.",
-                            RowKind::BindXbox, i});
-        rows.push_back({L"PLAYSTATION (DUALSHOCK 4 / DUALSENSE)", L"", RowKind::Header, 0});
-        for (int i = 0; i < PA_Count; ++i)
-            rows.push_back({kActionLabels[i], L"Click (or press Enter) and press a PlayStation button. Esc cancels.",
-                            RowKind::BindSony, i});
+        // One full device section per player. Gamepads are assigned by
+        // connection order (first pad = Player 1, second = Player 2),
+        // so capturing a Player 2 pad binding means pressing the button
+        // on the second connected pad.
+        static constexpr const wchar_t* kPlayerHeaders[2][3] = {
+            {L"PLAYER 1 - KEYBOARD", L"PLAYER 1 - XBOX CONTROLLER",
+             L"PLAYER 1 - PLAYSTATION (DUALSHOCK 4 / DUALSENSE)"},
+            {L"PLAYER 2 - KEYBOARD", L"PLAYER 2 - XBOX CONTROLLER",
+             L"PLAYER 2 - PLAYSTATION (DUALSHOCK 4 / DUALSENSE)"}};
+        for (int player = 0; player < 2; ++player) {
+            rows.push_back({kPlayerHeaders[player][0], L"", RowKind::Header, 0});
+            for (int i = 0; i < PA_Count; ++i)
+                rows.push_back({kActionLabels[i], L"Click (or press Enter) and press a key. Esc cancels; Backspace/Delete unbinds.",
+                                RowKind::BindKeyboard, i, player});
+            rows.push_back({kPlayerHeaders[player][1], L"", RowKind::Header, 0});
+            for (int i = 0; i < PA_Count; ++i)
+                rows.push_back({kActionLabels[i], L"Click (or press Enter) and press a button on this player's controller (Player 1: first connected pad, Player 2: second). Esc cancels.",
+                                RowKind::BindXbox, i, player});
+            rows.push_back({kPlayerHeaders[player][2], L"", RowKind::Header, 0});
+            for (int i = 0; i < PA_Count; ++i)
+                rows.push_back({kActionLabels[i], L"Click (or press Enter) and press a button on this player's PlayStation controller (Player 1: first pad seen, Player 2: second). Esc cancels.",
+                                RowKind::BindSony, i, player});
+        }
         return rows;
     }();
     if (category == 1) return kAudio;
@@ -895,11 +907,11 @@ std::wstring LauncherWindow::rowValueText(int rowIndex) const {
         return std::to_wstring(std::clamp(pct, 0, 100)) + L"%";
     }
     case RowKind::BindKeyboard:
-        return keyName(settings_.bindings.keyboardVk[row.param]);
+        return keyName(settings_.playerBindings[row.player].keyboardVk[row.param]);
     case RowKind::BindXbox:
-        return xboxMaskName(settings_.bindings.xinputMask[row.param]);
+        return xboxMaskName(settings_.playerBindings[row.player].xinputMask[row.param]);
     case RowKind::BindSony:
-        return sonyMaskName(settings_.bindings.sonyMask[row.param]);
+        return sonyMaskName(settings_.playerBindings[row.player].sonyMask[row.param]);
     case RowKind::Header:
         return L"";
     }
@@ -1016,16 +1028,35 @@ void LauncherWindow::settingsSelectRelative(int delta) {
     settingsScroll_ = std::clamp(settingsScroll_, 0, std::max(0, n - visible));
 }
 
+namespace {
+// The XInput pad assigned to a player slot follows connection order
+// (first connected pad = Player 1, second = Player 2), matching
+// pollGameInput; a lone pad on user index 2 still counts as the first.
+bool assignedXboxState(int player, XINPUT_STATE& out) {
+    int slot = 0;
+    for (DWORD user = 0; user < XUSER_MAX_COUNT; ++user) {
+        XINPUT_STATE xi{};
+        if (XInputGetState(user, &xi) != ERROR_SUCCESS) continue;
+        if (slot++ == player) {
+            out = xi;
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
 void LauncherWindow::startCapture(CaptureKind kind) {
     const auto& rows = settingsRowsForCategory(settingsCategory_);
     if (settingsRow_ < 0 || settingsRow_ >= static_cast<int>(rows.size())) return;
     captureKind_ = kind;
     captureAction_ = rows[settingsRow_].param;
+    capturePlayer_ = rows[settingsRow_].player;
     if (kind == CaptureKind::Xbox) {
         XINPUT_STATE xi{};
-        captureBaselineX_ = XInputGetState(0, &xi) == ERROR_SUCCESS ? xi.Gamepad.wButtons : 0;
+        captureBaselineX_ = assignedXboxState(capturePlayer_, xi) ? xi.Gamepad.wButtons : 0;
     } else if (kind == CaptureKind::Sony) {
-        captureBaselineSony_ = pollSonyAbstract();
+        captureBaselineSony_ = pollSonyAbstract(capturePlayer_);
     }
     SetTimer(hwnd_, ID_CAPTURE_TIMER, 50, nullptr);
     SetFocus(hwnd_);
@@ -1036,6 +1067,7 @@ void LauncherWindow::finishCapture(bool cancelled) {
     (void)cancelled;
     captureKind_ = CaptureKind::None;
     captureAction_ = -1;
+    capturePlayer_ = 0;
     KillTimer(hwnd_, ID_CAPTURE_TIMER);
     InvalidateRect(hwnd_, nullptr, TRUE);
 }
@@ -1043,17 +1075,17 @@ void LauncherWindow::finishCapture(bool cancelled) {
 void LauncherWindow::pollCapturePads() {
     if (captureKind_ == CaptureKind::Xbox && captureAction_ >= 0) {
         XINPUT_STATE xi{};
-        if (XInputGetState(0, &xi) != ERROR_SUCCESS) return;
+        if (!assignedXboxState(capturePlayer_, xi)) return;
         const u16 diff = static_cast<u16>(xi.Gamepad.wButtons & ~captureBaselineX_);
         if (diff) {
-            settings_.bindings.xinputMask[captureAction_] = diff;
+            settings_.playerBindings[capturePlayer_].xinputMask[captureAction_] = diff;
             commitSettings();
             finishCapture(false);
         }
     } else if (captureKind_ == CaptureKind::Sony && captureAction_ >= 0) {
-        const u32 diff = pollSonyAbstract() & ~captureBaselineSony_;
+        const u32 diff = pollSonyAbstract(capturePlayer_) & ~captureBaselineSony_;
         if (diff) {
-            settings_.bindings.sonyMask[captureAction_] = diff;
+            settings_.playerBindings[capturePlayer_].sonyMask[captureAction_] = diff;
             commitSettings();
             finishCapture(false);
         }
@@ -1065,12 +1097,12 @@ void LauncherWindow::settingsKeyInput(WPARAM vk) {
         if (vk == VK_ESCAPE) {
             finishCapture(true);
         } else if (vk == VK_BACK || vk == VK_DELETE) {
-            settings_.bindings.keyboardVk[captureAction_] = 0;
+            settings_.playerBindings[capturePlayer_].keyboardVk[captureAction_] = 0;
             commitSettings();
             finishCapture(false);
         } else if (vk != VK_SHIFT && vk != VK_CONTROL && vk != VK_MENU &&
                    vk != VK_LWIN && vk != VK_RWIN) {
-            settings_.bindings.keyboardVk[captureAction_] = static_cast<int>(vk);
+            settings_.playerBindings[capturePlayer_].keyboardVk[captureAction_] = static_cast<int>(vk);
             commitSettings();
             finishCapture(false);
         }

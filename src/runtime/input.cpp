@@ -37,4 +37,15 @@ InputBindings defaultInputBindings() {
     return b;
 }
 
+InputBindings defaultPlayer2InputBindings() {
+    InputBindings b = defaultInputBindings(); // same pad layouts as Player 1
+    // Keyboard: WASD directions, F/G/H buttons (A/B/C actions), Space as
+    // Start. Deliberately disjoint from Player 1's arrows/Z/X/C/Enter so
+    // two players can share one keyboard.
+    b.keyboardVk = {'W', 'S', 'A', 'D',
+                    'G', 'H', 'F', VK_SPACE,
+                    0, 0, 0, 0};
+    return b;
+}
+
 } // namespace md

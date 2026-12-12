@@ -69,6 +69,7 @@ private:
     int hoverRow_ = -1;
     CaptureKind captureKind_ = CaptureKind::None;
     int captureAction_ = -1; // PadAction being captured
+    int capturePlayer_ = 0;  // player (0/1) the captured binding belongs to
     u16 captureBaselineX_ = 0;
     u32 captureBaselineSony_ = 0;
 

@@ -10,11 +10,15 @@
 namespace md {
 
 namespace {
-// Latest parsed Sony pad state (game thread only: WM_INPUT and polling
-// both run there) and the pad type of each seen HID device handle.
-SonyPadState g_sony;
-bool g_sonyConnected = false;
+// Latest parsed Sony pad states (game thread only: WM_INPUT and polling
+// both run there), the pad type of each seen HID device handle, and the
+// player slot each device was assigned to in first-seen order (first
+// Sony pad = Player 1, second = Player 2; further pads are ignored).
+SonyPadState g_sony[2];
+bool g_sonyConnected[2] = {};
 std::unordered_map<HANDLE, SonyPadType> g_sonyDevices;
+std::unordered_map<HANDLE, int> g_sonySlots;
+int g_nextSonySlot = 0;
 
 // Sony VID 0x054C; DualSense/DualSense Edge PIDs, everything else
 // (DualShock 4 revisions) parses with the DualShock layout.
@@ -79,31 +83,48 @@ void handleSonyRawInput(LPARAM lParam) {
     auto it = g_sonyDevices.find(raw->header.hDevice);
     if (it == g_sonyDevices.end())
         it = g_sonyDevices.emplace(raw->header.hDevice, sonyTypeForDevice(raw->header.hDevice)).first;
+    auto sit = g_sonySlots.find(raw->header.hDevice);
+    if (sit == g_sonySlots.end()) {
+        if (g_nextSonySlot >= 2) return; // only two player slots exist
+        sit = g_sonySlots.emplace(raw->header.hDevice, g_nextSonySlot++).first;
+    }
     const SonyPadState parsed = parseSonyReport(it->second, raw->data.hid.bRawData, raw->data.hid.dwSizeHid);
     if (parsed.valid) {
-        g_sony = parsed;
-        g_sonyConnected = true;
+        g_sony[sit->second] = parsed;
+        g_sonyConnected[sit->second] = true;
     }
 }
 
-u32 pollSonyAbstract() { return g_sonyConnected ? g_sony.abstract : 0; }
+u32 pollSonyAbstract(int player) {
+    if (player < 0 || player > 1) return 0;
+    return g_sonyConnected[player] ? g_sony[player].abstract : 0;
+}
 
-GameInputResult pollGameInput(bool windowActive, const InputBindings& bindings) {
+GameInputResult pollGameInput(bool windowActive, const std::array<InputBindings, 2>& bindings) {
     GameInputResult r;
     auto down = [](int vk) { return vk != 0 && (GetAsyncKeyState(vk) & 0x8000) != 0; };
     if (down(VK_F12)) r.screenshot = true;
     if (down(VK_F5)) r.reset = true;
+    u16* ports[2] = {&r.state.port1, &r.state.port2};
     if (windowActive) {
-        u16 b = 0;
-        for (int i = 0; i < PA_Count; ++i)
-            if (down(bindings.keyboardVk[i])) b = static_cast<u16>(b | (1u << i));
-        r.state.port1 = b;
+        for (int p = 0; p < 2; ++p) {
+            u16 b = 0;
+            for (int i = 0; i < PA_Count; ++i)
+                if (down(bindings[p].keyboardVk[i])) b = static_cast<u16>(b | (1u << i));
+            *ports[p] = b;
+        }
     }
-    XINPUT_STATE xi{};
-    if (XInputGetState(0, &xi) == ERROR_SUCCESS) {
-        u16 b = r.state.port1;
+    // XInput pads in connection order: the first connected pad drives
+    // Player 1, the second Player 2 (a lone pad on user index 2 still
+    // counts as the first connected pad).
+    int slot = 0;
+    for (DWORD user = 0; user < XUSER_MAX_COUNT && slot < 2; ++user) {
+        XINPUT_STATE xi{};
+        if (XInputGetState(user, &xi) != ERROR_SUCCESS) continue;
+        const InputBindings& pb = bindings[slot];
+        u16 b = *ports[slot];
         for (int i = 0; i < PA_Count; ++i)
-            if (bindings.xinputMask[i] && (xi.Gamepad.wButtons & bindings.xinputMask[i]) != 0)
+            if (pb.xinputMask[i] && (xi.Gamepad.wButtons & pb.xinputMask[i]) != 0)
                 b = static_cast<u16>(b | (1u << i));
         // Left stick as a d-pad, with the standard XInput deadzone.
         if (xi.Gamepad.sThumbLX < -XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) b |= Controllers::Left;
@@ -117,15 +138,17 @@ GameInputResult pollGameInput(bool windowActive, const InputBindings& bindings) 
             r.settings = true;
             b = 0;
         }
-        r.state.port1 = b;
+        *ports[slot] = b;
+        ++slot;
     }
-    if (g_sonyConnected) {
-        if (sonySettingsChord(g_sony.abstract)) {
+    for (int p = 0; p < 2; ++p) {
+        if (!g_sonyConnected[p]) continue;
+        if (sonySettingsChord(g_sony[p].abstract)) {
             // Share+Options: the Extras gesture, like Xbox Back+Start.
             r.settings = true;
-            r.state.port1 = 0;
+            *ports[p] = 0;
         } else {
-            r.state.port1 = static_cast<u16>(r.state.port1 | applySonyBindings(g_sony.abstract, bindings));
+            *ports[p] = static_cast<u16>(*ports[p] | applySonyBindings(g_sony[p].abstract, bindings[p]));
         }
     }
     return r;
