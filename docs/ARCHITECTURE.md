@@ -107,6 +107,15 @@ known-game registry (`game_id`: per-game behaviour is keyed on the ROM hash).
   share the menu code): the mode-menu cursor wrap is extended at the
   state-$08 tick, the page is drawn on plane A with the tile-$300 font,
   and the label is cleared when the dispatch leaves the menu.
+  `installGa3ExtrasMod` (Golden Axe III, plane A, tile = ASCII) and
+  `installNinjaExtrasMod` (3 Ninjas Kick Back, menu item-routine chain
+  with the page drawn into the plane shadow buffer) follow the same
+  shape. The Streets of Rage trilogy mods mirror them per game:
+  `installSor1ExtrasMod` (mode step at `$1104`, raw tile-index font on
+  plane A), `installSor2ExtrasMod` (post-wait tick hook, plane-B page
+  with `$8760 + ASCII` cells) and `installSor3ExtrasMod` (inserted
+  between OPTIONS and BATTLE, which shifts down a row; plane-A page
+  with the fixed-order font).
 
 ### renderer / launcher
 - Direct3D 11 full-screen textured triangle, nearest sampling, integer scaling,
@@ -133,8 +142,9 @@ known-game registry (`game_id`: per-game behaviour is keyed on the ROM hash).
   opens it as an Extras panel. The frame loop is blocked while the modal dialog
   runs (emulation paused), audio is stopped and restarted, and accepted changes
   are applied live and saved to the build's `settings.ini`.
-- Title-menu EXTRAS entries (Shinobi III, Golden Axe II) are host hooks on
-  the running code, not ROM patches; the ROM image is never modified.
+- Title-menu EXTRAS entries (Shinobi III, Golden Axe I/II/III, 3 Ninjas
+  Kick Back, Streets of Rage 1/2/3) are host hooks on the running code,
+  not ROM patches; the ROM image is never modified.
 
 ## Threading
 

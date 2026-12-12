@@ -431,6 +431,12 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
         installGa3ExtrasMod(*machine, makeExtrasMenu(host, *machine, audio, settingsPath));
     else if (gameId == GameId::ThreeNinjasKickBack)
         installNinjaExtrasMod(*machine, makeExtrasMenu(host, *machine, audio, settingsPath));
+    else if (gameId == GameId::StreetsOfRage2)
+        installSor2ExtrasMod(*machine, makeExtrasMenu(host, *machine, audio, settingsPath));
+    else if (gameId == GameId::StreetsOfRage)
+        installSor1ExtrasMod(*machine, makeExtrasMenu(host, *machine, audio, settingsPath));
+    else if (gameId == GameId::StreetsOfRage3)
+        installSor3ExtrasMod(*machine, makeExtrasMenu(host, *machine, audio, settingsPath));
     logDebug("GameHost: entering frame loop");
 
     std::string shotDir = joinPath(base, "screenshots");

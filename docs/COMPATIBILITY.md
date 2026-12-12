@@ -731,8 +731,14 @@ image. `MD_VERSION` overrides it for experiments.
   the original) and the A-button star special (flame dash spending
   the S stock). The converted release executable boots to the story
   screen at a paced 60 FPS. Later rounds, two-player mode and the
-  OPTIONS contents are not yet validated; no native EXTRAS hook is
-  installed for this ROM.
+  OPTIONS contents are not yet validated. An **EXTRAS** entry below
+  OPTIONS is installed by native hook for this ROM: the mode-select
+  step handler at `$1104` draws the label at plane-A row 17 (raw font
+  tile indices), the wrap hooks at `$1598`/`$1608` extend the
+  four-entry cursor (word at `$FFB840`, pad-type skip of index 1
+  preserved), and confirming EXTRAS opens the host settings page on
+  plane A. Verified headlessly with `MD_MOD_EXTRAS=1` (label/cursor,
+  page navigation, B back to OPTIONS, original OPTIONS intact).
 - Streets of Rage 2 (verified dump, `4a314edb...`, GM MK-1054-00 region
   U, registered as `GameId::StreetsOfRage2`) boots through the SEGA
   logo, story pages, title, menu and player select into Round 1
@@ -745,8 +751,15 @@ image. `MD_VERSION` overrides it for experiments.
   undecodable sites that are jump-table data after `RTS` (never
   executed; exception runs stay silent). Kega Fusion 3.64 title and
   attract Stage 1 captures match our rendering. Later rounds and
-  two-player mode are not yet validated; no native EXTRAS hook is
-  installed for this ROM.
+  two-player mode are not yet validated. An **EXTRAS** entry below
+  OPTIONS is installed by native hook for this ROM: the post-wait
+  tick hook at `$6778` extends the wrap over five entries (cursor
+  word at `$FFFC18`, P2 range 1-4 preserved), the dispatch hook at
+  `$6878` opens the host settings page on plane B (cells
+  `$8760 + ASCII`), and the `$6726` guard keeps the added index out
+  of the dormant `$FC6D` cursor reset. Verified headlessly with
+  `MD_MOD_EXTRAS=1` (label/cursor arrow, page navigation, B back to
+  OPTIONS, original OPTIONS intact).
 - Streets of Rage 3 (verified dump, `c29f54a1...`, GM MK-1539-00
   region U, registered as `GameId::StreetsOfRage3`) boots through
   the SEGA logo build-up, story newspaper, attract Bar demo,
@@ -761,8 +774,16 @@ image. `MD_VERSION` overrides it for experiments.
   story, bios and Top 10 screens match our rendering (the Top 10
   rank-glyph overlap is an animation frame present in both).
   Gameplay past the first arena, later stages and two-player mode
-  are not yet validated; no native EXTRAS hook is installed for
-  this ROM.
+  are not yet validated. An **EXTRAS** entry below OPTIONS is
+  installed by native hook for this ROM, inserted between OPTIONS
+  and BATTLE: the tick hook at `$13D30` draws EXTRAS at plane-A
+  row 17 and redraws BATTLE at row 19, the four move hooks extend
+  the cursor words to 0..8 (P2 still skips index 0), and the
+  `$13DBC` lookup hook replicates the BATTLE flag setup for the
+  shifted word 8. The host settings page is drawn on plane A with
+  the game's fixed-order font. Verified headlessly with
+  `MD_MOD_EXTRAS=1` (label/cursor, page, B back to OPTIONS, and the
+  original OPTIONS and BATTLE entries still dispatch correctly).
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame
