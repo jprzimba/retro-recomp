@@ -312,6 +312,9 @@ LRESULT CALLBACK GameWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         mmi->ptMinTrackSize.y = r.bottom - r.top;
         return 0;
     }
+    case WM_INPUT:
+        handleSonyRawInput(lp);
+        return DefWindowProcW(hwnd, msg, wp, lp);
     case WM_SYSCOMMAND:
         if ((wp & 0xFFF0) == kExtrasCommand) {
             if (h) h->settingsRequested = true;
@@ -384,6 +387,7 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
                                 rect.right - rect.left, rect.bottom - rect.top,
                                 nullptr, nullptr, instance, nullptr);
     if (!hwnd) { error = "Failed to create game window"; return false; }
+    registerSonyRawInput(hwnd);
     logDebug("GameHost: window created");
     HMENU sysMenu = GetSystemMenu(hwnd, FALSE);
     if (sysMenu) {
