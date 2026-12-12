@@ -116,6 +116,16 @@ static void applyRomPatches(Machine& m, const char* spec) {
     }
 }
 
+// Battery SRAM persistence for headless runs: MD_SRAM=<path> loads the
+// .srm file after machine start and saves it back at the end when dirty.
+static void loadSramEnv(Bus& bus) {
+    if (const char* e = std::getenv("MD_SRAM")) bus.loadSramFile(e);
+}
+static void saveSramEnv(Bus& bus) {
+    const char* e = std::getenv("MD_SRAM");
+    if (e && bus.sramDirty()) bus.saveSramFile(e);
+}
+
 struct ScriptEvent {
     int frame, duration;
     u16 mask;
@@ -664,6 +674,7 @@ int main(int argc, char** argv) {
         if (!m->loadRom(romPath, err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
         if (const char* e = std::getenv("MD_PATCH")) applyRomPatches(*m, e);
         if (!m->start(err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
+        loadSramEnv(m->bus());
         int frames = argc >= 4 ? std::atoi(argv[3]) : 3000;
         InputState in;
         if (std::getenv("MD_START")) in.port1 = 0x0080;
@@ -754,6 +765,7 @@ int main(int argc, char** argv) {
             f.write(reinterpret_cast<const char*>(m->framebuffer().pixels.data()),
                     static_cast<std::streamsize>(m->framebuffer().pixels.size() * 4));
         }
+        saveSramEnv(m->bus());
         std::printf("dumpmem: wrote %s_{vram,cram,vsram,ram,fb}.bin at frame %d\n", prefix.c_str(), frames);
         return 0;
     }
@@ -765,6 +777,7 @@ int main(int argc, char** argv) {
         if (!m.loadRom(romPath, err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
         if (const char* e = std::getenv("MD_PATCH")) applyRomPatches(m, e);
         if (!m.start(err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
+        loadSramEnv(m.bus());
         if (std::getenv("MD_INTERP")) m.setInterpreted(true);
         if (std::getenv("MD_HQ_AUDIO")) m.setHighQualityAudio(true);
         if (std::getenv("MD_BASS_BOOST")) m.setBassBoost(true);
@@ -1102,6 +1115,7 @@ int main(int argc, char** argv) {
             audioWav.close();
             std::printf("audio wav: %u bytes at %u Hz\n", dataBytes, kAudioSampleRate);
         }
+        saveSramEnv(m.bus());
         if (const char* e = std::getenv("MD_DUMP_RAM")) {
             std::ofstream f(toWide(e), std::ios::binary);
             if (f) f.write(reinterpret_cast<const char*>(m.bus().ram()), 0x10000);

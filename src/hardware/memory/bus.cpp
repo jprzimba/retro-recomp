@@ -3,13 +3,95 @@
 #include "hardware/audio/ym2612.h"
 #include "hardware/audio/psg.h"
 #include "common/log.h"
+#include "common/paths.h"
 #include "recompiler/m68k/state.h"
+#include <fstream>
 
 namespace md {
 
 void Bus::init(Rom* rom) {
     rom_ = rom;
+    setupSram();
     reset();
+}
+
+void Bus::setupSram() {
+    sram_.clear();
+    sramMode_ = SramMode::None;
+    sramDirty_ = false;
+    sramStart_ = sramEnd_ = 0;
+    if (!rom_ || !rom_->header.sramPresent) return;
+    switch (rom_->header.sramType) {
+    case 0xA0: case 0xE0: sramMode_ = SramMode::Word; break;
+    case 0xB0: case 0xF0: sramMode_ = SramMode::ByteEven; break;
+    case 0xB8: case 0xF8: sramMode_ = SramMode::ByteOdd; break;
+    default: return; // EEPROM ($E8) and unknown types stay unimplemented
+    }
+    sramStart_ = rom_->header.sramStart;
+    sramEnd_ = rom_->header.sramEnd;
+    const u32 cap = sramMode_ == SramMode::Word
+                        ? (sramEnd_ - sramStart_ + 1)
+                        : ((sramEnd_ - sramStart_) / 2 + 1);
+    if (cap == 0 || cap > 0x200000u) {
+        sramMode_ = SramMode::None;
+        sramStart_ = sramEnd_ = 0;
+        return;
+    }
+    sram_.assign(cap, 0);
+}
+
+std::optional<u8> Bus::sramReadByte(u32 addr) const {
+    if (sramMode_ == SramMode::None || addr < sramStart_ || addr > sramEnd_) return std::nullopt;
+    switch (sramMode_) {
+    case SramMode::Word: {
+        const u32 idx = addr - sramStart_;
+        if (idx < sram_.size()) return sram_[idx];
+        return std::nullopt;
+    }
+    case SramMode::ByteOdd:
+        if ((addr & 1) == 0) return std::nullopt;
+        break;
+    case SramMode::ByteEven:
+        if ((addr & 1) != 0) return std::nullopt;
+        break;
+    case SramMode::None:
+        return std::nullopt;
+    }
+    const u32 idx = (addr - sramStart_) >> 1;
+    if (idx < sram_.size()) return sram_[idx];
+    return std::nullopt;
+}
+
+bool Bus::sramWriteByte(u32 addr, u8 value) {
+    const auto slot = sramReadByte(addr);
+    if (!slot) return false;
+    const u32 idx = sramMode_ == SramMode::Word ? (addr - sramStart_) : ((addr - sramStart_) >> 1);
+    sram_[idx] = value;
+    sramDirty_ = true;
+    return true;
+}
+
+bool Bus::sramOverlaps(u32 addr, u32 size) const {
+    return sramMode_ != SramMode::None && addr <= sramEnd_ && addr + size - 1 >= sramStart_;
+}
+
+bool Bus::loadSramFile(const std::string& path) {
+    if (sram_.empty()) return false;
+    std::ifstream f(toWide(path), std::ios::binary);
+    if (!f) return false;
+    f.read(reinterpret_cast<char*>(sram_.data()), static_cast<std::streamsize>(sram_.size()));
+    sramDirty_ = false;
+    return true;
+}
+
+bool Bus::saveSramFile(const std::string& path) {
+    if (sram_.empty()) return false;
+    std::ofstream f(toWide(path), std::ios::binary | std::ios::trunc);
+    if (!f) return false;
+    f.write(reinterpret_cast<const char*>(sram_.data()), static_cast<std::streamsize>(sram_.size()));
+    if (!f) return false;
+    sramDirty_ = false;
+    return true;
 }
 
 void Bus::reset() {
@@ -48,6 +130,10 @@ u8 Bus::romByte(u32 addr) const {
 u8 Bus::read8(u32 addr) {
     addr &= 0xFFFFFF;
     if (addr < 0x400000) {
+        if (const auto sv = sramReadByte(addr)) {
+            if (accessHook) accessHook(addr, false, *sv);
+            return *sv;
+        }
         u8 v = romByte(addr);
         if (accessHook) accessHook(addr, false, v);
         return v;
@@ -83,6 +169,10 @@ u8 Bus::read8(u32 addr) {
 u16 Bus::read16(u32 addr) {
     addr &= 0xFFFFFF;
     if (addr < 0x400000) {
+        // SRAM window: compose from the byte lanes (the non-SRAM lane
+        // still reads the ROM, matching the byte-lane wiring).
+        if (sramOverlaps(addr, 2))
+            return static_cast<u16>((read8(addr) << 8) | read8(addr + 1));
         u16 v = static_cast<u16>((romByte(addr) << 8) | romByte(addr + 1));
         if (accessHook) accessHook(addr, false, v);
         return v;
@@ -112,7 +202,10 @@ u32 Bus::read32(u32 addr) {
 
 void Bus::write8(u32 addr, u8 value) {
     addr &= 0xFFFFFF;
-    if (addr < 0x400000) return; // ROM is read-only
+    if (addr < 0x400000) {
+        sramWriteByte(addr, value); // ROM stays read-only outside the SRAM lanes
+        return;
+    }
     if (addr >= 0xA00000 && addr < 0xA04000) {
         z80Ram_[addr & 0x1FFF] = value;
         ++z80RamWrites_;
@@ -159,7 +252,13 @@ void Bus::write8(u32 addr, u8 value) {
 
 void Bus::write16(u32 addr, u16 value) {
     addr &= 0xFFFFFF;
-    if (addr < 0x400000) return;
+    if (addr < 0x400000) {
+        if (sramOverlaps(addr, 2)) {
+            write8(addr, static_cast<u8>(value >> 8));
+            write8(addr + 1, static_cast<u8>(value));
+        }
+        return;
+    }
     if (addr >= 0xA00000 && addr < 0xA04000) {
         u32 a = addr & 0x1FFE;
         z80Ram_[a] = static_cast<u8>(value >> 8);

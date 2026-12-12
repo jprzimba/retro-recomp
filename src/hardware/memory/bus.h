@@ -4,7 +4,9 @@
 #include "hardware/vdp/vdp.h"
 #include <array>
 #include <functional>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace md {
 class Z80;
@@ -34,6 +36,17 @@ public:
     u32 ramMask() const { return static_cast<u32>(workRam_.size() - 1); }
     u8* z80Ram() { return z80Ram_.data(); }
     u32 z80RamSize() const { return static_cast<u32>(z80Ram_.size()); }
+
+    // Battery-backed SRAM declared in the ROM header ("RA" at $1B0). The
+    // buffer persists across soft resets; hosts load/save it as a .srm
+    // file (see GameHost). Access modes by header type byte: word
+    // ($A0/$E0), byte-even ($B0/$F0, data byte on the D8-D15 lane) and
+    // byte-odd ($B8/$F8, data byte on the D0-D7 lane); in the byte modes
+    // the opposite lane still reads the ROM inside the window.
+    bool sramPresent() const { return !sram_.empty(); }
+    bool sramDirty() const { return sramDirty_; }
+    bool loadSramFile(const std::string& path);
+    bool saveSramFile(const std::string& path);
 
     Vdp& vdp() { return vdp_; }
     Controllers& controllers() { return pads_; }
@@ -78,8 +91,13 @@ public:
     M68KState* cpuState() { return cpu_; }
 
 private:
+    enum class SramMode { None, Word, ByteEven, ByteOdd };
     u8 romByte(u32 addr) const;
     u8 readIo(u32 addr);
+    void setupSram();
+    [[nodiscard]] std::optional<u8> sramReadByte(u32 addr) const;
+    bool sramWriteByte(u32 addr, u8 value);
+    bool sramOverlaps(u32 addr, u32 size) const;
     void writeIo(u32 addr, u8 value);
 
     Rom* rom_ = nullptr;
@@ -90,6 +108,10 @@ private:
     Psg* psg_ = nullptr;
     std::array<u8, 0x10000> workRam_{};
     std::array<u8, 0x2000> z80Ram_{};
+    std::vector<u8> sram_;
+    u32 sramStart_ = 0, sramEnd_ = 0;
+    SramMode sramMode_ = SramMode::None;
+    bool sramDirty_ = false;
     u64 z80RamWrites_ = 0;
     u32 z80BankAddr_ = 0; // 24-bit base of the Z80 $8000-$FFFF window
     bool z80BusRequested_ = false;

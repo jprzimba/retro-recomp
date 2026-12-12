@@ -1,0 +1,142 @@
+#include "test_framework.h"
+#include "common/rom.h"
+#include "hardware/memory/bus.h"
+#include <filesystem>
+#include <fstream>
+
+using namespace md;
+
+namespace {
+// Synthetic ROM image (0x400 bytes of 0xAB filler) with an SRAM header
+// block at $1B0: "RA", type byte, $20, start/end longs. The SEGA
+// signature and reset vector are set so validateRom parses it.
+Rom makeSramRom(u8 type, u32 start, u32 end) {
+    Rom rom;
+    rom.data.assign(0x400, 0xAB);
+    const char* sig = "SEGA MEGA DRIVE ";
+    for (int i = 0; sig[i] && i < 16; ++i) rom.data[0x100 + i] = static_cast<u8>(sig[i]);
+    rom.data[0] = 0x00; rom.data[1] = 0xFF; rom.data[2] = 0x00; rom.data[3] = 0x00; // SP
+    rom.data[4] = 0x00; rom.data[5] = 0x00; rom.data[6] = 0x02; rom.data[7] = 0x00; // entry $200
+    rom.data[0x1B0] = 'R';
+    rom.data[0x1B1] = 'A';
+    rom.data[0x1B2] = type;
+    rom.data[0x1B3] = 0x20;
+    auto put32 = [&rom](u32 off, u32 v) {
+        rom.data[off] = static_cast<u8>(v >> 24);
+        rom.data[off + 1] = static_cast<u8>(v >> 16);
+        rom.data[off + 2] = static_cast<u8>(v >> 8);
+        rom.data[off + 3] = static_cast<u8>(v);
+    };
+    put32(0x1B4, start);
+    put32(0x1B8, end);
+    std::string error;
+    EXPECT_TRUE(validateRom(rom.data, rom.header, error));
+    return rom;
+}
+} // namespace
+
+TEST(sram_header_parsed_from_rom) {
+    Rom rom = makeSramRom(0xF8, 0x200001, 0x203FFF);
+    EXPECT_TRUE(rom.header.sramPresent);
+    EXPECT_EQ(rom.header.sramType, static_cast<u16>(0xF8));
+    EXPECT_EQ(rom.header.sramStart, 0x200001u);
+    EXPECT_EQ(rom.header.sramEnd, 0x203FFFu);
+
+    Rom bare;
+    bare.data.assign(0x400, 0x20);
+    const char* sig = "SEGA MEGA DRIVE ";
+    for (int i = 0; sig[i] && i < 16; ++i) bare.data[0x100 + i] = static_cast<u8>(sig[i]);
+    bare.data[4] = 0; bare.data[5] = 0; bare.data[6] = 2; bare.data[7] = 0;
+    std::string error;
+    EXPECT_TRUE(validateRom(bare.data, bare.header, error));
+    EXPECT_FALSE(bare.header.sramPresent);
+}
+
+TEST(sram_byte_odd_lanes_and_word_composition) {
+    // $F8: battery, 8-bit odd addresses on the D0-D7 lane.
+    Rom rom = makeSramRom(0xF8, 0x200001, 0x203FFF);
+    Bus bus;
+    bus.init(&rom);
+    EXPECT_TRUE(bus.sramPresent());
+
+    // Addresses are offset by $10 so the mirrored ROM filler byte
+    // (0xAB in the test image) is intact at the even lane.
+    bus.write8(0x200011, 'P');
+    bus.write8(0x200013, 'S');
+    EXPECT_EQ(bus.read8(0x200011), static_cast<u16>('P'));
+    EXPECT_EQ(bus.read8(0x200013), static_cast<u16>('S'));
+    // Even addresses stay on the ROM lane (filler 0xAB, mirrored).
+    EXPECT_EQ(bus.read8(0x200012), static_cast<u16>(0xAB));
+    bus.write8(0x200012, 'X'); // ignored: ROM lane
+    EXPECT_EQ(bus.read8(0x200013), static_cast<u16>('S'));
+    // Word at an even address: ROM high byte, SRAM low byte.
+    EXPECT_EQ(bus.read16(0x200012), static_cast<u16>((0xAB << 8) | 'S'));
+    EXPECT_EQ(bus.read16(0x200010), static_cast<u16>((0xAB << 8) | 'P'));
+    // Word write at an even address stores only the low (odd) byte.
+    bus.write16(0x200014, 0x9954);
+    EXPECT_EQ(bus.read8(0x200015), static_cast<u16>(0x54));
+    EXPECT_TRUE(bus.sramDirty());
+}
+
+TEST(sram_word_and_byte_even_modes) {
+    {
+        Rom rom = makeSramRom(0xE0, 0x200000, 0x200FFF);
+        Bus bus;
+        bus.init(&rom);
+        bus.write16(0x200002, 0x1234);
+        EXPECT_EQ(bus.read16(0x200002), static_cast<u16>(0x1234));
+        EXPECT_EQ(bus.read8(0x200002), static_cast<u16>(0x12));
+        EXPECT_EQ(bus.read8(0x200003), static_cast<u16>(0x34));
+    }
+    {
+        // $F0: byte-even mirrors the lanes of byte-odd.
+        Rom rom = makeSramRom(0xF0, 0x200000, 0x203FFE);
+        Bus bus;
+        bus.init(&rom);
+        bus.write8(0x200010, 'A');
+        EXPECT_EQ(bus.read8(0x200010), static_cast<u16>('A'));
+        EXPECT_EQ(bus.read8(0x200011), static_cast<u16>(0xAB)); // ROM low lane
+        EXPECT_EQ(bus.read16(0x200010), static_cast<u16>(('A' << 8) | 0xAB));
+    }
+}
+
+TEST(sram_absent_rom_ignores_writes) {
+    Rom rom;
+    rom.data.assign(0x400, 0xAB);
+    const char* sig = "SEGA MEGA DRIVE ";
+    for (int i = 0; sig[i] && i < 16; ++i) rom.data[0x100 + i] = static_cast<u8>(sig[i]);
+    rom.data[4] = 0; rom.data[5] = 0; rom.data[6] = 2; rom.data[7] = 0;
+    std::string error;
+    EXPECT_TRUE(validateRom(rom.data, rom.header, error));
+    Bus bus;
+    bus.init(&rom);
+    EXPECT_FALSE(bus.sramPresent());
+    bus.write8(0x200001, 'P');
+    EXPECT_EQ(bus.read8(0x200001), static_cast<u16>(0xAB)); // mirrored ROM filler
+    EXPECT_FALSE(bus.sramDirty());
+}
+
+TEST(sram_file_persistence_roundtrip) {
+    const auto path = std::filesystem::temp_directory_path() / "mdtests_sram.srm";
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+
+    Rom rom = makeSramRom(0xF8, 0x200001, 0x203FFF);
+    Bus bus;
+    bus.init(&rom);
+    bus.write8(0x200001, 'P');
+    bus.write8(0x200003, 'S');
+    EXPECT_TRUE(bus.sramDirty());
+    EXPECT_TRUE(bus.saveSramFile(path.string()));
+    EXPECT_FALSE(bus.sramDirty());
+    EXPECT_EQ(static_cast<u32>(std::filesystem::file_size(path, ec)), 0x2000u);
+
+    Bus fresh;
+    fresh.init(&rom);
+    EXPECT_EQ(fresh.read8(0x200001), static_cast<u16>(0));
+    EXPECT_TRUE(fresh.loadSramFile(path.string()));
+    EXPECT_EQ(fresh.read8(0x200001), static_cast<u16>('P'));
+    EXPECT_EQ(fresh.read8(0x200003), static_cast<u16>('S'));
+
+    std::filesystem::remove(path, ec);
+}

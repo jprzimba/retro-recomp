@@ -200,6 +200,44 @@ TEST(jit_rmw_postincrement_predecrement) {
     EXPECT_EQ(t.jitEnv.state.a[0], 0xFF1000u);
 }
 
+TEST(jit_ram_self_modifying_variants_are_reused) {
+    // An HInt-style handler that increments its own operand between
+    // visits (Contra Hard Corps' raster logo routine does exactly this)
+    // must not allocate a fresh native translation per visit: when the
+    // guest bytes recur, the retained variant for those bytes runs
+    // again and no new block is compiled.
+    testutil::Env env;
+    u8* ram = env.bus.ram();
+    const u32 codeOff = 0x1000;
+    const u8 code[] = {0x70, 0x01, 0x4E, 0x75}; // MOVEQ #imm,D0 ; RTS
+    std::memcpy(ram + codeOff, code, sizeof(code));
+    env.bus.write32(0xFF8000, 0x200); // RTS return address
+    env.state.a[7] = 0xFF8000;
+    env.state.pc = 0xFFFF1000;
+
+    Jit jit;
+    jit.init(&env.rom, &env.state);
+
+    EXPECT_TRUE(jit.executeSingleBlock());
+    EXPECT_EQ(env.state.d[0], 1u);
+    EXPECT_EQ(jit.stats().blocksCompiled, 1u);
+
+    // The guest rewrites its own immediate operand.
+    ram[codeOff + 1] = 0x02;
+    env.state.pc = 0xFFFF1000;
+    EXPECT_TRUE(jit.executeSingleBlock());
+    EXPECT_EQ(env.state.d[0], 2u);
+    EXPECT_EQ(jit.stats().blocksCompiled, 2u);
+
+    // The original bytes come back: the first variant must be reused,
+    // with no third compilation.
+    ram[codeOff + 1] = 0x01;
+    env.state.pc = 0xFFFF1000;
+    EXPECT_TRUE(jit.executeSingleBlock());
+    EXPECT_EQ(env.state.d[0], 1u);
+    EXPECT_EQ(jit.stats().blocksCompiled, 2u);
+}
+
 TEST(jit_native_hook_runs_inside_run_loop) {
     // Hooks must also fire from the main run loop, once per block execution.
     testutil::Env env;

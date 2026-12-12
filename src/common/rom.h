@@ -15,6 +15,12 @@ struct RomHeader {
     std::string ioSupport;
     u32 romStart = 0, romEnd = 0;
     u32 ramStart = 0, ramEnd = 0;
+    // Battery-backed extra RAM declared at $1B0 ("RA" + type + start/end).
+    // sramType: $E0 battery word, $F0 battery byte-even, $F8 battery
+    // byte-odd (the others are the non-battery-accessible variants).
+    bool sramPresent = false;
+    u32 sramStart = 0, sramEnd = 0;
+    u8 sramType = 0;
     std::string region;
     bool pal = false;
     bool valid = false;

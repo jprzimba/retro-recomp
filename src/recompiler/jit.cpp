@@ -64,7 +64,35 @@ void Jit::reset() {
     exec_.reset();
     lastError_.clear();
     recentPc_.clear();
+    ramVariants_.clear();
     stats_ = {};
+}
+
+bool Jit::selectImage(u32 pc, const u8*& image, size_t& imageSize, u32& memBase, bool& ramCode) {
+    image = nullptr;
+    imageSize = 0;
+    memBase = 0;
+    ramCode = false;
+    if (!rom_ || !state_) return false;
+    // Mask to the 24-bit bus address first (see machine.cpp): a PC of
+    // $FFFFF608 from a vector-table/register jump must select RAM.
+    const u32 pc24 = pc & 0xFFFFFFu;
+    if (pc24 < rom_->size()) {
+        image = rom_->data.data();
+        imageSize = rom_->data.size();
+        return true;
+    }
+    if (state_->bus && pc24 >= 0xE00000u) {
+        // The 68000 can execute code placed in work RAM (interrupt trampolines,
+        // decompression stubs). Work RAM mirrors every 64 KB, so the low 16
+        // bits index it and memBase keeps absolute addresses intact.
+        image = state_->bus->ram();
+        imageSize = state_->bus->ramSize();
+        memBase = pc & 0xFFFF0000u;
+        ramCode = true;
+        return true;
+    }
+    return false;
 }
 
 void Jit::setHook(u32 address, HookCallback callback) {
@@ -82,21 +110,7 @@ CompiledBlock* Jit::compile(u32 pc) {
     size_t imageSize = 0;
     u32 memBase = 0;
     bool ramCode = false;
-    // Mask to the 24-bit bus address first (see machine.cpp): a PC of
-    // $FFFFF608 from a vector-table/register jump must select RAM.
-    const u32 pc24 = pc & 0xFFFFFFu;
-    if (pc24 < rom_->size()) {
-        image = rom_->data.data();
-        imageSize = rom_->data.size();
-    } else if (state_->bus && pc24 >= 0xE00000u) {
-        // The 68000 can execute code placed in work RAM (interrupt trampolines,
-        // decompression stubs). Work RAM mirrors every 64 KB, so the low 16
-        // bits index it and memBase keeps absolute addresses intact.
-        image = state_->bus->ram();
-        imageSize = state_->bus->ramSize();
-        memBase = pc & 0xFFFF0000u;
-        ramCode = true;
-    } else {
+    if (!selectImage(pc, image, imageSize, memBase, ramCode)) {
         lastError_ = "code address outside ROM or work RAM";
         ++stats_.compileFailures;
         return nullptr;
@@ -151,6 +165,21 @@ CompiledBlock* Jit::compile(u32 pc) {
     return raw;
 }
 
+CompiledBlock* Jit::findRamVariant(u32 pc) {
+    auto vit = ramVariants_.find(pc);
+    if (vit == ramVariants_.end() || !state_ || !state_->bus) return nullptr;
+    const u8* ram = state_->bus->ram();
+    const u32 size = state_->bus->ramSize();
+    const u32 off = pc & 0xFFFFu;
+    for (auto& variant : vit->second) {
+        if (variant->ramBytes.empty()) continue;
+        if (off + variant->ramBytes.size() <= size &&
+            std::memcmp(ram + off, variant->ramBytes.data(), variant->ramBytes.size()) == 0)
+            return variant.get();
+    }
+    return nullptr;
+}
+
 CompiledBlock* Jit::get(u32 pc) {
     auto it = blocks_.find(pc);
     if (it != blocks_.end()) {
@@ -162,12 +191,19 @@ CompiledBlock* Jit::get(u32 pc) {
             if (off + blk->ramBytes.size() <= size &&
                 std::memcmp(ram + off, blk->ramBytes.data(), blk->ramBytes.size()) != 0) {
                 // Self-modifying code: the previous translation is stale.
+                // Retain it as a variant (see jit.h) rather than freeing
+                // it, so a later visit with the same guest bytes reuses
+                // this native code.
+                auto& variants = ramVariants_[pc];
+                variants.push_back(std::move(it->second));
                 blocks_.erase(it);
+                if (CompiledBlock* reuse = findRamVariant(pc)) return reuse;
                 return compile(pc);
             }
         }
         return blk;
     }
+    if (CompiledBlock* reuse = findRamVariant(pc)) return reuse;
     return compile(pc);
 }
 

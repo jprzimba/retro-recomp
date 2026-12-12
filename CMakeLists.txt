@@ -91,6 +91,7 @@ add_executable(mdtests
     tests/test_embedded_rom.cpp
     tests/test_controllers.cpp
     tests/test_sony_pad.cpp
+    tests/test_sram.cpp
     tests/test_z80.cpp
     tests/test_cache.cpp
     tests/test_audio.cpp

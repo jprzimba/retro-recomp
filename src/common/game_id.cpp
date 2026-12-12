@@ -39,6 +39,16 @@ constexpr KnownGame kKnownGames[] = {
      "4a314edbfee92282850fe95c4c764921916efd9d3c2277fdec2581279b1369b1"},
     {GameId::StreetsOfRage3, "Streets of Rage 3",
      "c29f54a1f4aa65e5d2494b9e0b7da66a298fdc35e09e604acac315b5e9aaed7b"},
+    {GameId::ContraHardCorps, "Contra Hard Corps",
+     "f8feee8e3f2768bec97419c3b278a87827e248fa4d5ae35a1af46a14366c6856"},
+    {GameId::GunstarHeroes, "Gunstar Heroes",
+     "f177810ce614be21c1a9214c0ca4d8f8d357b04a497c02fae185e4b2f97b6b87"},
+    {GameId::PhantasyStar2, "Phantasy Star II",
+     "a0bd97f5aaa67301923ccc367511606bd3471ea9542919165311d4a23a2b696b"},
+    {GameId::PhantasyStar3, "Phantasy Star III",
+     "cb837a2b10b8d219d844a55d8ec25581a57152f5ee8361ab62389354170a21d5"},
+    {GameId::PhantasyStar4, "Phantasy Star IV",
+     "511f35cc11f88316f8b8940e28ab298bd75a4da193672a80172884d6eb913b6a"},
 };
 } // namespace
 

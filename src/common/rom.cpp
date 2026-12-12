@@ -94,6 +94,12 @@ bool validateRom(const std::vector<u8>& data, RomHeader& out, std::string& error
     out.romEnd = readBE32(data.data() + 0x1A4);
     out.ramStart = readBE32(data.data() + 0x1A8);
     out.ramEnd = readBE32(data.data() + 0x1AC);
+    if (data.size() >= 0x1BC && data[0x1B0] == 'R' && data[0x1B1] == 'A') {
+        out.sramType = data[0x1B2];
+        out.sramStart = readBE32(data.data() + 0x1B4) & 0xFFFFFF;
+        out.sramEnd = readBE32(data.data() + 0x1B8) & 0xFFFFFF;
+        out.sramPresent = out.sramEnd >= out.sramStart;
+    }
     out.region = field(data, 0x1F0, 16);
 
     std::string regionUpper = out.region;

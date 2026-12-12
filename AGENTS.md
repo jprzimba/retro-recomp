@@ -149,6 +149,14 @@ a human-recorded input movie (`Release\input_movie.bin`, `mdtool MD_MOVIE=`):
   FIFO-empty flag, so code polling "VDP ready" could spin forever with the display
   blanked.
 
+Five more titles are validated to their first stage/area against Kega Fusion
+3.64 captures: Contra Hard Corps (Stage 1; a self-modifying RAM HInt handler
+required content-keyed JIT block variants, defect 40), Gunstar Heroes (Stage 1),
+and Phantasy Star II/III/IV (first town/interiors), which needed real
+battery-backed SRAM decoded from the ROM header with `.srm` persistence
+(defect 39). Two Phantasy Star III text defects remain open (font space tile
+and legend-scroll smear; see `docs/COMPATIBILITY.md`).
+
 Remaining work is compatibility evidence for the later rounds, audio timbre
 accuracy (the `$28` key-on channel field, the hardware envelope-generator rate
 tables, the algorithm topologies, operator feedback and the timer rate were all

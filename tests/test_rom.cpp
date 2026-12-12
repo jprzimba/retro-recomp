@@ -128,6 +128,16 @@ TEST(game_identity_is_keyed_on_sha256) {
                 GameId::StreetsOfRage2);
     EXPECT_TRUE(identifyGame("c29f54a1f4aa65e5d2494b9e0b7da66a298fdc35e09e604acac315b5e9aaed7b") ==
                 GameId::StreetsOfRage3);
+    EXPECT_TRUE(identifyGame("f8feee8e3f2768bec97419c3b278a87827e248fa4d5ae35a1af46a14366c6856") ==
+                GameId::ContraHardCorps);
+    EXPECT_TRUE(identifyGame("f177810ce614be21c1a9214c0ca4d8f8d357b04a497c02fae185e4b2f97b6b87") ==
+                GameId::GunstarHeroes);
+    EXPECT_TRUE(identifyGame("a0bd97f5aaa67301923ccc367511606bd3471ea9542919165311d4a23a2b696b") ==
+                GameId::PhantasyStar2);
+    EXPECT_TRUE(identifyGame("cb837a2b10b8d219d844a55d8ec25581a57152f5ee8361ab62389354170a21d5") ==
+                GameId::PhantasyStar3);
+    EXPECT_TRUE(identifyGame("511f35cc11f88316f8b8940e28ab298bd75a4da193672a80172884d6eb913b6a") ==
+                GameId::PhantasyStar4);
     // Japanese Golden Axe dump (GM 00054018-00) shares the US code base.
     EXPECT_TRUE(identifyGame("f141e79401280c89eb2ce49f9130d15250c68ae590ff6d5546fc19b493d07905") ==
                 GameId::GoldenAxe);
@@ -145,4 +155,9 @@ TEST(game_identity_is_keyed_on_sha256) {
     EXPECT_TRUE(std::string(gameIdName(GameId::StreetsOfRage)) == "Streets of Rage");
     EXPECT_TRUE(std::string(gameIdName(GameId::StreetsOfRage2)) == "Streets of Rage 2");
     EXPECT_TRUE(std::string(gameIdName(GameId::StreetsOfRage3)) == "Streets of Rage 3");
+    EXPECT_TRUE(std::string(gameIdName(GameId::ContraHardCorps)) == "Contra Hard Corps");
+    EXPECT_TRUE(std::string(gameIdName(GameId::GunstarHeroes)) == "Gunstar Heroes");
+    EXPECT_TRUE(std::string(gameIdName(GameId::PhantasyStar2)) == "Phantasy Star II");
+    EXPECT_TRUE(std::string(gameIdName(GameId::PhantasyStar3)) == "Phantasy Star III");
+    EXPECT_TRUE(std::string(gameIdName(GameId::PhantasyStar4)) == "Phantasy Star IV");
 }
