@@ -100,10 +100,23 @@ public:
     std::function<void(M68KState*)> blockObserver;
 
 private:
+    bool selectImage(u32 pc, const u8*& image, size_t& imageSize, u32& memBase, bool& ramCode);
+    CompiledBlock* findRamVariant(u32 pc);
     Rom* rom_ = nullptr;
     M68KState* state_ = nullptr;
     std::unordered_map<u32, std::unique_ptr<CompiledBlock>> blocks_;
     std::unordered_map<u32, HookCallback> hooks_;
+    // Self-modifying RAM blocks (e.g. an HInt handler that increments its
+    // own operand once per scanline) change guest bytes between visits.
+    // Stale translations are retained here, keyed by PC and matched by
+    // exact guest bytes, so the recurring contents reuse their native
+    // code instead of allocating a fresh translation on every line
+    // (Contra Hard Corps churned 58k blocks by frame 1800 before this).
+    // Executing such a block through the IR interpreter instead would
+    // change its cycle accounting relative to neighbouring native
+    // blocks (HV-counter reads inside the handler), so variants are
+    // always served natively.
+    std::unordered_map<u32, std::vector<std::unique_ptr<CompiledBlock>>> ramVariants_;
     ExecutableMemory exec_;
     JitStats stats_;
     std::string lastError_;

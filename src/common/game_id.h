@@ -23,6 +23,11 @@ enum class GameId {
     StreetsOfRage,
     StreetsOfRage2,
     StreetsOfRage3,
+    ContraHardCorps,
+    GunstarHeroes,
+    PhantasyStar2,
+    PhantasyStar3,
+    PhantasyStar4,
 };
 
 // Returns the known game matching `sha256` (64 lowercase hex characters), or

@@ -602,6 +602,51 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     render the full HUD, and Shinobi III (attract HUD), Sonic 1
     (Green Hill HUD), Sonic 2 (attract HUD) and Golden Axe I
     (attract Stage HUD) boots are unchanged.
+39. **Battery-backed SRAM was decoded as ROM (Phantasy Star II/III/IV).**
+    Phantasy Star II showed spurious "Let me check the backup / Game N
+    cannot be played" dialogs, a bogus "no room to save" prompt and
+    garbage glyphs in the CONTINUE slot list (its SRAM write/read loops
+    at `$00D630`/`$00D68A` ran thousands of times while every write was
+    dropped); Phantasy Star IV's slot handling and Phantasy Star III's
+    `"PHANTASY STAR3"` signature check at `$200001` could never succeed
+    either. The bus treated the whole `$200001-$203FFF` window as
+    mirrored ROM. The header block at `$1B0` (`"RA"`, access-type byte,
+    big-endian start/end longs at `$1B4`/`$1B8`) is now parsed in
+    `validateRom`, and the bus implements the three access modes the
+    type byte selects ($A0/$E0 word, $B0/$F0 byte-even, $B8/$F8
+    byte-odd) with the hardware lane semantics: in byte-odd mode only
+    odd addresses hit SRAM (the even lane still reads the ROM), mirrored
+    in byte-even mode, and word accesses compose from the lanes.
+    Contents are zero-filled at power-on, survive soft resets, and
+    persist to a `<rom stem>.srm` file beside the ROM image (loaded at
+    start, saved on exit when dirty; `mdtool` honours `MD_SRAM=`).
+    Regression tests: `sram_header_parsed_from_rom`,
+    `sram_byte_odd_lanes_and_word_composition`,
+    `sram_word_and_byte_even_modes`, `sram_absent_rom_ignores_writes`,
+    `sram_file_persistence_roundtrip`. Verified headlessly: Phantasy
+    Star II's backup dialogs are gone, the NEW GAME/CONTINUE/ERASE menu
+    and CONTINUE slot list are clean and the intro reaches the first
+    town; Phantasy Star IV's single-START prompt and Phantasy Star III's
+    save-check flow behave as in Kega Fusion 3.64 with an absent/erased
+    SRAM file (Fusion captures compared for all three).
+40. **JIT retranslated a self-modifying RAM block forever (Contra Hard
+    Corps).** The title-logo HInterrupt handler installed in work RAM
+    at `$FFFFE000` increments its own operand word at `$FFE022` once
+    per scanline (`ADDQ.W #2,$FFE022.L`), so the block starting at
+    `$FFFFE00E` failed its guest-bytes check on almost every visit.
+    Each visit compiled a fresh native block and abandoned the old one
+    in the bump allocator: 58,059 distinct blocks (16.6 MB of x64 code)
+    by frame 1800 and 610,254 blocks (174 MB) by frame 30000, still
+    growing. Stale RAM translations are now retained per PC as
+    variants matched by exact guest bytes, so a recurring content
+    reuses its native code (variants are always served natively:
+    interpreting just this block changes its HV-counter cycle
+    accounting relative to neighbouring native blocks).
+    Regression test: `jit_ram_self_modifying_variants_are_reused`.
+    Verified: Contra Hard Corps now stabilises at 3,309 compiled
+    blocks from frame 5000 to frame 30000, and Stage 1 matches the
+    Kega Fusion 3.64 captures (title menu, character select, briefing
+    pages advanced by B, HUD). The full test suite stays green.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -786,6 +831,83 @@ image. `MD_VERSION` overrides it for experiments.
   (label/cursor on every entry incl. BATTLE, page, B back to
   OPTIONS, and the original OPTIONS and BATTLE entries still
   dispatch correctly).
+- Contra Hard Corps (verified dump, `f8feee8e...`, GM T-95106-00 region
+  UJ, registered as `GameId::ContraHardCorps`) boots through the SEGA
+  and KONAMI logos, the title logo build-in, the 1 PLAYER menu and
+  character select (Ray confirmed with A) into the briefing screens
+  (three pages advanced with B; no auto-advance) and Stage 1, where
+  Ray is controllable (B shoot, C jump, Up aim up, Down prone) with
+  zero exceptions headlessly. Kega Fusion 3.64 captures of the title
+  menu, character select, briefing pages, Stage 1 HUD and attract
+  demo match our rendering; the briefing banner's truncated `EMER`
+  text and the scrolling garbage rows during page transitions are
+  present in both. After defect 40 the compiled-block count is
+  stable (3,309 blocks at frames 5000 and 30000). Later stages,
+  weapon pickups (the A-button function at spawn was inert in ours;
+  Fusion's A marker behaviour at pickups is not yet compared),
+  two-player mode and an audio comparison are not yet validated.
+- Gunstar Heroes (verified dump, `f177810c...`, GM MK-01077-00 region
+  U, registered as `GameId::GunstarHeroes`) boots through the SEGA and
+  TREASURE logos and the opening movie to the title screen (Start
+  accepted in a narrow window around frame 4500-4750), the 1 PLAYER
+  menu, weapon select (FREE SHOT/FIXED SHOT, `VITALITY 100`), stage
+  select and into Stage 1, where Red is controllable (B shoot, C jump;
+  A alone is inert at spawn and does not confirm a stage) with zero
+  irreversible stalls headlessly. Kega Fusion 3.64 captures match,
+  including the dark right-hand (2P) weapon panel, the darkened
+  stage-select thumbnails 2-4, Red travelling alone (no partner AI in
+  1P mode) and the `PRESS 2P START BUTTON` HUD prompt. The three
+  static-analysis undecodable sites from the other games do not occur
+  here (analysis is COMPLETE). Later stages, the scaling bosses,
+  two-player drop-in, OPTIONS contents and an audio comparison are
+  not yet validated.
+- Phantasy Star II (verified dump, `a0bd97f5...`, GM 00005501-02
+  region UE, registered as `GameId::PhantasyStar2`) boots through the
+  SEGA logo and title artwork; with SRAM working (defect 39) the
+  backup-check dialogs are gone, the NEW GAME/CONTINUE/ERASE menu and
+  the CONTINUE slot list are clean (matching Kega Fusion 3.64 with an
+  absent `.srm`), and scripted New Game input (name entry confirmed
+  empty, intro dialogs advanced with A/C) reaches controllable
+  gameplay in the first town (Rolf by the land vehicle; Start opens
+  the ITEM/STATE/TECH menu). Fusion captures of the menu, intro
+  dialogs (including the dotless-`i` font glyphs) and town match our
+  rendering. A real save-point round-trip (save, restart, CONTINUE)
+  and gameplay past the first town are not yet validated; the `.srm`
+  file written by a headless run is 8,192 bytes (header window
+  `$200001-$203FFF` in byte-odd mode).
+- Phantasy Star III (verified dump, `cb837a2b...`, GM 1303-01 region
+  UE, registered as `GameId::PhantasyStar3`) boots through the staff
+  cards, story panels and title; with SRAM working (defect 39) the
+  title Start flow shows no save-slot menu for an erased SRAM and the
+  message-speed confirm reaches controllable gameplay in Landen
+  (walk/talk verified, C opens the Item/Techniq/Stats/Equip menu with
+  Rhys HP 30/30 TP 0/0, matching Kega Fusion 3.64 captures). Two
+  known rendering defects remain, both isolated by Fusion
+  savestate/capture comparison: (a) in boxed text every space renders
+  as a solid black square instead of the box background — VRAM byte
+  comparison against a Fusion savestate at the story panel shows
+  everything identical except font tile `$20` (ours all-zero, Fusion
+  solid `$2222...`, the same value the font source buffer holds in
+  Fusion but not in ours) and a few typing-phase bytes, so the loss
+  is in our font upload/normalize path (`$73xx` routines), not the
+  renderer; (b) during the New Game legend scroll (roughly frames
+  13200-14400 after power-on) some text rows smear and a white bar
+  flashes at the top of the frame, while Fusion renders the same
+  lines cleanly over the planet picture. The wedding/castle sequence,
+  save-point mechanics and later generations are not yet validated.
+- Phantasy Star IV (verified dump, `511f35cc...`, GM MK-1307-00,
+  region byte `4`, registered as `GameId::PhantasyStar4`) boots
+  through the prologue narration to the title screen; with an erased
+  SRAM the prompt box shows a single START entry (matching Kega
+  Fusion 3.64 with no `.srm`; CONTINUE/OPTION entries appear only
+  once SRAM data exists), and Start plus periodic A advances through
+  the intro movie and cutscenes to controllable Chaz on foot in
+  town/interiors. The non-standard `4` region byte runs through the
+  export/US mapping and matches Fusion's presentation (English text,
+  NTSC timing). Fusion captures of the title, prompt box, narration,
+  cutscene dialogs and town match our rendering. The first job
+  commission, first battle, a save-point round-trip and an audio
+  comparison are not yet validated.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame
@@ -910,6 +1032,7 @@ image. `MD_VERSION` overrides it for experiments.
 | Native x64 execution | Verified (JIT vs. interpreter, no divergence) |
 | Code execution from work RAM | Implemented and exercised (`$FF0004` trampoline) |
 | Recompilation cache | Verified; RAM blocks are not persisted |
+| Battery-backed SRAM | Implemented from the ROM header (`$1B0` block): word / byte-even / byte-odd lanes, `.srm` persistence; Phantasy Star II/III/IV title flows verified (defect 39) |
 | VDP register/VRAM/CRAM/VSRAM access | Implemented and exercised |
 | VDP DMA (68k→VRAM/CRAM/VSRAM, fill, copy) | Implemented and exercised |
 | VDP plane/sprite/window rendering | Implemented; matches Fusion reference |

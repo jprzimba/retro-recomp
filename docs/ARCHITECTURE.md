@@ -24,7 +24,7 @@
                        v                                      v
         +---------------------------- Machine (60 Hz) ----------------------+
         | 68000 state  <── native blocks / reference interpreter            |
-        | Bus ── ROM, 64K RAM, IO, Z80 RAM, YM2612, PSG, VDP                 |
+        | Bus ── ROM, 64K RAM, battery SRAM (.srm), IO, Z80 RAM, YM2612, PSG, VDP |
         | VDP ── per-line rendering into 320x224 ARGB framebuffer            |
         | Z80 ── sound driver; YM2612 + PSG mix into AudioMixer              |
         +--------------------------------------------------------------------+
@@ -78,7 +78,9 @@ known-game registry (`game_id`: per-game behaviour is keyed on the ROM hash).
 - `recompiler`: launcher-facing analysis/precompile/save workflow.
 
 ### hardware
-- `memory/bus`: 68k and Z80 address maps, IO ports, DMA source access.
+- `memory/bus`: 68k and Z80 address maps, IO ports, DMA source access, and
+  header-described battery SRAM (word/byte-even/byte-odd lanes, `.srm` file
+  persistence; see defect 39 in `docs/COMPATIBILITY.md`).
 - `vdp`: VRAM/CRAM/VSRAM, registers, DMA, status, interrupts, scanline renderer.
 - `z80`: Z80 interpreter for the sound driver.
 - `audio`: YM2612 (simplified FM), SN76489 PSG, stereo mixer.

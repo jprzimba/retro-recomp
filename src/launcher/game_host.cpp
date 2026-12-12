@@ -347,6 +347,20 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
     const std::string settingsPath = joinPath(base, "settings.ini");
     if (!machine->start(error)) return false;
     logDebug("GameHost: machine started");
+    // Battery SRAM (.srm next to the ROM image name in the base folder):
+    // load before play, save on exit when the game wrote to it.
+    std::string sramPath;
+    {
+        std::string stem = machine->rom().fileName;
+        const size_t slash = stem.find_last_of("\\/");
+        if (slash != std::string::npos) stem = stem.substr(slash + 1);
+        const size_t dot = stem.find_last_of('.');
+        if (dot != std::string::npos) stem = stem.substr(0, dot);
+        if (!stem.empty() && machine->bus().sramPresent()) {
+            sramPath = joinPath(base, stem + ".srm");
+            machine->bus().loadSramFile(sramPath);
+        }
+    }
     machine->bus().controllers().setSixButton(0, settings.sixButton);
     machine->bus().controllers().setSixButton(1, settings.sixButton);
     machine->setSoundVolumes(settings.musicVolume, settings.sfxVolume);
@@ -597,6 +611,9 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
             Sleep(static_cast<DWORD>(sleepMs > 2.0 ? sleepMs - 1.0 : 1.0));
         }
     }
+
+    if (!sramPath.empty() && machine->bus().sramDirty())
+        machine->bus().saveSramFile(sramPath);
 
     if (!error.empty()) logError("Game ended with error: %s", error.c_str());
     logInfo("Game stats: frames=%llu jit_blocks=%llu x64_bytes=%llu guest_blocks=%llu audio_dropped=%llu audio_underrun=%llu",
