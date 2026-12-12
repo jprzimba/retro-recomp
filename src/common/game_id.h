@@ -28,6 +28,9 @@ enum class GameId {
     PhantasyStar2,
     PhantasyStar3,
     PhantasyStar4,
+    MortalKombat,
+    MortalKombat2,
+    MortalKombat3,
 };
 
 // Returns the known game matching `sha256` (64 lowercase hex characters), or

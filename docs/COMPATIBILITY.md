@@ -647,6 +647,27 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     blocks from frame 5000 to frame 30000, and Stage 1 matches the
     Kega Fusion 3.64 captures (title menu, character select, briefing
     pages advanced by B, HUD). The full test suite stays green.
+41. **VDP byte lanes for odd port addresses returned zero (Mortal
+    Kombat / Mortal Kombat II would not boot).** Both games hung on a
+    black screen from power-on (empty VRAM, CPU parked in a VBlank-wait
+    subroutine): they poll the status register's low byte with a byte
+    test at `$C00005` (`BTST.B #3,1(A6)`), but `Bus::read8` dispatched
+    the VDP ports on even addresses only (`$C00004`/`$C00006` control,
+    `$C00000`/`$C00002` data), so odd lanes fell through to `return 0`
+    and the waited-for bit never asserted. Word reads returned the
+    correct status word, and JIT/interpreter agreed (both hung
+    identically), which isolated it to the bus. Byte accesses now
+    dispatch on the three 4-byte port groups (data `$C00000-$C00003`,
+    control `$C00004-$C00007`, H/V counter `$C00008-$C0000B`) with the
+    even address as the high lane and the odd address as the low lane;
+    byte writes to the control port present the addressed lane of the
+    control word. Regression test: `bus_vdp_byte_lanes`. Verified:
+    Mortal Kombat boots through the logos, story, title and menu into
+    the first fight (Kano vs Sonya, "FINISH HIM" reached) and Mortal
+    Kombat II boots through its Acclaim logo and title fade into the
+    fighter select, ladder and first fight, matching Kega Fusion 3.64
+    captures. Mortal Kombat 3, which polls with word reads, was
+    unaffected and re-verified after the fix.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -908,6 +929,62 @@ image. `MD_VERSION` overrides it for experiments.
   cutscene dialogs and town match our rendering. The first job
   commission, first battle, a save-point round-trip and an audio
   comparison are not yet validated.
+- Mortal Kombat (verified dump, `658547d3...`, GM T-81186 00 region
+  JUE, registered as `GameId::MortalKombat`) boots after defect 41
+  through the Acclaim copy-right logos, Probe logo, story crawl and
+  title ("PRESS START") into the GAME START/OPTIONS menu, the Goro
+  bio screens and the first fight (Kano vs Sonya; "FINISH HIM" and
+  the CREDITS continue countdown reached with scripted attacks:
+  B punch, C high kick, A block). Zero exceptions headlessly; JIT
+  and interpreter frames are pixel-identical at the tested fight
+  frame, and the audio probe shows the DAC voice samples active.
+  Kega Fusion 3.64 captures of the story, streaks, choose-fighter
+  grid, fight and continue screens match our rendering. **Known
+  defect:** after GAME OVER time-out the return-to-title transition
+  derails in both engines (frame ~6925: PC `$C00000`, SR `$AE80`,
+  right after the post-GAME-OVER RAM clear, in the VBlank/HInt
+  handler path; the JIT then crawls through garbage at `$C00000`
+  and effectively hangs, the interpreter parks in the
+  exception/RTE loop), while Fusion loops cleanly back to the
+  attract sequence. The first fight and GAME OVER screen themselves
+  are correct; later ladder opponents, fatalities and an audio
+  comparison are not yet validated.
+- Mortal Kombat II (verified dump, `e8d4514e...`, GM T-081346 00
+  region JUE, registered as `GameId::MortalKombat2`) boots after
+  defect 41 through the Acclaim logo and the slow title-logo fade
+  into the `>Start`/`Options` title menu, the 12-portrait
+  CHOOSE YOUR FIGHTER grid, the tower/ladder screen and the first
+  fight vs CPU (Liu Kang vs Rayden/Sub-Zero depending on the run's
+  RNG; attacks, health depletion, the CPU's FATALITY and the return
+  to the title loop all verified headlessly, zero exceptions), and
+  matches Kega Fusion 3.64 captures of the logo fade, select grid,
+  ladder, fight HUD and title loop. No Kombat Kode screen appears
+  in the 1P path (select → black load → ladder → fight) in either
+  emulator. The exact A/B/C punch/kick assignment was not isolated
+  headlessly (the CPU closes distance immediately); later ladder
+  opponents, player fatalities and an audio comparison are not yet
+  validated.
+- Mortal Kombat 3 (verified dump, `d43f5fced...`, GM T-097116 00,
+  region byte `4` → export/US NTSC mapping, registered as
+  `GameId::MortalKombat3`) boots through the SEGA/Williams/Midway
+  logo sequence and story/bios to the quotation card, title menu
+  (`START GAME`/`OPTIONS`), the OPTIONS page, the 15-slot
+  SELECT YOUR FIGHTER grid, CHOOSE YOUR DESTINY towers and the first
+  fight (Shang Tsung vs Sonya/Jax by run; Subway stage), verified
+  through round 2, the CPU kiss fatality, Continue (credits
+  decrement) and GAME OVER, with zero exceptions. Button mapping
+  verified empirically (A high punch, C high kick, B block,
+  Start+Forward run, Down+A low punch, Down+C low kick sweep).
+  Kega Fusion 3.64 captures of the logos, title, select grid
+  (`KOMBAT ZONE: THE SUBWAY`), destiny towers and fight match our
+  rendering. One timing sensitivity is documented rather than a
+  rendering defect: the fight RNG at `$026938` mixes a `$C00008`
+  H/V-counter read into its seed, and because native blocks add
+  their cycles before executing while the interpreter adds them
+  after, JIT and interpreter fights can diverge in CPU actions from
+  frame ~4238 (identical menus/flow; both are valid fights).
+  Dial-a-combo strings, animalities/mercies and an audio comparison
+  are not yet validated.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame

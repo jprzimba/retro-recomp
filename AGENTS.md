@@ -157,6 +157,12 @@ battery-backed SRAM decoded from the ROM header with `.srm` persistence
 (defect 39). Two Phantasy Star III text defects remain open (font space tile
 and legend-scroll smear; see `docs/COMPATIBILITY.md`).
 
+The Mortal Kombat trilogy is validated to its first fight (MK1's
+GAME OVER→title return derails after the post-game-over RAM clear — known
+issue). MK1/MKII needed odd-byte VDP port lanes in the bus (defect 41):
+byte accesses to `$C00005` and friends returned zero, hanging their
+VBlank-wait loops at boot.
+
 Remaining work is compatibility evidence for the later rounds, audio timbre
 accuracy (the `$28` key-on channel field, the hardware envelope-generator rate
 tables, the algorithm topologies, operator feedback and the timer rate were all
