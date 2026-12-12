@@ -1,5 +1,6 @@
 #include "test_framework.h"
 #include "hardware/controllers/controllers.h"
+#include "runtime/input.h"
 #include "runtime/sony_pad.h"
 #include <vector>
 
@@ -23,68 +24,69 @@ std::vector<u8> makeReport(u8 id, size_t size, size_t stickOff, size_t btnOff,
     return data;
 }
 
-void expectButtons(const SonyPadState& st, u16 expected) {
+void expectAbstract(const SonyPadState& st, u32 expected) {
     EXPECT_TRUE(st.valid);
-    EXPECT_EQ(st.buttons, expected);
+    EXPECT_EQ(st.abstract, expected);
+}
+
+void expectMd(const SonyPadState& st, u16 expected) {
+    EXPECT_TRUE(st.valid);
+    EXPECT_EQ(applySonyBindings(st.abstract, defaultInputBindings()), expected);
 }
 } // namespace
 
 TEST(sony_ds4_usb_report_buttons_and_hat) {
     // USB report 0x01: sticks at 1, buttons at 5.
-    const u16 hatNeutral = 0x08;
+    const u8 hatNeutral = 0x08;
     auto cross = makeReport(0x01, 64, 1, 5, hatNeutral | 0x20, 0);
-    expectButtons(parseSonyReport(SonyPadType::DualShock4, cross.data(), cross.size()),
-                  Controllers::A);
+    expectAbstract(parseSonyReport(SonyPadType::DualShock4, cross.data(), cross.size()), SonyCross);
+    expectMd(parseSonyReport(SonyPadType::DualShock4, cross.data(), cross.size()), Controllers::A);
     auto circle = makeReport(0x01, 64, 1, 5, hatNeutral | 0x40, 0);
-    expectButtons(parseSonyReport(SonyPadType::DualShock4, circle.data(), circle.size()),
-                  Controllers::B);
+    expectMd(parseSonyReport(SonyPadType::DualShock4, circle.data(), circle.size()), Controllers::B);
     auto square = makeReport(0x01, 64, 1, 5, hatNeutral | 0x10, 0);
-    expectButtons(parseSonyReport(SonyPadType::DualShock4, square.data(), square.size()),
-                  Controllers::C);
+    expectMd(parseSonyReport(SonyPadType::DualShock4, square.data(), square.size()), Controllers::C);
     auto triangle = makeReport(0x01, 64, 1, 5, hatNeutral | 0x80, 0);
-    expectButtons(parseSonyReport(SonyPadType::DualShock4, triangle.data(), triangle.size()),
-                  Controllers::X);
+    expectMd(parseSonyReport(SonyPadType::DualShock4, triangle.data(), triangle.size()), Controllers::X);
     // Hat diagonals and neutral.
     auto upRight = makeReport(0x01, 64, 1, 5, 0x01, 0);
-    expectButtons(parseSonyReport(SonyPadType::DualShock4, upRight.data(), upRight.size()),
-                  Controllers::Up | Controllers::Right);
+    expectMd(parseSonyReport(SonyPadType::DualShock4, upRight.data(), upRight.size()),
+             Controllers::Up | Controllers::Right);
     auto downLeft = makeReport(0x01, 64, 1, 5, 0x05, 0);
-    expectButtons(parseSonyReport(SonyPadType::DualShock4, downLeft.data(), downLeft.size()),
-                  Controllers::Down | Controllers::Left);
-    expectButtons(parseSonyReport(SonyPadType::DualShock4,
-                                    makeReport(0x01, 64, 1, 5, hatNeutral, 0).data(), 64),
-                  0);
+    expectMd(parseSonyReport(SonyPadType::DualShock4, downLeft.data(), downLeft.size()),
+             Controllers::Down | Controllers::Left);
+    auto neutral = makeReport(0x01, 64, 1, 5, hatNeutral, 0);
+    expectMd(parseSonyReport(SonyPadType::DualShock4, neutral.data(), neutral.size()), 0);
     // Shoulders: L1/R1 are the 6-button Y/Z, trigger clicks are Mode.
     auto shoulders = makeReport(0x01, 64, 1, 5, hatNeutral, 0x01 | 0x02 | 0x04 | 0x08);
-    expectButtons(parseSonyReport(SonyPadType::DualShock4, shoulders.data(), shoulders.size()),
-                  Controllers::Y | Controllers::Z | Controllers::Mode);
+    expectMd(parseSonyReport(SonyPadType::DualShock4, shoulders.data(), shoulders.size()),
+             Controllers::Y | Controllers::Z | Controllers::Mode);
 }
 
 TEST(sony_ds4_bluetooth_reports) {
     // BT minimal report 0x01 (10 bytes) uses the USB offsets.
     auto minimal = makeReport(0x01, 10, 1, 5, 0x08 | 0x20, 0x20);
-    expectButtons(parseSonyReport(SonyPadType::DualShock4, minimal.data(), minimal.size()),
-                  Controllers::A | Controllers::Start);
+    expectMd(parseSonyReport(SonyPadType::DualShock4, minimal.data(), minimal.size()),
+             Controllers::A | Controllers::Start);
     // BT full report 0x11 shifts the payload by two bytes.
     auto full = makeReport(0x11, 78, 3, 7, 0x08 | 0x40, 0x01);
-    expectButtons(parseSonyReport(SonyPadType::DualShock4, full.data(), full.size()),
-                  Controllers::B | Controllers::Y);
+    expectMd(parseSonyReport(SonyPadType::DualShock4, full.data(), full.size()),
+             Controllers::B | Controllers::Y);
 }
 
 TEST(sony_ds5_reports) {
     // USB report 0x01 (64 bytes): trigger/vendor/sequence bytes push
     // the buttons to offset 8.
     auto usb = makeReport(0x01, 64, 1, 8, 0x08 | 0x20, 0x02);
-    expectButtons(parseSonyReport(SonyPadType::DualSense, usb.data(), usb.size()),
-                  Controllers::A | Controllers::Z);
+    expectMd(parseSonyReport(SonyPadType::DualSense, usb.data(), usb.size()),
+             Controllers::A | Controllers::Z);
     // BT minimal report 0x01 (10 bytes): buttons at offset 5.
     auto btMin = makeReport(0x01, 10, 1, 5, 0x02, 0x10);
-    expectButtons(parseSonyReport(SonyPadType::DualSense, btMin.data(), btMin.size()),
-                  Controllers::Right | Controllers::Start);
+    expectMd(parseSonyReport(SonyPadType::DualSense, btMin.data(), btMin.size()),
+             Controllers::Right | Controllers::Start);
     // BT full report 0x31: sticks at 2, buttons at 9.
     auto btFull = makeReport(0x31, 78, 2, 9, 0x04 | 0x80, 0x04);
-    expectButtons(parseSonyReport(SonyPadType::DualSense, btFull.data(), btFull.size()),
-                  Controllers::Down | Controllers::X | Controllers::Mode);
+    expectMd(parseSonyReport(SonyPadType::DualSense, btFull.data(), btFull.size()),
+             Controllers::Down | Controllers::X | Controllers::Mode);
 }
 
 TEST(sony_settings_chord_and_stick_deadzone) {
@@ -92,19 +94,35 @@ TEST(sony_settings_chord_and_stick_deadzone) {
     auto share = makeReport(0x01, 64, 1, 5, 0x08, 0x10);
     auto st = parseSonyReport(SonyPadType::DualShock4, share.data(), share.size());
     EXPECT_TRUE(st.valid);
-    EXPECT_FALSE(st.settingsChord);
-    EXPECT_EQ(st.buttons, Controllers::Start);
+    EXPECT_FALSE(sonySettingsChord(st.abstract));
+    EXPECT_EQ(applySonyBindings(st.abstract, defaultInputBindings()), Controllers::Start);
     auto chord = makeReport(0x01, 64, 1, 5, 0x08, 0x10 | 0x20);
     st = parseSonyReport(SonyPadType::DualShock4, chord.data(), chord.size());
-    EXPECT_TRUE(st.settingsChord);
+    EXPECT_TRUE(sonySettingsChord(st.abstract));
 
     // Left stick: centre and deadzone edge produce nothing, beyond it
     // produces d-pad directions (Y axis: 0 is up).
     auto centred = makeReport(0x01, 64, 1, 5, 0x08, 0, 128 + 32, 128 - 32);
-    expectButtons(parseSonyReport(SonyPadType::DualShock4, centred.data(), centred.size()), 0);
+    expectMd(parseSonyReport(SonyPadType::DualShock4, centred.data(), centred.size()), 0);
     auto pushed = makeReport(0x01, 64, 1, 5, 0x08, 0, 200, 40);
-    expectButtons(parseSonyReport(SonyPadType::DualShock4, pushed.data(), pushed.size()),
-                  Controllers::Right | Controllers::Up);
+    expectMd(parseSonyReport(SonyPadType::DualShock4, pushed.data(), pushed.size()),
+             Controllers::Right | Controllers::Up);
+}
+
+TEST(sony_custom_bindings_remap_actions) {
+    // Cross bound to B instead of A, Circle unbound, PS button as Start.
+    InputBindings custom = defaultInputBindings();
+    custom.sonyMask[PA_A] = 0;
+    custom.sonyMask[PA_B] = SonyCross;
+    custom.sonyMask[PA_Start] = SonyPs;
+    auto cross = makeReport(0x01, 64, 1, 5, 0x08 | 0x20, 0);
+    const auto st = parseSonyReport(SonyPadType::DualShock4, cross.data(), cross.size());
+    EXPECT_EQ(applySonyBindings(st.abstract, custom), Controllers::B);
+    auto psDown = makeReport(0x01, 64, 1, 5, 0x08, 0);
+    psDown[7] = 0x01; // system byte bit 0 (PS) at btn+2 = offset 7
+    const auto stPs = parseSonyReport(SonyPadType::DualShock4, psDown.data(), psDown.size());
+    EXPECT_EQ(applySonyBindings(stPs.abstract, custom), Controllers::Start);
+    EXPECT_EQ(applySonyBindings(stPs.abstract, defaultInputBindings()), 0);
 }
 
 TEST(sony_unknown_reports_are_invalid) {

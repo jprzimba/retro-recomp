@@ -1,5 +1,8 @@
 #include "launcher/launcher_ui.h"
 #include "launcher/settings_dialog.h"
+#include "renderer/input_device.h"
+#include "runtime/sony_pad.h"
+#include <xinput.h>
 #include "common/log.h"
 #include "common/paths.h"
 #include "common/game_release.h"
@@ -33,6 +36,9 @@ constexpr int ID_CLEAR = 1006;
 constexpr int ID_PROGRESS = 1007;
 constexpr int ID_LOG = 1008;
 constexpr int ID_STATUS = 1009;
+constexpr int ID_TAB_PLAY = 1010;
+constexpr int ID_TAB_SETTINGS = 1011;
+constexpr UINT_PTR ID_CAPTURE_TIMER = 2001;
 inline HMENU idMenu(int id) { return reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)); }
 constexpr int WM_APP_LOG = WM_APP + 1;
 constexpr int WM_APP_PROGRESS = WM_APP + 2;
@@ -123,7 +129,7 @@ bool LauncherWindow::create(HINSTANCE instance, int showCommand) {
 
     RECT work{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-    int ww = 980, wh = 680;
+    int ww = 1180, wh = 760;
     hwnd_ = CreateWindowExW(0, L"MDRecompilerLauncher",
                             L"Mega Drive Native Recompiler Launcher",
                             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
@@ -147,9 +153,13 @@ bool LauncherWindow::create(HINSTANCE instance, int showCommand) {
     logFont_ = CreateFontW(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                            OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
                            FIXED_PITCH | FF_MODERN, L"Consolas");
+    tabFont_ = CreateFontW(-17, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                           OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                           DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI Semibold");
 
     createControls();
     layout();
+    registerSonyRawInput(hwnd_);
     // Enable the Windows 11 dark-mode title bar and control theme where available.
     BOOL darkMode = TRUE;
     DwmSetWindowAttribute(hwnd_, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &darkMode, sizeof(darkMode));
@@ -216,6 +226,10 @@ void LauncherWindow::createControls() {
                                       0, 0, 10, 10, hwnd_, idMenu(ID_SETTINGS), instance_, nullptr);
     clearCache_ = CreateWindowExW(0, L"BUTTON", L"Clear Cache", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
                                   0, 0, 10, 10, hwnd_, idMenu(ID_CLEAR), instance_, nullptr);
+    playTab_ = CreateWindowExW(0, L"BUTTON", L"PLAY", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+                               0, 0, 10, 10, hwnd_, idMenu(ID_TAB_PLAY), instance_, nullptr);
+    settingsTab_ = CreateWindowExW(0, L"BUTTON", L"SETTINGS", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+                                   0, 0, 10, 10, hwnd_, idMenu(ID_TAB_SETTINGS), instance_, nullptr);
     progress_ = CreateWindowExW(0, PROGRESS_CLASSW, L"", WS_CHILD | WS_VISIBLE,
                                 0, 0, 10, 10, hwnd_, idMenu(ID_PROGRESS), instance_, nullptr);
     SendMessageW(progress_, PBM_SETRANGE32, 0, 100);
@@ -230,6 +244,8 @@ void LauncherWindow::createControls() {
     SendMessageW(logEdit_, WM_SETFONT, reinterpret_cast<WPARAM>(logFont_), TRUE);
     for (HWND h : {browse_, recompile_, start_, settingsButton_, clearCache_})
         SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(bodyFont_), TRUE);
+    for (HWND h : {playTab_, settingsTab_})
+        SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(tabFont_), TRUE);
     SendMessageW(status_, WM_SETFONT, reinterpret_cast<WPARAM>(bodyFont_), TRUE);
     updateButtons();
 }
@@ -240,21 +256,25 @@ void LauncherWindow::layout() {
     GetClientRect(hwnd_, &rc);
     int wdt = rc.right, hgt = rc.bottom;
     int margin = 28;
-    MoveWindow(title_, margin, 18, wdt - margin * 2, 38, TRUE);
-    MoveWindow(subtitle_, margin, 56, wdt - margin * 2, 24, TRUE);
-    MoveWindow(romLabel_, margin, 92, 200, 20, TRUE);
-    MoveWindow(romEdit_, margin, 112, wdt - margin * 2 - 120, 28, TRUE);
-    MoveWindow(browse_, wdt - margin - 110, 111, 110, 30, TRUE);
-    MoveWindow(info_, margin, 148, wdt - margin * 2, 82, TRUE);
-    int buttonY = 238;
-    MoveWindow(recompile_, margin, buttonY, 150, 40, TRUE);
-    MoveWindow(start_, margin + 162, buttonY, 150, 40, TRUE);
-    MoveWindow(settingsButton_, margin + 324, buttonY, 120, 40, TRUE);
-    MoveWindow(clearCache_, margin + 456, buttonY, 120, 40, TRUE);
-    MoveWindow(progress_, margin, buttonY + 52, wdt - margin * 2, 14, TRUE);
-    MoveWindow(status_, margin, buttonY + 72, wdt - margin * 2, 22, TRUE);
-    int logTop = buttonY + 104;
-    MoveWindow(logEdit_, margin, logTop, wdt - margin * 2, hgt - logTop - 20, TRUE);
+    MoveWindow(title_, margin, 14, wdt - margin * 2, 36, TRUE);
+    MoveWindow(subtitle_, margin, 52, wdt - margin * 2, 22, TRUE);
+    MoveWindow(playTab_, margin, 86, 180, 38, TRUE);
+    MoveWindow(settingsTab_, margin + 188, 86, 180, 38, TRUE);
+    if (activeTab_ == Tab::Play) {
+        MoveWindow(romLabel_, margin, 142, 200, 20, TRUE);
+        MoveWindow(romEdit_, margin, 162, wdt - margin * 2 - 120, 28, TRUE);
+        MoveWindow(browse_, wdt - margin - 110, 161, 110, 30, TRUE);
+        MoveWindow(info_, margin, 198, wdt - margin * 2, 82, TRUE);
+        int buttonY = 288;
+        MoveWindow(recompile_, margin, buttonY, 150, 40, TRUE);
+        MoveWindow(start_, margin + 162, buttonY, 150, 40, TRUE);
+        MoveWindow(settingsButton_, margin + 324, buttonY, 120, 40, TRUE);
+        MoveWindow(clearCache_, margin + 456, buttonY, 120, 40, TRUE);
+        MoveWindow(progress_, margin, buttonY + 52, wdt - margin * 2, 14, TRUE);
+        MoveWindow(status_, margin, buttonY + 72, wdt - margin * 2, 22, TRUE);
+        int logTop = buttonY + 104;
+        MoveWindow(logEdit_, margin, logTop, wdt - margin * 2, hgt - logTop - 20, TRUE);
+    }
     InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
@@ -262,10 +282,627 @@ void LauncherWindow::paintChrome(HDC dc) {
     RECT rc{};
     GetClientRect(hwnd_, &rc);
     FillRect(dc, &rc, backgroundBrush_);
-    RECT accent{28, 84, 120, 87};
+    if (activeTab_ == Tab::Settings) {
+        paintSettings(dc);
+        return;
+    }
+    RECT accent{28, 132, 120, 135};
     HBRUSH accentBrush = CreateSolidBrush(RGB(80, 130, 240));
     FillRect(dc, &accent, accentBrush);
     DeleteObject(accentBrush);
+}
+
+namespace {
+// Settings rows, modelled on the in-game Extras steppers: one list per
+// category tab (Video / Audio / Controls), a description panel for the
+// selected row, and click/key capture for remappable bindings.
+enum class RowKind {
+    WindowMode, Resolution, Toggle, AntiAliasing, Percent,
+    BindKeyboard, BindXbox, BindSony, Header,
+};
+enum class ToggleField {
+    Vsync, IntegerScale, WideScreen, FillWindow, ShowFps, DebugLogging,
+    AudioEnabled, HighQualityAudio, BassBoost, SixButton,
+};
+enum class PercentField { Master, Music, Sfx };
+
+struct SettingsRowDef {
+    const wchar_t* label;
+    const wchar_t* desc;
+    RowKind kind;
+    int param; // ToggleField / PercentField / PadAction, by kind
+};
+
+const wchar_t* const kActionLabels[PA_Count] = {
+    L"D-Pad Up", L"D-Pad Down", L"D-Pad Left", L"D-Pad Right",
+    L"B", L"C", L"A", L"Start", L"Z", L"Y", L"X", L"Mode"};
+
+const std::vector<SettingsRowDef>& settingsRowsForCategory(int category) {
+    static const std::vector<SettingsRowDef> kVideo = {
+        {L"Window Mode", L"Window: resizable window. Borderless: borderless window at the selected resolution. Fullscreen: exclusive full screen.", RowKind::WindowMode, 0},
+        {L"Resolution", L"Game window resolution (Window and Borderless modes).", RowKind::Resolution, 0},
+        {L"VSync", L"Synchronize presentation with the display refresh rate.", RowKind::Toggle, static_cast<int>(ToggleField::Vsync)},
+        {L"Integer Scaling", L"Scale the 320x224 picture by whole pixels for a crisp, undistorted image.", RowKind::Toggle, static_cast<int>(ToggleField::IntegerScale)},
+        {L"Wide Screen", L"Present the picture in a 16:9 frame.", RowKind::Toggle, static_cast<int>(ToggleField::WideScreen)},
+        {L"Fill Window", L"Stretch the picture to fill the window, ignoring aspect ratio.", RowKind::Toggle, static_cast<int>(ToggleField::FillWindow)},
+        {L"Anti-Aliasing", L"Off is pixel-sharp. FXAA softens edges; Smooth+Sharp upscales smoothly and re-sharpens.", RowKind::AntiAliasing, 0},
+        {L"Show FPS", L"Show the frame rate in the game window title bar.", RowKind::Toggle, static_cast<int>(ToggleField::ShowFps)},
+        {L"Debug Logging", L"Write detailed emulator diagnostics to the log file.", RowKind::Toggle, static_cast<int>(ToggleField::DebugLogging)},
+    };
+    static const std::vector<SettingsRowDef> kAudio = {
+        {L"Enable Audio", L"Master switch for game audio output.", RowKind::Toggle, static_cast<int>(ToggleField::AudioEnabled)},
+        {L"Master Volume", L"Overall output volume.", RowKind::Percent, static_cast<int>(PercentField::Master)},
+        {L"Music Volume", L"FM music channels volume.", RowKind::Percent, static_cast<int>(PercentField::Music)},
+        {L"SFX Volume", L"Effects channels volume (FM effects, DAC and PSG).", RowKind::Percent, static_cast<int>(PercentField::Sfx)},
+        {L"High Quality Audio", L"2x oversampled FM rendering with anti-alias decimation.", RowKind::Toggle, static_cast<int>(ToggleField::HighQualityAudio)},
+        {L"Bass Boost", L"A +12 dB low shelf below ~160 Hz on the final mix.", RowKind::Toggle, static_cast<int>(ToggleField::BassBoost)},
+    };
+    static const std::vector<SettingsRowDef> kControls = [] {
+        std::vector<SettingsRowDef> rows;
+        rows.push_back({L"6-Button Pad", L"Enable the 6-button controller protocol (X/Y/Z/Mode actions). Some games require the 3-button protocol.",
+                        RowKind::Toggle, static_cast<int>(ToggleField::SixButton)});
+        rows.push_back({L"KEYBOARD", L"", RowKind::Header, 0});
+        for (int i = 0; i < PA_Count; ++i)
+            rows.push_back({kActionLabels[i], L"Click (or press Enter) and press a key. Esc cancels; Backspace/Delete unbinds.",
+                            RowKind::BindKeyboard, i});
+        rows.push_back({L"XBOX CONTROLLER", L"", RowKind::Header, 0});
+        for (int i = 0; i < PA_Count; ++i)
+            rows.push_back({kActionLabels[i], L"Click (or press Enter) and press a controller button. Esc cancels.",
+                            RowKind::BindXbox, i});
+        rows.push_back({L"PLAYSTATION (DUALSHOCK 4 / DUALSENSE)", L"", RowKind::Header, 0});
+        for (int i = 0; i < PA_Count; ++i)
+            rows.push_back({kActionLabels[i], L"Click (or press Enter) and press a PlayStation button. Esc cancels.",
+                            RowKind::BindSony, i});
+        return rows;
+    }();
+    if (category == 1) return kAudio;
+    if (category == 2) return kControls;
+    return kVideo;
+}
+
+bool rowSelectable(const SettingsRowDef& row) { return row.kind != RowKind::Header; }
+
+std::wstring keyName(int vk) {
+    if (vk == 0) return L"\u2014";
+    switch (vk) {
+    case VK_UP: return L"Up Arrow";
+    case VK_DOWN: return L"Down Arrow";
+    case VK_LEFT: return L"Left Arrow";
+    case VK_RIGHT: return L"Right Arrow";
+    case VK_RETURN: return L"Enter";
+    case VK_SPACE: return L"Space";
+    case VK_ESCAPE: return L"Esc";
+    case VK_BACK: return L"Backspace";
+    case VK_DELETE: return L"Delete";
+    case VK_SHIFT: return L"Shift";
+    case VK_CONTROL: return L"Ctrl";
+    case VK_MENU: return L"Alt";
+    case VK_TAB: return L"Tab";
+    case VK_HOME: return L"Home";
+    case VK_END: return L"End";
+    case VK_PRIOR: return L"PgUp";
+    case VK_NEXT: return L"PgDn";
+    case VK_OEM_1: return L";";
+    case VK_OEM_PLUS: return L"=";
+    case VK_OEM_COMMA: return L",";
+    case VK_OEM_MINUS: return L"-";
+    case VK_OEM_PERIOD: return L".";
+    case VK_OEM_2: return L"/";
+    case VK_OEM_3: return L"`";
+    case VK_OEM_4: return L"[";
+    case VK_OEM_5: return L"\\";
+    case VK_OEM_6: return L"]";
+    case VK_OEM_7: return L"'";
+    default: break;
+    }
+    if (vk >= '0' && vk <= '9') return std::wstring(1, static_cast<wchar_t>(vk));
+    if (vk >= 'A' && vk <= 'Z') return std::wstring(1, static_cast<wchar_t>(vk));
+    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9)
+        return L"Num " + std::to_wstring(vk - VK_NUMPAD0);
+    if (vk >= VK_F1 && vk <= VK_F12) return L"F" + std::to_wstring(vk - VK_F1 + 1);
+    wchar_t buf[64]{};
+    const UINT scan = MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_VSC);
+    if (scan && GetKeyNameTextW(static_cast<LONG>(scan) << 16, buf, 64) > 0) return buf;
+    return L"VK " + std::to_wstring(vk);
+}
+
+std::wstring maskNames(u32 mask, const std::pair<u32, const wchar_t*>* table, size_t count) {
+    if (mask == 0) return L"\u2014";
+    std::wstring out;
+    u32 known = 0;
+    for (size_t i = 0; i < count; ++i) {
+        if (mask & table[i].first) {
+            known |= table[i].first;
+            if (!out.empty()) out += L" + ";
+            out += table[i].second;
+        }
+    }
+    if (const u32 rest = mask & ~known) {
+        if (!out.empty()) out += L" + ";
+        wchar_t buf[16];
+        std::swprintf(buf, 16, L"0x%04X", rest);
+        out += buf;
+    }
+    return out;
+}
+
+std::wstring xboxMaskName(u16 mask) {
+    static constexpr std::pair<u32, const wchar_t*> kNames[] = {
+        {0x0001, L"D-Up"}, {0x0002, L"D-Down"}, {0x0004, L"D-Left"}, {0x0008, L"D-Right"},
+        {0x0010, L"Start"}, {0x0020, L"Back"}, {0x0040, L"LS"}, {0x0080, L"RS"},
+        {0x0100, L"LB"}, {0x0200, L"RB"}, {0x1000, L"A"}, {0x2000, L"B"},
+        {0x4000, L"X"}, {0x8000, L"Y"}};
+    return maskNames(mask, kNames, std::size(kNames));
+}
+
+std::wstring sonyMaskName(u32 mask) {
+    static constexpr std::pair<u32, const wchar_t*> kNames[] = {
+        {SonyDpadUp, L"D-Up"}, {SonyDpadDown, L"D-Down"}, {SonyDpadLeft, L"D-Left"},
+        {SonyDpadRight, L"D-Right"}, {SonyCross, L"Cross"}, {SonyCircle, L"Circle"},
+        {SonySquare, L"Square"}, {SonyTriangle, L"Triangle"}, {SonyL1, L"L1"},
+        {SonyR1, L"R1"}, {SonyL2, L"L2"}, {SonyR2, L"R2"}, {SonyShare, L"Share"},
+        {SonyOptions, L"Options"}, {SonyPs, L"PS"}, {SonyTouchpad, L"Touchpad"},
+        {SonyL3, L"L3"}, {SonyR3, L"R3"}, {SonyMute, L"Mute"}};
+    return maskNames(mask, kNames, std::size(kNames));
+}
+
+// Shared geometry for the Settings view (paint and hit-testing agree).
+constexpr int kSettingsMargin = 28;
+constexpr int kCategoryY = 138;
+constexpr int kCategoryH = 38;
+constexpr int kListY = 190;
+constexpr int kRowSlotH = 38;
+constexpr int kRowH = 34;
+
+RECT categoryRect(int clientW, int index) {
+    (void)clientW;
+    return RECT{kSettingsMargin + index * 176, kCategoryY, kSettingsMargin + index * 176 + 168, kCategoryY + kCategoryH};
+}
+RECT settingsListRect(const RECT& rc) {
+    const int w = (rc.right - kSettingsMargin * 2) * 62 / 100;
+    return RECT{kSettingsMargin, kListY, kSettingsMargin + w, rc.bottom - 96};
+}
+RECT settingsDescRect(const RECT& rc) {
+    const RECT list = settingsListRect(rc);
+    return RECT{list.right + 24, kListY, rc.right - kSettingsMargin, rc.bottom - 96};
+}
+RECT settingsRowRect(const RECT& rc, int visibleIndex) {
+    const RECT list = settingsListRect(rc);
+    const int y = list.top + visibleIndex * kRowSlotH;
+    return RECT{list.left, y, list.right, y + kRowH};
+}
+RECT settingsBackRect(const RECT& rc) { return RECT{rc.right - kSettingsMargin - 120, rc.bottom - 54, rc.right - kSettingsMargin, rc.bottom - 16}; }
+RECT settingsResetRect(const RECT& rc) {
+    const RECT back = settingsBackRect(rc);
+    return RECT{back.left - 220, back.top, back.left - 12, back.bottom};
+}
+} // namespace
+
+void LauncherWindow::drawTabButton(const DRAWITEMSTRUCT* dis, int tabIndex) {
+    const bool selected = (tabIndex == 0 && activeTab_ == Tab::Play) ||
+                          (tabIndex == 1 && activeTab_ == Tab::Settings);
+    HDC dc = dis->hDC;
+    const RECT rc = dis->rcItem;
+    HBRUSH fill = CreateSolidBrush(selected ? RGB(0, 115, 220) : RGB(38, 42, 52));
+    HGDIOBJ oldBrush = SelectObject(dc, fill);
+    HGDIOBJ oldPen = SelectObject(dc, GetStockObject(NULL_PEN));
+    RoundRect(dc, rc.left, rc.top, rc.right, rc.bottom, 8, 8);
+    SelectObject(dc, oldPen);
+    SelectObject(dc, oldBrush);
+    DeleteObject(fill);
+    HGDIOBJ oldFont = SelectObject(dc, tabFont_);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, selected ? RGB(255, 255, 255) : RGB(170, 180, 200));
+    const wchar_t* text = tabIndex == 0 ? L"PLAY" : L"SETTINGS";
+    DrawTextW(dc, text, -1, const_cast<RECT*>(&rc), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    SelectObject(dc, oldFont);
+    if (dis->itemState & ODS_FOCUS) {
+        RECT focus = rc;
+        InflateRect(&focus, -4, -4);
+        FrameRect(dc, &focus, reinterpret_cast<HBRUSH>(GetStockObject(GRAY_BRUSH)));
+    }
+}
+
+void LauncherWindow::paintSettings(HDC dc) {
+    RECT rc{};
+    GetClientRect(hwnd_, &rc);
+    // Category tabs.
+    static constexpr const wchar_t* kCategories[] = {L"VIDEO", L"AUDIO", L"CONTROLS"};
+    for (int i = 0; i < 3; ++i) {
+        const RECT cr = categoryRect(rc.right, i);
+        const bool selected = i == settingsCategory_;
+        HBRUSH fill = CreateSolidBrush(selected ? RGB(0, 115, 220) : RGB(38, 42, 52));
+        HGDIOBJ oldBrush = SelectObject(dc, fill);
+        HGDIOBJ oldPen = SelectObject(dc, GetStockObject(NULL_PEN));
+        RoundRect(dc, cr.left, cr.top, cr.right, cr.bottom, 8, 8);
+        SelectObject(dc, oldPen);
+        SelectObject(dc, oldBrush);
+        DeleteObject(fill);
+        HGDIOBJ oldFont = SelectObject(dc, tabFont_);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, selected ? RGB(255, 255, 255) : RGB(170, 180, 200));
+        DrawTextW(dc, kCategories[i], -1, const_cast<RECT*>(&cr), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        SelectObject(dc, oldFont);
+    }
+
+    const auto& rows = settingsRowsForCategory(settingsCategory_);
+    const RECT list = settingsListRect(rc);
+    const int visible = std::max(1, static_cast<int>(list.bottom - list.top) / kRowSlotH);
+    // Draw the visible window of rows.
+    for (int v = 0; v < visible; ++v) {
+        const int idx = settingsScroll_ + v;
+        if (idx >= static_cast<int>(rows.size())) break;
+        const SettingsRowDef& row = rows[idx];
+        const RECT rr = settingsRowRect(rc, v);
+        const bool selected = idx == settingsRow_;
+        const bool hovered = idx == hoverRow_;
+        if (row.kind == RowKind::Header) {
+            HGDIOBJ oldFont = SelectObject(dc, tabFont_);
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, RGB(120, 140, 175));
+            RECT tr = rr;
+            tr.left += 10;
+            DrawTextW(dc, row.label, -1, &tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+            SelectObject(dc, oldFont);
+            continue;
+        }
+        const COLORREF bg = selected ? RGB(0, 115, 220) : (hovered ? RGB(52, 58, 74) : RGB(34, 38, 50));
+        HBRUSH fill = CreateSolidBrush(bg);
+        HGDIOBJ oldBrush = SelectObject(dc, fill);
+        HGDIOBJ oldPen = SelectObject(dc, GetStockObject(NULL_PEN));
+        RoundRect(dc, rr.left, rr.top, rr.right, rr.bottom, 6, 6);
+        SelectObject(dc, oldPen);
+        SelectObject(dc, oldBrush);
+        DeleteObject(fill);
+        const COLORREF fg = selected ? RGB(255, 255, 255) : RGB(215, 222, 238);
+        const COLORREF dimFg = selected ? RGB(190, 220, 255) : RGB(130, 140, 165);
+        HGDIOBJ oldFont = SelectObject(dc, bodyFont_);
+        SetBkMode(dc, TRANSPARENT);
+        RECT labelRect{rr.left + 14, rr.top, rr.left + 300, rr.bottom};
+        SetTextColor(dc, fg);
+        DrawTextW(dc, row.label, -1, &labelRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        // Value with stepper arrows on both sides.
+        const int arrowL = rr.right - 252;
+        const int arrowR = rr.right - 38;
+        std::wstring value;
+        const bool capturingThis = captureKind_ != CaptureKind::None && idx == settingsRow_;
+        if (capturingThis) {
+            value = L"Press a key / button...";
+        } else {
+            value = rowValueText(idx);
+        }
+        RECT valueRect{arrowL + 30, rr.top, arrowR, rr.bottom};
+        SetTextColor(dc, fg);
+        DrawTextW(dc, value.c_str(), -1, &valueRect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        const bool isBind = row.kind == RowKind::BindKeyboard || row.kind == RowKind::BindXbox ||
+                            row.kind == RowKind::BindSony;
+        if (!isBind) {
+            auto arrow = [&](int cx, bool right) {
+                POINT pts[3] = {{cx + (right ? -6 : 6), rr.top + 12},
+                                {cx + (right ? -6 : 6), rr.bottom - 12},
+                                {cx + (right ? 6 : -6), (rr.top + rr.bottom) / 2}};
+                HBRUSH ab = CreateSolidBrush(dimFg);
+                HGDIOBJ ob = SelectObject(dc, ab);
+                HGDIOBJ op = SelectObject(dc, GetStockObject(NULL_PEN));
+                Polygon(dc, pts, 3);
+                SelectObject(dc, op);
+                SelectObject(dc, ob);
+                DeleteObject(ab);
+            };
+            arrow(arrowL + 13, false);
+            arrow(arrowR + 13, true);
+        }
+        SelectObject(dc, oldFont);
+    }
+    // Scrollbar thumb (like the reference image's thin white bar).
+    if (static_cast<int>(rows.size()) > visible) {
+        const int trackX = list.right + 6;
+        RECT track{trackX, list.top, trackX + 5, list.bottom};
+        HBRUSH tb = CreateSolidBrush(RGB(40, 44, 58));
+        FillRect(dc, &track, tb);
+        DeleteObject(tb);
+        const int thumbH = std::max(24, static_cast<int>(list.bottom - list.top) * visible / static_cast<int>(rows.size()));
+        const int maxScroll = static_cast<int>(rows.size()) - visible;
+        const int thumbY = list.top + (maxScroll > 0 ? (list.bottom - list.top - thumbH) * settingsScroll_ / maxScroll : 0);
+        RECT thumb{trackX, thumbY, trackX + 5, thumbY + thumbH};
+        HBRUSH wb = CreateSolidBrush(RGB(230, 235, 245));
+        FillRect(dc, &thumb, wb);
+        DeleteObject(wb);
+    }
+    // Description panel for the selected row.
+    if (settingsRow_ >= 0 && settingsRow_ < static_cast<int>(rows.size())) {
+        const SettingsRowDef& row = rows[settingsRow_];
+        const RECT dr = settingsDescRect(rc);
+        HGDIOBJ oldFont = SelectObject(dc, tabFont_);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(90, 170, 255));
+        RECT title{dr.left, dr.top, dr.right, dr.top + 26};
+        DrawTextW(dc, row.label, -1, &title, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS);
+        SelectObject(dc, oldFont);
+        HGDIOBJ oldBody = SelectObject(dc, bodyFont_);
+        SetTextColor(dc, RGB(200, 208, 224));
+        RECT body{dr.left, dr.top + 34, dr.right, dr.bottom};
+        DrawTextW(dc, row.desc, -1, &body, DT_LEFT | DT_TOP | DT_WORDBREAK);
+        SelectObject(dc, oldBody);
+    }
+    // Bottom-right action buttons.
+    auto bottomButton = [&](const RECT& br, const wchar_t* text, bool accent) {
+        HBRUSH fill = CreateSolidBrush(accent ? RGB(0, 115, 220) : RGB(38, 42, 52));
+        HGDIOBJ ob = SelectObject(dc, fill);
+        HGDIOBJ op = SelectObject(dc, GetStockObject(NULL_PEN));
+        RoundRect(dc, br.left, br.top, br.right, br.bottom, 8, 8);
+        SelectObject(dc, op);
+        SelectObject(dc, ob);
+        DeleteObject(fill);
+        HGDIOBJ oldFont = SelectObject(dc, tabFont_);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(255, 255, 255));
+        DrawTextW(dc, text, -1, const_cast<RECT*>(&br), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        SelectObject(dc, oldFont);
+    };
+    bottomButton(settingsResetRect(rc), L"RESET TO DEFAULT", false);
+    bottomButton(settingsBackRect(rc), L"BACK", true);
+}
+
+void LauncherWindow::commitSettings() {
+    settings_.save();
+    Log::instance().setDebugEnabled(settings_.debugLogging);
+}
+
+void LauncherWindow::switchTab(Tab tab) {
+    if (activeTab_ == tab) return;
+    if (captureKind_ != CaptureKind::None) finishCapture(true);
+    activeTab_ = tab;
+    const int show = tab == Tab::Play ? SW_SHOW : SW_HIDE;
+    for (HWND h : {romLabel_, romEdit_, browse_, info_, recompile_, start_, settingsButton_,
+                   clearCache_, progress_, status_, logEdit_})
+        ShowWindow(h, show);
+    if (tab == Tab::Settings) {
+        SetFocus(hwnd_);
+        settingsSelectRelative(0);
+    }
+    layout();
+    InvalidateRect(playTab_, nullptr, TRUE);
+    InvalidateRect(settingsTab_, nullptr, TRUE);
+}
+
+std::wstring LauncherWindow::rowValueText(int rowIndex) const {
+    const SettingsRowDef& row = settingsRowsForCategory(settingsCategory_)[rowIndex];
+    switch (row.kind) {
+    case RowKind::WindowMode: {
+        static constexpr const wchar_t* kNames[] = {L"Window", L"Borderless", L"Fullscreen"};
+        return kNames[std::clamp(static_cast<int>(settings_.windowMode), 0, 2)];
+    }
+    case RowKind::Resolution: {
+        wchar_t buf[32];
+        std::swprintf(buf, 32, L"%d x %d", settings_.windowWidth, settings_.windowHeight);
+        return buf;
+    }
+    case RowKind::Toggle: {
+        bool on = false;
+        switch (static_cast<ToggleField>(row.param)) {
+        case ToggleField::Vsync: on = settings_.vsync; break;
+        case ToggleField::IntegerScale: on = settings_.integerScale; break;
+        case ToggleField::WideScreen: on = settings_.wideScreen; break;
+        case ToggleField::FillWindow: on = settings_.fillWindow; break;
+        case ToggleField::ShowFps: on = settings_.showFps; break;
+        case ToggleField::DebugLogging: on = settings_.debugLogging; break;
+        case ToggleField::AudioEnabled: on = settings_.audioEnabled; break;
+        case ToggleField::HighQualityAudio: on = settings_.highQualityAudio; break;
+        case ToggleField::BassBoost: on = settings_.bassBoost; break;
+        case ToggleField::SixButton: on = settings_.sixButton; break;
+        }
+        return on ? L"On" : L"Off";
+    }
+    case RowKind::AntiAliasing: {
+        static constexpr const wchar_t* kNames[] = {L"Off", L"FXAA", L"Smooth+Sharp"};
+        return kNames[std::clamp(static_cast<int>(settings_.antiAliasing), 0, 2)];
+    }
+    case RowKind::Percent: {
+        int pct = 0;
+        switch (static_cast<PercentField>(row.param)) {
+        case PercentField::Master: pct = static_cast<int>(std::lround(settings_.volume * 100.0f)); break;
+        case PercentField::Music: pct = settings_.musicVolume; break;
+        case PercentField::Sfx: pct = settings_.sfxVolume; break;
+        }
+        return std::to_wstring(std::clamp(pct, 0, 100)) + L"%";
+    }
+    case RowKind::BindKeyboard:
+        return keyName(settings_.bindings.keyboardVk[row.param]);
+    case RowKind::BindXbox:
+        return xboxMaskName(settings_.bindings.xinputMask[row.param]);
+    case RowKind::BindSony:
+        return sonyMaskName(settings_.bindings.sonyMask[row.param]);
+    case RowKind::Header:
+        return L"";
+    }
+    return L"";
+}
+
+void LauncherWindow::settingsAdjustSelected(int delta) {
+    const auto& rows = settingsRowsForCategory(settingsCategory_);
+    if (settingsRow_ < 0 || settingsRow_ >= static_cast<int>(rows.size())) return;
+    const SettingsRowDef& row = rows[settingsRow_];
+    const int step = delta > 0 ? 1 : -1;
+    switch (row.kind) {
+    case RowKind::Header:
+        return;
+    case RowKind::BindKeyboard:
+        startCapture(CaptureKind::Keyboard);
+        return;
+    case RowKind::BindXbox:
+        startCapture(CaptureKind::Xbox);
+        return;
+    case RowKind::BindSony:
+        startCapture(CaptureKind::Sony);
+        return;
+    case RowKind::WindowMode: {
+        int v = (static_cast<int>(settings_.windowMode) + step + 3) % 3;
+        settings_.windowMode = static_cast<WindowMode>(v);
+        break;
+    }
+    case RowKind::AntiAliasing: {
+        int v = (static_cast<int>(settings_.antiAliasing) + step + 3) % 3;
+        settings_.antiAliasing = static_cast<AntiAliasing>(v);
+        break;
+    }
+    case RowKind::Resolution: {
+        static constexpr std::pair<int, int> kPresets[] = {
+            {960, 540}, {1024, 768}, {1280, 720}, {1600, 900}, {1920, 1080}};
+        std::vector<std::pair<int, int>> options(std::begin(kPresets), std::end(kPresets));
+        const std::pair<int, int> current{settings_.windowWidth, settings_.windowHeight};
+        int index = -1;
+        for (int i = 0; i < static_cast<int>(options.size()); ++i)
+            if (options[i] == current) index = i;
+        if (index < 0) {
+            index = 0;
+            while (index < static_cast<int>(options.size()) && options[index].first < current.first) ++index;
+            options.insert(options.begin() + index, current);
+        }
+        index = (index + step + static_cast<int>(options.size())) % static_cast<int>(options.size());
+        settings_.windowWidth = options[index].first;
+        settings_.windowHeight = options[index].second;
+        break;
+    }
+    case RowKind::Toggle: {
+        auto flip = [](bool& b) { b = !b; };
+        switch (static_cast<ToggleField>(row.param)) {
+        case ToggleField::Vsync: flip(settings_.vsync); break;
+        case ToggleField::IntegerScale: flip(settings_.integerScale); break;
+        case ToggleField::WideScreen: flip(settings_.wideScreen); break;
+        case ToggleField::FillWindow: flip(settings_.fillWindow); break;
+        case ToggleField::ShowFps: flip(settings_.showFps); break;
+        case ToggleField::DebugLogging: flip(settings_.debugLogging); break;
+        case ToggleField::AudioEnabled: flip(settings_.audioEnabled); break;
+        case ToggleField::HighQualityAudio: flip(settings_.highQualityAudio); break;
+        case ToggleField::BassBoost: flip(settings_.bassBoost); break;
+        case ToggleField::SixButton: flip(settings_.sixButton); break;
+        }
+        break;
+    }
+    case RowKind::Percent: {
+        switch (static_cast<PercentField>(row.param)) {
+        case PercentField::Master: {
+            int pct = std::clamp(static_cast<int>(std::lround(settings_.volume * 100.0f)) + step * 5, 0, 100);
+            settings_.volume = static_cast<float>(pct) / 100.0f;
+            break;
+        }
+        case PercentField::Music:
+            settings_.musicVolume = std::clamp(settings_.musicVolume + step * 5, 0, 100);
+            break;
+        case PercentField::Sfx:
+            settings_.sfxVolume = std::clamp(settings_.sfxVolume + step * 5, 0, 100);
+            break;
+        }
+        break;
+    }
+    }
+    commitSettings();
+    InvalidateRect(hwnd_, nullptr, TRUE);
+}
+
+void LauncherWindow::settingsSelectRelative(int delta) {
+    const auto& rows = settingsRowsForCategory(settingsCategory_);
+    if (rows.empty()) return;
+    const int n = static_cast<int>(rows.size());
+    int idx = std::clamp(settingsRow_, 0, n - 1);
+    if (delta != 0) {
+        int next = idx;
+        for (int tries = 0; tries < n; ++tries) {
+            next = (next + (delta > 0 ? 1 : -1) + n) % n;
+            if (rowSelectable(rows[next])) break;
+        }
+        idx = next;
+    } else if (!rowSelectable(rows[idx])) {
+        for (int t = 0; t < n; ++t) {
+            idx = (idx + 1) % n;
+            if (rowSelectable(rows[idx])) break;
+        }
+    }
+    settingsRow_ = idx;
+    RECT rc{};
+    GetClientRect(hwnd_, &rc);
+    const RECT list = settingsListRect(rc);
+    const int visible = std::max(1, static_cast<int>(list.bottom - list.top) / kRowSlotH);
+    if (settingsRow_ < settingsScroll_) settingsScroll_ = settingsRow_;
+    if (settingsRow_ >= settingsScroll_ + visible) settingsScroll_ = settingsRow_ - visible + 1;
+    settingsScroll_ = std::clamp(settingsScroll_, 0, std::max(0, n - visible));
+}
+
+void LauncherWindow::startCapture(CaptureKind kind) {
+    const auto& rows = settingsRowsForCategory(settingsCategory_);
+    if (settingsRow_ < 0 || settingsRow_ >= static_cast<int>(rows.size())) return;
+    captureKind_ = kind;
+    captureAction_ = rows[settingsRow_].param;
+    if (kind == CaptureKind::Xbox) {
+        XINPUT_STATE xi{};
+        captureBaselineX_ = XInputGetState(0, &xi) == ERROR_SUCCESS ? xi.Gamepad.wButtons : 0;
+    } else if (kind == CaptureKind::Sony) {
+        captureBaselineSony_ = pollSonyAbstract();
+    }
+    SetTimer(hwnd_, ID_CAPTURE_TIMER, 50, nullptr);
+    SetFocus(hwnd_);
+    InvalidateRect(hwnd_, nullptr, TRUE);
+}
+
+void LauncherWindow::finishCapture(bool cancelled) {
+    (void)cancelled;
+    captureKind_ = CaptureKind::None;
+    captureAction_ = -1;
+    KillTimer(hwnd_, ID_CAPTURE_TIMER);
+    InvalidateRect(hwnd_, nullptr, TRUE);
+}
+
+void LauncherWindow::pollCapturePads() {
+    if (captureKind_ == CaptureKind::Xbox && captureAction_ >= 0) {
+        XINPUT_STATE xi{};
+        if (XInputGetState(0, &xi) != ERROR_SUCCESS) return;
+        const u16 diff = static_cast<u16>(xi.Gamepad.wButtons & ~captureBaselineX_);
+        if (diff) {
+            settings_.bindings.xinputMask[captureAction_] = diff;
+            commitSettings();
+            finishCapture(false);
+        }
+    } else if (captureKind_ == CaptureKind::Sony && captureAction_ >= 0) {
+        const u32 diff = pollSonyAbstract() & ~captureBaselineSony_;
+        if (diff) {
+            settings_.bindings.sonyMask[captureAction_] = diff;
+            commitSettings();
+            finishCapture(false);
+        }
+    }
+}
+
+void LauncherWindow::settingsKeyInput(WPARAM vk) {
+    if (captureKind_ == CaptureKind::Keyboard) {
+        if (vk == VK_ESCAPE) {
+            finishCapture(true);
+        } else if (vk == VK_BACK || vk == VK_DELETE) {
+            settings_.bindings.keyboardVk[captureAction_] = 0;
+            commitSettings();
+            finishCapture(false);
+        } else if (vk != VK_SHIFT && vk != VK_CONTROL && vk != VK_MENU &&
+                   vk != VK_LWIN && vk != VK_RWIN) {
+            settings_.bindings.keyboardVk[captureAction_] = static_cast<int>(vk);
+            commitSettings();
+            finishCapture(false);
+        }
+        return;
+    }
+    if (captureKind_ != CaptureKind::None) {
+        if (vk == VK_ESCAPE) finishCapture(true);
+        return;
+    }
+    switch (vk) {
+    case VK_UP: settingsSelectRelative(-1); break;
+    case VK_DOWN: settingsSelectRelative(1); break;
+    case VK_LEFT: settingsAdjustSelected(-1); return;
+    case VK_RIGHT: settingsAdjustSelected(1); return;
+    case VK_RETURN: settingsAdjustSelected(1); return;
+    case VK_ESCAPE: switchTab(Tab::Play); return;
+    default: return;
+    }
+    InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
 void LauncherWindow::updateButtons() {
@@ -434,16 +1071,6 @@ void LauncherWindow::clearCache() {
                         : "Recompilation cache cleared.");
 }
 
-void LauncherWindow::openSettings() {
-    Settings copy = settings_;
-    if (showSettings(instance_, hwnd_, copy)) {
-        settings_ = copy;
-        settings_.save();
-        Log::instance().setDebugEnabled(settings_.debugLogging);
-        appendLog("[Settings] Saved.");
-    }
-}
-
 LRESULT CALLBACK LauncherWindow::WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     LauncherWindow* self = nullptr;
     if (msg == WM_NCCREATE) {
@@ -476,8 +1103,156 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_GETMINMAXINFO: {
         auto* mmi = reinterpret_cast<MINMAXINFO*>(lp);
-        mmi->ptMinTrackSize.x = 780;
-        mmi->ptMinTrackSize.y = 560;
+        mmi->ptMinTrackSize.x = 980;
+        mmi->ptMinTrackSize.y = 640;
+        return 0;
+    }
+    case WM_INPUT:
+        handleSonyRawInput(lp);
+        return DefWindowProcW(hwnd_, msg, wp, lp);
+    case WM_TIMER:
+        if (wp == ID_CAPTURE_TIMER) pollCapturePads();
+        return 0;
+    case WM_LBUTTONDOWN: {
+        if (activeTab_ != Tab::Settings) return DefWindowProcW(hwnd_, msg, wp, lp);
+        const int x = static_cast<short>(LOWORD(lp));
+        const int y = static_cast<short>(HIWORD(lp));
+        RECT rc{};
+        GetClientRect(hwnd_, &rc);
+        POINT pt{x, y};
+        for (int i = 0; i < 3; ++i) {
+            const RECT catRect = categoryRect(rc.right, i);
+            if (PtInRect(&catRect, pt)) {
+                settingsCategory_ = i;
+                settingsRow_ = 0;
+                settingsScroll_ = 0;
+                hoverRow_ = -1;
+                settingsSelectRelative(0);
+                SetFocus(hwnd_);
+                InvalidateRect(hwnd_, nullptr, TRUE);
+                return 0;
+            }
+        }
+        const RECT back = settingsBackRect(rc);
+        const RECT reset = settingsResetRect(rc);
+        if (PtInRect(&back, pt)) {
+            switchTab(Tab::Play);
+            return 0;
+        }
+        if (PtInRect(&reset, pt)) {
+            const Settings def;
+            if (settingsCategory_ == 0) {
+                settings_.windowMode = def.windowMode;
+                settings_.windowWidth = def.windowWidth;
+                settings_.windowHeight = def.windowHeight;
+                settings_.vsync = def.vsync;
+                settings_.integerScale = def.integerScale;
+                settings_.wideScreen = def.wideScreen;
+                settings_.fillWindow = def.fillWindow;
+                settings_.antiAliasing = def.antiAliasing;
+                settings_.showFps = def.showFps;
+                settings_.debugLogging = def.debugLogging;
+            } else if (settingsCategory_ == 1) {
+                settings_.audioEnabled = def.audioEnabled;
+                settings_.volume = def.volume;
+                settings_.musicVolume = def.musicVolume;
+                settings_.sfxVolume = def.sfxVolume;
+                settings_.highQualityAudio = def.highQualityAudio;
+                settings_.bassBoost = def.bassBoost;
+            } else {
+                settings_.sixButton = def.sixButton;
+                settings_.resetBindings();
+            }
+            commitSettings();
+            InvalidateRect(hwnd_, nullptr, TRUE);
+            return 0;
+        }
+        const auto& rows = settingsRowsForCategory(settingsCategory_);
+        const RECT list = settingsListRect(rc);
+        const int visible = std::max(1, static_cast<int>(list.bottom - list.top) / kRowSlotH);
+        for (int v = 0; v < visible; ++v) {
+            const int idx = settingsScroll_ + v;
+            if (idx >= static_cast<int>(rows.size())) break;
+            const RECT rr = settingsRowRect(rc, v);
+            if (!PtInRect(&rr, pt)) continue;
+            const SettingsRowDef& row = rows[idx];
+            const bool wasSelected = idx == settingsRow_;
+            settingsRow_ = idx;
+            SetFocus(hwnd_);
+            if (rowSelectable(row)) {
+                const bool isBind = row.kind == RowKind::BindKeyboard || row.kind == RowKind::BindXbox ||
+                                    row.kind == RowKind::BindSony;
+                if (isBind && wasSelected) {
+                    startCapture(row.kind == RowKind::BindKeyboard ? CaptureKind::Keyboard
+                                   : row.kind == RowKind::BindXbox ? CaptureKind::Xbox
+                                                                   : CaptureKind::Sony);
+                } else if (!isBind) {
+                    const int arrowL = rr.right - 252;
+                    const int arrowR = rr.right - 38;
+                    if (x >= arrowL && x < arrowL + 26) settingsAdjustSelected(-1);
+                    else if (x >= arrowR && x < arrowR + 26) settingsAdjustSelected(1);
+                }
+            }
+            InvalidateRect(hwnd_, nullptr, TRUE);
+            return 0;
+        }
+        return 0;
+    }
+    case WM_LBUTTONDBLCLK: {
+        if (activeTab_ != Tab::Settings) return DefWindowProcW(hwnd_, msg, wp, lp);
+        const auto& rows = settingsRowsForCategory(settingsCategory_);
+        if (settingsRow_ < 0 || settingsRow_ >= static_cast<int>(rows.size())) return 0;
+        const SettingsRowDef& row = rows[settingsRow_];
+        if (row.kind == RowKind::BindKeyboard) startCapture(CaptureKind::Keyboard);
+        else if (row.kind == RowKind::BindXbox) startCapture(CaptureKind::Xbox);
+        else if (row.kind == RowKind::BindSony) startCapture(CaptureKind::Sony);
+        return 0;
+    }
+    case WM_MOUSEMOVE: {
+        if (activeTab_ != Tab::Settings) return DefWindowProcW(hwnd_, msg, wp, lp);
+        const int x = static_cast<short>(LOWORD(lp));
+        const int y = static_cast<short>(HIWORD(lp));
+        RECT rc{};
+        GetClientRect(hwnd_, &rc);
+        POINT pt{x, y};
+        const auto& rows = settingsRowsForCategory(settingsCategory_);
+        const RECT list = settingsListRect(rc);
+        const int visible = std::max(1, static_cast<int>(list.bottom - list.top) / kRowSlotH);
+        int hover = -1;
+        for (int v = 0; v < visible; ++v) {
+            const int idx = settingsScroll_ + v;
+            if (idx >= static_cast<int>(rows.size())) break;
+            const RECT rr = settingsRowRect(rc, v);
+            if (PtInRect(&rr, pt)) hover = idx;
+        }
+        if (hover != hoverRow_) {
+            hoverRow_ = hover;
+            InvalidateRect(hwnd_, nullptr, TRUE);
+        }
+        return 0;
+    }
+    case WM_MOUSEWHEEL: {
+        if (activeTab_ != Tab::Settings) return DefWindowProcW(hwnd_, msg, wp, lp);
+        const int delta = static_cast<short>(HIWORD(wp));
+        const auto& rows = settingsRowsForCategory(settingsCategory_);
+        RECT rc{};
+        GetClientRect(hwnd_, &rc);
+        const RECT list = settingsListRect(rc);
+        const int visible = std::max(1, static_cast<int>(list.bottom - list.top) / kRowSlotH);
+        const int maxScroll = std::max(0, static_cast<int>(rows.size()) - visible);
+        settingsScroll_ = std::clamp(settingsScroll_ - (delta / 120) * 3, 0, maxScroll);
+        InvalidateRect(hwnd_, nullptr, TRUE);
+        return 0;
+    }
+    case WM_KEYDOWN: {
+        if (activeTab_ != Tab::Settings) return DefWindowProcW(hwnd_, msg, wp, lp);
+        if (captureKind_ == CaptureKind::Keyboard && (lp & (1 << 30)) == 0)
+            settingsKeyInput(wp);
+        else if (captureKind_ == CaptureKind::Keyboard) {
+            // Auto-repeat: consume without changes.
+        } else {
+            settingsKeyInput(wp);
+        }
         return 0;
     }
     case WM_CTLCOLORSTATIC: {
@@ -494,7 +1269,9 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_DRAWITEM: {
         auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lp);
-        drawDarkButton(dis);
+        if (dis->CtlID == ID_TAB_PLAY) drawTabButton(dis, 0);
+        else if (dis->CtlID == ID_TAB_SETTINGS) drawTabButton(dis, 1);
+        else drawDarkButton(dis);
         return TRUE;
     }
     case WM_COMMAND:
@@ -502,8 +1279,10 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         case ID_BROWSE: browseRom(); return 0;
         case ID_RECOMPILE: startRecompile(); return 0;
         case ID_START: startGame(); return 0;
-        case ID_SETTINGS: openSettings(); return 0;
+        case ID_SETTINGS: switchTab(Tab::Settings); return 0;
         case ID_CLEAR: clearCache(); return 0;
+        case ID_TAB_PLAY: switchTab(Tab::Play); return 0;
+        case ID_TAB_SETTINGS: switchTab(Tab::Settings); return 0;
         default: return 0;
         }
     case WM_APP_LOG: {

@@ -1,5 +1,4 @@
 #include "runtime/sony_pad.h"
-#include "hardware/controllers/controllers.h"
 
 namespace md {
 
@@ -35,7 +34,7 @@ SonyPadState parseSonyReport(SonyPadType type, const u8* data, size_t size) {
             stick = 1;
             // USB reports are 64 bytes with the button bytes after the
             // trigger/vendor/sequence bytes; the Bluetooth minimal
-            // report is 10 bytes with the USB DualShock layout.
+            // report is 10 bytes with the DualShock layout.
             btn = (size >= 64) ? 8 : 5;
         } else {
             return out;
@@ -43,45 +42,62 @@ SonyPadState parseSonyReport(SonyPadType type, const u8* data, size_t size) {
     }
     if (size < btn + 3 || size < stick + 2) return out;
 
-    u16 b = 0;
+    u32 a = 0;
     // D-pad hat switch, low nibble: 0=N 1=NE 2=E 3=SE 4=S 5=SW 6=W 7=NW.
     switch (data[btn] & 0x0F) {
-    case 0: b |= Controllers::Up; break;
-    case 1: b |= Controllers::Up | Controllers::Right; break;
-    case 2: b |= Controllers::Right; break;
-    case 3: b |= Controllers::Right | Controllers::Down; break;
-    case 4: b |= Controllers::Down; break;
-    case 5: b |= Controllers::Down | Controllers::Left; break;
-    case 6: b |= Controllers::Left; break;
-    case 7: b |= Controllers::Up | Controllers::Left; break;
+    case 0: a |= SonyDpadUp; break;
+    case 1: a |= SonyDpadUp | SonyDpadRight; break;
+    case 2: a |= SonyDpadRight; break;
+    case 3: a |= SonyDpadRight | SonyDpadDown; break;
+    case 4: a |= SonyDpadDown; break;
+    case 5: a |= SonyDpadDown | SonyDpadLeft; break;
+    case 6: a |= SonyDpadLeft; break;
+    case 7: a |= SonyDpadUp | SonyDpadLeft; break;
     default: break; // 8+ neutral
     }
     const u8 face = data[btn];
-    if (face & 0x10) b |= Controllers::C;     // Square -> C
-    if (face & 0x20) b |= Controllers::A;     // Cross -> A
-    if (face & 0x40) b |= Controllers::B;     // Circle -> B
-    if (face & 0x80) b |= Controllers::X;     // Triangle -> 6-button X
+    if (face & 0x10) a |= SonySquare;
+    if (face & 0x20) a |= SonyCross;
+    if (face & 0x40) a |= SonyCircle;
+    if (face & 0x80) a |= SonyTriangle;
 
     const u8 shoulder = data[btn + 1];
-    if (shoulder & 0x01) b |= Controllers::Y;     // L1 -> 6-button Y
-    if (shoulder & 0x02) b |= Controllers::Z;     // R1 -> 6-button Z
-    if (shoulder & 0x0C) b |= Controllers::Mode;  // L2/R2 digital -> Mode
-    const bool share = (shoulder & 0x10) != 0;
-    const bool options = (shoulder & 0x20) != 0;
-    if (share || options) b |= Controllers::Start;
-    out.settingsChord = share && options;
+    if (shoulder & 0x01) a |= SonyL1;
+    if (shoulder & 0x02) a |= SonyR1;
+    if (shoulder & 0x04) a |= SonyL2;
+    if (shoulder & 0x08) a |= SonyR2;
+    if (shoulder & 0x10) a |= SonyShare;
+    if (shoulder & 0x20) a |= SonyOptions;
+    if (shoulder & 0x40) a |= SonyL3;
+    if (shoulder & 0x80) a |= SonyR3;
+
+    const u8 system = data[btn + 2];
+    if (system & 0x01) a |= SonyPs;
+    if (system & 0x02) a |= SonyTouchpad;
+    if (system & 0x04) a |= SonyMute;
 
     // Left stick as a d-pad (SY axis: 0 is up, as on the pad itself).
     const int lx = static_cast<int>(data[stick]) - 128;
     const int ly = static_cast<int>(data[stick + 1]) - 128;
-    if (lx < -kStickDeadzone) b |= Controllers::Left;
-    if (lx > kStickDeadzone) b |= Controllers::Right;
-    if (ly < -kStickDeadzone) b |= Controllers::Up;
-    if (ly > kStickDeadzone) b |= Controllers::Down;
+    if (lx < -kStickDeadzone) a |= SonyDpadLeft;
+    if (lx > kStickDeadzone) a |= SonyDpadRight;
+    if (ly < -kStickDeadzone) a |= SonyDpadUp;
+    if (ly > kStickDeadzone) a |= SonyDpadDown;
 
-    out.buttons = b;
+    out.abstract = a;
     out.valid = true;
     return out;
+}
+
+u16 applySonyBindings(u32 abstract, const InputBindings& bindings) {
+    u16 mask = 0;
+    for (int i = 0; i < PA_Count; ++i) {
+        // Single-bit masks are the norm; multi-bit masks (the default
+        // Start/Mode) trigger when any of their bits is set.
+        if (bindings.sonyMask[i] && (abstract & bindings.sonyMask[i]) != 0)
+            mask = static_cast<u16>(mask | (1u << i));
+    }
+    return mask;
 }
 
 } // namespace md

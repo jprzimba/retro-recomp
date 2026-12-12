@@ -11,8 +11,9 @@ struct GameInputResult {
     bool settings = false;
 };
 
-// Polls keyboard and the first XInput controller. Keyboard is always active.
-GameInputResult pollGameInput(bool windowActive);
+// Polls keyboard and the first XInput controller through the user's
+// remappable bindings. Keyboard is always active.
+GameInputResult pollGameInput(bool windowActive, const InputBindings& bindings);
 
 // PlayStation (DualShock 4 / DualSense) support over Raw Input: register
 // the game window for HID gamepad reports, and feed it WM_INPUT messages.
@@ -21,5 +22,9 @@ GameInputResult pollGameInput(bool windowActive);
 // panel, like Xbox Back+Start.
 void registerSonyRawInput(HWND hwnd);
 void handleSonyRawInput(LPARAM lParam);
+
+// Latest abstract Sony button mask (SonyButton bits), for the launcher's
+// button-capture remapping. Zero when no Sony pad has reported yet.
+[[nodiscard]] u32 pollSonyAbstract();
 
 } // namespace md

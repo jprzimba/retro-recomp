@@ -199,6 +199,13 @@ Cache locations: `cache/<sha256>.mdc` for conversion and
 PlayStation controllers connect over USB or Bluetooth (Raw Input). The
 PS button and touchpad click are not mapped; right-stick input is ignored.
 
+All bindings are remappable in the launcher's **Settings > Controls** tab
+(click a binding and press a key/button; Esc cancels, Backspace/Delete
+unbinds a keyboard key) and persist in `settings.ini`. The launcher's
+Settings view is a tab inside the launcher window (Video/Audio/Controls,
+with per-setting descriptions); the separate in-game Extras dialog
+(F2) is unchanged.
+
 Screenshots are written to `screenshots/`.
 
 ---

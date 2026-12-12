@@ -7,6 +7,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace md {
 
@@ -21,6 +22,9 @@ private:
     static LRESULT CALLBACK WndProc(HWND, UINT, WPARAM, LPARAM);
     LRESULT handle(UINT, WPARAM, LPARAM);
 
+    enum class Tab { Play, Settings };
+    enum class CaptureKind { None, Keyboard, Xbox, Sony };
+
     void createControls();
     void layout();
     void loadRom(const std::string& path);
@@ -28,12 +32,22 @@ private:
     void startRecompile();
     void startGame();
     void clearCache();
-    void openSettings();
+    void switchTab(Tab tab);
+    void commitSettings();
     void appendLog(const std::string& line);
     void updateRomInfo();
     void updateButtons();
     void setStatus(const std::string& text);
     void paintChrome(HDC dc);
+    void paintSettings(HDC dc);
+    std::wstring rowValueText(int rowIndex) const;
+    void drawTabButton(const DRAWITEMSTRUCT* dis, int tabIndex);
+    void settingsKeyInput(WPARAM vk);
+    void settingsAdjustSelected(int delta);
+    void settingsSelectRelative(int delta);
+    void startCapture(CaptureKind kind);
+    void finishCapture(bool cancelled);
+    void pollCapturePads();
 
     HINSTANCE instance_ = nullptr;
     HWND hwnd_ = nullptr;
@@ -48,6 +62,16 @@ private:
     std::atomic<bool> closing_{false};
     HANDLE gameThread_ = nullptr;
 
+    Tab activeTab_ = Tab::Play;
+    int settingsCategory_ = 0; // 0 Video, 1 Audio, 2 Controls
+    int settingsRow_ = 0;      // index into the current category's row list
+    int settingsScroll_ = 0;   // first visible row index
+    int hoverRow_ = -1;
+    CaptureKind captureKind_ = CaptureKind::None;
+    int captureAction_ = -1; // PadAction being captured
+    u16 captureBaselineX_ = 0;
+    u32 captureBaselineSony_ = 0;
+
     HWND title_ = nullptr;
     HWND subtitle_ = nullptr;
     HWND romLabel_ = nullptr;
@@ -61,11 +85,14 @@ private:
     HWND progress_ = nullptr;
     HWND status_ = nullptr;
     HWND logEdit_ = nullptr;
+    HWND playTab_ = nullptr;
+    HWND settingsTab_ = nullptr;
 
     HFONT titleFont_ = nullptr;
     HFONT subtitleFont_ = nullptr;
     HFONT bodyFont_ = nullptr;
     HFONT logFont_ = nullptr;
+    HFONT tabFont_ = nullptr;
     HBRUSH backgroundBrush_ = nullptr;
     HBRUSH panelBrush_ = nullptr;
     HBRUSH editBrush_ = nullptr;
