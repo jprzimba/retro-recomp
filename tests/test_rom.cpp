@@ -122,6 +122,12 @@ TEST(game_identity_is_keyed_on_sha256) {
                 GameId::GoldenAxe3);
     EXPECT_TRUE(identifyGame("8cfdc448d06259ade9390aead7b997872f99bf88a89e4b247d8ccb4ce180f70b") ==
                 GameId::ThreeNinjasKickBack);
+    EXPECT_TRUE(identifyGame("dd44f120446654bb91c448762f3e0cd0d9b034f35d0e3266a4dc34402ada95c0") ==
+                GameId::StreetsOfRage);
+    EXPECT_TRUE(identifyGame("4a314edbfee92282850fe95c4c764921916efd9d3c2277fdec2581279b1369b1") ==
+                GameId::StreetsOfRage2);
+    EXPECT_TRUE(identifyGame("c29f54a1f4aa65e5d2494b9e0b7da66a298fdc35e09e604acac315b5e9aaed7b") ==
+                GameId::StreetsOfRage3);
     // Japanese Golden Axe dump (GM 00054018-00) shares the US code base.
     EXPECT_TRUE(identifyGame("f141e79401280c89eb2ce49f9130d15250c68ae590ff6d5546fc19b493d07905") ==
                 GameId::GoldenAxe);
@@ -136,4 +142,7 @@ TEST(game_identity_is_keyed_on_sha256) {
     EXPECT_TRUE(std::string(gameIdName(GameId::GoldenAxe2)) == "Golden Axe II");
     EXPECT_TRUE(std::string(gameIdName(GameId::GoldenAxe3)) == "Golden Axe III");
     EXPECT_TRUE(std::string(gameIdName(GameId::ThreeNinjasKickBack)) == "3 Ninjas Kick Back");
+    EXPECT_TRUE(std::string(gameIdName(GameId::StreetsOfRage)) == "Streets of Rage");
+    EXPECT_TRUE(std::string(gameIdName(GameId::StreetsOfRage2)) == "Streets of Rage 2");
+    EXPECT_TRUE(std::string(gameIdName(GameId::StreetsOfRage3)) == "Streets of Rage 3");
 }
