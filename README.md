@@ -213,9 +213,22 @@ Cache locations: `cache/<sha256>.mdc` for conversion and
 PlayStation controllers connect over USB or Bluetooth (Raw Input). The
 PS button and touchpad click are not mapped; right-stick input is ignored.
 
+Two players are supported. Every device has independent bindings for
+Player 1 and Player 2 in the launcher's **Settings > Controls** tab
+(see the **PLAYER 1** and **PLAYER 2** sections): the keyboard defaults
+above are Player 1's, while Player 2 uses WASD for the D-pad, F/G/H
+for A/B/C and Space for Start, so both players can share one keyboard.
+Gamepads are assigned by connection order — the first connected Xbox
+or PlayStation pad drives Player 1 and the second drives Player 2
+(when capturing a Player 2 pad binding, press the button on the second
+pad). The in-game Extras chord (Back+Start / Share+Options) works from
+either player's pad.
+
 All bindings are remappable in the launcher's **Settings > Controls** tab
 (click a binding and press a key/button; Esc cancels, Backspace/Delete
-unbinds a keyboard key) and persist in `settings.ini`. The launcher's
+unbinds a keyboard key) and persist in `settings.ini` (Player 1 keys are
+the original `key*`/`padXbox*`/`padSony*` names; Player 2 uses the
+`p2` prefix). The launcher's
 Settings view is a tab inside the launcher window (Video/Audio/Controls,
 with per-setting descriptions); the separate in-game Extras dialog
 (F2) is unchanged.

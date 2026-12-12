@@ -32,9 +32,13 @@ enum PadAction : int {
     PA_Count,
 };
 
-// User-remappable device bindings, persisted in settings.ini and edited
-// from the launcher's Settings tab. Each device list ORs its sources:
-// an action is pressed when any bound source is active.
+// User-remappable device bindings for ONE player, persisted in
+// settings.ini and edited from the launcher's Settings tab (Settings
+// holds one InputBindings per player; Player 1 uses the legacy keys,
+// Player 2 the p2-prefixed ones). Each device list ORs its sources:
+// an action is pressed when any bound source is active. Gamepads are
+// assigned per player by connection order (first pad = Player 1,
+// second pad = Player 2); the keyboard sets are independent.
 struct InputBindings {
     // Windows virtual-key code per action (0 = unbound), keyboard only.
     std::array<int, PA_Count> keyboardVk{};
@@ -46,9 +50,12 @@ struct InputBindings {
     bool operator==(const InputBindings&) const = default;
 };
 
-// The factory layout: arrows + Z/X/C + Enter on keyboard, the previous
-// hard-coded XInput layout (extended with Y/LB/RB for the 6-button
-// actions), and the PlayStation layout from the Sony pad support.
+// The factory layouts. Player 1: arrows + Z/X/C + Enter on keyboard,
+// the previous hard-coded XInput layout (extended with Y/LB/RB for the
+// 6-button actions), and the PlayStation layout from the Sony pad
+// support. Player 2: WASD + F/G/H + Space on keyboard (disjoint from
+// Player 1's keys so both can share one keyboard), same pad layouts.
 [[nodiscard]] InputBindings defaultInputBindings();
+[[nodiscard]] InputBindings defaultPlayer2InputBindings();
 
 } // namespace md

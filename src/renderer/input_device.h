@@ -11,9 +11,12 @@ struct GameInputResult {
     bool settings = false;
 };
 
-// Polls keyboard and the first XInput controller through the user's
-// remappable bindings. Keyboard is always active.
-GameInputResult pollGameInput(bool windowActive, const InputBindings& bindings);
+// Polls keyboard and gamepads through the user's remappable bindings
+// for both players (index 0 = Player 1, index 1 = Player 2). Keyboard
+// is always active. Gamepads are assigned by connection order: the
+// first connected XInput/Sony pad drives Player 1, the second drives
+// Player 2.
+GameInputResult pollGameInput(bool windowActive, const std::array<InputBindings, 2>& bindings);
 
 // PlayStation (DualShock 4 / DualSense) support over Raw Input: register
 // the game window for HID gamepad reports, and feed it WM_INPUT messages.
@@ -23,8 +26,9 @@ GameInputResult pollGameInput(bool windowActive, const InputBindings& bindings);
 void registerSonyRawInput(HWND hwnd);
 void handleSonyRawInput(LPARAM lParam);
 
-// Latest abstract Sony button mask (SonyButton bits), for the launcher's
-// button-capture remapping. Zero when no Sony pad has reported yet.
-[[nodiscard]] u32 pollSonyAbstract();
+// Latest abstract Sony button mask (SonyButton bits) for the given
+// player slot (0 = first Sony pad seen, 1 = second), for the launcher's
+// button-capture remapping. Zero when that pad has not reported yet.
+[[nodiscard]] u32 pollSonyAbstract(int player = 0);
 
 } // namespace md

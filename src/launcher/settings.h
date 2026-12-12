@@ -49,10 +49,14 @@ struct Settings {
     // low-shelf bass boost on the final mix.
     bool highQualityAudio = false;
     bool bassBoost = false;
-    // Remappable pad bindings (keyboard / XInput / PlayStation).
-    InputBindings bindings = defaultInputBindings();
+    // Remappable pad bindings per player (keyboard / XInput /
+    // PlayStation): index 0 is Player 1, index 1 is Player 2.
+    std::array<InputBindings, 2> playerBindings{defaultInputBindings(),
+                                                defaultPlayer2InputBindings()};
 
-    void resetBindings() { bindings = defaultInputBindings(); }
+    void resetBindings() {
+        playerBindings = {defaultInputBindings(), defaultPlayer2InputBindings()};
+    }
 
     static std::string defaultPath() {
         std::string root = findProjectRoot();
@@ -102,15 +106,22 @@ struct Settings {
             else if (k == "highQualityAudio") highQualityAudio = num() != 0;
             else if (k == "bassBoost") bassBoost = num() != 0;
             else {
-                // Remappable bindings: key<Name>, padXbox<Name>,
-                // padSony<Name> where <Name> is a PadAction name.
+                // Remappable bindings: Player 1 uses the legacy keys
+                // key<Name>, padXbox<Name>, padSony<Name>; Player 2 uses
+                // p2Key<Name>, p2PadXbox<Name>, p2PadSony<Name>, where
+                // <Name> is a PadAction name. Settings files written
+                // before Player 2 existed therefore still load, with
+                // factory defaults for Player 2.
                 static constexpr const char* kActionNames[PA_Count] = {
                     "Up", "Down", "Left", "Right", "B", "C", "A", "Start", "Z", "Y", "X", "Mode"};
                 for (int i = 0; i < PA_Count; ++i) {
                     const std::string name = kActionNames[i];
-                    if (k == "key" + name) bindings.keyboardVk[i] = num();
-                    else if (k == "padXbox" + name) bindings.xinputMask[i] = static_cast<u16>(num());
-                    else if (k == "padSony" + name) bindings.sonyMask[i] = static_cast<u32>(num());
+                    if (k == "key" + name) playerBindings[0].keyboardVk[i] = num();
+                    else if (k == "p2Key" + name) playerBindings[1].keyboardVk[i] = num();
+                    else if (k == "padXbox" + name) playerBindings[0].xinputMask[i] = static_cast<u16>(num());
+                    else if (k == "p2PadXbox" + name) playerBindings[1].xinputMask[i] = static_cast<u16>(num());
+                    else if (k == "padSony" + name) playerBindings[0].sonyMask[i] = static_cast<u32>(num());
+                    else if (k == "p2PadSony" + name) playerBindings[1].sonyMask[i] = static_cast<u32>(num());
                 }
             }
         }
@@ -145,9 +156,12 @@ struct Settings {
         static constexpr const char* kActionNames[PA_Count] = {
             "Up", "Down", "Left", "Right", "B", "C", "A", "Start", "Z", "Y", "X", "Mode"};
         for (int i = 0; i < PA_Count; ++i) {
-            f << "key" << kActionNames[i] << "=" << bindings.keyboardVk[i] << "\n"
-              << "padXbox" << kActionNames[i] << "=" << bindings.xinputMask[i] << "\n"
-              << "padSony" << kActionNames[i] << "=" << bindings.sonyMask[i] << "\n";
+            f << "key" << kActionNames[i] << "=" << playerBindings[0].keyboardVk[i] << "\n"
+              << "padXbox" << kActionNames[i] << "=" << playerBindings[0].xinputMask[i] << "\n"
+              << "padSony" << kActionNames[i] << "=" << playerBindings[0].sonyMask[i] << "\n"
+              << "p2Key" << kActionNames[i] << "=" << playerBindings[1].keyboardVk[i] << "\n"
+              << "p2PadXbox" << kActionNames[i] << "=" << playerBindings[1].xinputMask[i] << "\n"
+              << "p2PadSony" << kActionNames[i] << "=" << playerBindings[1].sonyMask[i] << "\n";
         }
         return true;
     }
