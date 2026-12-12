@@ -117,6 +117,7 @@ private:
     // blocks (HV-counter reads inside the handler), so variants are
     // always served natively.
     std::unordered_map<u32, std::vector<std::unique_ptr<CompiledBlock>>> ramVariants_;
+    int exceptionsLogged_ = 0; // fault-storm guard for the exception log line
     ExecutableMemory exec_;
     JitStats stats_;
     std::string lastError_;

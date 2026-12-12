@@ -668,6 +668,45 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     fighter select, ladder and first fight, matching Kega Fusion 3.64
     captures. Mortal Kombat 3, which polls with word reads, was
     unaffected and re-verified after the fix.
+42. **Cartridge bankswitching for >4 MiB ROMs was not modelled (Super
+    Street Fighter II).** The 5 MiB image describes a 4 MiB window in
+    its header (`romEnd=$3FFFFF`); the top 1 MiB is bank-switched into
+    it in 512 KB windows selected by byte writes to `$A130F3-$A130FF`
+    (window 0 fixed). Our bus dropped those writes and mapped the
+    window identity, so the entry stub's bank checksum failed (it
+    summed bank 6 where bank 8 was expected) and the game parked on
+    its red fail screen forever. `Bus` now keeps per-window bank
+    registers (identity at reset, window 0 fixed) for images larger
+    than 4 MiB only, translation happens in `romByte()` (covering CPU
+    reads and VDP DMA), and the JIT decodes code from the 4 MiB window
+    for such images. Regression test: `bus_rom_bankswitching`.
+    Verified: the game now passes its self-check and boots through
+    the SEGA/Capcom logos to the title logo (frame ~2400, matching
+    Fusion); see the Super Street Fighter II bullet below for the
+    remaining attract-demo derail.
+43. **The 6-button pad's third phase (X/Y/Z/Mode) was never
+    serialised.** `Controllers::readData` only produced the two
+    3-button phases, so X/Y/Z/Mode bits set by bindings (and by the
+    sixButton setting) never reached the game — Street Fighter II
+    Turbo's punches and the Street Fighter II' CE/Super pad layouts
+    depend on them. The TH=1 read at counter==2 now returns
+    Z/Y/X/Mode (active-low) on bits 5-2 with bits 1-0 low, the
+    6-button detection signature; with sixButton disabled the pad
+    repeats phase 1 as a 3-button pad does. `mdtool` honours
+    `MD_SIX_BUTTON=1` for headless 6-button testing (the launcher
+    already enables it from settings). Regression test:
+    `controllers_six_button_third_phase`.
+44. **Per-exception/per-failure logging could flood the log file and
+    stall emulation.** `Log::write` opened and closed the log file for
+    every line, and the JIT logged a five-line dump for every failed
+    block compilation with no limit. A guest parked executing data
+    (Super Street Fighter II's attract derail, below) faulted tens of
+    thousands of times per second, producing a multi-gigabyte
+    `mdtool.log` and ~1.5 s/frame emulation. The log file is now kept
+    open, and exception/compile-failure logging is capped at the first
+    32 occurrences per JIT instance. Verified: the same Super Street
+    Fighter II boot drops from >600 s (timed out) to ~34 s for 3600
+    frames with a 16 KB log.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -985,6 +1024,99 @@ image. `MD_VERSION` overrides it for experiments.
   frame ~4238 (identical menus/flow; both are valid fights).
   Dial-a-combo strings, animalities/mercies and an audio comparison
   are not yet validated.
+- Revenge of Shinobi (verified dump, `168416f6...`, GM 00001105-00
+  region JUE, registered as `GameId::RevengeOfShinobi`) boots through
+  the SEGA logo, the lavender-wipe title build and the
+  START/OPTIONS menu (TYPE 1: A ninjitsu, B attack, C jump) into
+  controllable Stage 1 gameplay (walk, sword/shuriken attacks, jump,
+  Ikazuchi ninjutsu, pause ninjutsu select), reaching a night
+  sub-area and an indoor dojo area with scripted play, zero
+  exceptions, and a pixel-identical JIT/interpreter frame. Kega
+  Fusion 3.64 captures of the title, Stage 1 HUD, attacks and
+  ninjutsu match our rendering (verify-in-Fusion items from the
+  investigation: ninjutsu lightning-column timing vs the sky-flash
+  frames we captured, and the sparse audio clicks with a silent PSG
+  — the driver is YM-only). Later stages/boss are not yet validated.
+- Shining Force (verified dump, `6c43b41b...`, GM MK-1312-00 region
+  U, registered as `GameId::ShiningForce`) boots through the SEGA
+  logo and auto-typing story to the title; Start goes straight to
+  the wizard intro (no NEW GAME/CONTINUE menu is shown in either
+  save state, in ours or expected from Fusion), dialogs advance
+  with A/C (the king's in-game dialogs with C), and name entry
+  accepts A/C letter entry. Battery SRAM works (defect 39): NEW
+  GAME initialises an 8,192-byte `.srm` with the signature/template
+  block and roster; rebooting with it still starts at the wizard
+  intro (no explicit save was performed headlessly). Controllable
+  Max is reached in the Guardiana castle exterior (~frame 24,500)
+  with zero fault exceptions and clean text/dialog rendering
+  matching Fusion captures; the first battle (exit route from the
+  castle) was not reached by blind navigation and remains open, as
+  does a real save-point round-trip.
+- Shining Force II (verified dump, `9adf662d...`, GM MK-1315-00
+  region U, registered as `GameId::ShiningForce2`) boots through
+  the SEGA logo, title (Start-skip window ~600-1800f), witch naming
+  (END + A confirms, empty name = default BOWIE) and the intro
+  detail panels (B exits them) to controllable Bowie — in town via
+  the SRAM-CONTINUE shortcut verified end-to-end for defect 39:
+  a fresh `.srm` written on NEW GAME (roster table + signature)
+  CONTINUE-loads the bedroom on reboot, skipping naming. Zero fault
+  exceptions, JIT/interpreter pixel-identical at the tested dialog
+  frame, and Fusion captures of the title, witch dialogs, naming
+  prompt and throne-room intro match our rendering. The first
+  battle (behind the school/castle/Ancient Tower story chain) and
+  a NEW GAME restart with a save present (no title menu observed
+  in either state) are not yet validated.
+- Street Fighter II Turbo (verified dump, `ff6fd944...`, header
+  title fields as stored, region U, registered as
+  `GameId::StreetFighter2Turbo`) boots through the SEGA logo and
+  title zoom to the GAME START/V.S./OPTION menu, PLAYER SELECT,
+  VS screen and a controllable first fight vs CPU (Ryu vs Chun-Li
+  deterministic headlessly), plus OPTIONS (Computer Level, Key
+  Config, Time Limit, Music/Effect); no speed select exists in
+  this port. Empirically: A/B/C are light/medium/heavy kick with
+  Start pre-held for punches, crouching variants with Down, and a
+  tight QCF+Start+A hadouken was verified in flight. JIT and
+  interpreter fight frames are pixel-identical; audio probe shows
+  announcer DAC active. Fusion captures match (select world map,
+  VS card, fight HUD) — including the truncated top-edge
+  PRESS/START text and thick health bars overlapping the names,
+  which are faithful to the original. X/Y/Z/Mode in-fight need
+  `MD_SIX_BUTTON=1` headlessly (defect 43); the launcher enables
+  6-button from settings by default.
+- Street Fighter II': Special Champion Edition (verified dump,
+  `3cc2927c...`, region U, registered as
+  `GameId::StreetFighter2CE`) boots through the SEGA/CAPCOM logos
+  and title zoom to the CHAMPION/HYPER speed menu, GAME
+  START/V.S./GROUP BATTLE menu and the 12-portrait PLAYER SELECT
+  (bosses selectable, verified M.Bison), and the VS screen
+  (Ryu vs Blanka) — attract mode plays correctly with announcer
+  DAC active and zero illegal instructions. **Known defect:** the
+  player fight load derails in both engines (single vector-4 at
+  `$40464`; the game's own crash screen shows PC `$00040424`
+  data) in every variant tried (fighters, speeds, modes, confirm
+  buttons, also in OPTIONS entry at `$30424`), so the first fight
+  is unreachable in ours while Fusion loads it normally (Ryu vs
+  E.Honda verified). The scene-load dispatcher path
+  (`$0093xx-$0099xx`) is implicated; see the investigation report
+  in `build/sf2ce_report.md`. Button mapping beyond select-confirm
+  (Start confirms menus; A/B/C confirm the fighter) is therefore
+  not yet reachable.
+- Super Street Fighter II (verified dump, `a409ea5b...`, GM
+  T-12056-00 region U, 5 MiB image, registered as
+  `GameId::SuperStreetFighter2`) boots after defects 41-42 through
+  the entry bank checksums, SEGA/Capcom logos and the Ryu-reach
+  title animation to the title logo ("The New Challengers"),
+  matching Fusion. **Known defect:** at ~frame 2650 the attract
+  demo build derails into ROM data at `$068004` in both engines
+  (fault loop; the JIT now logs it rate-limited per defect 44),
+  blanking the screen, so the menu/select/fight path is not
+  reachable in ours while Fusion proceeds through the
+  SUPER TOURNAMENT/VERSUS/GROUP/OPTION menu, select grid, ladder
+  and fight (all captured). The dispatcher that consumes the
+  banked stream tables is implicated; title/menu data itself
+  (banked copies through the `$380000` window) works. Test doubling:
+  with the pre-mapper build the game showed only its red checksum
+  fail screen, so defects here are layered — see defects 42/44.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame

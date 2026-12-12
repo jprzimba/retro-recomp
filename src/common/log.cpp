@@ -35,7 +35,12 @@ void Log::setSink(Sink sink) {
 
 void Log::setFile(const std::string& path) {
     std::lock_guard lock(mutex_);
+    if (file_) {
+        std::fclose(file_);
+        file_ = nullptr;
+    }
     filePath_ = path;
+    if (!filePath_.empty()) file_ = std::fopen(filePath_.c_str(), "a");
 }
 
 void Log::write(LogLevel level, const std::string& message) {
@@ -51,12 +56,7 @@ void Log::write(LogLevel level, const std::string& message) {
     history_.push_back(line);
     if (history_.size() > 4000) history_.erase(history_.begin(), history_.begin() + 1000);
     if (sink_) sink_(level, line);
-    if (!filePath_.empty()) {
-        if (FILE* f = std::fopen(filePath_.c_str(), "a")) {
-            std::fprintf(f, "%s\n", line.c_str());
-            std::fclose(f);
-        }
-    }
+    if (file_) std::fprintf(file_, "%s\n", line.c_str());
 }
 
 void Log::clearHistory() {

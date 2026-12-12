@@ -31,6 +31,12 @@ enum class GameId {
     MortalKombat,
     MortalKombat2,
     MortalKombat3,
+    RevengeOfShinobi,
+    ShiningForce,
+    ShiningForce2,
+    StreetFighter2Turbo,
+    StreetFighter2CE,
+    SuperStreetFighter2,
 };
 
 // Returns the known game matching `sha256` (64 lowercase hex characters), or

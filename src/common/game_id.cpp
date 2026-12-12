@@ -55,6 +55,18 @@ constexpr KnownGame kKnownGames[] = {
      "e8d4514ebcb91e09ffa636268660e7b3e24317e95179c3a9572f58c40866b747"},
     {GameId::MortalKombat3, "Mortal Kombat 3",
      "d43f5fced516838836487b58603e30b0f8d3b1f30d923e20706d7c6bffa7c18b"},
+    {GameId::RevengeOfShinobi, "Revenge of Shinobi",
+     "168416f60dd5bdf4d4d2fd44586667b23eef702ea0cc5472e56b2915852e7c8e"},
+    {GameId::ShiningForce, "Shining Force",
+     "6c43b41b60ae8147945b4420caeb5eb266e1dd57a0d125b7496fa8fb6fde522d"},
+    {GameId::ShiningForce2, "Shining Force II",
+     "9adf662d09881f58ec37d174ab01e87a7fcfb24700b5f84b26c0cd4f351509e9"},
+    {GameId::StreetFighter2Turbo, "Street Fighter II Turbo",
+     "ff6fd944d0211f80c12684ffbfbcf4c05edd5e7460f249a13a17183295474816"},
+    {GameId::StreetFighter2CE, "Street Fighter II': Special Champion Edition",
+     "3cc2927ce316ba2505afefe67dcd215f775f6220900c7d6eef518bfc824dce54"},
+    {GameId::SuperStreetFighter2, "Super Street Fighter II",
+     "a409ea5b53bdb64051b98257d8b64af432bfcf98d6fb8a95dc2c66d5ebd71926"},
 };
 } // namespace
 

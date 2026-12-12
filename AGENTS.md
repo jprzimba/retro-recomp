@@ -163,6 +163,15 @@ issue). MK1/MKII needed odd-byte VDP port lanes in the bus (defect 41):
 byte accesses to `$C00005` and friends returned zero, hanging their
 VBlank-wait loops at boot.
 
+Revenge of Shinobi (Stage 1), Shining Force I/II (town control; SRAM
+verified end-to-end in II), and Street Fighter II Turbo (first fight) are
+validated; SFII' CE and Super Street Fighter II boot to their
+menus/title logo but derail in the Super-engine scene-load dispatcher
+before the first fight (known issues). Super Street Fighter II's 5 MiB
+image needed cartridge bankswitching in the bus (defect 42), the pad
+needed its 6-button third phase (defect 43), and exception logging is
+rate-limited after a fault-storm log flood (defect 44).
+
 Remaining work is compatibility evidence for the later rounds, audio timbre
 accuracy (the `$28` key-on channel field, the hardware envelope-generator rate
 tables, the algorithm topologies, operator feedback and the timer rate were all

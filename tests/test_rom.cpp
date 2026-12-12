@@ -169,4 +169,23 @@ TEST(game_identity_is_keyed_on_sha256) {
     EXPECT_TRUE(std::string(gameIdName(GameId::MortalKombat)) == "Mortal Kombat");
     EXPECT_TRUE(std::string(gameIdName(GameId::MortalKombat2)) == "Mortal Kombat II");
     EXPECT_TRUE(std::string(gameIdName(GameId::MortalKombat3)) == "Mortal Kombat 3");
+    EXPECT_TRUE(identifyGame("168416f60dd5bdf4d4d2fd44586667b23eef702ea0cc5472e56b2915852e7c8e") ==
+                GameId::RevengeOfShinobi);
+    EXPECT_TRUE(identifyGame("6c43b41b60ae8147945b4420caeb5eb266e1dd57a0d125b7496fa8fb6fde522d") ==
+                GameId::ShiningForce);
+    EXPECT_TRUE(identifyGame("9adf662d09881f58ec37d174ab01e87a7fcfb24700b5f84b26c0cd4f351509e9") ==
+                GameId::ShiningForce2);
+    EXPECT_TRUE(identifyGame("ff6fd944d0211f80c12684ffbfbcf4c05edd5e7460f249a13a17183295474816") ==
+                GameId::StreetFighter2Turbo);
+    EXPECT_TRUE(identifyGame("3cc2927ce316ba2505afefe67dcd215f775f6220900c7d6eef518bfc824dce54") ==
+                GameId::StreetFighter2CE);
+    EXPECT_TRUE(identifyGame("a409ea5b53bdb64051b98257d8b64af432bfcf98d6fb8a95dc2c66d5ebd71926") ==
+                GameId::SuperStreetFighter2);
+    EXPECT_TRUE(std::string(gameIdName(GameId::RevengeOfShinobi)) == "Revenge of Shinobi");
+    EXPECT_TRUE(std::string(gameIdName(GameId::ShiningForce)) == "Shining Force");
+    EXPECT_TRUE(std::string(gameIdName(GameId::ShiningForce2)) == "Shining Force II");
+    EXPECT_TRUE(std::string(gameIdName(GameId::StreetFighter2Turbo)) == "Street Fighter II Turbo");
+    EXPECT_TRUE(std::string(gameIdName(GameId::StreetFighter2CE)) ==
+                "Street Fighter II': Special Champion Edition");
+    EXPECT_TRUE(std::string(gameIdName(GameId::SuperStreetFighter2)) == "Super Street Fighter II");
 }

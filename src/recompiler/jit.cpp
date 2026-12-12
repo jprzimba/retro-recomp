@@ -65,6 +65,7 @@ void Jit::reset() {
     lastError_.clear();
     recentPc_.clear();
     ramVariants_.clear();
+    exceptionsLogged_ = 0;
     stats_ = {};
 }
 
@@ -77,9 +78,12 @@ bool Jit::selectImage(u32 pc, const u8*& image, size_t& imageSize, u32& memBase,
     // Mask to the 24-bit bus address first (see machine.cpp): a PC of
     // $FFFFF608 from a vector-table/register jump must select RAM.
     const u32 pc24 = pc & 0xFFFFFFu;
-    if (pc24 < rom_->size()) {
+    // Bank-switched ROMs (>4 MiB) execute from the 4 MiB window; PCs
+    // are window addresses, never raw file offsets above $400000.
+    const size_t romWindow = rom_->size() > 0x400000u ? 0x400000u : rom_->size();
+    if (pc24 < romWindow) {
         image = rom_->data.data();
-        imageSize = rom_->data.size();
+        imageSize = romWindow;
         return true;
     }
     if (state_->bus && pc24 >= 0xE00000u) {
@@ -228,7 +232,11 @@ bool Jit::run(u32 targetCycles, int pendingLevel, u32 pendingVector) {
         if (state_->exc != 0) {
             u16 vec = state_->exc;
             state_->exc = 0;
-            logWarn("CPU exception vector %u at pc=$%06X", vec, state_->pc);
+            // Rate-limit globally: a guest faulting in a tight loop (e.g.
+            // executing data) would otherwise flood the log file (and the
+            // per-line file write) hundreds of thousands of times.
+            if (++exceptionsLogged_ <= 32)
+                logWarn("CPU exception vector %u at pc=$%06X", vec, state_->pc);
             m68k_take_exception(*state_, vec);
             continue;
         }
@@ -257,6 +265,10 @@ bool Jit::run(u32 targetCycles, int pendingLevel, u32 pendingVector) {
         CompiledBlock* blk = get(state_->pc);
         if (!blk) {
             ++stats_.illegalOpcodes;
+            // Same fault-storm guard as the exception log above: a guest
+            // parked on an uncompilable PC would otherwise emit this
+            // five-line dump on every retry.
+            if (++exceptionsLogged_ <= 32) {
             logWarn("JIT: cannot compile block at $%06X: %s", state_->pc, lastError_.c_str());
             std::string trail;
             for (const auto& p : recentPc_) {
@@ -274,6 +286,7 @@ bool Jit::run(u32 targetCycles, int pendingLevel, u32 pendingVector) {
                 logWarn("JIT: $FF0040=%04X $FF0042=%02X $FF0043=%02X $FF0044=%08X",
                         state_->bus->read16(0xFF0040), state_->bus->read8(0xFF0042),
                         state_->bus->read8(0xFF0043), state_->bus->read32(0xFF0044));
+            }
             }
             state_->pc = beforePc;
             state_->exc = 4;

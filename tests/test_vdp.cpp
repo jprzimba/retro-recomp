@@ -1092,3 +1092,46 @@ TEST(bus_vdp_byte_lanes) {
     EXPECT_EQ(v.peekVram(0x2000), 0x00);
     EXPECT_EQ(v.peekVram(0x2001), 0xAB);
 }
+
+TEST(bus_rom_bankswitching) {
+    // Super Street Fighter II (5 MiB) bank-switches its top 1 MiB into
+    // the 4 MiB window: 512 KB windows 1-7 are selected by byte writes
+    // to $A130F3-$A130FF. The entry stub verifies this by summing
+    // banks 8/9 through windows 6/7 and spins on a red fail screen
+    // when the writes are dropped (the previous behaviour).
+    Rom rom;
+    rom.data.assign(0x500000, 0);
+    rom.header.valid = true;
+    rom.sha256 = std::string(64, '0');
+    for (int bank = 0; bank < 10; ++bank)
+        rom.data[bank * 0x80000] = static_cast<u8>(0xA0 + bank);
+    Bus bus;
+    bus.init(&rom);
+    EXPECT_TRUE(bus.romBanking());
+    // Identity mapping at reset.
+    EXPECT_EQ(bus.read8(0x300000), static_cast<u16>(0xA6));
+    EXPECT_EQ(bus.read8(0x380000), static_cast<u16>(0xA7));
+    EXPECT_EQ(bus.read8(0x000000), static_cast<u16>(0xA0));
+    // Map file banks 8/9 into windows 6/7, as the entry stub does.
+    bus.write8(0xA130FD, 8);
+    bus.write8(0xA130FF, 9);
+    EXPECT_EQ(bus.read8(0x300000), static_cast<u16>(0xA8));
+    EXPECT_EQ(bus.read8(0x380000), static_cast<u16>(0xA9));
+    // Window 0 stays fixed; word accesses compose through the mapper.
+    EXPECT_EQ(bus.read8(0x000000), static_cast<u16>(0xA0));
+    rom.data[0x400002] = 0x5A;
+    EXPECT_EQ(bus.read8(0x300002), static_cast<u16>(0x5A));
+    EXPECT_EQ(bus.read16(0x300002), static_cast<u16>(0x5A00));
+
+    // ROMs of 4 MiB or less ignore the bank registers entirely.
+    Rom small;
+    small.data.assign(0x100000, 0);
+    small.header.valid = true;
+    small.sha256 = std::string(64, '0');
+    small.data[0x80000] = 0x77;
+    Bus smallBus;
+    smallBus.init(&small);
+    EXPECT_FALSE(smallBus.romBanking());
+    smallBus.write8(0xA130FF, 9);
+    EXPECT_EQ(smallBus.read8(0x080000), static_cast<u16>(0x77));
+}
