@@ -73,3 +73,47 @@ TEST(controllers_six_button_third_phase) {
     c3.writeData(0, 0x40);
     EXPECT_EQ(c3.readData(0) & 0x3F, 0x3Eu);
 }
+
+TEST(controllers_six_button_th_timeout_resets_between_polls) {
+    // Genuine 6-button pads reset the phase counter when TH has not
+    // changed for ~1.5 ms (~11500 cycles at 7.67 MHz), so a game
+    // polling once per frame (~128k cycles apart) never reaches the
+    // third phase. Without the timeout the counter free-runs across
+    // polls and every third TH=1 read returns the phase-3 signature
+    // (bits 1-0 low), which a 3-button game decodes as phantom
+    // Up+Down: 16 Ton's help pages changed on their own in the
+    // hosted build (6-button pad by default) while headless runs
+    // (3-button pad) stayed put.
+    Controllers c;
+    c.reset();
+    c.setSixButton(0, true);
+    c.setButtons(0, Controllers::Up | Controllers::X);
+    // One poll: TH=1 (directions), TH=0 (Start/A), TH=1 (directions).
+    auto poll = [&](u64 t0) {
+        c.writeData(0, 0x40, t0);
+        (void)c.readData(0, t0 + 10);
+        c.writeData(0, 0x00, t0 + 20);
+        (void)c.readData(0, t0 + 30);
+        c.writeData(0, 0x40, t0 + 40);
+        return c.readData(0, t0 + 50);
+    };
+    // Polls a frame apart (128k cycles > the 1.5 ms timeout): the
+    // TH=1 read is always the normal first phase (Up pressed, Down
+    // released), never the phase-3 signature with bits 1-0 low.
+    EXPECT_EQ(poll(0) & 0x3Fu, 0x3Eu);
+    EXPECT_EQ(poll(128000) & 0x3Fu, 0x3Eu);
+    EXPECT_EQ(poll(256000) & 0x3Fu, 0x3Eu);
+    EXPECT_EQ(poll(384000) & 0x3Fu, 0x3Eu);
+    // A read long after the last TH edge also times out first.
+    EXPECT_EQ(c.readData(0, 512000) & 0x3Fu, 0x3Eu);
+    // Rapid back-to-back polls (all edges within the timeout) still
+    // walk the counter to the third phase, as a 6-button detection
+    // sequence inside one poll does on hardware.
+    (void)poll(600000);
+    c.writeData(0, 0x00, 600060);
+    (void)c.readData(0, 600070);
+    c.writeData(0, 0x40, 600080);
+    const u8 third = c.readData(0, 600090);
+    EXPECT_EQ(third & 0x03, 0u); // phase 3: bits 1-0 = 0 (signature)
+    EXPECT_EQ(third & 0x08, 0u); // X pressed
+}

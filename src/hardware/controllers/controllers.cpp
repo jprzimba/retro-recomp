@@ -3,6 +3,30 @@
 #include <cstdlib>
 
 namespace md {
+namespace {
+
+// Hardware 6-button pads reset their phase counter when the TH line
+// has not changed state for about 1.5 ms (measured on genuine pads;
+// 1.5 ms at the 7.670453 MHz NTSC 68000 clock is ~11500 cycles). A
+// 6-button-aware game toggles TH back and forth within microseconds
+// during one poll and reaches the X/Y/Z/Mode phase, while a
+// 3-button game's once-per-frame poll leaves TH idle for ~16 ms
+// between polls, so the counter restarts from phase 1 every poll.
+// Without this timeout the free-running counter reaches the third
+// phase every third poll, where bits 1-0 read low: a 3-button game
+// sees phantom Up+Down (16 Ton's help pages then change on their
+// own in the hosted build, whose default is a 6-button pad).
+constexpr u64 kThTimeoutCycles = 11500;
+
+} // namespace
+
+void Controllers::applyThTimeout(Port& port, u64 cycles) {
+    if (port.thEdgeSeen && cycles > port.thEdgeCycles &&
+        cycles - port.thEdgeCycles > kThTimeoutCycles) {
+        port.counter = 0;
+        port.thEdgeSeen = false;
+    }
+}
 
 void Controllers::reset() {
     ports_ = {};
@@ -21,9 +45,10 @@ void Controllers::setSixButton(int port, bool enabled) {
     if (port >= 0 && port < 3) ports_[port].sixButton = enabled;
 }
 
-u8 Controllers::readData(int port) {
+u8 Controllers::readData(int port, u64 cycles) {
     if (port < 0 || port >= 3) return 0xFF;
     Port& p = ports_[port];
+    applyThTimeout(p, cycles);
     u16 b = p.buttons;
     // Active-low outputs: a pressed button reads as 0.
     u8 v = 0x30;
@@ -60,12 +85,18 @@ u8 Controllers::readData(int port) {
     return result;
 }
 
-void Controllers::writeData(int port, u8 value) {
+void Controllers::writeData(int port, u8 value, u64 cycles) {
     if (port < 0 || port >= 3) return;
     Port& p = ports_[port];
     bool newTh = (value & 0x40) != 0;
     if (newTh != p.lastTh) {
+        // A TH edge after a long idle gap starts a fresh poll
+        // sequence on hardware; only rapid toggles inside one poll
+        // advance toward the 6-button third phase.
+        applyThTimeout(p, cycles);
         p.lastTh = newTh;
+        p.thEdgeSeen = true;
+        p.thEdgeCycles = cycles;
         if (!newTh) {
             ++p.counter;
             if (p.counter >= 3 && p.sixButton) p.counter = 0;

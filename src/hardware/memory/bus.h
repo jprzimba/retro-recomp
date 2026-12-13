@@ -108,6 +108,8 @@ public:
 private:
     enum class SramMode { None, Word, ByteEven, ByteOdd };
     u8 romByte(u32 addr) const;
+    // Current 68000 cycle count for the pad TH timeout (0 without a CPU).
+    [[nodiscard]] u64 padCyclesNow() const;
     u8 readIo(u32 addr);
     void setupSram();
     [[nodiscard]] std::optional<u8> sramReadByte(u32 addr) const;
