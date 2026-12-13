@@ -67,6 +67,16 @@ constexpr KnownGame kKnownGames[] = {
      "3cc2927ce316ba2505afefe67dcd215f775f6220900c7d6eef518bfc824dce54"},
     {GameId::SuperStreetFighter2, "Super Street Fighter II",
      "a409ea5b53bdb64051b98257d8b64af432bfcf98d6fb8a95dc2c66d5ebd71926"},
+    {GameId::Ton16, "16 Ton",
+     "94cfa6b26980c657db6e63c3e0062bf6186f7610f4b248bdc22299997c2468b4"},
+    {GameId::RhythmLand, "16-Bit Rhythm Land",
+     "583372031de359b0510c7efa31dfabd3fbf2233d0d1964aeb95045eff7172892"},
+    {GameId::SixPak, "6-Pak (MegaGames 6-in-1)",
+     "121f7c8be8a4ba1d22d96494835a25973baaacd9ad3f54c1887c4512f994b82e"},
+    {GameId::AttackSub688, "688 Attack Sub",
+     "21808f8bb13ed832d5b9318a1bca6b09f5b83532ec78a4a0320161411f7fab72"},
+    {GameId::Casino777, "777 Casino",
+     "d6a102d99090cb5a6c57386ac1e2de8ad82f0f6e5b14e07d2dce19cd4b0ca072"},
 };
 } // namespace
 

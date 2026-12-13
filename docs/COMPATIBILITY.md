@@ -707,6 +707,37 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     32 occurrences per JIT instance. Verified: the same Super Street
     Fighter II boot drops from >600 s (timed out) to ~34 s for 3600
     frames with a 16 KB log.
+45. **Serial EEPROM (header type `$E8`) was unimplemented (16 Ton).**
+    The game tolerates a missing chip (it loads bootleg defaults after
+    its "IC CHECK ERROR" probe), so this only surfaced as lost
+    persistence and a spurious error screen. The microwire protocol
+    was characterised from the ROM routines at `$4A7A-$4D38`: the port
+    is the single header byte at `$200001` (bit1 = SK clock idle-high,
+    bit0 = DI on writes; DO on bit1 and ready on bit0 on reads), with
+    an ASIC framing of preamble `03,02,00`, an 8-bit command
+    (6-bit word address MSB-first + opcode `01` read / `00` write), a
+    ready test (bit0 low), then 16 data bits MSB-first for reads
+    (with the guest's unsampled inter-byte toggle pulse absorbed) or
+    32 bits for writes (even/odd word pair in address order, partner
+    word rewritten from the guest's read-back). `Bus` now implements
+    that state machine over a 128-byte erased-to-`$FF` store that
+    persists through the usual `.srm` path. Regression test:
+    `eeprom_serial_protocol`. Verified: 16 Ton reaches Round 1
+    gameplay headlessly (it also reached gameplay before, via the
+    no-chip defaults, so behaviour is unchanged apart from the
+    IC-check probe now passing).
+46. **Even IO lanes returned `$FF`, misrouting sample-program boot
+    paths (16-Bit Rhythm Land).** The boot stub at `$200` tests
+    `$A10008`/`$A1000C` as longs and takes its full setup path (RAM
+    clear, 488-byte handler-stub copy to `$FF0000`, handler-pointer
+    install at `$2019C`) only when they read zero. Our `readIo`
+    returned `$FF` for even IO addresses, forcing the alternate path
+    whose VM entry derailed at frame 18 into a vector-4 fault storm
+    (black screen). Even lanes now read `0x00`, matching reference
+    emulators. Verified: Rhythm Land boots through its NOTICE
+    screen to the title (identical to Fusion captures), and a
+    byte-identical regression boot of Revenge of Shinobi (same-era
+    Sega boot code) is unchanged; the full suite stays green.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -1117,6 +1148,66 @@ image. `MD_VERSION` overrides it for experiments.
   (banked copies through the `$380000` window) works. Test doubling:
   with the pre-mapper build the game showed only its red checksum
   fail screen, so defects here are layered — see defects 42/44.
+- 16 Ton (verified dump, `94cfa6b2...`, GM 00054503-00 region J,
+  registered as `GameId::Ton16`) boots through its attract walk and
+  "IC CHECK ERROR / BOOTLEG LOAD" probe (now passing with the EEPROM
+  model of defect 45) to the `16t` title, help pages (0/5-5/5,
+  Down/Up navigate) and controllable Round 1 gameplay (Left/Right
+  walk, A/C jump, B attack, Start pause; SCORE/HI-SCORE/ENEMY/SLOTS
+  HUD), with zero exceptions and a byte-identical JIT/interpreter
+  gameplay frame. Kega Fusion 3.64 captures match, including the
+  garbled attract-transition frames around frames 690-900 (faithful)
+  and the help/title screens. Cold-boot vs soft-reset bulk EEPROM
+  read behaviour and an audio comparison (sparse clicks flagged)
+  are not yet validated.
+- 16-Bit Rhythm Land (verified dump, `58337203...`, "SAMPLE
+  PROGRAM", region JUE, registered as `GameId::RhythmLand`) boots
+  after defect 46 through its NOTICE break screen to the title
+  (PRESS START BUTTON) exactly as in Kega Fusion 3.64 captures.
+  It is a Flemteam 2018 rhythm sample (difficulty/BGM-select menu
+  and rhythm stages by design); with the fix the VM no longer
+  derails at frame 18. Interactive play past the title and an
+  audio comparison (XGM DAC/FM tracks) are not yet validated;
+  pre-fix it was a silent black screen with a 1.6M-exception storm.
+- 6-Pak (verified dump, `121f7c8b...`, MEGAGAMES 6in1 US,
+  GM MK-1717-00, region byte `4`, registered as `GameId::SixPak`)
+  boots to its GAME SELECT menu (COLUMNS, SONIC THE HEDGEHOG,
+  SUPER HANG-ON, THE REVENGE OF SHINOBI, GOLDEN AXE, STREETS OF
+  RAGE; Left/Right cycle, Start confirms) and launches embedded
+  games by copying a per-game stub (own SP + entry) to RAM and
+  jumping — no soft reset. Sonic reaches Green Hill gameplay and
+  Columns (not otherwise in our registry) reaches its first
+  controllable board; the other four launch correctly to their
+  title/attract screens, with zero exceptions and no JIT churn on
+  switch. Fusion captures of the menu, Sonic title/Green Hill and
+  Columns title match ours. One suspect remains: Super Hang-On's
+  title logo band garbles in ours at the title wait frames (also
+  under the interpreter; attract race is clean) — verify the
+  raster effect against Fusion if revisited.
+- 688 Attack Sub (verified dump, `21808f8b...`, GM MK-1401-00
+  region U, registered as `GameId::AttackSub688`) boots through
+  the SEGA logo and title ("PRESS START BUTTON TO BEGIN MISSION
+  SELECTION") into Mission Selection (10 missions), the
+  Configuration Panel, Radio Room mission orders, Conn and the
+  Periscope station (raised to surface view, rotation verified),
+  with screen text/gauges rendering cleanly and matching Fusion
+  captures of the title and Conn art. Pointer controls are
+  1px/frame pulses (A click, directions move); the plotted
+  canonical script reaches the raised periscope at ~frame 17,000.
+  Ship's Control/Weapons/Sonar/Status hotspots, torpedo launch and
+  audio comparison are not yet validated (robustness run to the
+  periscope with `MD_EXC=1` was clean).
+- 777 Casino (verified dump, `d6a102d9...`, zeroed header except
+  entry `$4B6`/SP, registered as `GameId::Casino777`) boots through
+  its slot-reel title (1 PLAYER/2 PLAYERS), the story taxi drive
+  and protagonist select into the top-down casino town (HOTEL,
+  777 casino, BLACK JACK building, NPC tips) and the casino slot
+  floor, with clean Chinese glyphs, zero exceptions and no
+  JIT/interpreter divergence. Cashier deposit/PIN flow is partially
+  mapped (C confirms); actually playing a machine in adventure
+  mode (bet/spin interaction) was not achieved by blind input and
+  remains open, as does an audio comparison. Fusion captures of
+  the title/story/town screens match our rendering.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame

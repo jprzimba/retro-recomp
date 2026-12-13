@@ -140,3 +140,73 @@ TEST(sram_file_persistence_roundtrip) {
 
     std::filesystem::remove(path, ec);
 }
+
+TEST(eeprom_serial_protocol) {
+    // 16 Ton bit-bangs a 93C46-class EEPROM through the single port
+    // byte at $200001 (header type $E8): bit1 = SK, bit0 = DI on
+    // writes; DO on bit1 and ready on bit0 on reads. Framing per the
+    // guest routines: preamble 03/02/00, command = addr[5:0] then
+    // opcode (01 read / 00 write) MSB-first, a ready test, then
+    // serial data with an unsampled inter-byte toggle pulse.
+    Rom rom = makeSramRom(0xE8, 0x200001, 0x200001);
+    Bus bus;
+    bus.init(&rom);
+    EXPECT_TRUE(bus.eepromPresent());
+    EXPECT_FALSE(bus.sramDirty());
+    constexpr u32 kPort = 0x200001;
+    auto preamble = [&] {
+        bus.write8(kPort, 0x03);
+        bus.write8(kPort, 0x02);
+        bus.write8(kPort, 0x00);
+    };
+    auto pulseBit = [&](bool di) {
+        bus.write8(kPort, static_cast<u8>(di ? 0x01 : 0x00));
+        bus.write8(kPort, static_cast<u8>(di ? 0x03 : 0x02));
+    };
+    auto sendCommand = [&](u32 addr, bool isRead) {
+        preamble();
+        const u32 cmd = (addr << 2) | (isRead ? 1u : 0u);
+        for (int i = 7; i >= 0; --i) pulseBit(((cmd >> i) & 1) != 0);
+    };
+    auto readyTest = [&] {
+        bus.write8(kPort, 0x01);
+        bus.write8(kPort, 0x03);
+        EXPECT_EQ(bus.read8(kPort) & 0x01, 0u); // ready: bit0 low
+    };
+    auto readWord = [&](u32 addr) {
+        sendCommand(addr, true);
+        readyTest();
+        bus.write8(kPort, 0x01); // SK low: enter data-out
+        u32 value = 0;
+        for (int bit = 0; bit < 16; ++bit) {
+            if (bit == 8) { // inter-byte toggle pulse (not sampled)
+                bus.write8(kPort, 0x00);
+                bus.write8(kPort, 0x02);
+                bus.write8(kPort, 0x00);
+            }
+            bus.write8(kPort, 0x03);
+            value = (value << 1) | static_cast<u32>((bus.read8(kPort) >> 1) & 1);
+            bus.write8(kPort, 0x01);
+        }
+        bus.write8(kPort, 0x03); // termination tail
+        bus.write8(kPort, 0x01);
+        bus.write8(kPort, 0x00);
+        bus.write8(kPort, 0x02);
+        bus.write8(kPort, 0x03);
+        return static_cast<u16>(value);
+    };
+
+    EXPECT_EQ(readWord(0), static_cast<u16>(0xFFFF)); // erased state
+
+    // Write the even/odd pair (0x1234 at word 0, 0xABCD at word 1) the
+    // way the guest does: 32 bits MSB-first after the ready test.
+    sendCommand(0, false);
+    readyTest();
+    bus.write8(kPort, 0x01);
+    const u32 pair = (0x1234u << 16) | 0xABCDu;
+    for (int i = 31; i >= 0; --i) pulseBit(((pair >> i) & 1) != 0);
+    EXPECT_TRUE(bus.sramDirty());
+    EXPECT_EQ(readWord(0), static_cast<u16>(0x1234));
+    EXPECT_EQ(readWord(1), static_cast<u16>(0xABCD));
+    EXPECT_EQ(readWord(2), static_cast<u16>(0xFFFF));
+}

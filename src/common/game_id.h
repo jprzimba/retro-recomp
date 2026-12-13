@@ -37,6 +37,11 @@ enum class GameId {
     StreetFighter2Turbo,
     StreetFighter2CE,
     SuperStreetFighter2,
+    Ton16,
+    RhythmLand,
+    SixPak,
+    AttackSub688,
+    Casino777,
 };
 
 // Returns the known game matching `sha256` (64 lowercase hex characters), or

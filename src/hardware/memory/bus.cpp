@@ -18,14 +18,26 @@ void Bus::init(Rom* rom) {
 void Bus::setupSram() {
     sram_.clear();
     sramMode_ = SramMode::None;
+    eepromMode_ = false;
     sramDirty_ = false;
     sramStart_ = sramEnd_ = 0;
     if (!rom_ || !rom_->header.sramPresent) return;
+    if (rom_->header.sramType == 0xE8) {
+        // Serial EEPROM (16 Ton): 64 words x 16 bits, erased state all
+        // 1s. The header start address is the microwire port byte
+        // itself ($200001), bit-banged by the guest (see
+        // eepromWritePort). Contents share the .srm persistence path.
+        eepromMode_ = true;
+        sramStart_ = rom_->header.sramStart;
+        sramEnd_ = rom_->header.sramEnd;
+        sram_.assign(128, 0xFF);
+        return;
+    }
     switch (rom_->header.sramType) {
     case 0xA0: case 0xE0: sramMode_ = SramMode::Word; break;
     case 0xB0: case 0xF0: sramMode_ = SramMode::ByteEven; break;
     case 0xB8: case 0xF8: sramMode_ = SramMode::ByteOdd; break;
-    default: return; // EEPROM ($E8) and unknown types stay unimplemented
+    default: return; // unknown types stay unimplemented
     }
     sramStart_ = rom_->header.sramStart;
     sramEnd_ = rom_->header.sramEnd;
@@ -94,7 +106,111 @@ bool Bus::saveSramFile(const std::string& path) {
     return true;
 }
 
+u16 Bus::eepromWord(u32 addr) const {
+    const u32 off = (addr & 0x3F) * 2;
+    if (off + 1 >= sram_.size()) return 0xFFFF;
+    return static_cast<u16>((sram_[off] << 8) | sram_[off + 1]);
+}
+
+u8 Bus::eepromReadPort() {
+    switch (eepromState_) {
+    case EepromState::Ready:
+        eepromReadyRead_ = true;
+        return static_cast<u8>(eepromWriteOp_ ? 0x00 : ((eepromWord(eepromAddr_) >> 15) & 1) << 1);
+    case EepromState::DataOut: {
+        if (eepromPrevSk_) eepromSampled_ = true;
+        const int bit = eepromBitPos_ < 16
+                            ? static_cast<int>((eepromWord(eepromAddr_) >> (15 - eepromBitPos_)) & 1)
+                            : 1;
+        return static_cast<u8>((bit << 1) | bit);
+    }
+    default:
+        return 0xFF; // idle/command: DO tri-stated (open bus)
+    }
+}
+
+void Bus::eepromWritePort(u8 value) {
+    const bool sk = (value & 0x02) != 0;
+    const bool di = (value & 0x01) != 0;
+    const bool rising = !eepromPrevSk_ && sk;
+    const bool falling = eepromPrevSk_ && !sk;
+    switch (eepromState_) {
+    case EepromState::Idle:
+        // Start condition: DI falls while SK is high (guest preamble
+        // writes 03, 02, 00 at the head of every transfer).
+        if (eepromPrevSk_ && sk && eepromPrevDi_ && !di) {
+            eepromState_ = EepromState::Command;
+            eepromCmdShift_ = 0;
+            eepromCmdBits_ = 0;
+        }
+        break;
+    case EepromState::Command:
+        if (rising) {
+            eepromCmdShift_ = (eepromCmdShift_ << 1) | (di ? 1u : 0u);
+            if (++eepromCmdBits_ == 8) {
+                eepromAddr_ = (eepromCmdShift_ >> 2) & 0x3F;
+                eepromWriteOp_ = (eepromCmdShift_ & 0x03) == 0;
+                eepromReadyRead_ = false;
+                eepromBitPos_ = 0;
+                eepromSampled_ = false;
+                eepromShiftReg_ = 0;
+                eepromInBits_ = 0;
+                eepromState_ = EepromState::Ready;
+            }
+        }
+        break;
+    case EepromState::Ready:
+        // The guest confirms readiness by reading bit0 (0 = ready),
+        // then lowers SK to enter the data phase.
+        if (falling && eepromReadyRead_)
+            eepromState_ = eepromWriteOp_ ? EepromState::DataIn : EepromState::DataOut;
+        break;
+    case EepromState::DataOut:
+        // Advance only when the guest actually sampled the bit while
+        // SK was high; this absorbs the inter-byte toggle pulse
+        // (00,02,00 with DI=0) that the guest does not sample.
+        if (falling && eepromSampled_) {
+            eepromSampled_ = false;
+            if (++eepromBitPos_ >= 16) eepromState_ = EepromState::Idle;
+        }
+        break;
+    case EepromState::DataIn:
+        if (rising) {
+            eepromShiftReg_ = (eepromShiftReg_ << 1) | (di ? 1u : 0u);
+            if (++eepromInBits_ == 32) {
+                const u32 evenAddr = eepromAddr_ & ~1u;
+                const auto storeWord = [this](u32 wordAddr, u16 v) {
+                    const u32 off = (wordAddr & 0x3F) * 2;
+                    if (off + 1 < sram_.size()) {
+                        sram_[off] = static_cast<u8>(v >> 8);
+                        sram_[off + 1] = static_cast<u8>(v);
+                    }
+                };
+                storeWord(evenAddr, static_cast<u16>(eepromShiftReg_ >> 16));
+                storeWord(evenAddr | 1u, static_cast<u16>(eepromShiftReg_));
+                sramDirty_ = true;
+                eepromState_ = EepromState::Idle;
+            }
+        }
+        break;
+    }
+    eepromPrevSk_ = sk;
+    eepromPrevDi_ = di;
+}
+
 void Bus::reset() {
+    eepromState_ = EepromState::Idle;
+    eepromPrevSk_ = true;
+    eepromPrevDi_ = true;
+    eepromCmdShift_ = 0;
+    eepromCmdBits_ = 0;
+    eepromAddr_ = 0;
+    eepromWriteOp_ = false;
+    eepromReadyRead_ = false;
+    eepromBitPos_ = 0;
+    eepromSampled_ = false;
+    eepromShiftReg_ = 0;
+    eepromInBits_ = 0;
     // ROM banking exists only on images larger than the 4 MiB window
     // (Super Street Fighter II, 5 MiB): windows 1-7 start identity-mapped.
     romBanking_ = rom_ && rom_->size() > 0x400000u;
@@ -152,6 +268,7 @@ u8 Bus::romByte(u32 addr) const {
 u8 Bus::read8(u32 addr) {
     addr &= 0xFFFFFF;
     if (addr < 0x400000) {
+        if (eepromMode_ && addr == sramStart_) return eepromReadPort();
         if (const auto sv = sramReadByte(addr)) {
             if (accessHook) accessHook(addr, false, *sv);
             return *sv;
@@ -231,6 +348,11 @@ u32 Bus::read32(u32 addr) {
 void Bus::write8(u32 addr, u8 value) {
     addr &= 0xFFFFFF;
     if (addr < 0x400000) {
+        if (eepromMode_ && addr == sramStart_) {
+            if (accessHook) accessHook(addr, true, value);
+            eepromWritePort(value);
+            return;
+        }
         sramWriteByte(addr, value); // ROM stays read-only outside the SRAM lanes
         return;
     }
@@ -364,7 +486,11 @@ u8 Bus::readIo(u32 addr) {
     case 0x0D: return pads_.readControl(2);
     default: break;
     }
-    return 0xFF;
+    // Even IO lanes (no register) read 0, matching reference-emulator
+    // IO behaviour: sample boot code (16-Bit Rhythm Land) tests
+    // $A10008/$A1000C as longs and takes its setup path only when
+    // they read zero; $FF here forced the wrong path and derailed.
+    return 0x00;
 }
 
 void Bus::writeIo(u32 addr, u8 value) {
