@@ -1261,6 +1261,72 @@ image. `MD_VERSION` overrides it for experiments.
   mode (bet/spin interaction) was not achieved by blind input and
   remains open, as does an audio comparison. Fusion captures of
   the title/story/town screens match our rendering.
+- Disney's Aladdin (Final Cut) (hacked dump `3b5b0c39...`, internal
+  title `ALADDIN-REMIX`, GM MK-1058-00 region U, 4 MiB image,
+  registered as `GameId::AladdinFinalCut`) boots through the
+  Disney/Virgin logo, title (PRESS START/OPTIONS), the
+  annotated-items screen and the story/Jafar cutscenes into
+  controllable Level 1 (Agrabah Market; run verified, HUD
+  lives/apples correct) with zero exceptions; a single Start press
+  at the title suffices (the items screen is timed). A
+  JIT/interpreter spot-check at the title is pixel-identical.
+  Fusion captures of the logo, title, items screen, story panels,
+  level card and gameplay match ours. Later levels and an audio
+  comparison are not yet validated; the header checksum mismatch
+  is part of the hack dump.
+- Alex Kidd in the Enchanted Castle (verified dump, `451a3cde...`,
+  GM 00054004-01 region JU, registered as
+  `GameId::AlexKiddEnchantedCastle`) boots through the SEGA logo
+  and built-up title (PUSH START BUTTON) and START/OPTIONS menu
+  into Rookietown Level 1 with controllable on-foot gameplay
+  (Right walk — slow by design, ~0.3-0.45 px/frame, no trembling —
+  A/C jump, B punch breaking chests for money) and zero
+  exceptions. Fusion captures of the title, story/attract text and
+  Rookietown match ours. Later stages (including the motorbike
+  sections seen in attract) are not yet validated.
+- Alien 3 (verified dump, `03912aff...`, GM T-081096 00 region
+  JUE, registered as `GameId::Alien3`) boots through the
+  SEGA/Arena/Probe/Acclaim logo sequence and static title (no
+  prompt until Start opens START/OPTIONS) into Stage 01 gameplay
+  (Ripley on the pier: walk/camera scroll, B fire with ammo
+  decrement, C jump, A weapon select; timer/radar/energy HUD), with
+  zero exceptions and pixel-identical JIT/interpreter frames; the
+  attract demo loop also runs cleanly. Two transients match
+  Fusion and are faithful: the stage card shows no mission
+  objective text, and Ripley's sprite briefly disappears during
+  a leap/knockdown sequence after a long Right hold before
+  reappearing (timer/radar/CPU all continue; not a softlock).
+  Later stages and an audio comparison are not yet validated. The
+  analyzer reports one undecodable data word (`$00CDF6`) that no
+  sampled run executes.
+- Castlevania: Bloodlines (verified dump, `5bfe171f...`, GM
+  T-95076-00 region U, registered as
+  `GameId::CastlevaniaBloodlines`) boots through the
+  license/SEGA/KONAMI logos and the opening cutscene (skippable
+  with Start) to the title menu (1P START/PASSWORD/OPTIONS), John
+  Morris character select and the Stage 1 Europe map into
+  controllable Stage 1-1 gameplay (Right walk with camera scroll;
+  A whip, B jump, C subweapon) with zero exceptions and stable
+  idle (parallax, flickering torches). The unattended title menu
+  times out back to the title after a few hundred frames. Fusion
+  captures of the title, menu, select, map and gameplay match
+  ours; the near-black level-load transient matches the intro
+  pan timing. Later stages, Eric mode and an audio comparison
+  are not yet validated.
+- Side Pocket (verified dump, `3fae7525...`, GM T-13083-00 region
+  JU, registered as `GameId::SidePocket`) boots through the
+  SEGA/DATA EAST logos and title into mode select (1P/2P Pocket,
+  2P 9-Ball, Trick, Jukebox), the Stage 1 Los Angeles card and
+  the first table's aiming phase. Controls verified headlessly:
+  Up/Right raise the aim guide, Down and (from above horizontal)
+  Left lower it — Right≡Up is genuine game logic, confirmed in
+  Fusion; B+direction sets spin presets (LEFT/RIGHT/FOLLOW/DRAW),
+  B alone toggles ball numbers, A starts the sweeping MIN…MAX
+  power meter and a second A strikes (slowest at the
+  +250/+500-frame turning points), C cancels back to aiming. The
+  canonical break shot ends identically under JIT and interpreter.
+  No battery SRAM is declared in the header. 2P/Trick modes,
+  later stages and an audio comparison are not yet validated.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame

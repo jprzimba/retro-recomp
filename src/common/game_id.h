@@ -42,6 +42,11 @@ enum class GameId {
     SixPak,
     AttackSub688,
     Casino777,
+    AladdinFinalCut,
+    AlexKiddEnchantedCastle,
+    Alien3,
+    CastlevaniaBloodlines,
+    SidePocket,
 };
 
 // Returns the known game matching `sha256` (64 lowercase hex characters), or

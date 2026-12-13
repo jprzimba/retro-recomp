@@ -77,6 +77,17 @@ constexpr KnownGame kKnownGames[] = {
      "21808f8bb13ed832d5b9318a1bca6b09f5b83532ec78a4a0320161411f7fab72"},
     {GameId::Casino777, "777 Casino",
      "d6a102d99090cb5a6c57386ac1e2de8ad82f0f6e5b14e07d2dce19cd4b0ca072"},
+    // "ALADDIN-REMIX" hack (Final Cut), 4 MiB image, GM MK-1058 -00.
+    {GameId::AladdinFinalCut, "Disney's Aladdin (Final Cut)",
+     "3b5b0c39d901e1c077b1d701c8489782a2a66670000fe64516d043931506da1c"},
+    {GameId::AlexKiddEnchantedCastle, "Alex Kidd in the Enchanted Castle",
+     "451a3cde30a36eb6b3449139f8af8ffddae4cbb73017e0c28ce09c2791e7aa7b"},
+    {GameId::Alien3, "Alien 3",
+     "03912aff49000f3ecb735f458a638696856379ef7e98b8fa8723d6cfdaef45e5"},
+    {GameId::CastlevaniaBloodlines, "Castlevania: Bloodlines",
+     "5bfe171f5c251600972c412d30a7a2e751c8ab4098163920e51a280298818ebd"},
+    {GameId::SidePocket, "Side Pocket",
+     "3fae752581f976c1a4cdb01b22afb2591d3638544fae1cd43a2a15eb014efe20"},
 };
 } // namespace
 

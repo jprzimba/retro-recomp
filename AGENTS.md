@@ -182,6 +182,12 @@ and 6-Pak's Sonic trembled in place at walking pace: the 6-button
 pad TH counter never timed out (defect 47), so every third poll
 reached the third phase and read as phantom Up+Down.
 
+The next batch (Disney's Aladdin Final Cut hack dump, Alex Kidd in
+the Enchanted Castle, Alien 3, Castlevania: Bloodlines, Side
+Pocket) is validated to first stage/fight/table headlessly and
+against Fusion captures with no new defects found; Aladdin is a
+4 MiB hacked dump keyed by its own SHA-256.
+
 Remaining work is compatibility evidence for the later rounds, audio timbre
 accuracy (the `$28` key-on channel field, the hardware envelope-generator rate
 tables, the algorithm topologies, operator feedback and the timer rate were all
