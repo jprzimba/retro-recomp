@@ -9,6 +9,10 @@
 
 namespace md {
 
+u64 Bus::padCyclesNow() const {
+    return cpu_ ? cpu_->totalCycles + cpu_->cycles : 0;
+}
+
 void Bus::init(Rom* rom) {
     rom_ = rom;
     setupSram();
@@ -478,9 +482,9 @@ u8 Bus::readIo(u32 addr) {
         }
         return static_cast<u8>(envVersion >= 0 ? envVersion : version_);
     }
-    case 0x03: return pads_.readData(0);
-    case 0x05: return pads_.readData(1);
-    case 0x07: return pads_.readData(2);
+    case 0x03: return pads_.readData(0, padCyclesNow());
+    case 0x05: return pads_.readData(1, padCyclesNow());
+    case 0x07: return pads_.readData(2, padCyclesNow());
     case 0x09: return pads_.readControl(0);
     case 0x0B: return pads_.readControl(1);
     case 0x0D: return pads_.readControl(2);
@@ -519,9 +523,9 @@ void Bus::writeIo(u32 addr, u8 value) {
         return;
     }
     switch (addr & 0x1F) {
-    case 0x03: pads_.writeData(0, value); return;
-    case 0x05: pads_.writeData(1, value); return;
-    case 0x07: pads_.writeData(2, value); return;
+    case 0x03: pads_.writeData(0, value, padCyclesNow()); return;
+    case 0x05: pads_.writeData(1, value, padCyclesNow()); return;
+    case 0x07: pads_.writeData(2, value, padCyclesNow()); return;
     case 0x09: pads_.writeControl(0, value); return;
     case 0x0B: pads_.writeControl(1, value); return;
     case 0x0D: pads_.writeControl(2, value); return;

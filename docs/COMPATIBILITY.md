@@ -738,6 +738,33 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     screen to the title (identical to Fusion captures), and a
     byte-identical regression boot of Revenge of Shinobi (same-era
     Sega boot code) is unchanged; the full suite stays green.
+47. **6-button pad TH counter never timed out (16 Ton help pages
+    rolled on their own in the hosted build).** Genuine 6-button
+    pads reset their phase counter when TH has not changed for
+    ~1.5 ms, so a 3-button game's once-per-frame poll restarts at
+    phase 1 every frame, while a 6-button detection sequence
+    (rapid TH toggles inside one poll) still reaches the
+    X/Y/Z/Mode phase. Our `Controllers` counter free-ran across
+    polls, so with the launcher's default 6-button pad every third
+    poll returned the phase-3 signature (bits 1-0 low), which
+    16 Ton decoded as phantom Up+Down and its help pages
+    (0/5-5/5) changed by themselves, with garbled transition
+    frames while the page text was rewritten. Headless `mdtool`
+    runs used a 3-button pad by default, which hid the defect.
+    `Bus` now passes the 68000 cycle count to the pad ports and
+    the counter resets after ~11500 cycles (1.5 ms at
+    7.670453 MHz) without a TH edge. Regression test:
+    `controllers_six_button_th_timeout_resets_between_polls`.
+    Verified: replaying a hosted session's `input_movie.bin`
+    headlessly with `MD_SIX_BUTTON=1` previously cycled the help
+    pages continuously (76 text changes in 105 sampled frames)
+    and now stays on page 0/5 (one change, the entry itself);
+    one Down press advances exactly one page; Street Fighter II
+    Turbo still detects the 6-button pad and its attract reaches
+    PLAYER SELECT and the first fight with `MD_SIX_BUTTON=1`;
+    Kega Fusion 3.64 shows the same static help pages (the
+    marching-sprite parade under the text is present in both and
+    is intentional).
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -1157,7 +1184,11 @@ image. `MD_VERSION` overrides it for experiments.
   HUD), with zero exceptions and a byte-identical JIT/interpreter
   gameplay frame. Kega Fusion 3.64 captures match, including the
   garbled attract-transition frames around frames 690-900 (faithful)
-  and the help/title screens. Cold-boot vs soft-reset bulk EEPROM
+  and the help/title screens. The hosted build's help pages rolled
+  on their own with the default 6-button pad until defect 47
+  (TH timeout); headless replay of a hosted session's input movie
+  with `MD_SIX_BUTTON=1` now matches Fusion's static pages.
+  Cold-boot vs soft-reset bulk EEPROM
   read behaviour and an audio comparison (sparse clicks flagged)
   are not yet validated.
 - 16-Bit Rhythm Land (verified dump, `58337203...`, "SAMPLE

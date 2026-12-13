@@ -18,9 +18,12 @@ public:
     void reset();
     void setButtons(int port, u16 buttons);
     void setSixButton(int port, bool enabled);
-    // 68k byte access to the data/control registers.
-    u8 readData(int port);
-    void writeData(int port, u8 value);
+    // 68k byte access to the data/control registers. `cycles` is the
+    // current 68000 cycle count (totalCycles + frame cycles), used for
+    // the 6-button pad's TH timeout (see controllers.cpp); callers
+    // without a cycle clock pass 0 and the timeout never fires.
+    u8 readData(int port, u64 cycles = 0);
+    void writeData(int port, u8 value, u64 cycles = 0);
     void writeControl(int port, u8 value);
     u8 readControl(int port) const { return port >= 0 && port < 3 ? ports_[port].control : 0xFF; }
 
@@ -32,7 +35,14 @@ private:
         bool sixButton = false;
         int counter = 0;
         bool lastTh = true;
+        // 68000 cycle of the last TH level change, for the 6-button
+        // timeout: hardware resets the phase counter when TH has not
+        // changed for ~1.5 ms, so a game polling once per frame never
+        // reaches the third phase (see controllers.cpp).
+        u64 thEdgeCycles = 0;
+        bool thEdgeSeen = false;
     };
+    void applyThTimeout(Port& port, u64 cycles);
     std::array<Port, 3> ports_{};
 };
 
