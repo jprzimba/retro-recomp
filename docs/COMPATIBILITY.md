@@ -739,7 +739,7 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     byte-identical regression boot of Revenge of Shinobi (same-era
     Sega boot code) is unchanged; the full suite stays green.
 47. **6-button pad TH counter never timed out (16 Ton help pages
-    rolled on their own in the hosted build).** Genuine 6-button
+    rolled on their own; Sonic trembled in place).** Genuine 6-button
     pads reset their phase counter when TH has not changed for
     ~1.5 ms, so a 3-button game's once-per-frame poll restarts at
     phase 1 every frame, while a 6-button detection sequence
@@ -764,7 +764,20 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     PLAYER SELECT and the first fight with `MD_SIX_BUTTON=1`;
     Kega Fusion 3.64 shows the same static help pages (the
     marching-sprite parade under the text is present in both and
-    is intentional).
+    is intentional). The same phantom Up+Down also hit Sonic
+    (standalone and the 6-Pak launch): with the timeout disabled
+    in a scratch build, Sonic oscillates around his start spot
+    (shoe-x stuck at ~70-100 px, walk cycle running, no net
+    progress) because every third poll brakes/reverses him; with
+    the timeout he accelerates and scrolls the camera identically
+    with `MD_SIX_BUTTON=1` and `=0` (frame-by-frame shoe tracking
+    is byte-identical, and the IR interpreter matches the JIT),
+    and a hosted run holding Right for
+    393 frames traverses Green Hill at full speed with the level
+    timer advancing at the correct rate. Pad traces confirm no
+    phase-3 reads reach either Sonic during gameplay after the
+    fix (remaining phase-3 reads are in menu scenes that poll
+    several times per frame, as on hardware).
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -830,10 +843,14 @@ image. `MD_VERSION` overrides it for experiments.
   RMW defect 16 below, not a VDP palette problem; the repeated black dashes
   first reported after that fix were the DMA fill defect 17). The SEGA
   screen voice sample and Green Hill music now play (defects 18-20).
-  Gameplay past the Green
-  Hill start area is not yet validated. Its analysis reports two
-  undecodable data words that are never executed; if they were, the CPU
-  raises an illegal-instruction exception.
+  Manual movement past the Green Hill start area is now validated
+  headlessly and hosted (acceleration from standstill, camera
+  scroll, level timer; identical with 3-button and 6-button pads
+  after defect 47 — before it, a 6-button pad made Sonic tremble
+  in place). Full-level completion is not yet validated. Its
+  analysis reports two undecodable data words that are never
+  executed; if they were, the CPU raises an illegal-instruction
+  exception.
 - Sonic the Hedgehog 2 (verified dump, `07329f45...`, registered in
   `common/game_id` as `GameId::Sonic2`) boots to the SEGA screen (voice plays), the title
   screen renders correctly and the title/level music now plays (defects
@@ -1211,7 +1228,12 @@ image. `MD_VERSION` overrides it for experiments.
   controllable board; the other four launch correctly to their
   title/attract screens, with zero exceptions and no JIT churn on
   switch. Fusion captures of the menu, Sonic title/Green Hill and
-  Columns title match ours. One suspect remains: Super Hang-On's
+  Columns title match ours. Sonic's movement was validated
+  frame-by-frame after defect 47: with the 6-button TH timeout
+  missing (pre-fix builds) Sonic trembled in place at walking
+  pace in the hosted build; with the fix his acceleration,
+  camera scroll and level timer match the 3-button-pad run
+  exactly, headlessly and hosted. One suspect remains: Super Hang-On's
   title logo band garbles in ours at the title wait frames (also
   under the interpreter; attract race is clean) — verify the
   raster effect against Fusion if revisited.

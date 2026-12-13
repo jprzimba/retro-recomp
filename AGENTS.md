@@ -177,9 +177,10 @@ The misc batch (16 Ton, 16-Bit Rhythm Land, 6-Pak, 688 Attack Sub,
 needed a serial EEPROM model in the bus (defect 45, microwire port
 at `$200001`), and Rhythm Land needed even IO lanes to read zero
 (defect 46) so its boot stub takes the handler-install path.
-16 Ton's help pages also rolled on their own in the hosted build:
-the 6-button pad TH counter never timed out (defect 47), so every
-third poll reached the third phase and read as phantom Up+Down.
+16 Ton's help pages also rolled on their own in the hosted build,
+and 6-Pak's Sonic trembled in place at walking pace: the 6-button
+pad TH counter never timed out (defect 47), so every third poll
+reached the third phase and read as phantom Up+Down.
 
 Remaining work is compatibility evidence for the later rounds, audio timbre
 accuracy (the `$28` key-on channel field, the hardware envelope-generator rate
