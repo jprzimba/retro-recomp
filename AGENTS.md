@@ -172,6 +172,12 @@ image needed cartridge bankswitching in the bus (defect 42), the pad
 needed its 6-button third phase (defect 43), and exception logging is
 rate-limited after a fault-storm log flood (defect 44).
 
+The misc batch (16 Ton, 16-Bit Rhythm Land, 6-Pak, 688 Attack Sub,
+777 Casino) is validated to first gameplay/town/stations: 16 Ton
+needed a serial EEPROM model in the bus (defect 45, microwire port
+at `$200001`), and Rhythm Land needed even IO lanes to read zero
+(defect 46) so its boot stub takes the handler-install path.
+
 Remaining work is compatibility evidence for the later rounds, audio timbre
 accuracy (the `$28` key-on channel field, the hardware envelope-generator rate
 tables, the algorithm topologies, operator feedback and the timer rate were all

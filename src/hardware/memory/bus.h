@@ -48,6 +48,14 @@ public:
     bool loadSramFile(const std::string& path);
     bool saveSramFile(const std::string& path);
 
+    // Serial EEPROM (header type $E8, 93C46-class part behind the
+    // cartridge ASIC framing): 64 words x 16 bits bit-banged through
+    // the single port byte at the header start address ($200001 for
+    // 16 Ton): bit1 = SK clock, bit0 = DI on writes; bit1 = DO and
+    // bit0 = ready on reads. Contents persist like battery SRAM
+    // (the sram_ buffer holds the 128 EEPROM bytes).
+    bool eepromPresent() const { return eepromMode_; }
+
     // Cartridge bankswitching for ROMs larger than the 4 MiB window
     // (Super Street Fighter II): 512 KB windows 1-7 of the window are
     // mapped through bank registers at $A130F3-$A130FF (odd byte
@@ -107,6 +115,10 @@ private:
     bool sramOverlaps(u32 addr, u32 size) const;
     bool writeBankRegister(u32 addr, u8 value);
     void writeIo(u32 addr, u8 value);
+    enum class EepromState { Idle, Command, Ready, DataOut, DataIn };
+    [[nodiscard]] u16 eepromWord(u32 addr) const;
+    u8 eepromReadPort();
+    void eepromWritePort(u8 value);
 
     Rom* rom_ = nullptr;
     Vdp vdp_;
@@ -122,6 +134,19 @@ private:
     bool sramDirty_ = false;
     bool romBanking_ = false;
     std::array<u8, 8> romBanks_{0, 1, 2, 3, 4, 5, 6, 7}; // window -> file bank
+    bool eepromMode_ = false;
+    EepromState eepromState_ = EepromState::Idle;
+    bool eepromPrevSk_ = true;
+    bool eepromPrevDi_ = true;
+    u32 eepromCmdShift_ = 0;
+    int eepromCmdBits_ = 0;
+    u32 eepromAddr_ = 0;
+    bool eepromWriteOp_ = false;
+    bool eepromReadyRead_ = false;
+    u32 eepromBitPos_ = 0;      // data-out bit position 0..16
+    bool eepromSampled_ = false;
+    u32 eepromShiftReg_ = 0;    // data-in shift accumulator
+    int eepromInBits_ = 0;
     u64 z80RamWrites_ = 0;
     u32 z80BankAddr_ = 0; // 24-bit base of the Z80 $8000-$FFFF window
     bool z80BusRequested_ = false;
