@@ -198,9 +198,26 @@ TEST(game_identity_is_keyed_on_sha256) {
                 GameId::AttackSub688);
     EXPECT_TRUE(identifyGame("d6a102d99090cb5a6c57386ac1e2de8ad82f0f6e5b14e07d2dce19cd4b0ca072") ==
                 GameId::Casino777);
+    EXPECT_TRUE(identifyGame("3b5b0c39d901e1c077b1d701c8489782a2a66670000fe64516d043931506da1c") ==
+                GameId::AladdinFinalCut);
+    EXPECT_TRUE(identifyGame("451a3cde30a36eb6b3449139f8af8ffddae4cbb73017e0c28ce09c2791e7aa7b") ==
+                GameId::AlexKiddEnchantedCastle);
+    EXPECT_TRUE(identifyGame("03912aff49000f3ecb735f458a638696856379ef7e98b8fa8723d6cfdaef45e5") ==
+                GameId::Alien3);
+    EXPECT_TRUE(identifyGame("5bfe171f5c251600972c412d30a7a2e751c8ab4098163920e51a280298818ebd") ==
+                GameId::CastlevaniaBloodlines);
+    EXPECT_TRUE(identifyGame("3fae752581f976c1a4cdb01b22afb2591d3638544fae1cd43a2a15eb014efe20") ==
+                GameId::SidePocket);
     EXPECT_TRUE(std::string(gameIdName(GameId::Ton16)) == "16 Ton");
     EXPECT_TRUE(std::string(gameIdName(GameId::RhythmLand)) == "16-Bit Rhythm Land");
     EXPECT_TRUE(std::string(gameIdName(GameId::SixPak)) == "6-Pak (MegaGames 6-in-1)");
     EXPECT_TRUE(std::string(gameIdName(GameId::AttackSub688)) == "688 Attack Sub");
     EXPECT_TRUE(std::string(gameIdName(GameId::Casino777)) == "777 Casino");
+    EXPECT_TRUE(std::string(gameIdName(GameId::AladdinFinalCut)) == "Disney's Aladdin (Final Cut)");
+    EXPECT_TRUE(std::string(gameIdName(GameId::AlexKiddEnchantedCastle)) ==
+                "Alex Kidd in the Enchanted Castle");
+    EXPECT_TRUE(std::string(gameIdName(GameId::Alien3)) == "Alien 3");
+    EXPECT_TRUE(std::string(gameIdName(GameId::CastlevaniaBloodlines)) ==
+                "Castlevania: Bloodlines");
+    EXPECT_TRUE(std::string(gameIdName(GameId::SidePocket)) == "Side Pocket");
 }
