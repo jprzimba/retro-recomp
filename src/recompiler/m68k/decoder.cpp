@@ -310,6 +310,20 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
             in.size = 2; in.sized = true;
             return finish(c, in);
         }
+        // TAS must be tested before the CLR/NEG/NOT/TST catch-all
+        // below: its encoding (0100 1010 11xx xxxx) also matches that
+        // group's 0x4A00 mask, where bits 7-6 are a size field instead
+        // of part of the opcode. With the catch-all first, every TAS
+        // failed with "invalid size for unary instruction" (Caesar's
+        // Palace spins in a permanent black reboot loop: its init
+        // calls TAS.B (A0) unconditionally and every exception vector
+        // restarts the game).
+        if ((op & 0xFFC0) == 0x4AC0) {
+            in.mnemonic = Mnemonic::Tas; in.size = 1; in.sized = true;
+            if (!decodeEa(c, (op >> 3) & 7, op & 7, 1, in.a, false, true, err))
+                return fail(DecodeStatus::Unknown, err.c_str(), in);
+            return finish(c, in);
+        }
         if ((op & 0xFF00) == 0x4200 || (op & 0xFF00) == 0x4400 ||
             (op & 0xFF00) == 0x4600 || (op & 0xFF00) == 0x4A00) {
             Mnemonic m = Mnemonic::Tst;
@@ -320,12 +334,6 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
             if (!sz) return fail(DecodeStatus::Unknown, "invalid size for unary instruction", in);
             in.mnemonic = m; in.size = sz; in.sized = true;
             if (!decodeEa(c, (op >> 3) & 7, op & 7, sz, in.a, false, true, err))
-                return fail(DecodeStatus::Unknown, err.c_str(), in);
-            return finish(c, in);
-        }
-        if ((op & 0xFFC0) == 0x4AC0) {
-            in.mnemonic = Mnemonic::Tas; in.size = 1; in.sized = true;
-            if (!decodeEa(c, (op >> 3) & 7, op & 7, 1, in.a, false, true, err))
                 return fail(DecodeStatus::Unknown, err.c_str(), in);
             return finish(c, in);
         }

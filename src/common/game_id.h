@@ -47,6 +47,14 @@ enum class GameId {
     Alien3,
     CastlevaniaBloodlines,
     SidePocket,
+    Aladdin,
+    Caliber50,
+    CannonFodder,
+    CaptainPlanet,
+    CaptainAmericaAndTheAvengers,
+    CalRipkenJrBaseball,
+    CaliforniaGames,
+    CaesarsPalace,
 };
 
 // Returns the known game matching `sha256` (64 lowercase hex characters), or

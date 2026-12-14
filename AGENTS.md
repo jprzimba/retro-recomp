@@ -188,6 +188,16 @@ Pocket) is validated to first stage/fight/table headlessly and
 against Fusion captures with no new defects found; Aladdin is a
 4 MiB hacked dump keyed by its own SHA-256.
 
+Caesar's Palace then exposed a decoder ordering bug (defect 48):
+TAS was shadowed by the CLR/NEG/NOT/TST catch-all, so its
+unconditional early-init `TAS.B (A0)` raised vector 4 into a
+permanent black reboot loop; the TAS check now runs first (cache
+version 16). The eight games after that (original Aladdin,
+Caesar's Palace, Cal Ripken Jr. Baseball, Caliber .50,
+California Games, Cannon Fodder, Captain America and the
+Avengers, Captain Planet) are validated to first stage/table
+headlessly and against Fusion captures.
+
 Remaining work is compatibility evidence for the later rounds, audio timbre
 accuracy (the `$28` key-on channel field, the hardware envelope-generator rate
 tables, the algorithm topologies, operator feedback and the timer rate were all

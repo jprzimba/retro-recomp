@@ -12,7 +12,7 @@
 namespace md {
 
 // Bump when generated code, the M68KState layout, or helper ABI changes.
-constexpr u32 kRecompilerCacheVersion = 15;
+constexpr u32 kRecompilerCacheVersion = 16;
 
 struct CompiledBlock {
     u32 start = 0;

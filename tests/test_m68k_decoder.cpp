@@ -133,6 +133,60 @@ TEST(decoder_control_flow_and_exg) {
     EXPECT_EQ(sr.insn.length, 4);
 }
 
+TEST(decoder_tas_not_shadowed_by_unary_catchall) {
+    // TAS.B shares the 0x4A00 mask with TST, where bits 7-6 are a
+    // size field for TST but part of the opcode for TAS (11). The
+    // CLR/NEG/NOT/TST catch-all must not swallow TAS: every TAS used
+    // to fail with "invalid size for unary instruction", which made
+    // Caesar's Palace reboot forever during early init (its TAS.B
+    // (A0) call site raises vector 4, and every vector restarts).
+    Rom rom;
+    rom.data.assign(0x400, 0);
+    auto dec = [&](std::initializer_list<u8> bytes) {
+        testutil::setCode(rom, 0x200, bytes);
+        return m68k::decode(rom.data.data(), rom.data.size(), 0x200);
+    };
+
+    auto tasDn = dec({0x4A, 0xC0}); // TAS.B D0
+    EXPECT_TRUE(tasDn.status == m68k::DecodeStatus::Ok);
+    EXPECT_TRUE(tasDn.insn.mnemonic == m68k::Mnemonic::Tas);
+    EXPECT_EQ(tasDn.insn.size, 1);
+    EXPECT_EQ(tasDn.insn.length, 2);
+    EXPECT_TRUE(tasDn.insn.a.kind == m68k::EaKind::Dn);
+
+    auto tasInd = dec({0x4A, 0xD0}); // TAS.B (A0) -- the Caesar's Palace site
+    EXPECT_TRUE(tasInd.status == m68k::DecodeStatus::Ok);
+    EXPECT_TRUE(tasInd.insn.mnemonic == m68k::Mnemonic::Tas);
+    EXPECT_TRUE(tasInd.insn.a.kind == m68k::EaKind::Indirect);
+    EXPECT_EQ(tasInd.insn.a.reg, 0);
+
+    auto tasPost = dec({0x4A, 0xD8}); // TAS.B (A0)+
+    EXPECT_TRUE(tasPost.insn.mnemonic == m68k::Mnemonic::Tas);
+    EXPECT_TRUE(tasPost.insn.a.kind == m68k::EaKind::PostInc);
+
+    auto tasPre = dec({0x4A, 0xE0}); // TAS.B -(A0)
+    EXPECT_TRUE(tasPre.insn.mnemonic == m68k::Mnemonic::Tas);
+    EXPECT_TRUE(tasPre.insn.a.kind == m68k::EaKind::PreDec);
+
+    // Neighbours in the same group still decode with their sizes.
+    auto tstB = dec({0x4A, 0x10}); // TST.B (A0)
+    EXPECT_TRUE(tstB.insn.mnemonic == m68k::Mnemonic::Tst);
+    EXPECT_EQ(tstB.insn.size, 1);
+    auto tstW = dec({0x4A, 0x50}); // TST.W (A0)
+    EXPECT_TRUE(tstW.insn.mnemonic == m68k::Mnemonic::Tst);
+    EXPECT_EQ(tstW.insn.size, 2);
+    auto tstL = dec({0x4A, 0x90}); // TST.L (A0)
+    EXPECT_TRUE(tstL.insn.mnemonic == m68k::Mnemonic::Tst);
+    EXPECT_EQ(tstL.insn.size, 4);
+    auto clrB = dec({0x42, 0x10}); // CLR.B (A0)
+    EXPECT_TRUE(clrB.insn.mnemonic == m68k::Mnemonic::Clr);
+    EXPECT_EQ(clrB.insn.size, 1);
+    auto negB = dec({0x44, 0x10}); // NEG.B (A0)
+    EXPECT_TRUE(negB.insn.mnemonic == m68k::Mnemonic::Neg);
+    auto notB = dec({0x46, 0x10}); // NOT.B (A0)
+    EXPECT_TRUE(notB.insn.mnemonic == m68k::Mnemonic::Not);
+}
+
 TEST(decoder_line_a_unsupported) {
     Rom rom;
     rom.data.assign(0x400, 0);
