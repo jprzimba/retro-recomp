@@ -95,6 +95,61 @@ TEST(jit_tas_sets_bit7_and_flags) {
     EXPECT_FALSE(t.jitEnv.state.flagC);
 }
 
+TEST(jit_self_loop_blocks_are_single_stepped) {
+    // A block that branches back to its own start polls interrupt-
+    // driven state (VR Troopers' SEGA-logo wait: MOVE.W $A050,D0 /
+    // CMP.W $A050,D0 / BEQ -10). Interrupts are delivered between
+    // blocks, so a multi-instruction block can never observe the
+    // VBlank increment between the MOVE and the CMP and spins
+    // forever. Such blocks must build one instruction at a time.
+    testutil::Env env;
+    testutil::setCode(env.rom, 0x200, {
+        0x30, 0x38, 0xA0, 0x50, // MOVE.W $A050.W,D0
+        0xB0, 0x38, 0xA0, 0x50, // CMP.W $A050.W,D0
+        0x67, 0xF6              // BEQ.S -10 (-> $200)
+    });
+    auto loopBlock = env.build();
+    EXPECT_EQ(loopBlock.code.size(), 1u);
+    EXPECT_TRUE(loopBlock.fallsThrough);
+
+    // Ordinary straight-line code keeps multi-instruction blocks.
+    testutil::Env env2;
+    testutil::setCode(env2.rom, 0x200, {
+        0x70, 0x05, // MOVEQ #5,D0
+        0x52, 0x80, // ADDQ.W #1,D0
+        0x4E, 0x75  // RTS
+    });
+    auto plainBlock = env2.build();
+    EXPECT_TRUE(plainBlock.code.size() > 1);
+}
+
+TEST(jit_linef_exception_stacked_pc) {
+    // LINE-F $FF1F must enter vector 11 with the instruction's own
+    // address stacked as the return PC (handlers resume at the next
+    // instruction by doing ADDQ.L #2,(A7) then RTE -- Warrior of
+    // Rome II's library dispatch idiom). TRAP pushes the fallthrough
+    // instead; JIT and interpreter must agree on the stacked PC.
+    JitTest t({
+        0xFF, 0x1F,                         // LINE-F $FF1F
+        0x72, 0x2A,                         // MOVEQ #$2A,D1 (resumed after handler)
+        0x4E, 0x75                          // RTS
+    });
+    // Vector 11 -> handler at $0300 in both images: ADDQ.L #2,(A7); RTE.
+    for (auto* env : {&t.jitEnv, &t.intEnv}) {
+        env->rom.data[44] = 0x00;
+        env->rom.data[45] = 0x00;
+        env->rom.data[46] = 0x03;
+        env->rom.data[47] = 0x00;
+        testutil::setCode(env->rom, 0x300, {0x55, 0x2F, 0x4E, 0x73});
+    }
+    t.run();
+    EXPECT_EQ(t.jitEnv.state.pc, 0x300u);
+    EXPECT_EQ(t.intEnv.state.pc, 0x300u);
+    // Stacked frame: SR at (A7), return PC at (A7)+2 == LINE-F address.
+    EXPECT_EQ(t.jitEnv.bus.read32(t.jitEnv.state.a[7] + 2), 0x200u);
+    EXPECT_EQ(t.intEnv.bus.read32(t.intEnv.state.a[7] + 2), 0x200u);
+}
+
 TEST(jit_memory_and_movem) {
     JitTest t({
         0x41, 0xF9, 0x00, 0xFF, 0x00, 0x00, // LEA $FF0000,A0

@@ -29,7 +29,7 @@ enum class Op : u8 {
     MoveM, MoveP,
     MoveFromSR, MoveToSR, MoveFromCCR, MoveToCCR, LogicalStatus,
     MoveUSP, Exg,
-    Chk, Trap, TrapV, Stop, Reset, Illegal
+    Chk, Trap, TrapV, Stop, Reset, Illegal, LineException
 };
 
 const char* opName(Op op);
@@ -76,7 +76,7 @@ struct Insn {
         switch (op) {
         case Op::Bra: case Op::Jmp: case Op::Jsr: case Op::Rts: case Op::Rte:
         case Op::Rtr: case Op::Trap: case Op::TrapV: case Op::Stop:
-        case Op::Illegal: case Op::Bcc: case Op::DBcc:
+        case Op::Illegal: case Op::LineException: case Op::Bcc: case Op::DBcc:
             return true;
         default: return false;
         }

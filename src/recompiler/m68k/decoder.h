@@ -73,6 +73,7 @@ enum class Mnemonic : u8 {
     Bcc, Bra, Bsr, DBcc, Scc,
     Jmp, Jsr, Rts, Rte, Rtr, Link, Unlk, Pea, Lea,
     Nop, Stop, Trap, TrapV, Reset, Chk,
+    LineA, LineF,
     Count
 };
 

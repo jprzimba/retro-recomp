@@ -128,6 +128,14 @@ AnalysisResult analyzeRom(const Rom& rom) {
             case Mnemonic::Stop:
                 terminate = true;
                 break;
+            case Mnemonic::LineA: case Mnemonic::LineF:
+                // Handlers return to the next instruction (they adjust
+                // the stacked PC by +2), so the fallthrough is a real
+                // continuation; the handler itself is seeded from the
+                // vector table above.
+                target(pc + len);
+                terminate = true;
+                break;
             default:
                 break;
             }

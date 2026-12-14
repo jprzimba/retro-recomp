@@ -95,7 +95,52 @@ BuildResult buildBlock(const u8* rom, size_t romSize, u32 start, const BuildOpti
     u32 bytes = 0;
     bool terminated = false;
 
-    for (u32 n = 0; n < opts.maxInstructions; ++n) {
+    // Tight self-loops (a branch back to this block's start) that poll
+    // interrupt-driven state must be built one instruction per block.
+    // Interrupts are delivered between blocks, so with a multi-
+    // instruction block the VR Troopers SEGA-logo wait
+    // (MOVE.W $A050,D0 / CMP.W $A050,D0 / BEQ back-to-MOVE) can never
+    // observe the VBlank increment between its MOVE and CMP: the
+    // interrupt only lands at the loop head, both engines spin
+    // forever. Single-instruction blocks put a delivery boundary
+    // between every pair of instructions in such loops. Pre-scan the
+    // fallthrough sequence for a branch to the block start.
+    u32 insnLimit = opts.maxInstructions;
+    {
+        u32 spc = start;
+        u32 sbytes = 0;
+        while (sbytes < opts.maxBytes) {
+            if (spc < memBase || spc + 2 - memBase > romSize) break;
+            m68k::DecodeOutcome d = m68k::decode(rom, romSize, spc, memBase);
+            if (d.status != m68k::DecodeStatus::Ok) break;
+            const m68k::Insn& si = d.insn;
+            u8 slen = si.length ? si.length : 2;
+            switch (si.mnemonic) {
+            case m68k::Mnemonic::Bra:
+            case m68k::Mnemonic::Bsr:
+            case m68k::Mnemonic::Bcc:
+            case m68k::Mnemonic::DBcc:
+                if (si.target == start) insnLimit = 1;
+                sbytes = opts.maxBytes; // terminator: stop scanning
+                break;
+            case m68k::Mnemonic::Jmp: case m68k::Mnemonic::Jsr:
+            case m68k::Mnemonic::Rts: case m68k::Mnemonic::Rte:
+            case m68k::Mnemonic::Rtr: case m68k::Mnemonic::Trap:
+            case m68k::Mnemonic::TrapV: case m68k::Mnemonic::Stop:
+            case m68k::Mnemonic::Illegal: case m68k::Mnemonic::LineA:
+            case m68k::Mnemonic::LineF:
+                sbytes = opts.maxBytes; // terminator: stop scanning
+                break;
+            default:
+                break;
+            }
+            if (sbytes >= opts.maxBytes) break;
+            spc += slen;
+            sbytes += slen;
+        }
+    }
+
+    for (u32 n = 0; n < insnLimit; ++n) {
         if (pc < memBase || pc + 2 - memBase > romSize) {
             result.error = "block runs past end of code image";
             return result;
@@ -421,6 +466,9 @@ BuildResult buildBlock(const u8* rom, size_t romSize, u32 start, const BuildOpti
             t.b = fromEa(in.b, 4); push(t); break;
         case m68k::Mnemonic::Trap:
             t.op = Op::Trap; t.imm = in.vector; push(t); terminated = true; break;
+        case m68k::Mnemonic::LineA:
+        case m68k::Mnemonic::LineF:
+            t.op = Op::LineException; t.imm = in.vector; push(t); terminated = true; break;
         case m68k::Mnemonic::TrapV:
             t.op = Op::TrapV; push(t); terminated = true; break;
         case m68k::Mnemonic::Stop:
@@ -450,6 +498,7 @@ BuildResult buildBlock(const u8* rom, size_t romSize, u32 start, const BuildOpti
         switch (b.code.back().op) {
         case Op::Bra: case Op::Jmp: case Op::Jsr: case Op::Rts: case Op::Rte:
         case Op::Rtr: case Op::Trap: case Op::TrapV: case Op::Stop: case Op::Illegal:
+        case Op::LineException:
             b.fallsThrough = false;
             break;
         default:

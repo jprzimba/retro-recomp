@@ -54,6 +54,7 @@ public:
             case ir::Op::Bcc: case ir::Op::Bra: case ir::Op::Jmp: case ir::Op::Jsr:
             case ir::Op::Rts: case ir::Op::Rte: case ir::Op::Rtr: case ir::Op::DBcc:
             case ir::Op::Trap: case ir::Op::TrapV: case ir::Op::Stop: case ir::Op::Illegal:
+            case ir::Op::LineException:
                 writesPc = true; break;
             default: break;
             }
@@ -820,6 +821,16 @@ private:
             e_.movRegImm32(RDX, in.imm);
             emitStateArg();
             emitHelper(reinterpret_cast<void*>(&m68k_trap));
+            jumpEpilogue();
+            break;
+        }
+        case ir::Op::LineException: {
+            // Stacked PC must be the Line-A/Line-F instruction itself,
+            // not the fallthrough: handlers adjust it by +2 and RTE.
+            e_.movMemImm(R15, offPC, in.guestAddress, D);
+            e_.movRegImm32(RDX, in.imm);
+            emitStateArg();
+            emitHelper(reinterpret_cast<void*>(&m68k_take_exception));
             jumpEpilogue();
             break;
         }

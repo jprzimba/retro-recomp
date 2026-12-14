@@ -224,6 +224,26 @@ TEST(game_identity_is_keyed_on_sha256) {
                 GameId::CaliforniaGames);
     EXPECT_TRUE(identifyGame("32bcaeca37ddef0ed6f8850f25cb0fe57fe537b545ca780548dc91822553ec3d") ==
                 GameId::CaesarsPalace);
+    EXPECT_TRUE(identifyGame("05aa5795b33055a381c6737ccbad3f8ff0c258ef054e5139135ac2c5a2e840f0") ==
+                GameId::WorldCupSoccer);
+    EXPECT_TRUE(identifyGame("29730cb509e5c648560a4afaaa72be481e3b3fcc97440e175dc32a598ab3d914") ==
+                GameId::Zoop);
+    EXPECT_TRUE(identifyGame("363cc6a1b1c19ce3f01a50c36edf0294efd54ac0fdb127d85d94510161e87b85") ==
+                GameId::Zool);
+    EXPECT_TRUE(identifyGame("d65718df893f16cc5114b2d94944f5005d0ec2e471b74dd6dcee371bed11a161") ==
+                GameId::WizNLiz);
+    EXPECT_TRUE(identifyGame("ac84278c17380ee14cde5eb6c5ebe8f69ecd892bd31c3e3b21731e07471acca7") ==
+                GameId::MonsterWorld4);
+    EXPECT_TRUE(identifyGame("2d9674730086434f8608819cd929a00bce6cc77213b53530b0f78d37362fc427") ==
+                GameId::WwfSuperWrestlemania);
+    EXPECT_TRUE(identifyGame("679d411180f14eafa9900ecb90a7c3a319a3c967c85c1fe7db547229f22382ac") ==
+                GameId::WorldSeriesBaseball96);
+    EXPECT_TRUE(identifyGame("e720dcc1fc24e710ec64787b81589e4ef813d5090379aa4f62136849c8cf98ba") ==
+                GameId::YsIII);
+    EXPECT_TRUE(identifyGame("071d5c97e1c577d9be48644f043230753b94ab150ccf68ad8243bcec6020230f") ==
+                GameId::VrTroopers);
+    EXPECT_TRUE(identifyGame("d480661cd7ac3cf4c74f10b0dae642921b1668d9e9a75fcf0f1d43fb5afd6efd") ==
+                GameId::WarriorOfRome2);
     EXPECT_TRUE(std::string(gameIdName(GameId::Ton16)) == "16 Ton");
     EXPECT_TRUE(std::string(gameIdName(GameId::RhythmLand)) == "16-Bit Rhythm Land");
     EXPECT_TRUE(std::string(gameIdName(GameId::SixPak)) == "6-Pak (MegaGames 6-in-1)");
@@ -247,4 +267,17 @@ TEST(game_identity_is_keyed_on_sha256) {
                 "Cal Ripken Jr. Baseball");
     EXPECT_TRUE(std::string(gameIdName(GameId::CaliforniaGames)) == "California Games");
     EXPECT_TRUE(std::string(gameIdName(GameId::CaesarsPalace)) == "Caesar's Palace");
+    EXPECT_TRUE(std::string(gameIdName(GameId::WorldCupSoccer)) == "World Cup Soccer");
+    EXPECT_TRUE(std::string(gameIdName(GameId::Zoop)) == "Zoop");
+    EXPECT_TRUE(std::string(gameIdName(GameId::Zool)) == "Zool");
+    EXPECT_TRUE(std::string(gameIdName(GameId::WizNLiz)) == "Wiz 'n' Liz");
+    EXPECT_TRUE(std::string(gameIdName(GameId::MonsterWorld4)) ==
+                "Wonder Boy VI: Monster World IV");
+    EXPECT_TRUE(std::string(gameIdName(GameId::WwfSuperWrestlemania)) ==
+                "WWF Super WrestleMania");
+    EXPECT_TRUE(std::string(gameIdName(GameId::WorldSeriesBaseball96)) ==
+                "World Series Baseball '96");
+    EXPECT_TRUE(std::string(gameIdName(GameId::YsIII)) == "Ys III: Wanderers from Ys");
+    EXPECT_TRUE(std::string(gameIdName(GameId::VrTroopers)) == "V.R. Troopers");
+    EXPECT_TRUE(std::string(gameIdName(GameId::WarriorOfRome2)) == "Warrior of Rome II");
 }

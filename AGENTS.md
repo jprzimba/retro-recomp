@@ -198,6 +198,15 @@ California Games, Cannon Fodder, Captain America and the
 Avengers, Captain Planet) are validated to first stage/table
 headlessly and against Fusion captures.
 
+The following batch (V.R. Troopers, Warrior of Rome II, Wiz 'n'
+Liz, Wonder Boy VI: Monster World IV, World Cup Soccer, World
+Series Baseball '96, WWF Super WrestleMania, Ys III, Zool and
+Zoop) is validated to first stage/fight/table headlessly and
+against Fusion captures. Line-A/Line-F exceptions are now
+implemented (defect 49), and self-loop blocks build
+single-instruction-stepped so interrupts can land between their
+instructions (defect 50, V.R. Troopers' SEGA-logo wait).
+
 Remaining work is compatibility evidence for the later rounds, audio timbre
 accuracy (the `$28` key-on channel field, the hardware envelope-generator rate
 tables, the algorithm topologies, operator feedback and the timer rate were all
