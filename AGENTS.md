@@ -207,6 +207,26 @@ implemented (defect 49), and self-loop blocks build
 single-instruction-stepped so interrupts can land between their
 instructions (defect 50, V.R. Troopers' SEGA-logo wait).
 
+The sixteen-game batch (NHLPA Hockey '93, Ninja Burai Densetsu,
+Populous II, Power Monger, RBI Baseball '95, RBI Baseball 3,
+Spider-Man and Venom: Maximum Carnage, MLBPA Sports Talk
+Baseball, Super Thunder Blade, Sylvester & Tweety in Cagey
+Capers, ToeJam & Earl II, Toy Story, Uncharted Waters: New
+Horizons, Vixen 357, X-Men 2: Clone Wars and X-Men) is validated
+headlessly to first stage/fight/table/map for fourteen titles.
+RBI Baseball '95 is a genuine SEGA 32X ROM and stays unsupported
+(it fails its `MARS` check and jumps outside ROM/RAM). Vixen 357
+boots to its title menu but loops the opening attract after
+Beginning instead of reaching Scene 1 (known issue, unregistered).
+Three defects were fixed (cache version 18): 68020 index scaling
+was wrongly applied to 68000 effective addresses (defect 51,
+X-Men 2 froze at boot), the Z80 interrupt was coupled to 68k
+VInt acceptance so masked sound waits deadlocked (defect 52,
+Uncharted Waters), and the IR optimizer's constant tracker
+crossed mid-block loop heads (defect 53, Power Monger name
+entry). Maximum Carnage needs the 3-button pad (6-button mode
+breaks its title script).
+
 Remaining work is compatibility evidence for the later rounds, audio timbre
 accuracy (the `$28` key-on channel field, the hardware envelope-generator rate
 tables, the algorithm topologies, operator feedback and the timer rate were all

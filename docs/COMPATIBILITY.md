@@ -839,6 +839,58 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     V.R. Troopers boots past the logo (Saban/Syrox/title/menu/
     story) into the first fight with no patch, matching the
     one-byte diagnostic-evidence run.
+51. **68020 index scale applied to 68000 effective addresses
+    (X-Men 2 black at boot).** The 68000 brief index extension
+    has no scale field — bits 10-9 are reserved; scaling is a
+    68020 invention. The decoder computed
+    `scale = 1 << ((ext >> 9) & 3)`, so X-Men 2's fixed-point
+    library stub `JMP -2(A0,A1)` (extension `$92FE`, reserved
+    bit 9 set) landed at `$15C230` (a `MOVEM`) instead of
+    `$15C22E`, raising vector 4 into the `$000220` spin stub;
+    the screen stayed black from frame ~97 in both engines.
+    Fix: indexed and PC-indexed EAs always decode `scale = 1`
+    (cache version 18, with defect 53). Regression test:
+    `decoder_indexed_ea_has_no_scale_on_68000`. Verified: the
+    stock ROM boots through the attract cycle (snow demo,
+    SEGA/MARVEL logos, copyright, title) into controllable
+    Mission 1 gameplay (Gambit in the snow: Right/Left walk,
+    B staff attack, C jump, Down crouch, Start pause), matching
+    the in-memory diagnostic-patch evidence run.
+52. **Z80 interrupt coupled to 68k VInt acceptance (Uncharted
+    Waters boot deadlock).** `Machine::runFrame` asserted the
+    Z80 INT line only inside the branch where the 68000 accepted
+    IRQ6 (`intMask < 6`). Uncharted Waters' sound dispatcher
+    writes a command, sets the Z80-RAM mailbox `$A0000D = 2`,
+    then polls it with interrupts masked (`SR=$2700`); only the
+    Z80 IRQ handler clears the mailbox, so with delivery tied
+    to 68k acceptance the boot deadlocked on a black screen at
+    ~frame 1400 (PC `$00268A`, both engines; the driver never
+    enables YM timers, and `MD_YM_IRQ` modes made no
+    difference). Fix: the VDP raises a one-shot Z80 VBlank edge
+    (`takeZ80Vint`, set alongside the IRQ6 pending flag when
+    register 1 bit 5 is enabled) and the machine asserts the
+    Z80 interrupt from that edge independently of the 68k mask.
+    Regression test: `vdp_z80_vint_edge_is_independent_of_68k_acceptance`.
+    Verified: stock boot (no diagnostic pokes) reaches the
+    title menu and, with the documented script, on-foot Lisbon
+    town control, and a full SRAM save → continue round-trip
+    passes stock (32 KiB `.srm` written at the Save confirm;
+    CONTINUE restores the town at 9:30AM exactly).
+53. **Optimizer constant tracker crossed mid-block loop heads
+    (Power Monger name entry).** Under the JIT, entering a
+    letter at name entry always wrote window-plane entry
+    `$F565` (a fully transparent tile) at VRAM `$D396`
+    regardless of cursor position, while the interpreter wrote
+    the correct tile — the entered name was blank in JIT runs.
+    The constant tracker assumed a value established before a
+    loop still held inside it on later iterations. Fix: collect
+    backward-branch targets that land inside the block and
+    reset the known-constant array at those loop heads
+    (cache version 18, with defect 51). Regression test:
+    `interp_loop_head_not_constant_folded`. Verified: the JIT
+    now enters `A` exactly like the interpreter (the remaining
+    frame difference at the land view is animation phase only),
+    and the welcome/land screens match.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -1598,6 +1650,225 @@ image. `MD_VERSION` overrides it for experiments.
   A/B/C confirms menus and shoots (game-side OR-ing, faithful).
   Later stages and game-over/high-score flows are not yet
   validated. No battery SRAM is declared in the header.
+- NHLPA Hockey '93 (verified dump, `524e7e61...`, GM T-50396-00
+  region U, registered as `GameId::NhlpaHockey93`) boots through
+  the EA logo into the title/menu flow; scripted Start pulses
+  (`650/850/1100/1450 :128:12`) reach faceoff and in-match play.
+  The EA logo is tiled five times identically in JIT and
+  interpreter frames; Kega Fusion 3.64 shows the same five-fold
+  logo (faithful). No exceptions observed; later periods and
+  an audio comparison are not yet validated.
+- Ninja Burai Densetsu (verified dump, `212c70be...`, GM
+  G-4524-00, region blank/JP, registered as
+  `GameId::NinjaBuraiDensetsu`) is a turn-based tactics game:
+  Start at the portrait title reveals the New Game/Continue
+  menu, story pages advance with Start (page 1) and A (page 2),
+  and Stage 1 is the tactics map itself (entered ~frame 6600).
+  D-pad moves the cursor/camera, C opens the confirm/cancel
+  prompt and C again moves the soldier (verified to the next
+  unit's turn). The header declares serial EEPROM (`$E8` at
+  `$200001`, the implemented microwire path); no save write was
+  observed in the segment reached. Side-scrolling special
+  stages (triggered by landing on special spaces) are not yet
+  validated. JIT and interpreter menu frames are pixel-identical,
+  and Fusion captures of the title/story/map match.
+- Populous II: Two Tribes (verified dump, `f0692376...`, GM
+  T-70316-50 region E, registered as `GameId::Populous2`) boots
+  through the EA logo and title (`PRESS START`) into the name/
+  world flow; the script `780:2:10,810:64:10,900:1:10,950:64:10`
+  reaches the world map with cursor and power selection
+  verified. As a PAL dump it runs ~20% fast in wall-clock at
+  the NTSC presentation rate (documented timing approximation).
+  Kega Fusion 3.64 on a US console refuses this PAL dump with
+  its "CARTRIDGE INCOMPATIBLE WITH THIS SYSTEM" screen, so no
+  Fusion gameplay capture exists; ours boots it through the
+  PAL version register. Later worlds are not yet validated.
+- Power Monger (verified dump, `ca348fe6...`, GM T-50426-00
+  region UE, registered as `GameId::PowerMonger`) boots through
+  the EA logo and title into name entry, the welcome menu, the
+  continent world map (cursor movement verified) and the
+  isometric land view (Start pauses). The JIT name-entry tile
+  bug is defect 53. Fusion renders the title and name-entry
+  backgrounds cleanly and shows the red cursor box on the
+  letter grid; ours garbles the artwork around the window box
+  (title black bands, repeating edge tiles on name/land
+  screens) identically in JIT and interpreter, and the
+  name-entry cursor sprite — correct in VRAM — is never drawn.
+  Pattern DMA contents were verified byte-exact against the
+  ROM, so the divergence is in nametable upload/fetch
+  sequencing (open issue; the continent map and land centre
+  render cleanly). Land-view hero/icon control beyond the
+  tested button sequences is not yet validated.
+- RBI Baseball 3 (verified dump, `fb443f7c...`, GM T-48096-00
+  region UJE, header word order "RBI 3 Baseball" with a zeroed
+  checksum field, registered as `GameId::RbiBaseball3`) boots
+  through the TENGEN/RBI/MLB/credits sequence into the title
+  menu (`1P PLAY` default) and team/pitcher/lineup selects
+  (A confirms, direction moves the cursor; short A pulses at
+  560/700/800/1000/1150 frames), the Top 1 scoreboard (any
+  button dismisses it) and the at-bat view. The CPU pitcher
+  delivers by waiting; A is the swing button (contact was not
+  achieved on the sampled first pitches), and in Bottom 1 the
+  human pitcher throws with plain A, the ball resolving to the
+  next batter. Zero exceptions; JIT and interpreter at-bat
+  frames are byte-identical, and the Fusion at-bat capture
+  (Finley vs Finley, Top 1) matches. Later innings/fielding
+  beyond the first resolution are not yet validated.
+- Spider-Man and Venom: Maximum Carnage (verified dump,
+  `7fa9b455...`, GM T-081256-00 region JUE, registered as
+  `GameId::MaximumCarnage`) boots through its long ROM-checksum
+  loop (black until ~frame 250, faithful), SEGA/LJN/GREEN JELLY
+  logos and the unskippable title build to the START GAME
+  screen (~frame 7200). Start HELD (`7000:128:1000`) triggers
+  the story; short Start pulses every 300 frames skip it to the
+  NEW YORK STREET card, with Spider-Man spawned at ~frame 9600
+  (JIT/interpreter pixel-identical). Right walks with camera
+  scroll, A is the damaging punch (score 000020 against "BILLY"
+  verified), B jumps, and Up+Right+B performs a web-swing-like
+  traversal; the C-button role and Start/helper call are
+  unresolved, and the hero-select screen is passed inside the
+  story-skip pulse window (not captured). Six-button pad mode
+  breaks the verified title script — use the default 3-button
+  pad for this ROM. No header SRAM is declared. Fusion captures
+  of the story panel and the spawn HUD match.
+- MLBPA Sports Talk Baseball (verified dump, `553eb977...`,
+  MK 00001211-00 region U, registered as
+  `GameId::SportsTalkBaseball`) boots through the SEGA logo and
+  MLBPA licence text into the title menu, where Start (not A)
+  confirms. C confirms the later selects; in team select the
+  highlight must be moved into the team names with Down before
+  C locks a team, and choosing the same club for the CPU is
+  rejected (a different CPU team must be highlighted). The
+  documented script reaches in-game at-bat (Walker/Grace,
+  "BALL/STRIKE .. MPH" calls) by ~frame 12200 with zero
+  exceptions; Fusion captures of the selects and at-bat view
+  match. The header declares serial EEPROM (`$E8`, port
+  `$030D41` — the implemented microwire path); CONTINUE
+  persistence was not tested.
+- Super Thunder Blade (verified dump, `c5d33c2e...`, GM
+  00004003-00, registered as `GameId::SuperThunderBlade`) boots
+  through the SEGA logo and title art; the first Start only
+  reveals the START/OPTIONS menu and a second Start launches.
+  After the hangar intro, Stage 1 flight begins ~frame 1750:
+  Left/Right steer helicopter and camera, Up/Down move between
+  the near/far extremes, and A/C fire identically (B shows no
+  visible fire effect). The scripted first segment ends frozen
+  at the TAKE OFF prompt, which a Down hold resumes — intended
+  game flow in both engines. A checkerboard overlay is visible
+  for ~100 frames at flight entry in both engines, while
+  Fusion's flight-entry frame is clean — a transient
+  upload/fetch artifact (open minor issue). No exceptions;
+  analysis is COMPLETE.
+- Sylvester & Tweety in Cagey Capers (verified dump,
+  `8eec8b4a...`, GM T-048346-00 region UEJ, registered as
+  `GameId::SylvesterAndTweetyInCageyCapers`) boots through the
+  publisher logos into the title; a single Start
+  (`1800:128:15`) reaches Level 1 (bedroom). Right walks, C
+  jumps and B pounces (all verified); repeated Start during
+  gameplay has a pause/skip side effect. Fusion captures of
+  the title and Level 1 match. Later levels are not yet
+  validated.
+- ToeJam & Earl II: Panic on Funkotron (verified dump,
+  `4e75cc18...`, GM MK-1043-00 region U, registered as
+  `GameId::ToeJamAndEarl2`) boots through the SEGA logo and
+  title story sequence (Start pulses skip the story; A/C do
+  not) into Level 1 Funky Forest. Player 1 is Earl and Player 2
+  is ToeJam on a shared screen (both ports verified
+  independently); C jumps, B throws jars and Up interacts (the
+  fountain tip must be read with Up before the pair can pass).
+  Static analysis reports one undecodable word at `$00F0CA`
+  (data on the tested path; no runtime effect observed). No
+  SRAM is declared. Fusion captures of the title/story/Level 1
+  match. Later levels are not yet validated.
+- Toy Story (verified dump, `6f6557ad...`, GM T-239046-00,
+  registered as `GameId::ToyStory`) boots through the Disney/
+  Pixar logos into Level 1: Start pulses at 2450/2600 plus A
+  taps every 200 frames from 3300 advance the story, Right
+  walks, A and C both jump (byte-identical frames) and B is the
+  whip. The 4 MiB image fits the cartridge window directly (no
+  bankswitching). The Psygnosis chrome lettering renders
+  slice-displaced on a static screen identically in JIT and
+  interpreter, while Fusion renders it cleanly (open issue,
+  same family as the Power Monger background garble). Level 1
+  gameplay matches Fusion. Later levels are not yet validated.
+- Uncharted Waters: New Horizons (verified dump,
+  `5c1d7270...`, GM T-76126-00 region U, registered as
+  `GameId::UnchartedWatersNewHorizons`) was blocked at boot by
+  defect 52; with the Z80-edge fix it boots stock through the
+  SEGA/KOEI logos to the title. Start opens NEW GAME/CONTINUE
+  (C confirms; A confirms nothing), C confirms Joao at
+  character select, the name-change prompt is skipped with
+  Right (thumbs-down) + C, intro dialog advances with periodic
+  C taps, and Lisbon town control is reached (~frame 12000):
+  Right/Down movement with camera scroll, Start system menu
+  (Save/Load/Map/Port/End game) and B status window verified.
+  Battery SRAM is declared (`$F8`, `$200001-$20FFFF` byte-odd,
+  32 KiB `.srm`); the save → continue round-trip passes stock
+  (save written at the confirm; CONTINUE restores Lisbon at
+  9:30AM exactly).
+  Fusion captures match the logos/title/menu/character-select
+  screens (its dialog C pulses were missed by automation and
+  fell through to attract captain cards, so town control is
+  stock-verified headlessly). Sailing/business gameplay past
+  the town is not yet validated.
+- X-Men 2: Clone Wars (verified dump, `30bb09be...`, GM
+  MK-1550-00 region JEU, registered as `GameId::XMen2CloneWars`)
+  was blocked at boot by defect 51; with the scale fix it boots
+  through the attract cycle (Beast snow demo → Cerebro SEGA
+  logo → MARVEL logo → copyright → title ~frame 2800) and a
+  Start press on the title (`2850:128:1`) reaches Mission 1
+  (Gambit in the snow, no hero-select on this path). Right/Left
+  walk, B is the staff attack, C jumps, Down crouches and Start
+  pauses; the A mutant power was not confirmed in the sampled
+  contexts. The bottom-right PRESS START prompt remains during
+  the mission (Player-2 join). JIT and interpreter agree, and
+  Fusion captures of the attract demo, title and Mission 1
+  match.
+- X-Men (verified dump, `49f601ab...`, GM MK-1057-00 region U,
+  registered as `GameId::XMen`) boots through the looping
+  title reel (logo, key art, Danger Room, story scroll,
+  attract demo). The scripted path (Start at 400 — a press at
+  the f600 wipe frame is dead — difficulty confirm at 1900,
+  hero confirm at 2200, P1 lock-in at 2900, P2 Start at
+  3500/4200) reaches the Savage Land branch: Right walks with
+  camera scroll, B is the staff attack, C jumps and A fires
+  the mutant power (pink charged card). Start (not A/B/C or
+  Right+A) confirms hero select, matching the on-screen
+  prompt; after P1 lock-in the room waits for Player 2 with no
+  timeout (a 1P-only skip was not found). The four heroes are
+  Gambit/Nightcrawler/Wolverine/Cyclops (no Storm in this
+  dump). The later reset-button requirement was not seen in
+  the segment reached. Zero exceptions; JIT and interpreter
+  agree at the sampled frames. Fusion captures match through
+  hero select/bio/waiting room (automation did not deliver the
+  Player-2 Start key, so the mission segment itself is
+  headless-verified only).
+- RBI Baseball '95 (dump `89f8114f...`) is a genuine SEGA 32X
+  ROM (header system string `SEGA 32X` at `$100`, the only such
+  string in the image) and is **unsupported** by the Genesis
+  pipeline: the stock boot fails its `MARS` mailbox check at
+  `$A130EC` and jumps to `$00881084`, which the JIT correctly
+  rejects as outside ROM/work RAM, then loops on vector 4. No
+  SH2 opcode ever executes. It is deliberately not registered
+  with a Genesis `GameId`.
+- Vixen 357 (dump `01deaffd...`, GM T-25133-00 region J) —
+  **known issue, not registered**: boot, SEGA/MASAYA logos,
+  opening attract and the title menu are verified headlessly
+  (Start pulses every 120 frames draw in the Beginning/Continue
+  menu ~frame 1550; Down moves the cursor, A/C confirm
+  Beginning, Continue shows four No Data slots; the declared
+  battery SRAM `$F8` `$200001-$203FFF` is never written in the
+  segment reached). After Beginning, the diamond-wipe
+  transition and programme reloads loop the opening attract
+  indefinitely (verified to 30,000 frames, JIT and interpreter
+  identical, compiled-block count frozen at 611) instead of
+  reaching the stage-description screen and Scene 1 tactical
+  map. Fusion proceeds from Beginning through the backstory
+  text pages and stage-description art, confirming the
+  divergence is ours, in the Masaya library scene stack around
+  the post-Beginning programme reload (Z80 handshake/timing or
+  VDP-status polling suspects). It stays unregistered until
+  that divergence is found.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame

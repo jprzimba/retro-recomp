@@ -244,6 +244,34 @@ TEST(game_identity_is_keyed_on_sha256) {
                 GameId::VrTroopers);
     EXPECT_TRUE(identifyGame("d480661cd7ac3cf4c74f10b0dae642921b1668d9e9a75fcf0f1d43fb5afd6efd") ==
                 GameId::WarriorOfRome2);
+    EXPECT_TRUE(identifyGame("524e7e61c6096e920ca263a4ed208c002a4ef6cfc17bfda60bf9ecb63c975951") ==
+                GameId::NhlpaHockey93);
+    EXPECT_TRUE(identifyGame("8eec8b4a08a763ad64f5804f03dbefc262dabfec5da1145ab6700f09bbaecab5") ==
+                GameId::SylvesterAndTweetyInCageyCapers);
+    EXPECT_TRUE(identifyGame("f06923767cc4e5e473e9b4260dd006fdbc76d090360ce3a3c21aa486555ecf44") ==
+                GameId::Populous2);
+    EXPECT_TRUE(identifyGame("6f6557ad20811d377606264a9c616a88ffc72e0299b18dac1cb1f3388566d587") ==
+                GameId::ToyStory);
+    EXPECT_TRUE(identifyGame("4e75cc188cf8d8be1f82db60a094453aa2299caeea461cc6a7f2b1ae6fc524e6") ==
+                GameId::ToeJamAndEarl2);
+    EXPECT_TRUE(identifyGame("c5d33c2ee57ce6b47d6f0b7060ddf1d2a4613d6a1949e86277d017046eec39f6") ==
+                GameId::SuperThunderBlade);
+    EXPECT_TRUE(identifyGame("fb443f7c2f50ced52c527f0469a044b7c9ac62aeae6ebbd27c38211256582c72") ==
+                GameId::RbiBaseball3);
+    EXPECT_TRUE(identifyGame("ca348fe616579f7fe186637b2a5df94d69e7ecd7f19a0b3dcf5ae984a217e4dd") ==
+                GameId::PowerMonger);
+    EXPECT_TRUE(identifyGame("553eb97741c52e2c3ce668960c1f70231514f7fa3532f7cadcf370bb28ff1efe") ==
+                GameId::SportsTalkBaseball);
+    EXPECT_TRUE(identifyGame("212c70be20c8a29f11c5392a06207e43c2bff07e716a4d3cbf2d046f684a3cef") ==
+                GameId::NinjaBuraiDensetsu);
+    EXPECT_TRUE(identifyGame("30bb09be17b15c9b86683967459fe3b9162f4d77dafab466b39c1b86254ee58f") ==
+                GameId::XMen2CloneWars);
+    EXPECT_TRUE(identifyGame("49f601abfa61f23f70420a2cc0c4cc90273540b4d199fb61d516f6344e9067ef") ==
+                GameId::XMen);
+    EXPECT_TRUE(identifyGame("5c1d727037ee54aaaa3c888e955adeead7b65ae1fb256889eead2902c4b3644a") ==
+                GameId::UnchartedWatersNewHorizons);
+    EXPECT_TRUE(identifyGame("7fa9b45511fa1d54084dd3bfbe87dc77288e18376a0afc3c37bb9782ac1e3511") ==
+                GameId::MaximumCarnage);
     EXPECT_TRUE(std::string(gameIdName(GameId::Ton16)) == "16 Ton");
     EXPECT_TRUE(std::string(gameIdName(GameId::RhythmLand)) == "16-Bit Rhythm Land");
     EXPECT_TRUE(std::string(gameIdName(GameId::SixPak)) == "6-Pak (MegaGames 6-in-1)");
@@ -280,4 +308,23 @@ TEST(game_identity_is_keyed_on_sha256) {
     EXPECT_TRUE(std::string(gameIdName(GameId::YsIII)) == "Ys III: Wanderers from Ys");
     EXPECT_TRUE(std::string(gameIdName(GameId::VrTroopers)) == "V.R. Troopers");
     EXPECT_TRUE(std::string(gameIdName(GameId::WarriorOfRome2)) == "Warrior of Rome II");
+    EXPECT_TRUE(std::string(gameIdName(GameId::NhlpaHockey93)) == "NHLPA Hockey '93");
+    EXPECT_TRUE(std::string(gameIdName(GameId::SylvesterAndTweetyInCageyCapers)) ==
+                "Sylvester & Tweety in Cagey Capers");
+    EXPECT_TRUE(std::string(gameIdName(GameId::Populous2)) == "Populous II: Two Tribes");
+    EXPECT_TRUE(std::string(gameIdName(GameId::ToyStory)) == "Toy Story");
+    EXPECT_TRUE(std::string(gameIdName(GameId::ToeJamAndEarl2)) ==
+                "ToeJam & Earl II: Panic on Funkotron");
+    EXPECT_TRUE(std::string(gameIdName(GameId::SportsTalkBaseball)) ==
+                "MLBPA Sports Talk Baseball");
+    EXPECT_TRUE(std::string(gameIdName(GameId::NinjaBuraiDensetsu)) == "Ninja Burai Densetsu");
+    EXPECT_TRUE(std::string(gameIdName(GameId::SuperThunderBlade)) == "Super Thunder Blade");
+    EXPECT_TRUE(std::string(gameIdName(GameId::RbiBaseball3)) == "RBI Baseball 3");
+    EXPECT_TRUE(std::string(gameIdName(GameId::PowerMonger)) == "Power Monger");
+    EXPECT_TRUE(std::string(gameIdName(GameId::XMen2CloneWars)) == "X-Men 2: Clone Wars");
+    EXPECT_TRUE(std::string(gameIdName(GameId::XMen)) == "X-Men");
+    EXPECT_TRUE(std::string(gameIdName(GameId::UnchartedWatersNewHorizons)) ==
+                "Uncharted Waters: New Horizons");
+    EXPECT_TRUE(std::string(gameIdName(GameId::MaximumCarnage)) ==
+                "Spider-Man and Venom: Maximum Carnage");
 }

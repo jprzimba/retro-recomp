@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <optional>
+#include <set>
 
 namespace md::ir {
 namespace {
@@ -113,8 +114,22 @@ OptimizeStats optimize(Block& block) {
 
     // 3. Constant tracking + folding for data-register destinations whose
     //    condition-code update is dead.
+    // A backward branch to a mid-block address makes that address a
+    // loop head: constants established before the loop must not be
+    // assumed inside it on later iterations (Power Monger's name
+    // entry folded a tile index from a pre-loop constant under JIT
+    // while the interpreter computed it correctly). Reset the
+    // tracker at loop heads; constants re-established inside the
+    // loop body remain valid.
+    std::set<u32> loopHeads;
+    for (const auto& in : block.code) {
+        if ((in.op == Op::Bcc || in.op == Op::Bra || in.op == Op::DBcc) &&
+            in.target >= block.start && in.target < in.guestAddress)
+            loopHeads.insert(in.target);
+    }
     std::array<std::optional<u32>, 8> known{};
     for (auto& in : block.code) {
+        if (loopHeads.count(in.guestAddress)) known.fill(std::nullopt);
         if (in.op == Op::MoveM && !in.toMemory) {
             for (int i = 0; i < 8; ++i)
                 if (in.mask & (1u << i)) known[i].reset();

@@ -13,6 +13,23 @@ TEST(interp_moveq_addq_flags) {
     EXPECT_FALSE(env.state.flagN);
 }
 
+TEST(interp_loop_head_not_constant_folded) {
+    // The constant tracker must reset at a mid-block loop head:
+    // folding ADDQ inside the loop using the pre-loop constant
+    // (D0=0) would pin D0 at 1 forever (Power Monger's name-entry
+    // tile write folded the same way under JIT).
+    testutil::Env env;
+    testutil::setCode(env.rom, 0x200, {
+        0x70, 0x00,                         // MOVEQ #0,D0
+        0x52, 0x80,                         // loop: ADDQ.L #1,D0
+        0x0C, 0x80, 0x00, 0x00, 0x00, 0x03, // CMPI.L #3,D0
+        0x66, 0xF6,                         // BNE.S loop (-10)
+        0x4E, 0x75                          // RTS
+    });
+    testutil::runProgram(env);
+    EXPECT_EQ(env.state.d[0], 3u);
+}
+
 TEST(interp_sub_flags_and_branch) {
     testutil::Env env;
     testutil::setCode(env.rom, 0x200, {
