@@ -70,6 +70,31 @@ TEST(jit_shift_rotate_bitops) {
     t.run();
 }
 
+TEST(jit_tas_sets_bit7_and_flags) {
+    // TAS.B (A0) twice (0x00 -> 0x80 with Z set, then 0x80 -> 0x80
+    // with N set) plus TAS.B D0. The decoder used to reject every
+    // TAS as an invalid unary size (caught by the TST catch-all),
+    // which reboot-looped Caesar's Palace at boot; JIT and the IR
+    // interpreter must agree on the stored byte and on N/Z/V/C.
+    JitTest t({
+        0x41, 0xF9, 0x00, 0xFF, 0x00, 0x00, // LEA $FF0000,A0
+        0x70, 0x00,                         // MOVEQ #0,D0
+        0x10, 0x80,                         // MOVE.B D0,(A0)
+        0x4A, 0xD0,                         // TAS.B (A0)
+        0x4A, 0xD0,                         // TAS.B (A0)
+        0x4A, 0xC0,                         // TAS.B D0
+        0x4E, 0x75
+    });
+    t.run();
+    EXPECT_EQ(t.jitEnv.bus.read8(0xFF0000), 0x80u);
+    EXPECT_EQ(t.intEnv.bus.read8(0xFF0000), 0x80u);
+    EXPECT_EQ(t.jitEnv.state.d[0] & 0xFFu, 0x80u);
+    EXPECT_TRUE(t.jitEnv.state.flagZ);
+    EXPECT_FALSE(t.jitEnv.state.flagN);
+    EXPECT_FALSE(t.jitEnv.state.flagV);
+    EXPECT_FALSE(t.jitEnv.state.flagC);
+}
+
 TEST(jit_memory_and_movem) {
     JitTest t({
         0x41, 0xF9, 0x00, 0xFF, 0x00, 0x00, // LEA $FF0000,A0

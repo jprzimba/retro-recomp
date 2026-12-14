@@ -208,6 +208,22 @@ TEST(game_identity_is_keyed_on_sha256) {
                 GameId::CastlevaniaBloodlines);
     EXPECT_TRUE(identifyGame("3fae752581f976c1a4cdb01b22afb2591d3638544fae1cd43a2a15eb014efe20") ==
                 GameId::SidePocket);
+    EXPECT_TRUE(identifyGame("a3779fc77994780e80d05bb557f800110d0398d34b951baa8c0a14910014ded3") ==
+                GameId::Aladdin);
+    EXPECT_TRUE(identifyGame("f729344382b7c765b17c0a5ce9afc8343220367d86d5192225bcd0baa474eb61") ==
+                GameId::Caliber50);
+    EXPECT_TRUE(identifyGame("3e5833477f9d2ee46c754a939fac36e294855c1185e336257f52fa35075779d1") ==
+                GameId::CannonFodder);
+    EXPECT_TRUE(identifyGame("ff6c43f36a0170c8e17d62f40043278439179ae9f5ed6a8ce1b0470f1acf6a35") ==
+                GameId::CaptainPlanet);
+    EXPECT_TRUE(identifyGame("8bb44d7e014719c8048326bd7a416863ec5deb7c00b6abbddd5e1a52a12dd908") ==
+                GameId::CaptainAmericaAndTheAvengers);
+    EXPECT_TRUE(identifyGame("1a76b1298a47461168e9166de55bc85eb39e6863082db8694e725b5ae4c51189") ==
+                GameId::CalRipkenJrBaseball);
+    EXPECT_TRUE(identifyGame("32db399d7c04d9a5d70314753cb1520ffdc6219e3af412ed195a9aa4a57ac882") ==
+                GameId::CaliforniaGames);
+    EXPECT_TRUE(identifyGame("32bcaeca37ddef0ed6f8850f25cb0fe57fe537b545ca780548dc91822553ec3d") ==
+                GameId::CaesarsPalace);
     EXPECT_TRUE(std::string(gameIdName(GameId::Ton16)) == "16 Ton");
     EXPECT_TRUE(std::string(gameIdName(GameId::RhythmLand)) == "16-Bit Rhythm Land");
     EXPECT_TRUE(std::string(gameIdName(GameId::SixPak)) == "6-Pak (MegaGames 6-in-1)");
@@ -220,4 +236,15 @@ TEST(game_identity_is_keyed_on_sha256) {
     EXPECT_TRUE(std::string(gameIdName(GameId::CastlevaniaBloodlines)) ==
                 "Castlevania: Bloodlines");
     EXPECT_TRUE(std::string(gameIdName(GameId::SidePocket)) == "Side Pocket");
+    EXPECT_TRUE(std::string(gameIdName(GameId::Aladdin)) == "Disney's Aladdin");
+    EXPECT_TRUE(std::string(gameIdName(GameId::Caliber50)) == "Caliber .50");
+    EXPECT_TRUE(std::string(gameIdName(GameId::CannonFodder)) == "Cannon Fodder");
+    EXPECT_TRUE(std::string(gameIdName(GameId::CaptainPlanet)) ==
+                "Captain Planet and the Planeteers");
+    EXPECT_TRUE(std::string(gameIdName(GameId::CaptainAmericaAndTheAvengers)) ==
+                "Captain America and the Avengers");
+    EXPECT_TRUE(std::string(gameIdName(GameId::CalRipkenJrBaseball)) ==
+                "Cal Ripken Jr. Baseball");
+    EXPECT_TRUE(std::string(gameIdName(GameId::CaliforniaGames)) == "California Games");
+    EXPECT_TRUE(std::string(gameIdName(GameId::CaesarsPalace)) == "Caesar's Palace");
 }

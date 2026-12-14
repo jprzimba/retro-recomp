@@ -88,6 +88,22 @@ constexpr KnownGame kKnownGames[] = {
      "5bfe171f5c251600972c412d30a7a2e751c8ab4098163920e51a280298818ebd"},
     {GameId::SidePocket, "Side Pocket",
      "3fae752581f976c1a4cdb01b22afb2591d3638544fae1cd43a2a15eb014efe20"},
+    {GameId::Aladdin, "Disney's Aladdin",
+     "a3779fc77994780e80d05bb557f800110d0398d34b951baa8c0a14910014ded3"},
+    {GameId::Caliber50, "Caliber .50",
+     "f729344382b7c765b17c0a5ce9afc8343220367d86d5192225bcd0baa474eb61"},
+    {GameId::CannonFodder, "Cannon Fodder",
+     "3e5833477f9d2ee46c754a939fac36e294855c1185e336257f52fa35075779d1"},
+    {GameId::CaptainPlanet, "Captain Planet and the Planeteers",
+     "ff6c43f36a0170c8e17d62f40043278439179ae9f5ed6a8ce1b0470f1acf6a35"},
+    {GameId::CaptainAmericaAndTheAvengers, "Captain America and the Avengers",
+     "8bb44d7e014719c8048326bd7a416863ec5deb7c00b6abbddd5e1a52a12dd908"},
+    {GameId::CalRipkenJrBaseball, "Cal Ripken Jr. Baseball",
+     "1a76b1298a47461168e9166de55bc85eb39e6863082db8694e725b5ae4c51189"},
+    {GameId::CaliforniaGames, "California Games",
+     "32db399d7c04d9a5d70314753cb1520ffdc6219e3af412ed195a9aa4a57ac882"},
+    {GameId::CaesarsPalace, "Caesar's Palace",
+     "32bcaeca37ddef0ed6f8850f25cb0fe57fe537b545ca780548dc91822553ec3d"},
 };
 } // namespace
 

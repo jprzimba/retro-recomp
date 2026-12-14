@@ -779,6 +779,25 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     fix (remaining phase-3 reads are in menu scenes that poll
     several times per frame, as on hardware).
 
+48. **TAS was shadowed by the CLR/NEG/NOT/TST catch-all
+    (Caesar's Palace black reboot loop).** In `decoder.cpp` the
+    `(op & 0xFF00) == 0x4A00` (TST) arm ran before the
+    `(op & 0xFFC0) == 0x4AC0` (TAS) check, so every TAS encoding
+    (bits 7-6 = 11, part of the opcode rather than a size field)
+    failed size decoding and raised an illegal-instruction
+    exception. TAS lowering, code generation and the `m68k_tas`
+    helper already existed but were unreachable. Caesar's Palace
+    calls `TAS.B (A0)` unconditionally during early init and all
+    of its exception vectors jump to the reset entry, so the game
+    sat in a permanent black-screen reboot loop under both the
+    JIT and the interpreter. Fix: test TAS before the unary
+    catch-all; `kRecompilerCacheVersion` bumped to 16. Regression
+    tests: `decoder_tas_not_shadowed_by_unary_catchall` and the
+    differential `jit_tas_sets_bit7_and_flags`. Verified: the
+    original ROM with the consolidated slots script now reaches
+    bet+spin pixel-identical to a one-byte TAS→TST diagnostic
+    patch copy, and analysis reports COMPLETE with 0 unsupported.
+
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
 The VDP, CPU and DMA were all faithful; the corrupted pictures came from the IR
@@ -1327,6 +1346,97 @@ image. `MD_VERSION` overrides it for experiments.
   canonical break shot ends identically under JIT and interpreter.
   No battery SRAM is declared in the header. 2P/Trick modes,
   later stages and an audio comparison are not yet validated.
+- Disney's Aladdin (original US dump, `a3779fc7...`, GM MK-1058-00
+  region U, registered as `GameId::Aladdin`) boots through the
+  SEGA/Disney/Virgin logos, title (PRESS START/OPTIONS), the timed
+  annotated-items screen and story/Jafar cutscenes into
+  controllable Level 1 (Agrabah Market; run verified, HUD lives 3
+  / apples 10) with zero exceptions; a single Start press at the
+  title suffices. Fusion captures of every scene match ours.
+  Distinct from the Final Cut hack entry above (2 MiB, valid
+  header checksum). Later levels and an audio comparison are not
+  yet validated.
+- Caesar's Palace (verified dump, `32bcaeca...`, GM T-70146-00
+  region U, registered as `GameId::CaesarsPalace`) was blocked at
+  boot by defect 48; with the TAS decoder fix it boots through
+  the SEGA/Virgin/Illusions logos and title into the QUICKASHIER
+  hand-cursor account screen (direction pulses move the hand,
+  B presses; bankroll persistence is by issued password code —
+  no battery SRAM is declared), the scrolling casino lobby and a
+  playable slot machine ($5 bet placed, lever pulled, reels
+  spin), with zero exceptions. Fusion captures of the logos,
+  title, QUICKASHIER and lobby match ours. Other casino games
+  and password-continuation flows are not yet validated.
+- Cal Ripken Jr. Baseball (verified dump, `1a76b129...`, GM
+  T-87046-00 region U, registered as
+  `GameId::CalRipkenJrBaseball`; header checksum field is zeroed)
+  boots through the SEGA/Mindscape logos and Ripken portrait
+  title into the main menu, team/opponent/stadium selects and
+  lineup, reaching the at-bat view: C pitches, the CPU batter
+  swings and puts the ball in play, and fielding resolves to the
+  next batter with A+direction input. No battery SRAM is
+  declared. The second hit's fielding phase sits in a waiting
+  state for the correct fielder input (VDP writes continue; not
+  a hang), so Baltimore's batting half (human swing) is not yet
+  validated, nor are later innings. Fusion captures match.
+- Caliber .50 (verified dump, `f7293443...`, GM T-58026-00
+  region J, registered as `GameId::Caliber50`) boots through a
+  long story intro (~33 s of text/fades) to the title
+  (PRESS START), START/OPTIONS menu and Stage 1 top-down
+  soldier run-and-gun gameplay (8-way movement, B rifle fire
+  without decrementing the separate HUD counter, camera scroll,
+  enemy soldiers returning fire) with zero exceptions. Walk
+  speed is slow by design (~0.5 px/frame, monotonic, no
+  trembling). Fusion captures match. Later stages and an audio
+  comparison are not yet validated.
+- California Games (verified dump, `32db399d...`, GM MK-1207-00
+  region U, registered as `GameId::CaliforniaGames`) boots
+  through the SEGA logo and title into the SELECT menu; both the
+  COMPETE IN ALL EVENTS player setup and the shorter
+  PRACTICE ONE EVENT route reach playable Half Pipe (Up pumping
+  sustains the run, a timed Right+A kick turn scores 200), with
+  zero exceptions and a pixel-identical JIT/interpreter practice
+  run. The game collapses A/B/Start into one menu bit (C is
+  distinct and appears to abandon the event), and three falls
+  end the practice run — all faithful. Other events,
+  compete-mode completion and an audio comparison are not yet
+  validated. No battery SRAM is declared (high scores are
+  RAM-only).
+- Cannon Fodder (verified dump, `3e583347...`, GM T-070366-50
+  region E, registered as `GameId::CannonFodder`) boots through
+  the SEGA/licensed-by screens, poppy title and credits loop
+  (any button jumps to Boot Hill) into the Boot Hill main menu
+  (LOAD/SAVE five-letter passcode system — no SRAM), Mission 1
+  briefing and controllable soldiers (d-pad pointer, A orders
+  the squad, B crosshair fire; enemy contact verified) with
+  zero exceptions and a pixel-identical JIT/interpreter frame.
+  As a PAL dump it runs ~20% fast in wall-clock at the NTSC
+  presentation rate (existing documented timing approximation;
+  per-frame speeds look deliberate). Later missions are not yet
+  validated.
+- Captain America and the Avengers (verified dump, `8bb44d7e...`,
+  GM T-13056-00 region J, internal title `AVENGERS`, registered
+  as `GameId::CaptainAmericaAndTheAvengers`) boots through the
+  SEGA/DATA EAST/Marvel cards and title menu (1P/2P/Training/
+  Option) into four-hero character select (direction-verified),
+  timed story pages and Scene 1 street gameplay (walk, B/C
+  punch scoring hits — the two buttons are indistinguishable in
+  this dump — A jump) with zero exceptions and
+  register-identical JIT/interpreter movement. Without Start by
+  ~frame 1200 the attract demo auto-plays a different backdrop,
+  which is faithful. Later scenes, other heroes and an audio
+  comparison are not yet validated.
+- Captain Planet and the Planeteers (verified dump,
+  `ff6c43f3...`, GM T-95026-00 region U, registered as
+  `GameId::CaptainPlanet`) boots through the SEGA logo and
+  title (PRESS START) into OPTIONS (skill/button/sound test,
+  verified), the timed Planeteer selection screen (~60-minute
+  countdown) and the "Verminous Skumm's Sewer Hideout" briefing
+  into on-foot sewer gameplay (Right walk with camera scroll,
+  A shot with projectile in flight, C jump) with zero
+  exceptions. The no-input attract demo bypasses the
+  options/selection/briefing path entirely. Later levels and
+  SUPER power use are not yet validated.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame
