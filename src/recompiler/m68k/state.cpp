@@ -3,6 +3,7 @@
 #include "common/log.h"
 #include <cstdio>
 #include <cstdlib>
+#include <utility>
 
 namespace md {
 namespace {
@@ -27,6 +28,17 @@ inline void setNZ(M68KState& s, u32 value, u8 size) {
     s.flagZ = v == 0 ? 1 : 0;
 }
 
+// The 68000 aliases A7: the active stack pointer is the SSP in
+// supervisor mode and the USP in user mode, with the inactive
+// value kept in `usp`. Every S-bit transition must swap them.
+// Nakajima Satoru F1 Grand Prix runs cooperative user-mode tasks
+// whose TRAP #0 handler RTS-returns on the supervisor stack to
+// the dispatcher; with one merged stack the handler popped the
+// task's wait count ($012C) as a return address and derailed
+// into the ROM header at frame 19.
+inline void swapStacks(M68KState& s) { std::swap(s.a[7], s.usp); }
+inline bool supervisor(const M68KState& s) { return (s.sr & 0x2000) != 0; }
+
 void takeException(M68KState& s, u16 vector) {
     // Diagnostic: report every CPU exception with its vector and PC. The ROM
     // points all CPU-fault vectors at the boot code, so any spurious exception
@@ -36,6 +48,7 @@ void takeException(M68KState& s, u16 vector) {
         std::printf("EXC vector=%u pc=$%06X sr=%04X\n", vector, s.pc, composeSR(s));
         std::fflush(stdout);
     }
+    if (!supervisor(s)) swapStacks(s); // exception frame goes on the SSP
     u16 sr = composeSR(s);
     u32 pc = s.pc;
     m68k_push32(s, pc);
@@ -62,6 +75,7 @@ void setCCRFromSR(M68KState& s, u16 sr) {
 }
 
 void setSR(M68KState& s, u16 value) {
+    if (((value & 0x2000) != 0) != supervisor(s)) swapStacks(s);
     s.sr = static_cast<u16>(value & 0xFFE0);
     setCCRFromSR(s, value);
 }
@@ -392,6 +406,7 @@ void m68k_writemovem(M68KState* s, u32 addr, u32 value, u8 size) {
 bool m68k_take_interrupt(M68KState& s, int level, u32 vector) {
     int mask = (getSR(s) >> 8) & 7;
     if (level <= mask) return false;
+    if (!supervisor(s)) swapStacks(s); // interrupt frame goes on the SSP
     u16 sr = composeSR(s);
     m68k_push32(s, s.pc);
     m68k_push16(s, sr);

@@ -409,6 +409,43 @@ TEST(vdp_sprite_flags_live_in_tile_word) {
     EXPECT_EQ(row0[0], 0xFF00FF00u); // palette 1, pixel 1 = green
 }
 
+TEST(vdp_sprite_table_at_fc00_renders) {
+    // Art of Fighting keeps its sprite table at $FC00 (reg5=$7E);
+    // a `satBase < 0xFC00` guard excluded it and no sprite drew.
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 0, 0x04);
+    writeReg(v, 1, 0x44);      // display on, V28
+    writeReg(v, 2, 0x20);      // plane A table at 0x8000 (empty)
+    writeReg(v, 4, 0x07);      // plane B at 0xE000
+    writeReg(v, 5, 0x7E);      // sprite table at 0xFC00
+    writeReg(v, 7, 0x00);
+    writeReg(v, 12, 0x81);     // H40
+    writeReg(v, 13, 0x3F);     // hscroll at 0xFC00
+    writeReg(v, 15, 2);
+    writeReg(v, 16, 0x11);     // 64x64
+
+    // Sprite tile 0x30: solid pixel 1.
+    setVramAddress(v, static_cast<u16>(0x0030 * 32));
+    for (int i = 0; i < 16; ++i) v.writeData(0x1111);
+    // One 1x1 sprite at (0,0) in the $FC00 table.
+    setVramAddress(v, 0xFC00);
+    v.writeData(0x0080);       // Y
+    v.writeData(0x0000);       // 1x1, link 0
+    v.writeData(0x2030);       // tile 0x30, palette 1, low priority
+    v.writeData(0x0080);       // X
+
+    setCramAddress(v, (16 + 1) * 2); v.writeData(0x0E0); // pal1[1] green
+
+    u32 row0[320]{};
+    v.renderLine(0, row0);
+    EXPECT_EQ(row0[0], 0xFF00FF00u);
+}
+
 TEST(vdp_vsram_is_interleaved_per_plane) {
     Rom rom;
     rom.data.assign(0x1000, 0);

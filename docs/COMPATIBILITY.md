@@ -891,6 +891,36 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     now enters `A` exactly like the interpreter (the remaining
     frame difference at the land view is animation phase only),
     and the welcome/land screens match.
+54. **USP/SSP stack-pointer swap missing on mode changes
+    (Nakajima F1 games derail).** The 68000 aliases A7: SSP in
+    supervisor mode, USP in user mode. The emulator kept a single
+    stack (`usp` was side storage never swapped), so Nakajima
+    Satoru F1 Grand Prix's cooperative user-mode tasks died at
+    frame 19: the TRAP #0 handler's `RTS` on the supervisor stack
+    popped the task's wait count (`$012C`) as a return address
+    and jumped into the ROM header (`$00012C`), parking in the
+    vector-4 idle loop on a black screen in both engines. The
+    sibling F1 Super License showed the same family (SETTING
+    EXIT looping back, player race dying at its first TRAP #0
+    yield). Fix: swap `a[7]`↔`usp` whenever the SR S-bit changes
+    (`setSR`, used by RTE/MOVE to SR/ANDI/ORI/EORI to SR/STOP)
+    and on exception/interrupt entry from user mode; the inactive
+    pointer stays in `usp` for `MOVE USP` (cache version 19).
+    Regression test: `usp_ssp_swap_on_mode_change`. Verified:
+    F1 Grand Prix now boots through its intro to name entry,
+    the setting/test-run menu, car-setting screen and race
+    screens, and F1 Super License reaches its mode menu,
+    qualifying results and test-run race screens in stock play.
+55. **Sprite renderer excluded tables at `$FC00` (Art of
+    Fighting fighters invisible).** The sprite fetch was gated
+    by `satBase < 0xFC00`, but `satBase = (reg5 & 0x7F) << 9`
+    legitimately reaches `$FE00` and Art of Fighting keeps its
+    SAT at exactly `$FC00` (reg5=`$7E`), so no sprite was ever
+    drawn even though SAT/VRAM/animation were all correct in
+    dumpmem captures. Fix: drop the upper-bound guard (the table
+    always fits by construction). Regression test:
+    `vdp_sprite_table_at_fc00_renders`. Verified: both fighters,
+    shadows and hit sparks now render in the first fight.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -1869,6 +1899,139 @@ image. `MD_VERSION` overrides it for experiments.
   the post-Beginning programme reload (Z80 handshake/timing or
   VDP-status polling suspects). It stays unregistered until
   that divergence is found.
+- Aerobiz Supersonic (verified dump, `d1d12c86...`, GM
+  T-76136-00 region U, registered as `GameId::AerobizSupersonic`)
+  boots through the SEGA/KOEI/Executive Series intro (skippable
+  with Start pulses every 300 frames) to the title at ~frame
+  7200. The setup chain — NEW GAME → scenario → skill → players
+  → region → home-city select (held D-pad flies the plane cursor
+  between city dots) → company summary → world map/CEO briefing
+  — reaches the APR. 1955 management toolbar screen (Right moves
+  the plane cursor between icons, held C opens the route
+  planner). C confirms at every prompt; A/B are inert in menus.
+  Battery SRAM is declared (`$F8`, `$200001-$203FFF`) but was
+  never written in the segment reached (no `.srm` created). Zero
+  exceptions; the interpreter diverges only in turn-bar timing
+  through the frame-polled setup script. Later seasons/management
+  depth are not yet validated.
+- Art of Fighting (verified dump, `5d2b45c3...`, GM MK-1146-00
+  region U, registered as `GameId::ArtOfFighting`) boots through
+  the SEGA/intro loop to the title; Start opens the menu
+  (1 PLAYER → PLAYER SELECT, where A/B/C confirm and Right
+  selects Robert; Start does not confirm there). The first
+  fight (shrine stage vs CPU) is controllable: walk with camera
+  scroll, Up jump, Down crouch, A punch, B high kick and C
+  special verified. Fighters were initially invisible due to
+  defect 55 (fixed); the player-select portraits still render
+  sliced into vertical strips in ours (open issue). Zero
+  exceptions; JIT and interpreter are pixel-identical at the
+  fight frame. Later opponents are not yet validated.
+- Crue Ball (verified dump, `967084a5...`, GM T-50386-XX region
+  U, registered as `GameId::CrueBall`) boots through the EA logo
+  and title menu (Start confirms; A/B/C do not) into the first
+  table's bottom view. A held at least ~150 frames launches the
+  ball into the playfield (camera travels the table regions,
+  score accumulates); any D-pad direction actuates the left
+  flipper and C the right flipper (both proven by
+  trajectory/score divergence), B tilts (screen shake) and Start
+  pauses. No exceptions; JIT and interpreter are pixel-identical
+  at the sampled launch frame (deterministic physics in this
+  build). The ball sprite itself was not resolved in stills.
+- Jelly Boy (verified dump, `978419ea...`, GM 00000000-00 region
+  JUE, header checksum field zeroed, registered as
+  `GameId::JellyBoy`) boots through the SEGA/EA/Ocean/Probe logo
+  chain to the PRESS START title (~frame 1500). Start opens the
+  menu (which auto-times-out); B is the only confirm button and
+  reaches the TOY DOOR map, where Down (even 10 frames) enters
+  Level 1. Controls verified: Right/Left walk with scroll,
+  B jumps, Up shifts the camera in-level; A/C showed no attack
+  effect at spawn (held A inhibits walking). Zero exceptions;
+  JIT and interpreter frames are pixel-identical. No SRAM.
+- Math Blaster: Episode One (verified dump, `dab2cf63...`, AI
+  T-152016-00 region U, registered as
+  `GameId::MathBlasterEpisode1`) boots through the SEGA and
+  Davidson logos; the untended intro never reaches the menu
+  (still in the cockpit mission briefing at frame 7200), but
+  Start at the title opens the options menu. A/B/C cycle rows
+  (Start anywhere starts the game). The first activity, Trash
+  Zapper Stage One, is fully controllable: D-pad aims the
+  crosshair, B (Fire, default preset) registers CORRECT (+200)
+  and TRY AGAIN answers, C (Shields) toggles its indicator
+  lights and A (Thrust) is inert in this activity. One intentional
+  early TRAP #15 (vector 47) was logged with no derail. JIT and
+  interpreter frames are pixel-identical.
+- Pacific Theater of Operations (verified dump, `83dcc7fe...`,
+  GM T-76056-00 region U, registered as
+  `GameId::PacificTheaterOfOperations`) boots through the long
+  unskippable KOEI cinematic (~frame 12500) to the title. The
+  setup chain (Start menu → scenario 1–9 → players/forces/
+  wait-time/Y-N/difficulty prompts → briefing pages → budget
+  distribution → 20 commander ability sets) is fully navigable
+  (C confirms, Left/C = Y, Right/B = N, Left = budget +1) and
+  reaches the `Select goal` Pacific map with a D-pad-controlled
+  cursor verified. Confirming a goal to enter the turn-1 command
+  phase was not achieved with the tried sequences (top box stays
+  `1:Hawaii`). Battery SRAM is declared (`$F8`,
+  `$200001-$20FFFF`) but never written in the segment reached.
+  Zero exceptions; JIT and interpreter menu frames match.
+- Rent A Hero (verified dump, `e537f718...`, GM 55508-00 region
+  J, registered as `GameId::RentAHero`) boots through the SEGA
+  logo/copyright to the title menu (C confirms START; the title
+  times out to an attract town demo). Name entry accepts C-typed
+  characters and Start confirms/skips with an empty name; the
+  story page auto-advances and party dialog advances only with C
+  (A/B/Start inert). First on-foot control is the house-party
+  interior (all directions walk with camera scroll); C opens the
+  field menu (talk/items/status/examine) and talking to the
+  father sets the greet-everyone objective. Outdoor town was not
+  reached. Battery SRAM is declared (`$F8`, `$200000-$203FFF`)
+  but never written in the segment reached. Zero exceptions; JIT
+  and interpreter are pixel-identical at the control frame.
+- Nakajima Satoru F1 Grand Prix (verified dump, `025d1157...`,
+  GM T-72013-00 region J, registered as
+  `GameId::NakajimaSatoruF1GrandPrix`) was blocked at boot by
+  defect 54 (derailed at frame 19 into the ROM header on a black
+  screen, both engines). With the USP/SSP fix it boots stock
+  through the intro to name entry (C skips/commits), the
+  setting/test-run/option/run menu, the car-setting screen and
+  top-down race sessions (lap timer counting, minimap). Player-car
+  control is **not verified**: every input variant tried
+  (A/B/C/Up/Down/Left/Right holds and combos, Player 2, 6-button)
+  leaves the car stationary at 000 km/h while the session timer
+  runs — the entered race behaves input-inert (demo-like), so
+  steering/acceleration remain undocumented by evidence. No SRAM
+  is declared. Fusion automation missed the menu polls in this
+  batch, so the hardware comparison for live control is pending.
+- Nakajima S.K. F1 Super License (verified dump, `d7d21b3e...`,
+  GM T-72033-00 region J, registered as
+  `GameId::NakajimaF1SuperLicense`) shares the defect-54 family:
+  stock play now reaches the title/club/SETTING menus (EXIT
+  confirm advances to the mode menu where defect 54 looped it
+  back), the OPTIONS screen (documented mapping: C accelerator,
+  B brake, A overtake, Up/Down shift) and qualifying/test-run
+  race screens with the lap timer running. As in the sibling
+  game, player-car input is inert in the entered race under every
+  variant tried (including Player 2 and 6-button), so live
+  control is unverified; the AI demo race runs correctly. Battery
+  SRAM is declared (`$F8`, `$200001-$203FFF`); an 8 KiB `.srm` is
+  created at init (`APRINET` signature) but no gameplay save
+  round-trip was reached.
+- Bill Walsh College Football 96 (dump `b90e9d7e...`, GM
+  T-50606-00 region UEJ, header checksum mismatch in the dump) —
+  **known issue, not registered**: boot, logos, scrolling-credit
+  title, setup menu, both-port team select, pre-game menu and the
+  Receive/Defend kickoff choice are all verified headlessly
+  (Start confirms menus, C confirms Receive/Defend; both teams
+  must be selected). Confirming Defend then stalls the gameplay
+  load on a frozen black screen (PC `$011A3A` polling VDP status
+  bit 1 inside the `$017C06` DMA descriptor flush; field VRAM
+  loads but CRAM stays zero, so kickoff/play never starts), in
+  both engines pixel-identically with zero exceptions; the
+  no-team-selected branch instead freezes on static noise.
+  Battery SRAM is declared (`$F8`); an 8 KiB `.srm` is created
+  (one nonzero byte) but no save round-trip is reachable. The
+  Fusion automation missed the menu polls in this batch, so the
+  hardware verdict on the load stall is still pending.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame
