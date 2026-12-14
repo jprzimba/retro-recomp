@@ -240,6 +240,19 @@ sprite renderer excluding tables at `$FC00` (defect 55 — Art
 of Fighting's fighters were invisible). Bill Walsh stalls in
 its gameplay-load DMA queue before kickoff (known issue).
 
+The next six dumps (A Ressha de Gyoukou MD, Castle of Illusion,
+Dragon's Revenge, From TV Animation Slam Dunk, Nakajima S.K.
+F1 Grand Prix, Nakajima S.K. F1 Hero MD) are validated to first
+level/fight/table/map/activity/race for the five new registrations.
+The F1 Grand Prix file is the same dump as the previously
+registered Nakajima Satoru F1 Grand Prix; re-investigation there
+solved its open issue — the race is player-controlled once the
+accelerator (A, default scheme) is held and a fresh shift-up tap
+is given after the start lights go out. Slam Dunk needed a
+per-game Japan version-register override (defect 56: its
+non-standard region string `"1"` mapped to USA and tripped the
+game's NTSC-only halt).
+
 Remaining work is compatibility evidence for the later rounds, audio timbre
 accuracy (the `$28` key-on channel field, the hardware envelope-generator rate
 tables, the algorithm topologies, operator feedback and the timer rate were all

@@ -290,6 +290,16 @@ TEST(game_identity_is_keyed_on_sha256) {
                 GameId::NakajimaSatoruF1GrandPrix);
     EXPECT_TRUE(identifyGame("d7d21b3e02a25e84fb88b2201120acf717076efea9d46840b366b0fb73c01061") ==
                 GameId::NakajimaF1SuperLicense);
+    EXPECT_TRUE(identifyGame("0953ac0633ba22b486e59ae3bde0e3d9fb65f50457510f5b7dc4ef49600a8eac") ==
+                GameId::DragonsRevenge);
+    EXPECT_TRUE(identifyGame("2d535ff7eda650a64a9093ba6fabf8d5ac87801b898a76b591db41a1c8e47c4f") ==
+                GameId::CastleOfIllusion);
+    EXPECT_TRUE(identifyGame("212959128b6195029b2a4648bafab60c1fc697f4af2e822d86276109a64b3aa6") ==
+                GameId::AResshaDeGyoukouMD);
+    EXPECT_TRUE(identifyGame("c8ab7bdfdca79429851dc8ceb71b01ea009a4c4bdc7bb9a242fbb47f4fc6e1ca") ==
+                GameId::SlamDunk);
+    EXPECT_TRUE(identifyGame("9918ce00ffeacabdb9884659c5b96007cb605c27f5231ac3e1538f71db6932fb") ==
+                GameId::NakajimaF1Hero);
     EXPECT_TRUE(std::string(gameIdName(GameId::Ton16)) == "16 Ton");
     EXPECT_TRUE(std::string(gameIdName(GameId::RhythmLand)) == "16-Bit Rhythm Land");
     EXPECT_TRUE(std::string(gameIdName(GameId::SixPak)) == "6-Pak (MegaGames 6-in-1)");
@@ -358,4 +368,9 @@ TEST(game_identity_is_keyed_on_sha256) {
                 "Nakajima Satoru F1 Grand Prix");
     EXPECT_TRUE(std::string(gameIdName(GameId::NakajimaF1SuperLicense)) ==
                 "Nakajima S.K. F1 Super License");
+    EXPECT_TRUE(std::string(gameIdName(GameId::DragonsRevenge)) == "Dragon's Revenge");
+    EXPECT_TRUE(std::string(gameIdName(GameId::CastleOfIllusion)) == "Castle of Illusion");
+    EXPECT_TRUE(std::string(gameIdName(GameId::AResshaDeGyoukouMD)) == "A Ressha de Gyoukou MD");
+    EXPECT_TRUE(std::string(gameIdName(GameId::SlamDunk)) == "From TV Animation Slam Dunk");
+    EXPECT_TRUE(std::string(gameIdName(GameId::NakajimaF1Hero)) == "Nakajima S.K. F1 Hero MD");
 }

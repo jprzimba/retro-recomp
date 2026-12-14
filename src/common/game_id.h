@@ -88,6 +88,11 @@ enum class GameId {
     AerobizSupersonic,
     NakajimaSatoruF1GrandPrix,
     NakajimaF1SuperLicense,
+    DragonsRevenge,
+    CastleOfIllusion,
+    AResshaDeGyoukouMD,
+    SlamDunk,
+    NakajimaF1Hero,
 };
 
 // Returns the known game matching `sha256` (64 lowercase hex characters), or
