@@ -789,7 +789,12 @@ int Vdp::renderLine(int line, u32* out) {
     for (int i = 0; i < 320; ++i) spritePrio[i] = -1;
 
     const bool noSprites = std::getenv("MD_NO_SPRITES") != nullptr;
-    if (!noSprites && satBase < 0xFC00) {
+    // satBase is (reg5 & 0x7F) << 9, so it tops out at $FE00 and the
+    // 64-entry table always fits in VRAM. The old `satBase < 0xFC00`
+    // guard excluded tables at $FC00/$FE00 entirely: Art of Fighting
+    // keeps its SAT at $FC00, so no fighter/projectile sprite was
+    // ever drawn even though SAT/VRAM were correct.
+    if (!noSprites) {
         struct SpriteEntry { int left, top, w, h; u16 flags, ssize; };
         SpriteEntry sprites[80];
         int spriteCount = 0;

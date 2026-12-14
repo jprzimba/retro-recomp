@@ -272,6 +272,24 @@ TEST(game_identity_is_keyed_on_sha256) {
                 GameId::UnchartedWatersNewHorizons);
     EXPECT_TRUE(identifyGame("7fa9b45511fa1d54084dd3bfbe87dc77288e18376a0afc3c37bb9782ac1e3511") ==
                 GameId::MaximumCarnage);
+    EXPECT_TRUE(identifyGame("978419ea5a325b054b1ef797250577bf51eb069957bdbe3ce7bd108535c0e9a2") ==
+                GameId::JellyBoy);
+    EXPECT_TRUE(identifyGame("dab2cf63787ec7fff81f41f7650ac7f7203669f2c678c3bc6328eb14da63520a") ==
+                GameId::MathBlasterEpisode1);
+    EXPECT_TRUE(identifyGame("967084a51e95f7b56a01800deaa3b59235edad74f309a5d09b55e3c13697d3f0") ==
+                GameId::CrueBall);
+    EXPECT_TRUE(identifyGame("e537f718f8a36525dda57aae832c98c44aa63a2238be29aa71786063d8139dcb") ==
+                GameId::RentAHero);
+    EXPECT_TRUE(identifyGame("5d2b45c3c79a86be07710b94915afaa2e4f7c8ade56dda6cf8b7818a58f7a848") ==
+                GameId::ArtOfFighting);
+    EXPECT_TRUE(identifyGame("83dcc7fe025ef6307293e0ad3d8314ac171e131c9d4f9f428114d085f540197a") ==
+                GameId::PacificTheaterOfOperations);
+    EXPECT_TRUE(identifyGame("d1d12c8696baf50b62d6a6e82f167915305ee39296c0124a148fcd4b28581561") ==
+                GameId::AerobizSupersonic);
+    EXPECT_TRUE(identifyGame("025d11574eaae92687d682562ecabf8e962d152cf8de85e5afd31ca70e5420fe") ==
+                GameId::NakajimaSatoruF1GrandPrix);
+    EXPECT_TRUE(identifyGame("d7d21b3e02a25e84fb88b2201120acf717076efea9d46840b366b0fb73c01061") ==
+                GameId::NakajimaF1SuperLicense);
     EXPECT_TRUE(std::string(gameIdName(GameId::Ton16)) == "16 Ton");
     EXPECT_TRUE(std::string(gameIdName(GameId::RhythmLand)) == "16-Bit Rhythm Land");
     EXPECT_TRUE(std::string(gameIdName(GameId::SixPak)) == "6-Pak (MegaGames 6-in-1)");
@@ -327,4 +345,17 @@ TEST(game_identity_is_keyed_on_sha256) {
                 "Uncharted Waters: New Horizons");
     EXPECT_TRUE(std::string(gameIdName(GameId::MaximumCarnage)) ==
                 "Spider-Man and Venom: Maximum Carnage");
+    EXPECT_TRUE(std::string(gameIdName(GameId::JellyBoy)) == "Jelly Boy");
+    EXPECT_TRUE(std::string(gameIdName(GameId::MathBlasterEpisode1)) ==
+                "Math Blaster: Episode One");
+    EXPECT_TRUE(std::string(gameIdName(GameId::CrueBall)) == "Crue Ball");
+    EXPECT_TRUE(std::string(gameIdName(GameId::RentAHero)) == "Rent A Hero");
+    EXPECT_TRUE(std::string(gameIdName(GameId::ArtOfFighting)) == "Art of Fighting");
+    EXPECT_TRUE(std::string(gameIdName(GameId::PacificTheaterOfOperations)) ==
+                "Pacific Theater of Operations");
+    EXPECT_TRUE(std::string(gameIdName(GameId::AerobizSupersonic)) == "Aerobiz Supersonic");
+    EXPECT_TRUE(std::string(gameIdName(GameId::NakajimaSatoruF1GrandPrix)) ==
+                "Nakajima Satoru F1 Grand Prix");
+    EXPECT_TRUE(std::string(gameIdName(GameId::NakajimaF1SuperLicense)) ==
+                "Nakajima S.K. F1 Super License");
 }

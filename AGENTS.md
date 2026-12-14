@@ -227,6 +227,19 @@ crossed mid-block loop heads (defect 53, Power Monger name
 entry). Maximum Carnage needs the 3-button pad (6-button mode
 breaks its title script).
 
+The December batch (Aerobiz Supersonic, Art of Fighting, Bill
+Walsh College Football 96, Crue Ball, Nakajima Satoru F1 Grand
+Prix, Jelly Boy, Math Blaster: Episode One, Nakajima S.K. F1
+Super License, Pacific Theater of Operations, Rent A Hero) is
+validated headlessly to first stage/fight/table/map/activity
+for the games that reach controllable play. Two emulator
+defects were fixed: the USP/SSP stack-pointer swap on mode
+changes (defect 54, cache version 19 — the Nakajima F1 games'
+user-mode TRAP #0 task scheduler derailed at boot), and the
+sprite renderer excluding tables at `$FC00` (defect 55 — Art
+of Fighting's fighters were invisible). Bill Walsh stalls in
+its gameplay-load DMA queue before kickoff (known issue).
+
 Remaining work is compatibility evidence for the later rounds, audio timbre
 accuracy (the `$28` key-on channel field, the hardware envelope-generator rate
 tables, the algorithm topologies, operator feedback and the timer rate were all

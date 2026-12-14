@@ -79,6 +79,15 @@ enum class GameId {
     XMen,
     UnchartedWatersNewHorizons,
     MaximumCarnage,
+    JellyBoy,
+    MathBlasterEpisode1,
+    CrueBall,
+    RentAHero,
+    ArtOfFighting,
+    PacificTheaterOfOperations,
+    AerobizSupersonic,
+    NakajimaSatoruF1GrandPrix,
+    NakajimaF1SuperLicense,
 };
 
 // Returns the known game matching `sha256` (64 lowercase hex characters), or

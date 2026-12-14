@@ -30,6 +30,47 @@ TEST(interp_loop_head_not_constant_folded) {
     EXPECT_EQ(env.state.d[0], 3u);
 }
 
+TEST(usp_ssp_swap_on_mode_change) {
+    // The 68000 aliases A7: SSP in supervisor mode, USP in user
+    // mode. Nakajima Satoru F1 Grand Prix's user-mode tasks yield
+    // with TRAP #0 and the handler RTS-returns on the supervisor
+    // stack; with a single merged stack it popped the wait count
+    // as a return address and derailed at frame 19.
+    testutil::Env env;
+    auto& s = env.state;
+    const u32 ssp = s.a[7];
+    const u32 usp = 0x00FF8100;
+    // TRAP #0 vector (32) -> handler at $400.
+    testutil::setCode(env.rom, 32 * 4, {0x00, 0x00, 0x04, 0x00});
+    s.a[0] = usp;
+    m68k_move_usp(&s, 0, true);
+    EXPECT_EQ(s.usp, usp);
+    // Dispatcher pushes a user-mode frame on the SSP and RTEs into the task.
+    m68k_push32(s, 0x300);
+    m68k_push16(s, 0x0500);
+    m68k_rte(&s);
+    EXPECT_EQ(s.pc, 0x300u);
+    EXPECT_EQ(s.a[7], usp);   // active SP is the USP in user mode
+    EXPECT_EQ(s.usp, ssp);    // SSP inactive, frame fully consumed
+    // A user-mode push lands on the USP stack only.
+    m68k_push32(s, 0xDEADBEEF);
+    EXPECT_EQ(m68k_read32(s, usp - 4), 0xDEADBEEFu);
+    EXPECT_EQ(s.a[7], usp - 4);
+    // TRAP #0 switches to the SSP and stacks SR/PC there; USP preserved.
+    s.pc = 0xABCE;
+    m68k_trap(&s, 0);
+    EXPECT_EQ(s.pc, 0x400u);
+    EXPECT_EQ(s.a[7], ssp - 6);
+    EXPECT_EQ(s.usp, usp - 4);
+    EXPECT_EQ(m68k_read16(s, s.a[7]), 0x0500u);
+    EXPECT_EQ(m68k_read32(s, s.a[7] + 2), 0xABCEu);
+    // RTE back to user mode swaps the stacks again.
+    m68k_rte(&s);
+    EXPECT_EQ(s.pc, 0xABCEu);
+    EXPECT_EQ(s.a[7], usp - 4);
+    EXPECT_EQ(s.usp, ssp);
+}
+
 TEST(interp_sub_flags_and_branch) {
     testutil::Env env;
     testutil::setCode(env.rom, 0x200, {
