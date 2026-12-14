@@ -921,6 +921,16 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     always fits by construction). Regression test:
     `vdp_sprite_table_at_fc00_renders`. Verified: both fighters,
     shadows and hit sparks now render in the first fight.
+56. **Slam Dunk region-string halt.** The dump's region field is
+    the non-standard `"1"`, which the version-register heuristic
+    mapped to USA (`0x80`). The game checks `$A10001` bits 7-6,
+    draws its "DEVELOPED FOR USE ONLY WITH NTSC MEGA DRIVE
+    SYSTEMS" splash and halts in a masked-interrupt self-loop at
+    `$000C7C` forever. Fix: `Machine::start` forces the Japan
+    version (`0x00`) for `GameId::SlamDunk` (its JP release);
+    no cache impact. Verified: stock boot (no `MD_VERSION`
+    override) proceeds through intro/title/menus to live
+    Exhibition play.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -1992,16 +2002,25 @@ image. `MD_VERSION` overrides it for experiments.
   `GameId::NakajimaSatoruF1GrandPrix`) was blocked at boot by
   defect 54 (derailed at frame 19 into the ROM header on a black
   screen, both engines). With the USP/SSP fix it boots stock
-  through the intro to name entry (C skips/commits), the
-  setting/test-run/option/run menu, the car-setting screen and
-  top-down race sessions (lap timer counting, minimap). Player-car
-  control is **not verified**: every input variant tried
-  (A/B/C/Up/Down/Left/Right holds and combos, Player 2, 6-button)
-  leaves the car stationary at 000 km/h while the session timer
-  runs — the entered race behaves input-inert (demo-like), so
-  steering/acceleration remain undocumented by evidence. No SRAM
-  is declared. Fusion automation missed the menu polls in this
-  batch, so the hardware comparison for live control is pending.
+  through the intro to name entry (cursor defaults on END; C or
+  A commits, typed names behave identically) to the Japanese
+  menu (Setting/Test Run/Option/Run). Both Test Run and Run
+  (A or C tap; B and Start never confirm) enter the same
+  player-controlled race directly; the SETTING screen's EXIT
+  returns to the menu and does not start a race. The in-ROM
+  OPTION screen (default CONTROL "A": Up/Down shift, Left/Right
+  handle, **A accelerator, B brake**, C unused; MISSION
+  AUTOMATIC, PIT AUTO) documents the controls. Player control
+  is verified headlessly: with A held, a fresh Up tap after the
+  start lights go out (edge-triggered; a held Up is ignored,
+  which made the car rev in neutral at 000 km/h under hold-only
+  tests) launches the car — 248 km/h in 4th gear 200 frames
+  after the tap, 298 km/h in 5th, the AUTOMATIC gearbox shifting
+  itself, B braking to a stop against a coasting control (000
+  vs 139 km/h at matched frame), and Left/Right rotating the
+  car. JIT and interpreter are pixel-identical at the race
+  frame, with no fault exceptions (only the game's normal
+  TRAP #0 scheduler). No SRAM is declared.
 - Nakajima S.K. F1 Super License (verified dump, `d7d21b3e...`,
   GM T-72033-00 region J, registered as
   `GameId::NakajimaF1SuperLicense`) shares the defect-54 family:
@@ -2012,7 +2031,11 @@ image. `MD_VERSION` overrides it for experiments.
   race screens with the lap timer running. As in the sibling
   game, player-car input is inert in the entered race under every
   variant tried (including Player 2 and 6-button), so live
-  control is unverified; the AI demo race runs correctly. Battery
+  control is unverified; the AI demo race runs correctly. The
+  sibling's launch technique (accelerator held + fresh shift-up
+  tap after the start lights go out) was found after this ROM
+  left the dump set and is expected to apply here too, but was
+  not re-verified on this dump. Battery
   SRAM is declared (`$F8`, `$200001-$203FFF`); an 8 KiB `.srm` is
   created at init (`APRINET` signature) but no gameplay save
   round-trip was reached.
@@ -2032,6 +2055,88 @@ image. `MD_VERSION` overrides it for experiments.
   (one nonzero byte) but no save round-trip is reachable. The
   Fusion automation missed the menu polls in this batch, so the
   hardware verdict on the load stall is still pending.
+- A Ressha de Gyoukou MD (verified dump, `21295912...`, GM
+  G-4532-00 region J, registered as `GameId::AResshaDeGyoukouMD`)
+  boots through the SEGA/title attract loop to the START/OPTIONS
+  menu (Start confirms; A/B/C dead there), difficulty select
+  (Down moves; A/B/C/Start all confirm) and the frozen
+  `ゲームを始めます` screen (any button dismisses). The management
+  map is controllable: D-pad sets the compass direction, A acts
+  in that direction (marker movement north/south proven), and
+  Start opens blank blue info windows that pause the sim (cursor
+  moves inside; any button closes). Battery SRAM is declared
+  (`$F8`, `$200001-$20FFFF`, 32 KiB) but was never written in the
+  segment reached (no `.srm` created). Zero exceptions; the
+  interpreter differs only in HUD clock phase at matched frames.
+  Fusion captures of the management map match.
+- Castle of Illusion (verified dump, `2d535ff7...`, Gk
+  00001015-00 region US, registered as `GameId::CastleOfIllusion`)
+  boots through the SEGA logo, story pages and title; only Start
+  confirms at the title (A/B/C inert) into the options screen
+  (DIFFICULTY / SOUND TEST / CONTROL `A-SHOT`, `B-SHOT`,
+  `C-JUMP·ATTACK`; C cycles values, Start exits). Level 1
+  (Enchanted Forest) is controllable: Right/Left walk with
+  scroll, C jumps, and throwing an apple with A or B (identical)
+  kills a mushroom enemy (+200); no bounce-on-enemy kill was
+  observed (side contact damages Mickey, death decrements TRIES
+  and respawns). Start pauses in gameplay. Zero exceptions; JIT
+  and interpreter are pixel-identical at gameplay and throw
+  frames. Fusion captures of the story pages match (its menu
+  polls were missed by automation, so Level 1 is headless-verified).
+  No SRAM.
+- Dragon's Revenge (verified dump, `0953ac06...`, GM T-048266-00
+  region JUE, registered as `GameId::DragonsRevenge`) boots
+  through the TENGEN logo/artwork wipe to the title; Start opens
+  the player-count menu (Down wraps; any button confirms) and
+  OPTIONS (DONE/PASSWORD/CHANGE CONTROLS/MUSIC/SOUND/HIGH
+  SCORES, whose diagram labels D-pad = left flipper, B/C cluster
+  = right flipper, A = tilt). Table play verified: B held
+  ≥60 frames launches the plunger ball into play (≤30-frame
+  holds fall back; 120 frames launches stronger), the camera
+  follows the ball across table regions with scoring, any D-pad
+  direction actuates the left flipper, A≡C actuates the right
+  flipper in play (empirically indistinguishable despite the
+  diagram), B actuates both flippers plus the plunger, sustained
+  A/C holding produces a tilt-like palette inversion, and Start
+  pauses with a password. Zero exceptions; JIT and interpreter
+  are pixel-identical at the table frame. Fusion's title art
+  matches (its menu polls were missed by automation). No SRAM
+  (passwords).
+- From TV Animation Slam Dunk (verified dump, `c8ab7bdf...`,
+  T-133037-00 region `"1"`, registered as `GameId::SlamDunk`)
+  was halted at boot by defect 56; with the Japan-version fix it
+  boots stock through SEGA/logo/intro to the title. Start opens
+  the main menu (any button confirms Exhibition there), A
+  confirms through team select/starting-five/pre-match screens
+  (Shohoku vs Ryonan), and only Start starts the match from the
+  VS screen. Live play is controllable: D-pad moves the 1P
+  player, A jumps, B passes (C shoots per the in-game key config;
+  no shot was positively triggered at centre court, and Type A
+  has no dedicated steal). Story-mode Continue is a password
+  screen. Zero exceptions; JIT and interpreter both play sanely
+  with timing/state divergence at matched frames. Fusion stock
+  halts on the same NTSC-only splash (validating defect 56's
+  mechanism); live play here is headless-verified. No SRAM.
+- Nakajima S.K. F1 Hero MD (verified dump, `9918ce00...`, GM
+  T-72023-00 region J, header checksum mismatch in the dump,
+  registered as `GameId::NakajimaF1Hero`) boots through the
+  title to MODE SELECT (Start confirms; C confirms modes) →
+  NAME entry (A commits letters, 9th A exits) → TEAM SELECT →
+  WEATHER → SETTING (Up wraps TIRE→EXIT, A confirms EXIT) into
+  a player-controlled race. Type A controls are verified live:
+  A accelerates (speedometer/gear progression with automatic
+  1→2 shift), B brakes (stop vs coast), Left/Right steer; the
+  documented manual shift (Up/Down) showed no effect in tried
+  variants (taps and holds) and is not claimed. The OPTIONS
+  screen documents five control types (A default: A accel,
+  B brake, Up/Down shift). Menu polls are infrequent — repeated
+  taps are required. Central retest found VRAM/RAM/framebuffer
+  byte-identical between JIT and interpreter under the canonical
+  script (both land on the same dotted setting/transition screen
+  at race-entry frames), so no JIT-specific renderer defect is
+  evidenced; race visuals were verified in the interpreter
+  investigation runs and in a Fusion capture of the pseudo-3D
+  race view. No SRAM is declared.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame

@@ -5,6 +5,7 @@
 #include "recompiler/ir/ir_builder.h"
 #include "recompiler/ir/ir_interp.h"
 #include "recompiler/ir/optimizer.h"
+#include "common/game_id.h"
 #include "common/log.h"
 #include <windows.h>
 #include <algorithm>
@@ -66,6 +67,12 @@ bool Machine::start(std::string& error) {
         bool hasE = region.find('E') != std::string::npos;
         if (hasJ && !hasU && !hasE) version = 0x00;
         else if (hasE && !hasJ && !hasU) version = 0x40;
+        // Slam Dunk (JP dump, non-standard region string "1") checks
+        // $A10001 bits 7-6 and halts forever on its NTSC-only splash
+        // unless the console reports Japan (0x00). Its header region
+        // byte contains no J/U/E letter, so the heuristic above maps
+        // it to USA and the game never boots stock.
+        if (identifyGame(rom_.sha256) == GameId::SlamDunk) version = 0x00;
         bus_.setVersion(version);
         bus_.vdp().setPal(version == 0x40);
     }

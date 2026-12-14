@@ -170,6 +170,16 @@ constexpr KnownGame kKnownGames[] = {
      "025d11574eaae92687d682562ecabf8e962d152cf8de85e5afd31ca70e5420fe"},
     {GameId::NakajimaF1SuperLicense, "Nakajima S.K. F1 Super License",
      "d7d21b3e02a25e84fb88b2201120acf717076efea9d46840b366b0fb73c01061"},
+    {GameId::DragonsRevenge, "Dragon's Revenge",
+     "0953ac0633ba22b486e59ae3bde0e3d9fb65f50457510f5b7dc4ef49600a8eac"},
+    {GameId::CastleOfIllusion, "Castle of Illusion",
+     "2d535ff7eda650a64a9093ba6fabf8d5ac87801b898a76b591db41a1c8e47c4f"},
+    {GameId::AResshaDeGyoukouMD, "A Ressha de Gyoukou MD",
+     "212959128b6195029b2a4648bafab60c1fc697f4af2e822d86276109a64b3aa6"},
+    {GameId::SlamDunk, "From TV Animation Slam Dunk",
+     "c8ab7bdfdca79429851dc8ceb71b01ea009a4c4bdc7bb9a242fbb47f4fc6e1ca"},
+    {GameId::NakajimaF1Hero, "Nakajima S.K. F1 Hero MD",
+     "9918ce00ffeacabdb9884659c5b96007cb605c27f5231ac3e1538f71db6932fb"},
 };
 } // namespace
 
