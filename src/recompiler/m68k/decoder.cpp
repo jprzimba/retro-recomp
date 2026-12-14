@@ -75,7 +75,12 @@ bool decodeEa(Cursor& c, u8 mode, u8 reg, u8 size, Ea& ea, bool pcAllowed,
         ea.indexIsAn = (ext & 0x8000) != 0;
         ea.indexReg = static_cast<u8>((ext >> 12) & 7);
         ea.indexIsLong = (ext & 0x0800) != 0;
-        ea.scale = static_cast<u8>(1u << ((ext >> 9) & 3));
+        // The 68000 has no index scale field (bits 10-9 are reserved);
+        // scaling is a 68020 invention. X-Men 2's fixed-point library
+        // uses JMP -2(PC,A1) with extension $92FE (reserved bit 9 set):
+        // hardware ignores it, but applying scale=2 landed at $15C230
+        // instead of $15C22E and vector-4-looped the boot.
+        ea.scale = 1;
         ea.altSp = (reg == 7 && size == 1);
         return true;
     }
@@ -126,7 +131,7 @@ bool decodeEa(Cursor& c, u8 mode, u8 reg, u8 size, Ea& ea, bool pcAllowed,
             ea.indexIsAn = (ext & 0x8000) != 0;
             ea.indexReg = static_cast<u8>((ext >> 12) & 7);
             ea.indexIsLong = (ext & 0x0800) != 0;
-            ea.scale = static_cast<u8>(1u << ((ext >> 9) & 3));
+            ea.scale = 1; // no scale field on the 68000 (see mode 6 above)
             u32 base = c.pos - 2;
             ea.value = base + static_cast<s8>(ext & 0xFF);
             return true;

@@ -217,6 +217,26 @@ TEST(decoder_line_a_line_f_exceptions) {
     EXPECT_EQ(trap.insn.vector, 5);
 }
 
+TEST(decoder_indexed_ea_has_no_scale_on_68000) {
+    // The 68000 brief index extension has no scale field (bits 10-9
+    // are reserved); applying 68020 scaling there landed X-Men 2's
+    // JMP -2(PC,A1) library stub 2 bytes late on a MOVEM and
+    // vector-4-looped the boot. Scale must always decode as 1.
+    Rom rom;
+    rom.data.assign(0x400, 0);
+    testutil::setCode(rom, 0x200, {0x4E, 0xF0, 0x92, 0xFE}); // JMP -2(A0,A1.W)
+    auto j = m68k::decode(rom.data.data(), rom.data.size(), 0x200);
+    EXPECT_TRUE(j.status == m68k::DecodeStatus::Ok);
+    EXPECT_TRUE(j.insn.mnemonic == m68k::Mnemonic::Jmp);
+    EXPECT_TRUE(j.insn.a.kind == m68k::EaKind::Index);
+    EXPECT_EQ(j.insn.a.reg, 0); // base A0
+    EXPECT_EQ(j.insn.a.scale, 1);
+    EXPECT_TRUE(j.insn.a.indexIsAn);
+    EXPECT_EQ(j.insn.a.indexReg, 1);
+    EXPECT_FALSE(j.insn.a.indexIsLong);
+    EXPECT_EQ(j.insn.a.disp, -2);
+}
+
 TEST(decoder_line_a_unsupported) {
     // Superseded: $A000 is a genuine Line-A exception (vector 10),
     // covered by decoder_line_a_line_f_exceptions above.

@@ -65,6 +65,20 @@ enum class GameId {
     YsIII,
     VrTroopers,
     WarriorOfRome2,
+    NhlpaHockey93,
+    SylvesterAndTweetyInCageyCapers,
+    Populous2,
+    ToyStory,
+    SuperThunderBlade,
+    RbiBaseball3,
+    PowerMonger,
+    ToeJamAndEarl2,
+    SportsTalkBaseball,
+    NinjaBuraiDensetsu,
+    XMen2CloneWars,
+    XMen,
+    UnchartedWatersNewHorizons,
+    MaximumCarnage,
 };
 
 // Returns the known game matching `sha256` (64 lowercase hex characters), or

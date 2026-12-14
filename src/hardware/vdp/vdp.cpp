@@ -26,7 +26,7 @@ void Vdp::reset(bool pal) {
     status_ = pal ? 1 : 0;
     hvLatch_ = 0; hvLatched_ = false;
     pal_ = pal;
-    vintPending_ = false; hintPending_ = false;
+    vintPending_ = false; hintPending_ = false; z80VintPending_ = false;
     line_ = 0; hintCounter_ = 0; dmaBusy_ = false; dmaBusyUntil_ = 0;
     fillValue_ = 0; pendingFill_ = false; frameCount_ = 0;
     dmaTransfers_ = 0; dmaBytes_ = 0;
@@ -450,6 +450,7 @@ void Vdp::beginLine(int line) {
         if (line == height) {
             if (reg_[1] & 0x20) {
                 vintPending_ = true;
+                z80VintPending_ = true;
                 status_ |= 0x80;
             }
         }
@@ -493,6 +494,7 @@ void Vdp::endLine() {}
 void Vdp::endFrame() {
     vintPending_ = false;
     hintPending_ = false;
+    z80VintPending_ = false;
 }
 
 u32 Vdp::paletteColor(u32 index) const {

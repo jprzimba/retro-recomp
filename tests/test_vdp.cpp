@@ -111,6 +111,30 @@ TEST(vdp_status_and_vint) {
     EXPECT_TRUE((v.readStatus() & 0x08) == 0);
 }
 
+TEST(vdp_z80_vint_edge_is_independent_of_68k_acceptance) {
+    // The Z80 INT pin follows the VBlank edge even while the 68k
+    // has not accepted (or has masked) IRQ6, and is a one-shot
+    // per VBlank: Uncharted Waters' 68k waits for a sound-command
+    // reply with interrupts masked, so coupling the Z80 interrupt
+    // to m68k acceptance deadlocked its boot.
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 1, 0x60); // display on + VInt enable
+    v.beginFrame();
+    v.beginLine(224); // VBlank edge
+    EXPECT_TRUE(v.z80VintPending());
+    EXPECT_TRUE(v.takeZ80Vint());
+    EXPECT_FALSE(v.takeZ80Vint()); // one-shot, not per-line
+    EXPECT_TRUE(v.vintPending());  // 68k line untouched by the Z80 edge
+    v.beginLine(225);
+    EXPECT_FALSE(v.z80VintPending());
+    EXPECT_TRUE(v.takeVint());
+}
+
 TEST(vdp_status_register_constant_bits) {
     Rom rom;
     rom.data.assign(0x1000, 0);

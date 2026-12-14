@@ -243,6 +243,12 @@ void Machine::runFrame(const InputState& input) {
         // them (e.g. HInts expiring during a VBlank callback that runs
         // with SR=$2700), which phase-shifted 3 Ninjas Kick Back's
         // display-enable HInterrupt into the active picture.
+        // The Z80 INT pin follows the VBlank edge directly, not 68k
+        // acceptance of IRQ6: a driver that masks the 68k interrupt
+        // while waiting for a sound-command reply still needs its
+        // per-frame Z80 interrupt (Uncharted Waters boot deadlock).
+        if (z80 && bus_.vdp().takeZ80Vint()) z80->requestInterrupt(true);
+
         int level = 0;
         u32 vector = 0;
         const int intMask = (state_.sr >> 8) & 7;
@@ -250,7 +256,6 @@ void Machine::runFrame(const InputState& input) {
             bus_.vdp().takeVint();
             level = 6;
             vector = 24 + 6;
-            if (z80) z80->requestInterrupt(true);
         } else if (bus_.vdp().hintPending() && intMask < 4) {
             bus_.vdp().takeHint();
             level = 4;

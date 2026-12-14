@@ -66,6 +66,13 @@ public:
     bool hintPending() const { return hintPending_; }
     bool takeVint() { bool v = vintPending_; vintPending_ = false; return v; }
     bool takeHint() { bool h = hintPending_; hintPending_ = false; return h; }
+    // One-shot VBlank edge for the Z80 INT pin. On hardware the Z80
+    // interrupt is driven by the VDP independently of the 68000
+    // interrupt mask/register: tying it to 68k VInt acceptance
+    // deadlocks drivers whose 68k side waits for a sound-command
+    // reply with IRQ6 masked (Uncharted Waters boot wait).
+    bool z80VintPending() const { return z80VintPending_; }
+    bool takeZ80Vint() { bool v = z80VintPending_; z80VintPending_ = false; return v; }
 
     u32 frameCount() const { return frameCount_; }
     u32 dmaTransfers() const { return dmaTransfers_; }
@@ -127,6 +134,7 @@ private:
     bool pal_ = false;
     bool vintPending_ = false;
     bool hintPending_ = false;
+    bool z80VintPending_ = false;
     int line_ = 0;
     int hintCounter_ = 0;
     int dmaTrace_ = 0;
