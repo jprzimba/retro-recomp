@@ -536,6 +536,13 @@ void executeInsn(M68KState& s, const Insn& in, u32 fallthrough) {
         s.pc = fallthrough;
         m68k_trap(&s, in.imm);
         return;
+    case Op::LineException:
+        // Line-A/Line-F push the instruction's own address (handlers
+        // resume at the next instruction by adjusting the stacked PC),
+        // unlike TRAP which pushes the fallthrough address.
+        s.pc = in.guestAddress;
+        m68k_take_exception(s, static_cast<u16>(in.imm));
+        return;
     case Op::TrapV:
         s.pc = fallthrough;
         if (s.flagV) m68k_trap(&s, 7);

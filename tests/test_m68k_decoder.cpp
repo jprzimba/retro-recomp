@@ -187,10 +187,43 @@ TEST(decoder_tas_not_shadowed_by_unary_catchall) {
     EXPECT_TRUE(notB.insn.mnemonic == m68k::Mnemonic::Not);
 }
 
+TEST(decoder_line_a_line_f_exceptions) {
+    // Line-A ($Axxx, vector 10) and Line-F ($Fxxx, vector 11) are
+    // genuine 68000 exceptions, not unimplemented opcodes: games
+    // dispatch library calls through them (Warrior of Rome II dies
+    // on vector 4 during init if they are rejected).
+    Rom rom;
+    rom.data.assign(0x400, 0);
+    auto dec = [&](std::initializer_list<u8> bytes) {
+        testutil::setCode(rom, 0x200, bytes);
+        return m68k::decode(rom.data.data(), rom.data.size(), 0x200);
+    };
+
+    auto lf = dec({0xFF, 0x1F}); // LINE-F $FF1F (Warrior of Rome II init site)
+    EXPECT_TRUE(lf.status == m68k::DecodeStatus::Ok);
+    EXPECT_TRUE(lf.insn.mnemonic == m68k::Mnemonic::LineF);
+    EXPECT_EQ(lf.insn.vector, 11);
+    EXPECT_EQ(lf.insn.length, 2);
+    EXPECT_EQ(lf.insn.opcode, 0xFF1F);
+
+    auto la = dec({0xA0, 0x42}); // LINE-A $A042
+    EXPECT_TRUE(la.status == m68k::DecodeStatus::Ok);
+    EXPECT_TRUE(la.insn.mnemonic == m68k::Mnemonic::LineA);
+    EXPECT_EQ(la.insn.vector, 10);
+    EXPECT_EQ(la.insn.length, 2);
+
+    auto trap = dec({0x4E, 0x45}); // TRAP #5 still decodes as before
+    EXPECT_TRUE(trap.insn.mnemonic == m68k::Mnemonic::Trap);
+    EXPECT_EQ(trap.insn.vector, 5);
+}
+
 TEST(decoder_line_a_unsupported) {
+    // Superseded: $A000 is a genuine Line-A exception (vector 10),
+    // covered by decoder_line_a_line_f_exceptions above.
     Rom rom;
     rom.data.assign(0x400, 0);
     testutil::setCode(rom, 0x200, {0xA0, 0x00});
     auto a = m68k::decode(rom.data.data(), rom.data.size(), 0x200);
-    EXPECT_TRUE(a.status == m68k::DecodeStatus::Unsupported);
+    EXPECT_TRUE(a.status == m68k::DecodeStatus::Ok);
+    EXPECT_TRUE(a.insn.mnemonic == m68k::Mnemonic::LineA);
 }

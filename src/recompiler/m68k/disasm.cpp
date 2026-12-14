@@ -71,6 +71,11 @@ std::string disassemble(const u8* rom, size_t size, u32 addr, u8* lengthOut, u32
         return s + " " + eaText(in, in.a);
     }
     if (in.mnemonic == Mnemonic::Trap) return "TRAP #" + std::to_string(in.vector);
+    if (in.mnemonic == Mnemonic::LineA || in.mnemonic == Mnemonic::LineF) {
+        char buf[32];
+        std::snprintf(buf, sizeof buf, " $%04X", in.opcode);
+        return s + buf;
+    }
     if (in.mnemonic == Mnemonic::Link) {
         char buf[48];
         std::snprintf(buf, sizeof buf, " A%d,#%d", in.reg, static_cast<s16>(in.immediate));

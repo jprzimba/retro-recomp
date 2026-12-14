@@ -78,6 +78,7 @@ const char* opName(Op op) {
     case Op::Stop: return "stop";
     case Op::Reset: return "reset";
     case Op::Illegal: return "illegal";
+    case Op::LineException: return "lineexc";
     }
     return "?";
 }

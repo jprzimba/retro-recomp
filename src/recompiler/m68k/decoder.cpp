@@ -849,10 +849,20 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
         return finish(c, in);
     }
 
-    if (line == 0xA)
-        return fail(DecodeStatus::Unsupported, "line-A exception (not implemented)", in);
-    if (line == 0xF)
-        return fail(DecodeStatus::Unsupported, "line-F coprocessor instruction (not implemented)", in);
+    // Line-A / Line-F emulator instructions: genuine 68000 exceptions
+    // (vectors 10/11) with the instruction's own address pushed as the
+    // return PC, so handlers resume at the next instruction by doing
+    // ADDQ #2 to the stacked PC (Warrior of Rome II's system library
+    // calls its services this way; without them the game dies on
+    // vector 4 during init and reboot-loops black).
+    if (line == 0xA) {
+        in.mnemonic = Mnemonic::LineA; in.vector = 10;
+        return finish(c, in);
+    }
+    if (line == 0xF) {
+        in.mnemonic = Mnemonic::LineF; in.vector = 11;
+        return finish(c, in);
+    }
 
     return fail(DecodeStatus::Unknown, "unknown instruction", in);
 }
@@ -942,6 +952,8 @@ const char* mnemonicName(Mnemonic m) {
     case Mnemonic::Stop: return "STOP";
     case Mnemonic::Trap: return "TRAP";
     case Mnemonic::TrapV: return "TRAPV";
+    case Mnemonic::LineA: return "LINE-A";
+    case Mnemonic::LineF: return "LINE-F";
     case Mnemonic::Reset: return "RESET";
     case Mnemonic::Chk: return "CHK";
     default: return "?";
@@ -1021,6 +1033,7 @@ u32 estimateCycles(const Insn& in) {
     case Mnemonic::Stop: return 4;
     case Mnemonic::Trap: return 34;
     case Mnemonic::TrapV: return 4;
+    case Mnemonic::LineA: case Mnemonic::LineF: return 34;
     case Mnemonic::Chk: return 10 + eaCost(in.a, false);
     case Mnemonic::Nop: return 4;
     case Mnemonic::Reset: return 132;

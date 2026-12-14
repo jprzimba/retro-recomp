@@ -798,6 +798,48 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     bet+spin pixel-identical to a one-byte TAS→TST diagnostic
     patch copy, and analysis reports COMPLETE with 0 unsupported.
 
+49. **Line-A/Line-F exceptions were unimplemented (Warrior of
+    Rome II black at init).** `$Axxx`/`$Fxxx` are genuine 68000
+    exceptions (vectors 10/11) that push the instruction's own
+    address as the return PC; handlers adjust the stacked PC by
+    +2 and RTE back to the next instruction. Our decoder rejected
+    both lines, so the JIT/interpreter raised vector 4 instead.
+    Warrior of Rome II's system library dispatches services
+    through Line-F ($FFnn, 41-entry table, vector 11 handler at
+    `$CB6D4`), and its init calls `$FF1F` unconditionally — vector
+    4 there jumps to the reset entry (all vectors restart), so the
+    game sat on a black idle loop while VBlank/Z80 continued.
+    Fix: decode Line-A/Line-F as Ok (new mnemonics, vectors 10/11),
+    lower to a new `Op::LineException` terminator that pushes
+    `guestAddress` (not the fallthrough, unlike TRAP) via
+    `m68k_take_exception` in both the IR interpreter and x64
+    codegen; the analyzer enqueues the fallthrough (handlers
+    return there) while handlers themselves are seeded from the
+    vector table. Cache version 17 (with defect 48). Regression
+    tests: `decoder_line_a_line_f_exceptions` and the differential
+    `jit_linef_exception_stacked_pc`. Verified: Warrior of Rome II
+    boots through init to the title/Game selection/strategic map,
+    and Zool's analyzer $Fxxx data word no longer reports
+    unsupported.
+50. **Self-loop blocks phase-locked interrupt delivery (V.R.
+    Troopers SEGA-logo freeze).** Interrupts are taken between
+    blocks. The SEGA-logo wait at `$65CC` re-reads the VBlank
+    counter every iteration (`MOVE.W $A050,D0 / CMP.W $A050,D0 /
+    BEQ` back to the MOVE), so the increment could only be
+    observed if the interrupt landed between the MOVE and the CMP
+    — inside a single multi-instruction block, where delivery
+    never happens; both engines spun forever (the sibling waits
+    in the same ROM branch to the CMP holding the old register
+    value and worked). Fix: the IR builder pre-scans the
+    fallthrough sequence and builds blocks that branch back to
+    their own start one instruction at a time, putting a delivery
+    boundary between every pair of instructions in such loops
+    (cache version 17, with defects 48-49). Regression test:
+    `jit_self_loop_blocks_are_single_stepped`. Verified: stock
+    V.R. Troopers boots past the logo (Saban/Syrox/title/menu/
+    story) into the first fight with no patch, matching the
+    one-byte diagnostic-evidence run.
+
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
 The VDP, CPU and DMA were all faithful; the corrupted pictures came from the IR
@@ -1437,6 +1479,125 @@ image. `MD_VERSION` overrides it for experiments.
   exceptions. The no-input attract demo bypasses the
   options/selection/briefing path entirely. Later levels and
   SUPER power use are not yet validated.
+- V.R. Troopers (verified dump, `071d5c97...`, GM MK-1576-00
+  region C, registered as `GameId::VrTroopers`) was blocked at
+  the SEGA logo by defect 50; with the self-loop single-step fix
+  it boots through the SEGA/Saban/Syrox logos and title
+  (PRESS START BUTTON) into the mode menu (STORY GAME/VS
+  BATTLE/CPU DUEL/OPTIONS), story briefing and the pier fight
+  (Right walk/camera scroll, Up jump, Down crouch, B punch,
+  C kick; timer/health HUD) with zero exceptions, matching the
+  one-byte diagnostic-patch evidence run. Some static screens
+  (Saban/title/story text) show overlapping glyphs in stills in
+  ours — compare against Fusion before treating it as a defect.
+  Later levels and an audio comparison are not yet validated.
+- Warrior of Rome II (verified dump, `d480661c...`, GM
+  T-22056-00 region A, header checksum mismatch in the dump,
+  registered as `GameId::WarriorOfRome2`) was blocked at init by
+  defect 49; with Line-F implemented it boots through library
+  init to the title art and Game selection menu (1 Player/Map
+  select mode/difficulty/Map selection/Sound test/Load data/
+  Start) and the top-down strategic map (cursor movement and
+  selection verified) with zero exceptions. Battery SRAM is
+  declared (`$F8`, `$200001-$203FFF` byte-odd) and is implemented
+  by the existing SRAM path. Later scenarios/battles and an SRAM
+  save round-trip past first control are not yet validated.
+- Wiz 'n' Liz (verified dump, `d65718df...`, GM T-113026 region
+  JUE, registered as `GameId::WizNLiz`) boots through the SEGA
+  logo, long story intro and Psygnosis title into Single Player
+  Options (SNAP/PASSWORD/LEVEL/SKILL/CREDITS!/PLAY) and
+  controllable Level 01 gameplay (Right/Left run with camera
+  scroll, B/C tap jump, B/C hold fly) with zero exceptions and a
+  pixel-identical JIT/interpreter frame; Start pulses every
+  180 frames skip the intro. No battery SRAM is declared
+  (password system). The password banner (`PASSWORD` + code +
+  `APPRENTICE LEVEL 01`) staying on screen over gameplay and
+  `TIME-2:00` never ticking during the sampled play are faithful:
+  Fusion shows the identical banner, frozen timer and
+  uncollected fruit in the same situations. Later levels are not
+  yet validated.
+- Wonder Boy VI: Monster World IV (verified dump, `ac84278c...`,
+  GM G-5519-01 region UE, header checksum mismatch in the dump,
+  registered as `GameId::MonsterWorld4`) boots through the SEGA
+  logo and title (PRESS START BUTTON → NEW GAME) into the
+  auto-advancing intro (story text, Asha close-up, Estahaan
+  Point card) and dialog-gated first control in Sarina
+  (Right walk/camera scroll, B sword, C jump) with zero
+  exceptions. Battery SRAM is declared (`$F8`,
+  `$200001-$2003FF` byte-odd); behaviour before the first save
+  point is identical with and without an `.srm`, and no save
+  happens before first control, so a save round-trip is not yet
+  validated. Towns/dungeons past the opening are not yet
+  validated.
+- World Cup Soccer (verified dump, `05aa5795...`, GM
+  00004009-00 region JU, registered as `GameId::WorldCupSoccer`)
+  boots through the SEGA logo and title (WORLD CUP/TEST MATCH)
+  into team/member selection (world-map cursor, YES/NO panel,
+  4-4-2 member lists), the elimination-league groups and a live
+  match (clock running, direction holds move the controlled
+  player with camera follow, A is the kick/pass action) with
+  zero exceptions. Belgium scores while the player idles, as in
+  the sim. No battery SRAM is declared. Later matches/tournament
+  completion are not yet validated.
+- World Series Baseball '96 (verified dump, `679d4111...`, GM
+  MK-1242-00 region F, registered as
+  `GameId::WorldSeriesBaseball96`) boots through the
+  SEGA/SEGA Sports logos and scrolling title into GAME SELECT
+  (game/roster/trade/visitor/home stages), the pre-game pose
+  screen and the at-bat view (timed pitches advance the
+  ball/strike count with MPH overlays; pause menu verified)
+  with zero exceptions and a pixel-identical JIT/interpreter
+  at-bat frame. Battery SRAM is declared (`$F8`,
+  `$200001-$20FFFF`, 32 KiB `.srm` written once a game begins)
+  and persists through the existing SRAM path. As started here
+  both sides are CPU-driven at pitch time despite exhaustive
+  button sweeps, so human batting (and later innings/season
+  play) is not yet validated.
+- WWF Super WrestleMania (verified dump, `2d967473...`, GM
+  T-081086-00 region JUE, registered as
+  `GameId::WwfSuperWrestlemania`) boots through the
+  SEGA/copyright/Flying Edge logos and title into mode/match-
+  type/difficulty/opponent menus, wrestler select
+  (direction-verified) and in-ring announcer intros, reaching a
+  full 1P-vs-CPU match (walk/grapple contact, C punch damaging
+  with health-bar drops, B kick pose, health bars, winner
+  screen on idle) with zero exceptions. Belt-background menu
+  text is partially covered by corner sprites in both (faithful
+  layering). Player-initiated grapple throws were not achieved
+  with A/Right+A mashing. Later events are not yet validated.
+- Ys III: Wanderers from Ys (verified dump, `e720dcc1...`, GM
+  T-49146-00 region U, registered as `GameId::YsIII`) boots
+  through the SEGA logo and temple intro (Start-skippable) into
+  the Ys logo splash/slideshow and the New Game Sarina opening
+  (dialog advances with B taps; stops freeze at the town dialog)
+  to on-foot control (Right/Left walk with camera scroll,
+  C jump; no sword animation visible at spawn with any button)
+  with zero exceptions. Battery SRAM is declared (`$F8`,
+  `$200001-$203FFF` byte-odd) and the game's `NARU4000`
+  signature persists in the `.srm`. Dungeons/combat, save slots
+  past the signature write and a full save round-trip are not
+  yet validated.
+- Zool (verified dump, `363cc6a1...`, GM T-83096-00 region U,
+  registered as `GameId::Zool`) boots through the SEGA/GAMETEK
+  logos and candy title (press start to play / press A for
+  options, both verified) into the Level 1-1 get-ready card and
+  side-scrolling gameplay (Right run with camera scroll, B jump,
+  A shoot with projectile, C aerial spin) with zero exceptions
+  and pixel-identical JIT/interpreter frames. The unattended
+  attract loops title→intro panels forever. Later levels and an
+  audio comparison are not yet validated.
+- Zoop (verified dump, `29730cb5...`, GM T-139086-00, region
+  byte `4`, registered as `GameId::Zoop`) boots through the
+  SEGA/Viacom/Hookstone/PanelComp logos and ZOOP title into the
+  main menu (continual/level/OPTIONS, verified), stage/difficulty
+  select and the Stage 1 board (cursor movement in all four
+  directions, A/B/C shoot-swap with colour transfer, a scored
+  group clear) with zero exceptions and pixel-identical
+  JIT/interpreter board frames; level mode's Stage 1 board is
+  pixel-identical to continual's at matched offsets. Any of
+  A/B/C confirms menus and shoots (game-side OR-ing, faithful).
+  Later stages and game-over/high-score flows are not yet
+  validated. No battery SRAM is declared in the header.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame

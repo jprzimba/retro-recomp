@@ -55,6 +55,16 @@ enum class GameId {
     CalRipkenJrBaseball,
     CaliforniaGames,
     CaesarsPalace,
+    WorldCupSoccer,
+    Zoop,
+    Zool,
+    WizNLiz,
+    MonsterWorld4,
+    WwfSuperWrestlemania,
+    WorldSeriesBaseball96,
+    YsIII,
+    VrTroopers,
+    WarriorOfRome2,
 };
 
 // Returns the known game matching `sha256` (64 lowercase hex characters), or
