@@ -337,6 +337,26 @@ screens show noise slivers in ours (Fusion clean), and Moonwalker's
 sprite intermittently vanishes during enemy melee. OutRun 2019's
 overlapping attract HUD digits also appear in Fusion (faithful).
 
+The next 21 dumps (Mighty Max, Aerobiz, Aleste/M.U.S.H.A., Flintstones,
+Frogger, Balloon Boy, Galaxy Force II, Taruruuto Kun, Mamono Hunter Yohko,
+Marko's Magic Football, Operation Europe, OutRunners, Pele!, Quad Challenge,
+Ransei no Hasha, Strider, Super 15-in-1, Super High Impact, Wheel of Fortune,
+World Series Baseball '98 and Zero Tolerance) are validated headlessly to
+first stage/fight/race/map/activity for 19 registrations (123 total), each
+compared against a Kega Fusion 3.64 title/gameplay capture. No emulator
+code changed in this batch; the remaining known issues are documented per
+game in `docs/COMPATIBILITY.md`: Balloon Boy's anti-copy check always fails
+in ours (Fusion reaches its 2 IN 1 select; unregistered), Wheel of Fortune
+freezes at the contestant screen (unregistered), Flintstones faults on the
+rightward house-wall walk in both engines (Fusion passes), WSB '98 freezes
+in its overhead at-bat view, Super 15-in-1's other 14 slots need the
+<=4 MiB `$A13000` multicart mapper (only resident Shove It plays), and a
+family of tile-overlay glitches (Galaxy Force II flight fragments confirmed
+ours vs clean Fusion, Operation Europe border glyphs, Super Hang-On menu
+noise) awaits a common VDP investigation. OutRunners' HUD strips over menus
+and Marko's blank-on-kick and Zero Tolerance's intermittent sprite glitch
+are also documented per game.
+
 Remaining work is compatibility evidence for the later rounds, audio timbre
 accuracy (the `$28` key-on channel field, the hardware envelope-generator rate
 tables, the algorithm topologies, operator feedback and the timer rate were all

@@ -364,6 +364,44 @@ TEST(game_identity_is_keyed_on_sha256) {
                 GameId::Xzr);
     EXPECT_TRUE(identifyGame("63ec1440afc329c08a6b940fa32b59bd8b2959c050ff7a669e67d2f101881428") ==
                 GameId::ZanyGolf);
+    EXPECT_TRUE(identifyGame("0a73f92065950d9ad253ee3f2ccbc2ff743579cd12b31566163ea8ab8b8773db") ==
+                GameId::AdventuresOfMightyMax);
+    EXPECT_TRUE(identifyGame("ba9cf5e676036af7ddab25f1a0d6864fcd56d08b218926de668bdbce577a9d7d") ==
+                GameId::Aerobiz);
+    EXPECT_TRUE(identifyGame("dae4d0470bc8a5958914fef352ebb52fb762c921e5fc989102d1cf0fd145cdd7") ==
+                GameId::AlesteFullMetal);
+    EXPECT_TRUE(identifyGame("202e4133b9e3c3ea15c116a00672e6dbb782d5ef436835aeebed90b5314c0a86") ==
+                GameId::TheFlintstones);
+    EXPECT_TRUE(identifyGame("8292a47c043cbac14c61db3b7d43f78c0bc0eea3277f7d2ea76eeac415382ddc") ==
+                GameId::Frogger);
+    EXPECT_TRUE(identifyGame("d6b08dca4c8286ce5859fe7d342c0b522bd8b203ee6629024122c722c33687dc") ==
+                GameId::GalaxyForce2);
+    EXPECT_TRUE(identifyGame("dfeff1b64e372b91fd795c73cd5574f23401d5aa34395df2ce034e225011cd2f") ==
+                GameId::MagicalTaruruutoKun);
+    EXPECT_TRUE(identifyGame("e9f9c6f4c6460be142096b0f165251696b7188fc141f02db4af7272d1f5a7c5d") ==
+                GameId::MamonoHunterYohko);
+    EXPECT_TRUE(identifyGame("e8e8ad8eb6034b5b8ae6d2439b635ecca624f99df362b5b4b8e750a8c92cb4b7") ==
+                GameId::MarkosMagicFootball);
+    EXPECT_TRUE(identifyGame("75a424e416a48cc2430e097c64dd95af1eb874b96ec9d9734aa2bb71a9b53b8a") ==
+                GameId::OperationEuropePathToVictory);
+    EXPECT_TRUE(identifyGame("abe4e8cb6c853f9d33ee48654eb6c7f98fcc5ecc76aebef1059a24b570799480") ==
+                GameId::OutRunners);
+    EXPECT_TRUE(identifyGame("5adf28ad772d885569a50a4e48408004da37a2d425a8fe90a5f2a3cba9a01d94") ==
+                GameId::Pele);
+    EXPECT_TRUE(identifyGame("168ce5e22849e11e446f7086a95d63889bc9f4e775846a48bb19adf27d416fb9") ==
+                GameId::QuadChallenge);
+    EXPECT_TRUE(identifyGame("be22be1850f0e5d470d25789d2430f137ff6ed49559ce10fd5a6e61bffe060ba") ==
+                GameId::RanseiNoHasha);
+    EXPECT_TRUE(identifyGame("ff8833e0141c6f8f98b718f7c427ba621ea158c2d35042ba53821d26aa612d86") ==
+                GameId::Strider);
+    EXPECT_TRUE(identifyGame("6b76a56204434d55a7e823fef2d6072a433f74179fb79d553a4d65c0a4713104") ==
+                GameId::Super15In1);
+    EXPECT_TRUE(identifyGame("c24e51da35c32b1225189985e306ffc39e764dbeea68a0ad973aec5f7ca7900a") ==
+                GameId::SuperHighImpact);
+    EXPECT_TRUE(identifyGame("4a1c32881a3e5c27386a9e25679a8e23f1cd5e1397e2e1936dd6abb91d5f7834") ==
+                GameId::WorldSeriesBaseball98);
+    EXPECT_TRUE(identifyGame("02e98d4dbf68c2279bf1471bfc7df4d6b8dc864435582beea92d2915febd0eeb") ==
+                GameId::ZeroTolerance);
     EXPECT_TRUE(std::string(gameIdName(GameId::Ton16)) == "16 Ton");
     EXPECT_TRUE(std::string(gameIdName(GameId::RhythmLand)) == "16-Bit Rhythm Land");
     EXPECT_TRUE(std::string(gameIdName(GameId::SixPak)) == "6-Pak (MegaGames 6-in-1)");

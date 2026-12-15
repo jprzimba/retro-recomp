@@ -2377,6 +2377,205 @@ image. `MD_VERSION` overrides it for experiments.
   hole 1 "Wacky Windmill" in playable aiming state, zero exceptions;
   Kega Fusion boots the same dump to its credits screen (captured).
   Later holes are not yet validated.
+- Balloon Boy (Funnyworld dump, `8f36a8ea...`, homebrew header,
+  unregistered) — **known issue**: title and OPTION menus are reachable
+  and controllable, but START always triggers the in-ROM anti-copy
+  path ("This is illegal copy cartridge", tilemap at `$2754` executed
+  as code -> vector 4 -> `$200` spin) because its RAM-words check
+  (`$FF4F04-$FF3BBE == $FFB8`) never passes in ours. Kega Fusion gets
+  past the title to a "2 IN 1 / FUNNY WORLD" select screen (captured),
+  so the check divergence is ours (timing/RAM-value dependent);
+  gameplay was never reached in either here. Unregistered until START
+  passes the check.
+- Wheel of Fortune (dump `9fed0d19...`, GM T-83016-00 region U,
+  unregistered) — **known issue**: title, main menu and the OPTIONS
+  config screen work (Start/Down/Right verified), but the game then
+  freezes permanently at the HOW MANY CONTESTANTS /
+  contestant-intro screens in both engines (byte-identical frames,
+  PC loop at `$01B0F4` polling the HV counter `$C00008` for `$E0` then
+  `$DF`, then the `$FF04A1` Z80-handoff flag), before any puzzle
+  round. The HV poll itself exits per frame in tracing, so the stall
+  is in the following Z80/sound-handoff sequencing. Fusion title
+  capture matches ours. Unregistered until a round is reached.
+- The Flintstones (verified dump, `202e4133...`, GM T-11116-00 region
+  U, header checksum mismatch in the dump, registered as
+  `GameId::TheFlintstones`) boots through title/JOGAR menu/dialogue
+  into the Leaf Rock hub with Left walk, C jump and B club verified,
+  zero exceptions on those paths. **Known defect:** walking Right
+  into the house wall deterministically faults (`EXC vector=4
+  pc=$4EF9017A`) and parks in the `$200` halt loop — identically in
+  JIT and interpreter (diffboot: no divergence), via the object
+  dispatch at `$007BC4` (`JSR (A2)` from the `$83AE` table) taking a
+  wild index at wall contact. Kega Fusion walks Fred to the sign
+  without faulting (captured), so the divergence is in shared
+  semantics/hardware state before the dispatch, not yet localized.
+  Progression past the hub is not validated.
+- Galaxy Force II (verified dump, `d6b08dca...`, GM T-68013-001
+  region J, registered as `GameId::GalaxyForce2`) boots through
+  title/Start-Options/Scene Select into Mission 1 flight (Start must
+  be pressed before the ~1220f attract timeout; A confirms scene,
+  steering and B-tap missiles/C speed-up verified vs baselines,
+  sustained to 9000f), zero exceptions. **Known rendering defect:**
+  in flight (attract and player) the playfield is covered with
+  repeated fragment tiles (F/P/R/E/N glyphs) partially obscuring the
+  HUD — title/menus/launch render clean. A Fusion flight capture is
+  clean, confirming a VDP rendering defect in the scaling-graphics
+  path; logic/score/energy are unaffected. Mission 1 completion not
+  yet validated.
+- Operation Europe: Path to Victory 1939-45 (verified dump,
+  `75a424e4...`, GM T-76096-00 region U, registered as
+  `GameId::OperationEuropePathToVictory`) boots through intro/menu/
+  scenario/setup into the Scenario 1 map with cursor scroll verified,
+  zero exceptions; battery SRAM declared (`$F8`, `$200001-$20FFFF`)
+  but SAVE not exercised (no `.srm` created in the segment reached).
+  **Known rendering glitch:** menus show scattered coloured dot tiles
+  over text and map screens show repeating `C`-glyph tiles over the
+  frame borders/panels (text/map logic intact); the Fusion capture
+  only reached the title logo, so menu-overlay vs Fusion is
+  uncompared. Unit orders/end-turn not yet validated.
+- Super Hang-On menu noise (see its bullet above) shares the overlay
+  pattern with the Galaxy Force II flight fragments and Operation
+  Europe border glyphs — a common VDP rendering investigation item;
+  each game is documented at its own bullet.
+- World Series Baseball '98 (verified dump, `4a1c3288...`,
+  GM MK-1244-00 region F, registered as
+  `GameId::WorldSeriesBaseball98`) boots through title/GAME SELECT/
+  match intro into the overhead at-bat fielding view (0-0, B/S/O
+  inset), zero exceptions. **Known freeze:** from that view every
+  tested input (C/A/Start/D-pad/holds/combos) has no effect —
+  byte-identical frames to 18000f, CPU looping at `$04C946` on the
+  `$FF98CE` frame-counter sync while the VBlank handler counter does
+  advance; no pitch/swing ever occurs. The grass outfield shows a
+  dense repeating squiggle pattern (uncompared vs Fusion; title
+  capture matches). No battery SRAM declared. Batting view not
+  reached.
+- Super 15-in-1 (verified dump, `6b76a562...`, 2 MiB multicart,
+  header SHOVE IT!, GM T-25036-00 region U, header checksum mismatch,
+  registered as `GameId::Super15In1`) boots to its 15-games selection
+  menu (Down navigates, Start launches; Fusion menu capture matches
+  ours list-for-list). The resident slot 07 **SHOVE IT** reaches
+  playable Room 1 (movement verified, STEP counter advances), zero
+  exceptions. **Known mapper limitation:** the other 14 slots bank via
+  writes to `$A13000+bankByte` (64 KiB banks mapped at `$0`, stub at
+  `$17BDC` copies itself to RAM, switches, reloads SP/reset from the
+  bank) which our bus ignores for <=4 MiB images (banking exists only
+  for the >4 MiB Super Street Fighter II mapper, defect 42), so those
+  entries fall back into the menu; verified for slots 01 and 06.
+  Implementing the <=4 MiB multicart mapper (with JIT cache keying by
+  bank) remains future work.
+- Marko's Magic Football (verified dump, `e8e8ad8e...`,
+  GM T-88086-00 region J, header checksum mismatch in the dump,
+  registered as `GameId::MarkosMagicFootball`) boots through logos/
+  story into the Radnor Road platformer level (Start pulses skip the
+  story; Left/Right dribble verified), zero exceptions; the Fusion
+  story-page capture matches ours. **Possible glitch:** B/C at the
+  ball blanks the display (recoverable with Start+Right; may be an
+  authentic kicked-off-screen state — not compared in Fusion);
+  progression past the opening trash bin was not achieved with blind
+  input.
+- Zero Tolerance (verified dump, `02e98d4d...`, GM T-119146-01 region
+  JUE, registered as `GameId::ZeroTolerance`) boots through
+  title/character-select/briefing into the real mission (exterior
+  platform -> interior, shotgun pickup, minimap), Up-forward/Left-yaw/
+  B-fire/C-cycle verified against the idle baseline, zero exceptions;
+  the Fusion title-menu capture matches ours. **Intermittent glitch
+  candidate:** in one wall-press run the player sprite vanished and
+  two blue player/weapon sprites drew below the viewport over the
+  HUD (not reproduced in a similar run; gameplay continued). Enemy
+  contact in real-game mode was not reached with blind input.
+- OutRunners (verified dump, `abe4e8cb...`, GM T-13096-00 region U,
+  registered as `GameId::OutRunners`) boots through title/mode select
+  (C confirms ARCADE) into the split-screen race grid with B
+  accelerating (A/C isolated as non-accelerators) and steering
+  verified, zero exceptions; the Fusion vehicle-select capture also
+  shows race HUD strips at the edges (the strips themselves are
+  faithful), though ours garbles the spec text over them with a
+  checker pattern on menu screens. **Known issue:** past the first
+  fork every tested recovery leaves P1 wedged off-road at 16-19 MPH
+  with the road layer frozen while timers/CPU pane continue (not a
+  hard freeze); deepest reliable state is pre-fork on-road driving.
+- Adventures of Mighty Max (verified dump, `0a73f920...`,
+  GM T-164056-00 region U, registered as
+  `GameId::AdventuresOfMightyMax`) boots through title/player-select
+  (Start only confirms)/house intro into first-stage gameplay, Right
+  verified with camera scroll, zero exceptions; the Fusion title
+  capture matches ours. Jump was not isolated (B shows an action
+  effect); later stages not yet validated.
+- Aerobiz (verified dump, `ba9cf5e6...`, GM T-76046-10 region U,
+  registered as `GameId::Aerobiz`) boots through the long intro
+  montage (held Start skips it; pulses do not) and the full setup
+  chain into the APR 1963 management screen and route-origin prompt
+  (plane cursor flies with held Right, B cancels), zero exceptions;
+  battery SRAM declared (`$F8`, `$200001-$203FFF`) but no `.srm`
+  created in the segment reached; the Fusion montage capture matches
+  ours. The route-origin confirm button was not found with tested
+  inputs, so route creation is not yet validated.
+- Aleste (M.U.S.H.A.) (verified dump, `dae4d047...`, GM T-35013-00
+  region J, registered as `GameId::AlesteFullMetal`) boots through
+  title into Stage 1 flight (Start skips the intro story; C held is
+  fire — pixel-tracked — A changes satellite formation), score to
+  GAME OVER and the demo loop, zero exceptions; the Fusion title
+  capture matches ours. Static analysis reports one undecodable data
+  word never executed. Boss/Stage 2 not reached.
+- Frogger (verified dump, `8292a47c...`, GM T-50901-00 region UJ,
+  registered as `GameId::Frogger`) boots through the long
+  legal/rules attract cycle and title into 1P road crossing (Start
+  pulses at 3300/3450; Up hops advance lanes with score, Right/Left
+  verified; Start in play pauses), zero exceptions; the Fusion
+  attract/rules capture matches ours. River/home rows were not
+  reached with blind periodic hops (deaths/game-over loop works).
+- Magical Taruruuto Kun (verified dump, `dfeff1b6...`,
+  GM G-4068-00 region J, registered as
+  `GameId::MagicalTaruruutoKun`) boots through title/menu/dialogue
+  (A advances) into the school-corridor first stage, Right/C-jump/
+  B-attack verified by paired screenshots, damage/respawn under blind
+  play working, zero exceptions; the Fusion title capture matches
+  ours. Later stages not yet validated.
+- Mamono Hunter Yohko (verified dump, `e9f9c6f4...`, GM T-25053-00
+  region J, registered as `GameId::MamonoHunterYohko`) boots through
+  title into Scene 1 forest gameplay with a single Start@1800, Right/
+  B-attack/A-C-jump verified, kill scoring and death/respawn working,
+  zero exceptions (the constant TRAP #0/Line-A/Line-F log lines are
+  the game's own scheduler/library, no vector-4); the Fusion title
+  capture matches ours. Later scenes not yet validated.
+- Pele! (verified dump, `5adf28ad...`, GM T-119046-00 region JUE,
+  registered as `GameId::Pele`) boots through title/setup (Milan vs
+  Quito defaults)/splash into kickoff and open play (B starts play,
+  D-pad verified, Start pause menu navigable), sustained to 9600f,
+  zero exceptions; the Fusion title capture matches ours. Later
+  match flow not yet validated beyond open play.
+- Quad Challenge (verified dump, `168ce5e2...`, GM T-14056-00 region
+  U, header checksum mismatch in the dump, registered as
+  `GameId::QuadChallenge`) boots through intro/title/menus into
+  Heat 1 split-screen racing with B accelerating (A/C isolated as
+  non-accelerators) and Left/Right steering verified, zero
+  exceptions; the Fusion intro capture matches ours (lap-1 timer
+  retirement under blind steering is the game's time limit, not a
+  freeze). Static analysis reports one undecodable data word never
+  executed. Lap 2 not reached with blind input.
+- Ransei no Hasha (verified dump, `be22be18...`, GM T-20053-00
+  region J, registered as `GameId::RanseiNoHasha`) boots through
+  intro/confirm into the national and provincial maps with a general
+  order successfully issued (CP/income/石高 changed; A needs 30-40f
+  holds in menus, B cancels), zero exceptions; battery SRAM declared
+  (`$F8`, `$200001-$203FFF`, persistence not exercised headlessly);
+  the Fusion intro capture matches ours. The right-edge command
+  icons are partially clipped in ours (may be faithful); tactical
+  battle entry was not reached.
+- Strider (verified dump, `ff8833e0...`, GM 00001112-00 region UE,
+  registered as `GameId::Strider`) boots through title/menu into
+  Stage 1 Kazakhskaya CCP combat (second Start confirms; B saber
+  slash in a <12f window, A/C jump, Right walk verified), kill
+  scoring and death/respawn working, zero exceptions; the Fusion
+  attract capture matches ours. Zone 2+ not yet validated.
+- Super High Impact (verified dump, `c24e51da...`, GM T-81146-00
+  region EU, registered as `GameId::SuperHighImpact`) boots through
+  title/team-select (Down required before confirm — index starts
+  blank)/play-select into live match loop (snap -> tackle/fight ->
+  next down with clock advancing), A confirms/snaps, zero exceptions;
+  the Fusion capture shows its logo/title transition. Mid-play
+  directional control and fight-button timing were not isolated;
+  later downs/season play not yet validated.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame
