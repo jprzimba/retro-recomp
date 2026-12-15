@@ -1011,7 +1011,9 @@ TEST(bus_z80_bus_status_bit) {
     // $A11100 bit 8 reads 1 while the Z80 owns the bus and 0 once the 68k
     // request has been granted. Returning a constant 0 broke 3 Ninjas
     // Kick Back: its HInt handler only runs the sound update when the
-    // steady-state (released) bit reads 1.
+    // steady-state (released) bit reads 1. (Super Off Road / Shadow of
+    // the Beast poll for nonzero after requesting and hang on this
+    // polarity — documented known issue in COMPATIBILITY.md.)
     Rom rom;
     rom.data.assign(0x1000, 0);
     Bus bus;

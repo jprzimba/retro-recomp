@@ -467,7 +467,12 @@ u8 Bus::readIo(u32 addr) {
         // old model) broke drivers that test the steady state: 3 Ninjas
         // Kick Back's H-Interrupt handler only runs its sound update when
         // the bit reads 1, so with a hardwired 0 it spun forever and sound
-        // commands never completed.
+        // commands never completed. NOTE: Super Off Road and Shadow of
+        // the Beast poll for nonzero immediately after requesting the bus
+        // and hang on this polarity (their request/grant handshake needs
+        // a delayed-grant model); flipping the polarity breaks Beast's
+        // earlier boot path, so the conflict is documented as a known
+        // issue rather than guessed at here.
         return (addr & 1) == 0 ? (z80BusGranted_ ? 0x00 : 0x01) : 0x00;
     }
     if (addr >= 0xA11200 && addr < 0xA11300) {
