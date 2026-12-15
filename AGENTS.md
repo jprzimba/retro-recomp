@@ -6,18 +6,39 @@ recompiler genuine and testable.
 
 ## 1. Mission
 
-Build a real Sega Mega Drive → Windows x86-64 native recompilation system.
-Shinobi III is the primary compatibility target. Native execution means
-translating 68000 instructions into host machine code; an interpreter must not be
-substituted for the recompiled main CPU path.
+**Retro Recomp** is a multi-platform retro recompiler for PC: its goal is to
+add support for multiple retro platforms over time, translating each
+platform's guest CPU game code into native host machine code and running it
+against a model of the original hardware.
+
+The project began as a Sega Mega Drive → Windows x86-64 recompilation system,
+and that pipeline is the first — and currently only — implemented platform.
+Shinobi III is its primary compatibility target. Native execution means
+translating guest instructions into host machine code; an interpreter must not
+be substituted for the recompiled main CPU path on any platform.
+
+Expanding to a new platform does not relax any rule in this document. A
+platform, guest CPU, host backend, or hardware feature is only *supported*
+when it is implemented and validated (test, trace, or measured output; see
+§8); until then it must be described as planned or unsupported, in code
+comments, documentation, and reports alike. The executables/library were
+renamed from their legacy `md*` names to `retrocore`, `retrolauncher`,
+`retrogame`, `retrotool`, and `retrotests` together with the Retro Recomp
+rename. Deliberately kept for compatibility: the `.mdc` cache extension,
+the `MDROM1` trailer, and the `MD_*` diagnostic environment variables —
+renaming those is a format/interface change, not a cosmetic one (§3, §5).
 
 ## 2. Before modifying code
 
 1. Inspect the existing implementation and tests first.
-2. Read the relevant document under `docs/`.
-3. Reproduce the current behaviour with `mdtool` or `mdtests`.
-4. Identify whether a change affects the generated-code ABI, cache format, or
-   `M68KState` layout.
+2. Read the relevant document under `docs/` — for platform work, that
+   platform's hardware/CPU/compatibility documents, not another platform's.
+3. Reproduce the current behaviour with `retrotool` or `retrotests` (Mega Drive
+   pipeline today; a new platform needs equivalent tooling covered by the
+   same rule).
+4. Identify whether a change affects the generated-code ABI, cache format,
+   the guest CPU state layout (e.g. `M68KState` on the Mega Drive pipeline),
+   or a platform's hardware model.
 5. Make the smallest coherent change; compile and test immediately.
 
 Do not delete or rewrite files you do not understand. The ROM is user data and
@@ -30,7 +51,7 @@ must never be modified, moved into the repository, or committed.
   ```bat
   cmake --build build --config Release
   ```
-- Run `build\Release\mdtests.exe` after every major change.
+- Run `build\Release\retrotests.exe` after every major change.
 - A change to semantics requires a test. Prefer differential tests against the
   IR interpreter for new JIT behaviour.
 - Keep the build warning-free under `/W4`. Do not silence warnings that indicate
@@ -51,6 +72,21 @@ must never be modified, moved into the repository, or committed.
 
 ## 5. Recompiler rules
 
+These rules are written against the current pipeline (68000 guest → IR →
+Windows x86-64 host, the Mega Drive platform). The principles generalise to
+every future guest CPU / host backend pair; the concrete 68000/x64 details
+below bind the current backend until a second one exists.
+
+- Each guest CPU gets its own decoder, disassembler, analysis, architectural
+  state, and IR lowering under `src/recompiler/` (today: `m68k/`). Do not
+  encode a second guest architecture into the 68000 modules, and do not
+  document a guest CPU as supported before its decoder, reference
+  interpreter, and JIT-versus-interpreter differential tests exist.
+- A new platform's native path follows the Mega Drive pattern: ROM
+  validation → static analysis → IR → reference interpreter → native backend
+  → persistent cache → hardware model → compatibility evidence
+  (`docs/ROADMAP.md`). Skipping the interpreter/differential-test step is
+  not allowed; it is what makes JIT claims testable.
 - The decoder is the single source of truth for instruction encodings.
 - Never silently ignore an unsupported instruction. Either implement it, or
   report it in the analysis/coverage report and raise the correct exception at
@@ -73,17 +109,28 @@ must never be modified, moved into the repository, or committed.
   - R12/R13 preserved by generated code
   - helper calls use the standard Windows x64 ABI
 - Any change to the state layout, helper ABI, or code generation must bump
-  `kRecompilerCacheVersion` in `src/recompiler/jit.h`.
+  `kRecompilerCacheVersion` in `src/recompiler/jit.h`. A future platform or
+  host backend needs its own cache keying/versioning (platform + guest state
+  + host backend, not ROM hash alone) so its entries can never be served to
+  another platform's pipeline.
 
 ## 6. Cache rules
 
 - Cache entries are keyed by ROM SHA-256 and validated by version, state size,
-  ROM size, entry CRC-32, and a RET structural check.
+  ROM size, entry CRC-32, and a RET structural check. (Today every entry is
+  a Mega Drive/68000 block; a future platform must key entries by platform
+  and guest state as well, per §5, and must never serve another platform's
+  entries.)
 - Never execute a cache entry that fails validation.
 - Cache failures must fall back to compilation, not crash.
 - When changing generated code, invalidate older caches by bumping the version.
 
 ## 7. Hardware rules
+
+The rules below describe the currently implemented platform, the Sega Mega
+Drive. A new platform must add its own hardware rules and its own document
+under `docs/` before hardware code is written, and must not silently reuse
+Mega Drive addresses, timings, or device models.
 
 - Bus accesses must mask to the 24-bit 68000 address space.
 - ROM is read-only; writes are ignored.
@@ -101,17 +148,30 @@ must never be modified, moved into the repository, or committed.
 ## 8. Documentation rules
 
 - All documentation, comments, commit messages, and reports must be in English.
+- The project is **Retro Recomp**, a multi-platform retro recompiler for PC.
+  Project-wide documents (`README.md`, this file, `docs/ARCHITECTURE.md`,
+  `docs/BUILD.md`, `docs/ROADMAP.md`) describe that goal and must always
+  distinguish implemented platforms from planned ones.
+- Platform-specific documents describe one platform/backend only and must
+  say so (today: `docs/MEGA_DRIVE_HARDWARE.md`, `docs/M68K.md`, `docs/VDP.md`,
+  `docs/Z80.md`, `docs/AUDIO.md`, `docs/NATIVE_CODE_GENERATION.md`, and the
+  Mega Drive measurements in `docs/PERFORMANCE.md`). A future platform gets
+  its own documents; Mega Drive documents are never silently re-scoped to it.
 - Update `docs/COMPATIBILITY.md` whenever an instruction, hardware feature, or
-  known limitation changes.
+  known limitation changes. `COMPATIBILITY.md` and `GAMES.md` are the Mega
+  Drive platform's evidence today; a new platform's evidence goes in its own
+  clearly labelled section/document, with the same evidence standard.
 - Do not claim support without implementation and evidence (test, trace, or
-  measured output).
+  measured output). This applies to whole platforms as much as to single
+  instructions: "planned" is the correct word until the pipeline in §5 runs
+  end to end on real ROMs.
 - Keep `README.md`, `AGENTS.md`, and `docs/` synchronized with code.
 
 ## 9. Performance rules
 
 - Target 59.92 Hz presentation; do not speed up game logic to fake 60 FPS.
-- Measure before optimizing. `mdtool boot` reports frames/second and
-  `mdtool steps/diff` report JIT statistics.
+- Measure before optimizing. `retrotool boot` reports frames/second and
+  `retrotool steps/diff` report JIT statistics.
 - Do not allocate in the frame loop. Reuse buffers.
 - Multithreading is allowed only with a clear benefit and correct synchronization
   (audio thread, launcher worker, game thread). The 68000 and VDP timeline must
@@ -120,6 +180,11 @@ must never be modified, moved into the repository, or committed.
   refresh rate.
 
 ## 10. Current status
+
+This section is the evidence record for Retro Recomp's first platform, the
+Sega Mega Drive — still the only retro platform implemented. The multi-platform
+goal (§1) is documented intent, not additional support: no second platform has
+a decoder, JIT path, or hardware model in the tree yet.
 
 Shinobi III boots, initializes the VDP and Z80, loads assets, renders its intro
 story screens, the title screen and attract-mode gameplay, and runs for 40,000+
@@ -135,7 +200,7 @@ decompressor's mask. Keep that invariant in mind when touching the optimizer.
 
 The game is playable from the title screen through Round 1 (forest, lava cavern,
 waterfall cavern) to the Round 1 boss. Three late defects were found by replaying
-a human-recorded input movie (`Release\input_movie.bin`, `mdtool MD_MOVIE=`):
+a human-recorded input movie (`Release\input_movie.bin`, `retrotool MD_MOVIE=`):
 
 - **JIT `MOVEM.L (An)+` with An inside the mask** added the post-increment to the
   value loaded from memory instead of using the incremented base, which walked
@@ -261,3 +326,11 @@ fixed and the band balance now matches a Kega Fusion capture within ~1 dB up to
 optional visual accuracy features (interlace, exact FIFO timing). Do not paper
 over issues by skipping code, faking success, or hard-coding game state. See
 `docs/COMPATIBILITY.md`.
+
+On top of the Mega Drive work sits the platform-expansion goal (§1): define
+the per-platform boundary (ROM format/identification, guest CPU frontend,
+state and cache keying, hardware composition, launcher selection) without
+breaking the evidence above, choose the next platform by the criteria in
+`docs/ROADMAP.md`, and bring it through the full pipeline before documenting
+any support for it. Until that work exists, every platform statement in this
+repository other than the Mega Drive's must read as planned or unsupported.

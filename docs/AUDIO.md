@@ -1,5 +1,12 @@
 # Audio
 
+**Scope.** This document covers audio for Retro Recomp's Sega Mega Drive
+platform: the YM2612 and SN76489 PSG chips, the Z80 sound driver that
+programs them, and the host mixer/WASAPI path they feed. The YM2612/PSG
+models are Mega Drive-specific; the mixer and WASAPI host pattern is the
+part future platforms are expected to reuse, with their own chip models and
+evidence.
+
 ## Subsystems
 
 ```
@@ -91,7 +98,7 @@ is captured and compared numerically (never by ear):
 - `build/final_match.py` aligns the two recordings and reports band metrics.
   The capture is `build/fusion_stage2.wav` (26.77 s stereo, not committed); our
   render is produced by
-  `MD_INPUT_SCRIPT="3771:128:1" MD_AUDIO_WAV=... mdtool boot "Shinobi III.bin" 8300`.
+  `MD_INPUT_SCRIPT="3771:128:1" MD_AUDIO_WAV=... retrotool boot "Shinobi III.bin" 8300`.
 
 **Alignment.** The two recordings are aligned by two unambiguous features: the
 music onset after Start (Fusion 63.62 s into the capture, ours 72.40 s) and the
@@ -230,7 +237,7 @@ If the consumer underruns, silence is inserted.
   DT1 detune changes the pitch;
 - the PSG latch/volume path produces a square wave with multiple transitions.
 
-`mdtool boot` accepts `MD_AUDIO_PROBE=1`, which drains the mixer each frame and
+`retrotool boot` accepts `MD_AUDIO_PROBE=1`, which drains the mixer each frame and
 prints peak/RMS/non-zero sample counts plus the largest sample-to-sample delta
 and the number of discontinuities above 12000 (`clicks`). It also prints per
 channel key-on counts, pan, algorithm, RMS and peak, the YM register write

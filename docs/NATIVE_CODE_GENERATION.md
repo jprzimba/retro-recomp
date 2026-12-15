@@ -1,5 +1,12 @@
 # Native Code Generation
 
+**Scope.** This document describes Retro Recomp's current native backend:
+Windows x86-64 code generation for the 68000 guest (the Mega Drive platform).
+A future guest CPU keeps this backend only if its state/ABI fits; a future
+host backend needs its own ABI document and its own cache versioning. The
+rules that bind every backend (state-access discipline, helper ABI, cache
+validation) are in `AGENTS.md` §5–§6.
+
 ## Generated block ABI
 
 ```

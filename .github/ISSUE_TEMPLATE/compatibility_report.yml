@@ -14,7 +14,7 @@ body:
     id: game
     attributes:
       label: Game
-      description: Title (domestic/international), serial, region, ROM size, and SHA-256 (from the launcher or `mdtool info`).
+      description: Title (domestic/international), serial, region, ROM size, and SHA-256 (from the launcher or `retrotool info`).
       placeholder: "Sonic the Hedgehog (GM 00004049-01, JUE), 524288 bytes — 1b7f6635…"
     validations:
       required: true
@@ -35,7 +35,7 @@ body:
       label: Reproduction
       description: |
         Headless commands that reach the same state, e.g.
-        `mdtool boot "<rom>" 1200 build\shot.bmp` with any `MD_*` variables
+        `retrotool boot "<rom>" 1200 build\shot.bmp` with any `MD_*` variables
         (`MD_START_FRAME`, input scripts, `MD_AUDIO_PROBE=1`, …).
     validations:
       required: true
@@ -44,7 +44,7 @@ body:
     attributes:
       label: Evidence
       description: |
-        Screenshots and/or pasted `mdtool` output: final `boot` summary (frames,
+        Screenshots and/or pasted `retrotool` output: final `boot` summary (frames,
         blocks, VDP registers, CRAM), `dumpmem` comparisons, block traces.
         Reference-emulator screenshots are welcome for comparison.
   - type: dropdown

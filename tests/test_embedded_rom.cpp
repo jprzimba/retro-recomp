@@ -9,12 +9,12 @@
 using namespace md;
 
 TEST(embedded_rom_trailer_roundtrip) {
-    const auto dir = std::filesystem::temp_directory_path() / "mdtests_embedded_rom";
+    const auto dir = std::filesystem::temp_directory_path() / "retrotests_embedded_rom";
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
     std::filesystem::create_directories(dir, ec);
 
-    const auto host = dir / "mdgame.exe";
+    const auto host = dir / "retrogame.exe";
     const auto dest = dir / "Game.exe";
     std::vector<u8> hostBytes(4096);
     for (size_t i = 0; i < hostBytes.size(); ++i)

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(MegaDriveNativeRecompilerLauncher VERSION 0.1.0 LANGUAGES CXX)
+project(RetroRecomp VERSION 0.1.0 LANGUAGES CXX)
 
 if(WIN32)
     enable_language(RC)
@@ -21,7 +21,7 @@ endif()
 # ---------------------------------------------------------------------------
 # Core: recompiler, hardware model, runtime.
 # ---------------------------------------------------------------------------
-add_library(mdcore STATIC
+add_library(retrocore STATIC
     src/common/crc32.cpp
     src/common/log.cpp
     src/common/paths.cpp
@@ -62,23 +62,23 @@ add_library(mdcore STATIC
     src/runtime/sony_pad.cpp
     src/runtime/game_mods.cpp
 )
-target_include_directories(mdcore PUBLIC src)
-target_link_libraries(mdcore PUBLIC bcrypt)
+target_include_directories(retrocore PUBLIC src)
+target_link_libraries(retrocore PUBLIC bcrypt)
 
 # ---------------------------------------------------------------------------
 # Headless diagnostics tool.
 # ---------------------------------------------------------------------------
-add_executable(mdtool tools/mdtool.cpp)
-target_link_libraries(mdtool PRIVATE mdcore)
-target_compile_definitions(mdtool PRIVATE MD_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
+add_executable(retrotool tools/retrotool.cpp)
+target_link_libraries(retrotool PRIVATE retrocore)
+target_compile_definitions(retrotool PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
 # The tool's command dispatcher keeps many command scopes alive in one frame;
 # a larger stack keeps deep recompilation calls comfortable.
-target_link_options(mdtool PRIVATE /STACK:8000000)
+target_link_options(retrotool PRIVATE /STACK:8000000)
 
 # ---------------------------------------------------------------------------
 # Automated tests.
 # ---------------------------------------------------------------------------
-add_executable(mdtests
+add_executable(retrotests
     tests/test_main.cpp
     tests/test_m68k_decoder.cpp
     tests/test_m68k_interp.cpp
@@ -97,16 +97,16 @@ add_executable(mdtests
     tests/test_audio.cpp
     tests/test_rom.cpp
 )
-target_link_libraries(mdtests PRIVATE mdcore)
-target_compile_definitions(mdtests PRIVATE MD_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
+target_link_libraries(retrotests PRIVATE retrocore)
+target_compile_definitions(retrotests PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
 
 enable_testing()
-add_test(NAME mdtests COMMAND mdtests)
+add_test(NAME retrotests COMMAND retrotests)
 
 # ---------------------------------------------------------------------------
 # Windows launcher, D3D11 renderer and WASAPI audio.
 # ---------------------------------------------------------------------------
-add_executable(mdlauncher WIN32
+add_executable(retrolauncher WIN32
     src/launcher/main.cpp
     src/launcher/launcher_ui.cpp
     src/launcher/settings_dialog.cpp
@@ -114,30 +114,30 @@ add_executable(mdlauncher WIN32
     src/renderer/d3d11_renderer.cpp
     src/renderer/wasapi_audio.cpp
     src/renderer/input_device.cpp
-    resources/mdlauncher.rc
+    resources/retrolauncher.rc
 )
-target_link_libraries(mdlauncher PRIVATE mdcore d3d11 dxgi d3dcompiler
+target_link_libraries(retrolauncher PRIVATE retrocore d3d11 dxgi d3dcompiler
     xinput ole32 uuid comctl32 comdlg32 shell32 uxtheme dwmapi)
-target_compile_definitions(mdlauncher PRIVATE MD_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
+target_compile_definitions(retrolauncher PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
 
 # Standalone game executable copied into the per-ROM Release folder. It has no
 # launcher/recompiler UI: it reads game.ini and settings.ini from its own folder.
-add_executable(mdgame WIN32
+add_executable(retrogame WIN32
     src/game/main.cpp
     src/launcher/settings_dialog.cpp
     src/launcher/game_host.cpp
     src/renderer/d3d11_renderer.cpp
     src/renderer/wasapi_audio.cpp
     src/renderer/input_device.cpp
-    resources/mdgame.rc
+    resources/retrogame.rc
 )
-target_link_libraries(mdgame PRIVATE mdcore d3d11 dxgi d3dcompiler xinput ole32 uuid
+target_link_libraries(retrogame PRIVATE retrocore d3d11 dxgi d3dcompiler xinput ole32 uuid
     comctl32 uxtheme dwmapi)
-target_compile_definitions(mdgame PRIVATE MD_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
+target_compile_definitions(retrogame PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
 
-set_property(TARGET mdlauncher PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-set_property(TARGET mdgame PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-set_property(TARGET mdtool PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-set_property(TARGET mdtests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-set_property(TARGET mdcore PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set_property(TARGET retrolauncher PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set_property(TARGET retrogame PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set_property(TARGET retrotool PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set_property(TARGET retrotests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set_property(TARGET retrocore PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 

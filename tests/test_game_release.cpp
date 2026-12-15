@@ -18,14 +18,14 @@ void writeFile(const std::filesystem::path& path, const std::string& contents) {
 }
 
 TEST(release_build_packaging_and_validation) {
-    const auto dir = std::filesystem::temp_directory_path() / "mdtests_release";
+    const auto dir = std::filesystem::temp_directory_path() / "retrotests_release";
     std::error_code ec;
     std::filesystem::remove_all(dir, ec);
     std::filesystem::create_directories(dir, ec);
 
     const std::string sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     const std::string romPath = "C:\\roms\\Shinobi III.bin";
-    const auto sourceExe = dir / "mdgame.exe";
+    const auto sourceExe = dir / "retrogame.exe";
     const auto cacheSource = dir / "cache" / (sha + ".mdc");
     writeFile(sourceExe, std::string(2048, 'E'));
     writeFile(cacheSource, std::string(512, 'C'));

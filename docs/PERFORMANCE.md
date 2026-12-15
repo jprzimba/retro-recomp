@@ -1,5 +1,9 @@
 # Performance
 
+**Scope.** All measurements below are for the Sega Mega Drive platform
+(Shinobi III workload, Windows x64 host). Future retro platforms are
+measured separately when implemented; no number here is transferred to them.
+
 ## Targets
 
 - Guest timing: 59.922751 Hz NTSC frame, 128,006 68000 cycles per frame
@@ -53,8 +57,8 @@ guest frame time. The corrected loop schedules frames against an absolute
 
 ## Method
 
-- `mdtool boot <rom> <frames>` prints wall time, FPS and VDP/Z80 diagnostics.
-- `mdtool diffboot` runs two complete machines and reports divergence; it is also
+- `retrotool boot <rom> <frames>` prints wall time, FPS and VDP/Z80 diagnostics.
+- `retrotool diffboot` runs two complete machines and reports divergence; it is also
   useful for measuring the interpreter's slower baseline.
 - The launcher title bar shows the measured presented FPS.
 - No performance claim is made for scenes that have not been reached.

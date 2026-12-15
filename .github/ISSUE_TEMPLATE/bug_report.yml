@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Thanks for reporting. Please fill in as much as you can — reproduction steps
-        with `mdtool` output make every bug here much easier to fix.
+        with `retrotool` output make every bug here much easier to fix.
 
         **Do not attach or upload the ROM.** Identify it by title and SHA-256 only.
   - type: textarea
@@ -23,10 +23,10 @@ body:
     attributes:
       label: Steps to reproduce
       description: |
-        Exact steps, ideally a headless `mdtool` command. Include the frame count
+        Exact steps, ideally a headless `retrotool` command. Include the frame count
         and any `MD_*` environment variables (input scripts, `MD_START_FRAME`, …).
       placeholder: |
-        1. `build\Release\mdtool.exe boot "Shinobi III.bin" 1800 build\shot.bmp`
+        1. `build\Release\retrotool.exe boot "Shinobi III.bin" 1800 build\shot.bmp`
         2. …
     validations:
       required: true
@@ -42,24 +42,24 @@ body:
     attributes:
       label: Evidence
       description: |
-        Paste relevant `mdtool` output (frame stats, CRAM/VRAM dumps, block traces),
+        Paste relevant `retrotool` output (frame stats, CRAM/VRAM dumps, block traces),
         attach screenshots, or link a minimal input movie. The one-line summary at the
-        end of `mdtool boot` is a good start.
+        end of `retrotool boot` is a good start.
       placeholder: "vdp access: … / cram: … / screenshot: …"
   - type: input
     id: rom
     attributes:
       label: ROM identification
-      description: Game title, serial/region from the header, and SHA-256 (from `mdtool info` or the launcher). Do not upload the ROM.
+      description: Game title, serial/region from the header, and SHA-256 (from `retrotool info` or the launcher). Do not upload the ROM.
       placeholder: "Shinobi III (MK-1136, U) — e0c50ed8…"
   - type: input
     id: environment
     attributes:
       label: Environment
-      description: Windows version, build type (Release from `compile.bat`), and whether it reproduces in the launcher build, `mdtool`, or both.
-      placeholder: "Windows 11 x64, Release build, mdtool boot"
+      description: Windows version, build type (Release from `compile.bat`), and whether it reproduces in the launcher build, `retrotool`, or both.
+      placeholder: "Windows 11 x64, Release build, retrotool boot"
   - type: textarea
     id: extra
     attributes:
       label: Additional context
-      description: Log excerpts (`game.log`, `build\mdtool.log`), suspect code addresses, or anything else that helps.
+      description: Log excerpts (`game.log`, `build\retrotool.log`), suspect code addresses, or anything else that helps.

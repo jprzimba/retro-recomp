@@ -1,5 +1,21 @@
 # Build Guide
 
+**Scope.** Retro Recomp builds the Sega Mega Drive pipeline today — the first
+and currently only implemented retro platform. Additional platforms will
+extend this guide when they are implemented; they are not buildable from
+this tree yet.
+
+The Retro Recomp rename renamed the CMake targets and outputs that used to
+be `mdcore`, `mdlauncher`, `mdgame`, `mdtool`, and `mdtests`: they are now
+`retrocore`, `retrolauncher`, `retrogame`, `retrotool`, and `retrotests`
+(`build/Release/retrocore.lib`, `retrolauncher.exe`, `retrogame.exe`,
+`retrotool.exe`, `retrotests.exe`). Three legacy identifiers were kept
+deliberately, for compatibility with existing caches, release folders, and
+diagnostic scripts: the `<sha256>.mdc` cache extension, the `MDROM1`
+embedded-ROM trailer, and the `MD_*` environment variables (`MD_MOVIE=`,
+`MD_DEBUG=`, …). Renaming any of those must be treated as a format/interface
+change, not a cosmetic one.
+
 ## Prerequisites
 
 - Windows 10 or 11 x64
@@ -19,7 +35,7 @@ The script:
 2. Enters the x64 developer environment (`vcvars64.bat`).
 3. Configures CMake (`build/`, x64).
 4. Builds Release in parallel.
-5. Runs `mdtests.exe`.
+5. Runs `retrotests.exe`.
 
 Other modes:
 
@@ -40,25 +56,25 @@ ctest --test-dir build -C Release --output-on-failure
 
 | Target | Description |
 |---|---|
-| `mdcore` | Recompiler, hardware, runtime |
-| `mdlauncher` | Win32 launcher + game host (D3D11/WASAPI/XInput) |
-| `mdgame` | Standalone game host copied into the generated `Release/` folder |
-| `mdtool` | Headless analysis and diagnostics |
-| `mdtests` | Automated tests |
+| `retrocore` | Recompiler, hardware, runtime |
+| `retrolauncher` | Win32 launcher + game host (D3D11/WASAPI/XInput) |
+| `retrogame` | Standalone game host copied into the generated `Release/` folder |
+| `retrotool` | Headless analysis and diagnostics |
+| `retrotests` | Automated tests |
 
-Windows resource scripts in `resources/` embed `launcher.ico` into `mdlauncher`
-and `game.ico` into `mdgame` (and therefore into the generated release exe),
-plus the per-game icons (`shinobi.ico`, `sonic1.ico`, `sonic2.ico`,
-`sonic3.ico`, `sonicknuckles.ico`) that the game window selects by ROM
-SHA-256. Regenerate all icons with `python tools/make_icons.py`.
+Windows resource scripts in `resources/` embed `launcher.ico` into
+`retrolauncher` (icon id 1) and the generic retro-gamepad `game.ico` into
+both `retrolauncher` (game window) and `retrogame` (and therefore into the
+generated release exe) as icon id 2 — there are only these two icons, with
+no per-game artwork. Regenerate them with `python tools/make_icons.py`.
 
 ## Linking
 
-`mdlauncher` links only Windows system libraries:
+`retrolauncher` links only Windows system libraries:
 
 `d3d11 dxgi d3dcompiler xinput ole32 uuid comctl32 comdlg32 shell32 uxtheme dwmapi bcrypt`
 
-`mdgame` uses the same renderer/audio/runtime with the static MSVC runtime and
+`retrogame` uses the same renderer/audio/runtime with the static MSVC runtime and
 links `d3d11 dxgi d3dcompiler xinput ole32 uuid bcrypt`. Recompilation copies it
 to `<project root>/Release/<ROM>.exe` with the ROM embedded in an `MDROM1`
 trailer, together with the cache and `d3dcompiler_47.dll` when available. An
@@ -76,7 +92,7 @@ No DLLs need to be copied. The launcher uses the static MSVC runtime
 - Launcher ROM state: `<project root>/last_rom.txt` (gitignored; never contains ROM data)
 - Cache: `<project root>/cache/<sha256>.mdc`
 - Launcher log: `<project root>/build/launcher.log`
-- Developer log: `<project root>/build/mdtool.log`
+- Developer log: `<project root>/build/retrotool.log`
 - Screenshots: `<project root>/screenshots/`
 
 The project root is found by walking up from the executable/current directory
@@ -88,17 +104,17 @@ looking for `Shinobi III.bin` or `CMakeLists.txt`.
 |---|---|
 | `vswhere.exe not found` | Install Visual Studio with C++ tools |
 | CMake configure fails | Check CMake version and Windows SDK |
-| `mdlauncher.exe` link fails (file locked) | Close running launcher processes, rebuild |
+| `retrolauncher.exe` link fails (file locked) | Close running launcher processes, rebuild |
 | ROM not detected | Place `Shinobi III.bin` in the project root or use Browse |
 | Recompile fails validation | Check the ROM is a valid, unmodified dump; see the log |
 | D3D11 initialization fails | Update the GPU driver; verify D3D11 support |
 | Audio unavailable | The game continues muted; check the default playback device |
 | Cache rejected | Delete `cache/` or use **Clear Cache**; it will recompile |
-| Black game screen | Check `Release\game.log` for a `Possible hang` line (guest PC) and replay `Release\input_movie.bin` with `mdtool` `MD_MOVIE=`; see `TESTING.md` |
+| Black game screen | Check `Release\game.log` for a `Possible hang` line (guest PC) and replay `Release\input_movie.bin` with `retrotool` `MD_MOVIE=`; see `TESTING.md` |
 
 ## Notes for developers
 
 - Bump `kRecompilerCacheVersion` after any generated-code/state/helper ABI change.
-- Use `mdtool diff`/`blockdiff`/`diffboot` before trusting JIT changes.
+- Use `retrotool diff`/`blockdiff`/`diffboot` before trusting JIT changes.
 - Keep `/W4` clean; do not add warning suppressions for real issues.
 - Do not commit the ROM or generated caches.

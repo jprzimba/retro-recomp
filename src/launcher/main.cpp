@@ -90,7 +90,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
 
     md::LauncherWindow launcher;
     if (!launcher.create(instance, showCommand)) {
-        MessageBoxW(nullptr, L"Failed to create the launcher window.", L"Mega Drive Native Recompiler",
+        MessageBoxW(nullptr, L"Failed to create the launcher window.", L"Retro Recomp",
                     MB_ICONERROR);
         CoUninitialize();
         return 1;

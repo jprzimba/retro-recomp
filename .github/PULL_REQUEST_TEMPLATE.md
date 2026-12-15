@@ -13,7 +13,7 @@
      differential tests against the IR interpreter are preferred. -->
 
 - [ ] Built with `compile.bat` (Release, `/W4` warning-free)
-- [ ] `build\Release\mdtests.exe` passes
+- [ ] `build\Release\retrotests.exe` passes
 - [ ] New behavior has a test (name it below)
 
 Test report:
@@ -21,7 +21,7 @@ Test report:
 ## Verification evidence
 
 <!-- For emulation/compatibility changes, attach or describe the evidence:
-     screenshots, `mdtool boot`/`dumpmem` output, reference-emulator comparison,
+     screenshots, `retrotool boot`/`dumpmem` output, reference-emulator comparison,
      audio probes. Do not claim support without implementation and evidence. -->
 
 ## Checklist

@@ -62,20 +62,6 @@ std::wstring romDisplayName(const Rom& rom) {
     return wide;
 }
 
-// Window icon per recognised game, keyed on the ROM hash like the rest of
-// the per-game behaviour. Unrecognised ROMs keep the generic game icon.
-int iconResourceForGame(GameId gameId) {
-    switch (gameId) {
-    case GameId::ShinobiIII: return MD_ICON_SHINOBI;
-    case GameId::Sonic1: return MD_ICON_SONIC1;
-    case GameId::Sonic2: return MD_ICON_SONIC2;
-    case GameId::Sonic3: return MD_ICON_SONIC3;
-    case GameId::SonicKnuckles: return MD_ICON_SONIC_KNUCKLES;
-    case GameId::Unknown: return MD_ICON_GAME;
-    }
-    return MD_ICON_GAME;
-}
-
 constexpr UINT kExtrasCommand = 0x9000;
 
 LONG CALLBACK crashLogger(EXCEPTION_POINTERS* info) {
@@ -374,18 +360,16 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
     wc.hInstance = instance;
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     wc.hbrBackground = reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
-    wc.lpszClassName = L"MDNativeGameWindow";
-    const GameId gameId = identifyGame(machine->rom().sha256);
-    const int gameIconId = iconResourceForGame(gameId);
-    wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(gameIconId));
-    if (!wc.hIcon) wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(MD_ICON_GAME));
+    wc.lpszClassName = L"RetroRecompGameWindow";
+    // One generic game icon for every game window (no per-game artwork).
+    wc.hIcon = LoadIconW(instance, MAKEINTRESOURCEW(RETRO_ICON_GAME));
     if (!wc.hIcon) wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
     wc.hIconSm = reinterpret_cast<HICON>(
-        LoadImageW(instance, MAKEINTRESOURCEW(gameIconId), IMAGE_ICON, 16, 16,
+        LoadImageW(instance, MAKEINTRESOURCEW(RETRO_ICON_GAME), IMAGE_ICON, 16, 16,
                    LR_DEFAULTCOLOR));
     if (!wc.hIconSm)
         wc.hIconSm = reinterpret_cast<HICON>(
-            LoadImageW(instance, MAKEINTRESOURCEW(MD_ICON_GAME), IMAGE_ICON, 16, 16,
+            LoadImageW(instance, MAKEINTRESOURCEW(RETRO_ICON_GAME), IMAGE_ICON, 16, 16,
                        LR_DEFAULTCOLOR));
     if (!wc.hIconSm) wc.hIconSm = wc.hIcon;
     RegisterClassExW(&wc);
@@ -393,8 +377,8 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
     RECT rect{0, 0, settings.windowWidth, settings.windowHeight};
     AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
     const std::wstring romTitle = romDisplayName(machine->rom());
-    const std::wstring windowTitle = romTitle + L" - Native Recompiler";
-    HWND hwnd = CreateWindowExW(0, L"MDNativeGameWindow",
+    const std::wstring windowTitle = romTitle + L" - Retro Recomp";
+    HWND hwnd = CreateWindowExW(0, L"RetroRecompGameWindow",
                                 windowTitle.c_str(),
                                 WS_OVERLAPPEDWINDOW | WS_VISIBLE,
                                 CW_USEDEFAULT, CW_USEDEFAULT,
@@ -439,6 +423,7 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
     // Native mods: EXTRAS in the title menu opens the in-game settings page.
     // Each mod hooks one game's code, so it is only installed for that exact
     // ROM (identified by hash, not by file name).
+    const GameId gameId = identifyGame(machine->rom().sha256);
     if (gameId == GameId::ShinobiIII)
         installExtrasMod(*machine, makeExtrasMenu(host, *machine, audio, settingsPath));
     else if (gameId == GameId::GoldenAxe2)
@@ -471,7 +456,7 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
     u64 totalFrames = 0;
 
     // Input movie recorder. Every frame's pad state is appended to
-    // input_movie.bin so a headless run (mdtool MD_MOVIE=...) can replay the
+    // input_movie.bin so a headless run (retrotool MD_MOVIE=...) can replay the
     // exact session. It is written incrementally and flushed periodically so a
     // hang still leaves a usable file behind.
     std::ofstream movieFile;

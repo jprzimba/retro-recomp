@@ -1,14 +1,50 @@
 # Architecture
 
+**Scope.** Retro Recomp is a multi-platform retro recompiler for PC. This
+document describes the architecture as it exists today — the Sega Mega Drive
+platform, the first and currently only implemented one — plus the target
+platform model that additional retro platforms are expected to fit. The
+target model is a design goal, not implemented generality: see "Platform
+model" below for what is shared today and what is still Mega Drive-specific.
+
 ## Goals
 
-1. Execute Sega Mega Drive 68000 game code as native Windows x86-64 code.
+1. Execute retro guest CPU game code as native PC code. Today that means
+   Sega Mega Drive 68000 code as native Windows x86-64 code.
 2. Model the hardware needed by Shinobi III accurately enough to preserve gameplay.
-3. Keep the recompiler modular so new ROMs and CPU backends can be added.
+3. Keep the recompiler modular so new ROMs, guest CPUs, platforms, and host
+   backends can be added through the same pipeline (decoder → IR → reference
+   interpreter → native backend → hardware model → evidence).
 4. Make every claim measurable: analysis reports, instruction coverage, JIT
    statistics, frame timing and differential tests.
+5. Add further retro platforms under that model without weakening the
+   evidence standard: a platform is documented as supported only when its
+   own pipeline runs real ROMs and passes its own differential tests.
+
+## Platform model
+
+Retro Recomp is organised in layers that repeat per platform. The table
+states, honestly, which parts are already shared/core and which parts are
+still shaped by the (only) Mega Drive implementation:
+
+| Layer | Role | Status today |
+|---|---|---|
+| Host / presentation | Launcher UI, game window, D3D11/WASAPI output, keyboard/gamepad input | Implemented for Windows x86-64; built around the Mega Drive framebuffer (320×224), pad protocol, and 59.92 Hz pacing |
+| Native host backend | Lowers IR to host machine code, JIT dispatcher, persistent cache | x86-64 emitter/codegen and cache exist, bound to the `M68KState` ABI and Windows x64 calling convention |
+| IR + reference interpreter | Architecture-independent operations, optimizer, C++ interpreter used for differential testing | IR is architecture-neutral by design; the builder/interpreter are 68000-oriented (`recompiler/m68k`, `recompiler/ir`) |
+| Guest CPU frontend (per platform) | Decoder, disassembler, static analysis, architectural state | Only the 68000 frontend exists (`recompiler/m68k`) |
+| Platform hardware (per platform) | ROM format/identification, bus, video, audio, input, timing, battery persistence | Only the Mega Drive model exists (`hardware/`, `common/rom`, `runtime/machine`); the SEGA 32X is not part of it and stays unsupported |
+
+Generalising the platform boundary — a per-platform composition of guest
+frontend + state + cache keying + hardware, selected by ROM identification in
+the launcher — is future work (`docs/ROADMAP.md`). Until it lands, adding a
+platform means adding its frontend and hardware alongside the Mega Drive
+ones and wiring selection explicitly; no platform abstraction is claimed by
+this document.
 
 ## High-level components
+
+Current Mega Drive system:
 
 ```
 +----------------------------- Launcher (Win32) ------------------------------+
@@ -49,9 +85,12 @@
 
 ## Modules
 
+As implemented today (the Mega Drive platform):
+
 ### common
-ROM loading and validation, SHA-256, CRC-32, path helpers, logging, and the
-known-game registry (`game_id`: per-game behaviour is keyed on the ROM hash).
+ROM loading and validation (Mega Drive header/checksum format), SHA-256,
+CRC-32, path helpers, logging, and the known-game registry (`game_id`:
+per-game behaviour is keyed on the ROM hash).
 
 ### recompiler/m68k
 - `decoder`: encodes the 68000 instruction set into a structured `Insn`.
@@ -124,10 +163,10 @@ known-game registry (`game_id`: per-game behaviour is keyed on the ROM hash).
 - WASAPI shared-mode event-driven audio thread.
 - Win32 launcher with owner-drawn dark controls and a recompilation log.
 - After recompilation the launcher packages `<projectRoot>/Release`:
-  `<ROM stem>.exe` (a copy of `mdgame.exe` with the ROM added as an `MDROM1`
+  `<ROM stem>.exe` (a copy of `retrogame.exe` with the ROM added as an `MDROM1`
   trailer), `settings.ini`, the native cache and `d3dcompiler_47.dll` when
   available. `settings.ini` is created only when missing; existing user changes
-  are preserved across recompiles. No metadata file is generated. `mdgame.exe`
+  are preserved across recompiles. No metadata file is generated. `retrogame.exe`
   has no launcher UI; it reads the embedded ROM (falling back to legacy
   `game.ini` for old builds) and uses its own folder as the cache and screenshot
   base.
@@ -138,7 +177,7 @@ known-game registry (`game_id`: per-game behaviour is keyed on the ROM hash).
 - The generated executable is self-contained for the ROM: the original ROM file
   and any metadata file are not required to play. The embedded image is
   user-supplied data and must not be redistributed; `Release/` is gitignored.
-- The launcher and `mdgame` share the same native Settings dialog. In-game,
+- The launcher and `retrogame` share the same native Settings dialog. In-game,
   **F2** (or controller Back+Start, or the window system menu's **Extras...**)
   opens it as an Extras panel. The frame loop is blocked while the modal dialog
   runs (emulation paused), audio is stopped and restarted, and accepted changes
@@ -175,6 +214,10 @@ Audio output is decoupled only through the ring buffer.
 
 ## Limitations
 
+- Only one platform is implemented: the code layout (`recompiler/m68k`,
+  `hardware/`, the Mega Drive-shaped `Machine`/`Bus`/`Rom`) reflects that.
+  The platform model above is the target shape for additional retro
+  platforms, not a description of existing generality.
 - Static analysis sees 298 blocks; runtime discovery is required for gameplay.
 - VDP timing is line-granular; FIFO and exact DMA stalls are not modeled.
 - YM2612/PSG are simplified and not yet validated against the soundtrack.

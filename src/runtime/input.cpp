@@ -4,7 +4,7 @@
 
 namespace md {
 
-// XInput wButtons values (xinput.h), spelled out so mdcore does not
+// XInput wButtons values (xinput.h), spelled out so retrocore does not
 // need the XInput header.
 namespace {
 constexpr u16 kXiDpadUp = 0x0001;

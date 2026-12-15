@@ -10,7 +10,7 @@
 using namespace md;
 
 TEST(settings_roundtrip_and_minimum_window) {
-    const auto path = std::filesystem::temp_directory_path() / "mdtests_settings.ini";
+    const auto path = std::filesystem::temp_directory_path() / "retrotests_settings.ini";
     std::error_code ec;
     std::filesystem::remove(path, ec);
 
@@ -56,7 +56,7 @@ TEST(settings_roundtrip_and_minimum_window) {
 }
 
 TEST(settings_bindings_roundtrip_and_reset) {
-    const auto path = std::filesystem::temp_directory_path() / "mdtests_settings_bindings.ini";
+    const auto path = std::filesystem::temp_directory_path() / "retrotests_settings_bindings.ini";
     std::error_code ec;
     std::filesystem::remove(path, ec);
 
@@ -102,7 +102,7 @@ TEST(settings_bindings_roundtrip_and_reset) {
 TEST(settings_legacy_bindings_load_player2_defaults) {
     // A settings.ini written before Player 2 existed (legacy Player 1
     // keys only) must still load, with factory Player 2 bindings.
-    const auto path = std::filesystem::temp_directory_path() / "mdtests_settings_legacy.ini";
+    const auto path = std::filesystem::temp_directory_path() / "retrotests_settings_legacy.ini";
     std::error_code ec;
     std::filesystem::remove(path, ec);
     {
@@ -129,7 +129,7 @@ TEST(settings_legacy_bindings_load_player2_defaults) {
 }
 
 TEST(settings_never_write_last_rom_path) {
-    const auto path = std::filesystem::temp_directory_path() / "mdtests_settings_release.ini";
+    const auto path = std::filesystem::temp_directory_path() / "retrotests_settings_release.ini";
     std::error_code ec;
     std::filesystem::remove(path, ec);
 

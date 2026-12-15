@@ -3,10 +3,12 @@
 Run from the repository root:
     python tools/make_icons.py
 
-The icons are drawn at 4x and downsampled for clean edges, then exported as
-multi-size .ico files used by the Windows resource scripts.
+There are exactly two icons: the launcher icon and the generic game icon
+(a retro gamepad, used for every game window and for the standalone game
+executable). The icons are drawn at 4x and downsampled for clean edges,
+then exported as multi-size .ico files used by the Windows resource
+scripts.
 """
-import math
 import os
 from PIL import Image, ImageDraw
 
@@ -51,115 +53,88 @@ def launcher_icon():
 
 
 def game_icon():
+    """Generic retro game icon: a gamepad on the launcher's dark/gold panel.
+
+    One icon for every game (no per-game artwork): shoulder buttons, a
+    small screen with a pixel heart, a cross-shaped D-pad, four coloured
+    action buttons, and select/start pills.
+    """
     img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
 
-    # Dark crimson panel.
-    rounded(d, (36, 36, S - 36, S - 36), 196, fill=(22, 8, 10, 255),
-            outline=(160, 32, 38, 255), width=22)
-    d.ellipse((140, 140, S - 140, S - 140), fill=(38, 11, 14, 255),
-              outline=(120, 22, 28, 255), width=12)
+    # Outer dark panel with a gold rim (same family as the launcher icon).
+    rounded(d, (36, 36, S - 36, S - 36), 196, fill=(13, 19, 32, 255),
+            outline=(212, 175, 55, 255), width=22)
+    rounded(d, (92, 92, S - 92, S - 92), 150, outline=(38, 58, 92, 255), width=8)
 
-    # Four-point shuriken.
-    cx = cy = S / 2
-    outer = 330
-    inner = 92
-    pts = []
-    for k in range(8):
-        angle = -math.pi / 2 + k * math.pi / 4
-        r = outer if k % 2 == 0 else inner
-        pts.append((cx + r * math.cos(angle), cy + r * math.sin(angle)))
-    d.polygon([(x + 18, y + 18) for x, y in pts], fill=(0, 0, 0, 130))
-    d.polygon(pts, fill=(202, 208, 218, 255), outline=(92, 98, 110, 255))
+    body = (42, 56, 84, 255)
+    rim = (126, 150, 196, 255)
+    dark = (16, 20, 30, 255)
 
-    # Blade highlights.
-    d.polygon([(cx, cy - outer + 18), (cx + 34, cy - 40), (cx + 8, cy - 40)],
-              fill=(238, 242, 248, 255))
-    d.polygon([(cx + outer - 18, cy), (cx + 40, cy - 34), (cx + 40, cy - 8)],
-              fill=(232, 236, 244, 255))
+    # Soft shadow under the pad.
+    rounded(d, (194, 356, 874, 726), 150, fill=(0, 0, 0, 120))
 
-    # Center hole.
-    d.ellipse((cx - 40, cy - 40, cx + 40, cy + 40), fill=(24, 8, 10, 255),
-              outline=(92, 98, 110, 255), width=10)
+    # Shoulder buttons peeking above the body.
+    rounded(d, (236, 292, 398, 352), 26, fill=(24, 32, 50, 255),
+            outline=rim, width=8)
+    rounded(d, (626, 292, 788, 352), 26, fill=(24, 32, 50, 255),
+            outline=rim, width=8)
 
-    return img.resize((FINAL, FINAL), Image.LANCZOS)
+    # Grips angling down from the lower corners (drawn before the body so
+    # the seam is covered; only the tips stay visible).
+    d.polygon([(212, 520), (340, 520), (306, 748), (192, 692)], fill=body)
+    d.polygon([(812, 520), (684, 520), (718, 748), (832, 692)], fill=body)
 
+    # Pad body.
+    rounded(d, (172, 330, 852, 700), 150, fill=body, outline=rim, width=10)
 
-def game_panel(draw, fill, rim, inner):
-    rounded(draw, (36, 36, S - 36, S - 36), 196, fill=fill, outline=rim, width=22)
-    draw.ellipse((140, 140, S - 140, S - 140), fill=inner, outline=rim, width=12)
+    # Screen with a pixel heart.
+    rounded(d, (382, 382, 642, 472), 28, fill=(8, 20, 28, 255),
+            outline=(70, 110, 140, 255), width=6)
+    heart = [
+        "XX.XX",
+        "XXXXX",
+        "XXXXX",
+        ".XXX.",
+        "..X..",
+    ]
+    cell = 13
+    hx = S // 2 - 5 * cell // 2
+    hy = 427 - 5 * cell // 2
+    for row, line in enumerate(heart):
+        for col, ch in enumerate(line):
+            if ch == "X":
+                d.rectangle((hx + col * cell, hy + row * cell,
+                             hx + (col + 1) * cell - 2, hy + (row + 1) * cell - 2),
+                            fill=(255, 92, 110, 255))
 
+    # D-pad: a plus sign with a gold pivot.
+    cx, cy = 292, 545
+    d.rectangle((cx - 42, cy - 92, cx + 42, cy + 92), fill=dark)
+    d.rectangle((cx - 92, cy - 42, cx + 92, cy + 42), fill=dark)
+    d.rectangle((cx - 42, cy - 92, cx + 42, cy + 92),
+                outline=(200, 210, 225, 255), width=6)
+    d.rectangle((cx - 92, cy - 42, cx + 92, cy + 42),
+                outline=(200, 210, 225, 255), width=6)
+    d.ellipse((cx - 18, cy - 18, cx + 18, cy + 18), fill=(212, 175, 55, 255))
 
-def gold_ring(draw, cx, cy, radius, width):
-    gold = (245, 197, 66, 255)
-    draw.ellipse((cx + 22 - radius, cy + 26 - radius, cx + 22 + radius, cy + 26 + radius),
-                 outline=(0, 0, 0, 120), width=width)
-    draw.ellipse((cx - radius, cy - radius, cx + radius, cy + radius),
-                 outline=gold, width=width)
-    draw.arc((cx - radius, cy - radius, cx + radius, cy + radius), start=140, end=230,
-             fill=(255, 232, 152, 255), width=max(8, width // 3))
+    # Four action buttons in a diamond (top/right/bottom/left).
+    bx, by = 690, 545
+    buttons = [
+        ((bx, by - 96), (245, 197, 66, 255)),    # gold
+        ((bx + 96, by), (235, 70, 60, 255)),     # red
+        ((bx, by + 96), (70, 200, 110, 255)),    # green
+        ((bx - 96, by), (70, 140, 255, 255)),    # blue
+    ]
+    for (x, y), color in buttons:
+        r = 54
+        d.ellipse((x - r, y - r, x + r, y + r), fill=color, outline=dark, width=8)
+        d.ellipse((x - 24, y - 30, x - 4, y - 10), fill=(255, 255, 255, 255))
 
+    # Select / start pills.
+    rounded(d, (430, 632, 495, 662), 15, fill=(200, 210, 225, 255))
+    rounded(d, (529, 632, 594, 662), 15, fill=(200, 210, 225, 255))
 
-def shinobi_icon():
-    # Shinobi III keeps the original shuriken artwork (also the generic
-    # fallback "game" icon used for unrecognised ROMs).
-    return game_icon()
-
-
-def sonic1_icon():
-    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    game_panel(d, (10, 28, 72, 255), (56, 120, 220, 255), (16, 44, 96, 255))
-
-    # A single golden ring.
-    gold_ring(d, S / 2, S / 2, 270, 92)
-    return img.resize((FINAL, FINAL), Image.LANCZOS)
-
-
-def sonic2_icon():
-    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    game_panel(d, (8, 52, 64, 255), (32, 180, 170, 255), (10, 38, 52, 255))
-
-    # Twin overlapping rings.
-    gold_ring(d, S / 2 - 82, S / 2, 200, 76)
-    gold_ring(d, S / 2 + 82, S / 2, 200, 76)
-    return img.resize((FINAL, FINAL), Image.LANCZOS)
-
-
-def sonic3_icon():
-    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    game_panel(d, (30, 18, 72, 255), (150, 110, 255, 255), (22, 12, 54, 255))
-
-    # A radiant gold star.
-    cx = cy = S / 2
-    outer, inner_r = 300, 128
-    pts = []
-    for k in range(10):
-        angle = -math.pi / 2 + k * math.pi / 5
-        r = outer if k % 2 == 0 else inner_r
-        pts.append((cx + r * math.cos(angle), cy + r * math.sin(angle)))
-    d.polygon([(x + 22, y + 26) for x, y in pts], fill=(0, 0, 0, 120))
-    d.polygon(pts, fill=(245, 197, 66, 255), outline=(200, 130, 30, 255))
-    d.ellipse((cx - 34, cy - 34, cx + 34, cy + 34), fill=(200, 130, 30, 255))
-    return img.resize((FINAL, FINAL), Image.LANCZOS)
-
-
-def sonicknuckles_icon():
-    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(img)
-    inner = (40, 7, 10, 255)
-    game_panel(d, (58, 10, 12, 255), (215, 64, 54, 255), inner)
-
-    # A white crescent. The cut circle stays inside the inner disc, so
-    # repainting it with the inner colour leaves a clean crescent.
-    cx = cy = S / 2
-    d.ellipse((cx - 265 + 22, cy - 265 + 26, cx + 265 + 22, cy + 265 + 26),
-              fill=(0, 0, 0, 120))
-    d.ellipse((cx - 265, cy - 265, cx + 265, cy + 265), fill=(240, 244, 255, 255))
-    ox, oy, orr = cx + 115, cy - 55, 225
-    d.ellipse((ox - orr, oy - orr, ox + orr, oy + orr), fill=inner)
     return img.resize((FINAL, FINAL), Image.LANCZOS)
 
 
@@ -175,11 +150,6 @@ def save(name, image):
 def main():
     save("launcher", launcher_icon())
     save("game", game_icon())
-    save("shinobi", shinobi_icon())
-    save("sonic1", sonic1_icon())
-    save("sonic2", sonic2_icon())
-    save("sonic3", sonic3_icon())
-    save("sonicknuckles", sonicknuckles_icon())
 
 
 if __name__ == "__main__":

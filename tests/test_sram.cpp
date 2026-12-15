@@ -117,7 +117,7 @@ TEST(sram_absent_rom_ignores_writes) {
 }
 
 TEST(sram_file_persistence_roundtrip) {
-    const auto path = std::filesystem::temp_directory_path() / "mdtests_sram.srm";
+    const auto path = std::filesystem::temp_directory_path() / "retrotests_sram.srm";
     std::error_code ec;
     std::filesystem::remove(path, ec);
 

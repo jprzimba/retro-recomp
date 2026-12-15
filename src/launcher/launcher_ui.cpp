@@ -118,11 +118,11 @@ bool LauncherWindow::create(HINSTANCE instance, int showCommand) {
     wc.hInstance = instance;
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
     wc.hbrBackground = nullptr;
-    wc.lpszClassName = L"MDRecompilerLauncher";
-    wc.hIcon = LoadIconW(instance_, MAKEINTRESOURCEW(MD_ICON_LAUNCHER));
+    wc.lpszClassName = L"RetroRecompLauncher";
+    wc.hIcon = LoadIconW(instance_, MAKEINTRESOURCEW(RETRO_ICON_LAUNCHER));
     if (!wc.hIcon) wc.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
     wc.hIconSm = reinterpret_cast<HICON>(
-        LoadImageW(instance_, MAKEINTRESOURCEW(MD_ICON_LAUNCHER), IMAGE_ICON, 16, 16,
+        LoadImageW(instance_, MAKEINTRESOURCEW(RETRO_ICON_LAUNCHER), IMAGE_ICON, 16, 16,
                    LR_DEFAULTCOLOR));
     if (!wc.hIconSm) wc.hIconSm = wc.hIcon;
     RegisterClassExW(&wc);
@@ -130,8 +130,8 @@ bool LauncherWindow::create(HINSTANCE instance, int showCommand) {
     RECT work{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
     int ww = 1180, wh = 760;
-    hwnd_ = CreateWindowExW(0, L"MDRecompilerLauncher",
-                            L"Mega Drive Native Recompiler Launcher",
+    hwnd_ = CreateWindowExW(0, L"RetroRecompLauncher",
+                            L"Retro Recomp Launcher",
                             WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                             work.left + (work.right - work.left - ww) / 2,
                             work.top + (work.bottom - work.top - wh) / 2,
@@ -1571,7 +1571,7 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
 
                 // Package a self-contained playable folder at <root>/Release.
                 const std::string releaseDir = joinPath(findProjectRoot(), "Release");
-                const std::string gameExe = joinPath(executableDirectory(), "mdgame.exe");
+                const std::string gameExe = joinPath(executableDirectory(), "retrogame.exe");
                 settings_.save();
                 std::string buildError;
                 const bool packaged =
@@ -1628,7 +1628,7 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_CLOSE:
         if (gameRunning_ || working_) {
             if (MessageBoxW(hwnd_, L"A background task is running. Close anyway?",
-                            L"Mega Drive Native Recompiler", MB_ICONQUESTION | MB_YESNO) != IDYES)
+                            L"Retro Recomp", MB_ICONQUESTION | MB_YESNO) != IDYES)
                 return 0;
         }
         closing_.store(true);

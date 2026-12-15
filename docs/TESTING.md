@@ -1,20 +1,27 @@
 # Testing
 
+**Scope.** This document describes testing for Retro Recomp's current
+pipeline — the Sega Mega Drive platform. A future platform must bring
+equivalent coverage of its own (decoder tests, reference-interpreter tests,
+and JIT-versus-interpreter differential tests at minimum) before any support
+for it is claimed; see `AGENTS.md` §1 and §5.
+
 ## Test runner
 
 ```bat
-build\Release\mdtests.exe
+build\Release\retrotests.exe
 ```
 
-56 tests are registered. A non-zero exit status indicates failures. Tests are
-self-contained and use a small in-repo framework (`tests/test_framework.h`).
+The runner prints the number of registered tests at startup. A non-zero exit
+status indicates failures. Tests are self-contained and use a small in-repo
+framework (`tests/test_framework.h`).
 
 ## Coverage
 
 | File | Contents |
 |---|---|
 | `test_rom.cpp` | Synthetic header validation; actual Shinobi III header/hash/checksum/entry |
-| `test_m68k_decoder.cpp` | Instruction encodings, branch targets, EXG, MOVE to SR, MOVEM direction and extension-word order, ADDA/SUBA/CMPA vs ADDX/SUBX/CMPM, register-indexed bit ops, line-A rejection |
+| `test_m68k_decoder.cpp` | Instruction encodings, branch targets, EXG, MOVE to SR, MOVEM direction and extension-word order, ADDA/SUBA/CMPA vs ADDX/SUBX/CMPM, register-indexed bit ops, Line-A/Line-F exceptions, no 68020 index scaling on the 68000 |
 | `test_m68k_interp.cpp` | Arithmetic and flags, branch, DBcc loop, shifts/bit operations, MOVEM (predecrement, absolute-long, postincrement with the stack pointer inside the mask), ADDA.L, ORI to SR/CCR |
 | `test_m68k_jit.cpp` | JIT vs. interpreter for arithmetic, shifts, memory, branches, stack, and `MOVEM.L (A7)+,#$FFFF` with A7 in the mask |
 | `test_ir.cpp` | IR builder/optimizer, flag suppression and constant folding (shifts must invalidate tracked registers) |
@@ -32,11 +39,11 @@ self-contained and use a small in-repo framework (`tests/test_framework.h`).
 
 The IR interpreter is the reference for JIT tests.
 
-- `mdtool diff <rom> <blocks>` runs the JIT and interpreter block by block from
+- `retrotool diff <rom> <blocks>` runs the JIT and interpreter block by block from
   reset and reports the first PC/register/flag divergence.
-- `mdtool blockdiff <rom> <frame>` records every block outcome for a frame in both
+- `retrotool blockdiff <rom> <frame>` records every block outcome for a frame in both
   engines and reports the first mismatching block.
-- `mdtool diffboot <rom> <frames>` runs two complete `Machine`s (JIT vs.
+- `retrotool diffboot <rom> <frames>` runs two complete `Machine`s (JIT vs.
   interpreter) in lockstep and compares CPU state, SR/flags and all 64 KB of work
   RAM at every frame.
 
@@ -77,12 +84,12 @@ Fusion's TGA captures for comparison.
 
 ## Decoder cross-check
 
-`mdtool scan <rom> <frames> <out.txt>` records every instruction site of every
+`retrotool scan <rom> <frames> <out.txt>` records every instruction site of every
 compiled block. `tools/capcheck.py` decodes the same sites with Capstone 5.0 and
 reports instruction-length or base-mnemonic differences:
 
 ```bat
-mdtool scan "Shinobi III.bin" 4000 build\scan.txt
+retrotool scan "Shinobi III.bin" 4000 build\scan.txt
 python tools\capcheck.py "Shinobi III.bin" build\scan.txt
 ```
 
@@ -91,10 +98,10 @@ over ~5,700 executed instruction sites.
 
 ## Renderer diagnostics
 
-- `mdtool vrampng <rom> <frames> <out.ppm>` writes the 1,024 VRAM tiles as an
+- `retrotool vrampng <rom> <frames> <out.ppm>` writes the 1,024 VRAM tiles as an
   unshaded atlas, which distinguishes bad tile uploads from bad plane/name-table
   rendering.
-- `MD_DUMP=1` makes `mdtool boot` print plane A/B cells, VSRAM, the hscroll table
+- `MD_DUMP=1` makes `retrotool boot` print plane A/B cells, VSRAM, the hscroll table
   and the decompressor RAM buffers.
 
 ## Input movie recording and replay
@@ -105,7 +112,7 @@ frame, flushed every 64 frames). A session that misbehaves can therefore be
 reproduced exactly:
 
 ```bat
-mdtool boot "Shinobi III.bin" 90000 build\repro.bmp
+retrotool boot "Shinobi III.bin" 90000 build\repro.bmp
 ```
 
 with `MD_MOVIE=Release\input_movie.bin` set. The replay is deterministic from
@@ -123,7 +130,7 @@ Crash-hunt workflow used for the Round 1 boss reset:
 set MD_MOVIE=Release\input_movie.bin
 set MD_PC_TRACE_EVERY=1
 set MD_PC_TRACE_FROM=15000
-mdtool boot "Shinobi III.bin" 16000
+retrotool boot "Shinobi III.bin" 16000
 ```
 
 The frame where the PC leaves the game code is the culprit frame. Re-running
@@ -146,7 +153,7 @@ Compare it with a headless render of the same music:
 ```bat
 set MD_INPUT_SCRIPT=3600:0x80:3,3720:0x80:3
 set MD_AUDIO_WAV=build\ours.wav
-mdtool boot "Shinobi III.bin" 8300
+retrotool boot "Shinobi III.bin" 8300
 python build\bands.py build\ours.wav 116
 python build\spectrum.py build\ours.wav 116
 ```
@@ -185,17 +192,17 @@ copyrighted assets to the repository.
 ## Manual diagnostics
 
 ```bat
-mdtool analyze "Shinobi III.bin"
-mdtool disasm "Shinobi III.bin" 320 40
-mdtool ir "Shinobi III.bin" 320
-mdtool steps "Shinobi III.bin" 10000
-mdtool interp "Shinobi III.bin" 200000
-mdtool boot "Shinobi III.bin" 600 boot.ppm
-mdtool dumpmem "Shinobi III.bin" 6000 build\mem
-mdtool diffboot "Shinobi III.bin" 700
+retrotool analyze "Shinobi III.bin"
+retrotool disasm "Shinobi III.bin" 320 40
+retrotool ir "Shinobi III.bin" 320
+retrotool steps "Shinobi III.bin" 10000
+retrotool interp "Shinobi III.bin" 200000
+retrotool boot "Shinobi III.bin" 600 boot.ppm
+retrotool dumpmem "Shinobi III.bin" 6000 build\mem
+retrotool diffboot "Shinobi III.bin" 700
 ```
 
-`mdtool dumpmem` accepts the same `MD_PATCH`, `MD_INPUT_SCRIPT`,
+`retrotool dumpmem` accepts the same `MD_PATCH`, `MD_INPUT_SCRIPT`,
 `MD_INPUT2_SCRIPT` and `MD_POKE_*` options as `boot`, so a scripted run can be
 stopped at an exact frame and its VRAM, CRAM, VSRAM, Z80 RAM, 68k RAM and
 framebuffer written to `build\mem_*.bin` for offline analysis.
@@ -257,11 +264,15 @@ Example:
 
 ```bat
 set MD_VERSION=0x00
-mdtool boot "Shinobi III.bin" 900
+retrotool boot "Shinobi III.bin" 900
 ```
 
 ## What is not tested yet
 
+- Any other retro platform: none is implemented yet, so there are no
+  decoder, interpreter, or JIT tests for one. The first platform addition
+  must add its own suite to this runner (or an equivalent one) before its
+  tests are described here.
 - Audio golden references (spectral or sample comparison)
 - Window plane overlap cases and shadow/highlight intensity
 - Exact DMA/FIFO timing

@@ -2,6 +2,17 @@
 
 This report records measured evidence, not aspirations.
 
+## Scope
+
+This is the compatibility evidence for Retro Recomp's first and currently
+only implemented platform: the Sega Mega Drive. Every defect, game, and
+measurement below is Mega Drive evidence. Retro Recomp's goal is to add
+more retro platforms (see `docs/ROADMAP.md`, Phase 9); no other platform is
+implemented or validated yet, so no other platform appears in this report.
+A future platform's evidence will be recorded in its own clearly labelled
+section or document, to the same standard (test, trace, or measured output
+— never aspiration).
+
 ## ROM
 
 | Field | Value |
@@ -25,7 +36,7 @@ the game later installs `$FFFFxxxx` stack pointers.
 
 ## Static analysis
 
-`mdtool analyze` on this image:
+`retrotool analyze` on this image:
 
 - 1,664 instructions
 - 298 basic blocks
@@ -619,7 +630,7 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     in byte-even mode, and word accesses compose from the lanes.
     Contents are zero-filled at power-on, survive soft resets, and
     persist to a `<rom stem>.srm` file beside the ROM image (loaded at
-    start, saved on exit when dirty; `mdtool` honours `MD_SRAM=`).
+    start, saved on exit when dirty; `retrotool` honours `MD_SRAM=`).
     Regression tests: `sram_header_parsed_from_rom`,
     `sram_byte_odd_lanes_and_word_composition`,
     `sram_word_and_byte_even_modes`, `sram_absent_rom_ignores_writes`,
@@ -692,7 +703,7 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     depend on them. The TH=1 read at counter==2 now returns
     Z/Y/X/Mode (active-low) on bits 5-2 with bits 1-0 low, the
     6-button detection signature; with sixButton disabled the pad
-    repeats phase 1 as a 3-button pad does. `mdtool` honours
+    repeats phase 1 as a 3-button pad does. `retrotool` honours
     `MD_SIX_BUTTON=1` for headless 6-button testing (the launcher
     already enables it from settings). Regression test:
     `controllers_six_button_third_phase`.
@@ -702,7 +713,7 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     block compilation with no limit. A guest parked executing data
     (Super Street Fighter II's attract derail, below) faulted tens of
     thousands of times per second, producing a multi-gigabyte
-    `mdtool.log` and ~1.5 s/frame emulation. The log file is now kept
+    `retrotool.log` and ~1.5 s/frame emulation. The log file is now kept
     open, and exception/compile-failure logging is capped at the first
     32 occurrences per JIT instance. Verified: the same Super Street
     Fighter II boot drops from >600 s (timed out) to ~34 s for 3600
@@ -749,7 +760,7 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     poll returned the phase-3 signature (bits 1-0 low), which
     16 Ton decoded as phantom Up+Down and its help pages
     (0/5-5/5) changed by themselves, with garbled transition
-    frames while the page text was rewritten. Headless `mdtool`
+    frames while the page text was rewritten. Headless `retrotool`
     runs used a 3-button pad by default, which hid the defect.
     `Bus` now passes the 68000 cycle count to the pad ports and
     the counter resets after ~11500 cycles (1.5 ms at
@@ -951,7 +962,7 @@ A regression test (`ir_constant_fold_must_not_cross_shifts`) executes
 
 ## Runtime observations
 
-Using `mdtool boot` (headless, no D3D/WASAPI), at 40,000 frames (about 11 minutes
+Using `retrotool boot` (headless, no D3D/WASAPI), at 40,000 frames (about 11 minutes
 of emulated time) the machine no longer resets:
 
 - Work RAM holds a live game state; `$FF0022` (the main-loop tick) reaches `$9BDD`
@@ -968,7 +979,7 @@ of emulated time) the machine no longer resets:
 - The Z80 driver starts at `$0000`, runs from Z80 RAM, and receives interrupts.
 - VRAM, CRAM and VSRAM are written by both CPU and DMA.
 - Round 1 gameplay (forest, lava cavern, waterfall cavern, boss) was recorded in
-  the game window and replayed headlessly with `mdtool MD_MOVIE=`; the replay
+  the game window and replayed headlessly with `retrotool MD_MOVIE=`; the replay
   reaches the boss and keeps running, which is how the `MOVEM` JIT defect was
   found and verified.
 
@@ -2146,7 +2157,7 @@ image. `MD_VERSION` overrides it for experiments.
   its end: the bot falls into the water and the section restarts from its
   checkpoint, and it cannot defeat the mid-boss in the lava cavern. Gameplay past
   that point is validated by replaying a human-recorded input movie
-  (`Release\input_movie.bin`, `mdtool MD_MOVIE=`).
+  (`Release\input_movie.bin`, `retrotool MD_MOVIE=`).
 - Playable and confirmed in game: title → OPTIONS → Round 1 forest → lava cavern →
   Round 1-2 waterfall cavern → Round 1 boss (attacking it no longer resets the
   game; the recorded session ends at the boss with 12500 points and the fight
@@ -2285,3 +2296,8 @@ image. `MD_VERSION` overrides it for experiments.
    timbre gap (LFO, SSG-EG, native-rate decimation).
 3. Implement standard-interlace field alternation (double-resolution
    interlace already renders one field; see defect 26).
+4. Platform expansion (`docs/ROADMAP.md`, Phase 9): define the per-platform
+   boundary and bring the next retro platform through the full
+   decoder/IR/interpreter/JIT/hardware pipeline. Its evidence belongs in a
+   new, labelled section — this Mega Drive report gains no other-platform
+   claims in the meantime.

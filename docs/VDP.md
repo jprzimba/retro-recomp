@@ -1,5 +1,10 @@
 # VDP
 
+**Scope.** This document describes the Sega Mega Drive VDP as implemented for
+Retro Recomp's Mega Drive platform. It is not a generic tile/sprite engine
+description: a future platform's video hardware gets its own document and
+its own evidence.
+
 ## Implemented
 
 - 64 KB VRAM, 64×9-bit CRAM, 40×11-bit VSRAM

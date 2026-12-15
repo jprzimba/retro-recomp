@@ -1,5 +1,11 @@
 # Mega Drive Hardware Model
 
+**Scope.** This is the hardware document for Retro Recomp's first platform,
+the Sega Mega Drive — currently the only implemented retro platform. Future
+platforms get their own hardware documents under `docs/`; their buses,
+devices, and timings are not described here and must not be inferred from
+this one.
+
 ## Memory map (68000)
 
 | Range | Contents |

@@ -1,10 +1,17 @@
-# Supported Games
+# Supported Games — Sega Mega Drive
 
-Games with a verified dump in this repository. Identification is by ROM
-SHA-256 (`src/common/game_id.cpp`, `identifyGame`), never by file name, so a
-renamed or relocated ROM still gets the right per-game treatment. Any other
-Mega Drive ROM still recompiles and runs through the generic pipeline, but
-it is treated as unknown and carries no compatibility guarantee.
+**Scope.** This list covers Retro Recomp's first and currently only
+implemented platform, the Sega Mega Drive. Retro Recomp aims to add more
+retro platforms (see `docs/ROADMAP.md`, Phase 9); when one is implemented
+and validated, its games will be listed here under their own platform
+heading. No other platform is supported yet, so there are no other entries.
+
+Mega Drive games with a verified dump in this repository. Identification is
+by ROM SHA-256 (`src/common/game_id.cpp`, `identifyGame`), never by file
+name, so a renamed or relocated ROM still gets the right per-game
+treatment. Any other Mega Drive ROM still recompiles and runs through the
+generic pipeline, but it is treated as unknown and carries no compatibility
+guarantee.
 
 Accepted images: raw `.bin`/`.md`/`.gen` dumps and SMD dumps (`.smd`:
 512-byte header plus 16 KB odd/even-interleaved blocks), which are

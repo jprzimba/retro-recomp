@@ -84,8 +84,8 @@ static int runDiffGuarded(M68KState* ja, Jit* jit, M68KState* ib, const Rom* rom
 }
 
 static std::string defaultRomPath() {
-#ifdef MD_PROJECT_ROOT
-    std::string p = joinPath(MD_PROJECT_ROOT, "Shinobi III.bin");
+#ifdef RETRO_PROJECT_ROOT
+    std::string p = joinPath(RETRO_PROJECT_ROOT, "Shinobi III.bin");
     std::ifstream f(toWide(p), std::ios::binary);
     if (f) return p;
 #endif
@@ -185,24 +185,24 @@ static std::vector<ScriptEvent> parseInputScript(const char* env) {
 
 static void usage() {
     std::printf(
-        "mdtool - Mega Drive native recompiler developer tool\n"
+        "retrotool - Retro Recomp developer tool\n"
         "Usage:\n"
-        "  mdtool info [rom]\n"
-        "  mdtool analyze [rom] [--report file]\n"
-        "  mdtool disasm [rom] <start-hex> <count>\n"
-        "  mdtool recompile [rom]\n"
-        "  mdtool ir [rom] <start-hex>\n"
-        "  mdtool steps [rom] <count>\n"
-        "  mdtool irrun [rom] <start-hex>\n"
-        "  mdtool code [rom] <start-hex>\n"
-        "  mdtool interp [rom] <blocks>\n"
-        "  mdtool diff [rom] <blocks>\n"
-        "  mdtool diffboot [rom] <frames>\n"
-        "  mdtool blockdiff [rom] <frame>\n"
-        "  mdtool boot [rom] [frames] [screenshot.ppm]\n"
-        "  mdtool trace [rom] [frames]\n"
-        "  mdtool scan [rom] [frames] [out.txt]\n"
-        "  mdtool vrampng [rom] [frames] [out.ppm]\n");
+        "  retrotool info [rom]\n"
+        "  retrotool analyze [rom] [--report file]\n"
+        "  retrotool disasm [rom] <start-hex> <count>\n"
+        "  retrotool recompile [rom]\n"
+        "  retrotool ir [rom] <start-hex>\n"
+        "  retrotool steps [rom] <count>\n"
+        "  retrotool irrun [rom] <start-hex>\n"
+        "  retrotool code [rom] <start-hex>\n"
+        "  retrotool interp [rom] <blocks>\n"
+        "  retrotool diff [rom] <blocks>\n"
+        "  retrotool diffboot [rom] <frames>\n"
+        "  retrotool blockdiff [rom] <frame>\n"
+        "  retrotool boot [rom] [frames] [screenshot.ppm]\n"
+        "  retrotool trace [rom] [frames]\n"
+        "  retrotool scan [rom] [frames] [out.txt]\n"
+        "  retrotool vrampng [rom] [frames] [out.ppm]\n");
 }
 
 // POD-only helper so MSVC permits SEH around the native block calls.
@@ -505,7 +505,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (cmd == "trace") {
-        Log::instance().setFile(joinPath(findProjectRoot(), "build/mdtool.log"));
+        Log::instance().setFile(joinPath(findProjectRoot(), "build/retrotool.log"));
         auto m = std::make_unique<Machine>();
         std::string err;
         if (!m->loadRom(romPath, err)) { std::fprintf(stderr, "%s\n", err.c_str()); return 2; }
@@ -781,7 +781,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     if (cmd == "boot") {
-        Log::instance().setFile(joinPath(findProjectRoot(), "build/mdtool.log"));
+        Log::instance().setFile(joinPath(findProjectRoot(), "build/retrotool.log"));
         Log::instance().setDebugEnabled(std::getenv("MD_DEBUG") != nullptr);
         Machine m;
         std::string err;
@@ -862,7 +862,7 @@ int main(int argc, char** argv) {
         InputMovie movie;
         if (const char* e = std::getenv("MD_MOVIE")) {
             if (!movie.load(e)) {
-                std::fprintf(stderr, "mdtool: cannot read input movie %s\n", e);
+                std::fprintf(stderr, "retrotool: cannot read input movie %s\n", e);
                 return 2;
             }
             std::printf("movie: %zu frames from %s\n", movie.port1.size(), e);

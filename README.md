@@ -1,14 +1,47 @@
-# Mega Drive Native Recompiler Launcher
+# Retro Recomp
 
-A Windows application that analyses Sega Mega Drive ROMs, translates Motorola 68000
-game code into native x86-64 machine code, runs that code against a Mega Drive
-hardware model, and presents the result through a native Direct3D 11 window.
+Retro Recomp is a native recompilation project for retro platforms on PC. It
+analyses a ROM, translates the guest CPU's game code into native host machine
+code, runs that code against a model of the original hardware, and presents the
+result through a native window.
 
-**Initial target:** `Shinobi III.bin` (Japanese title: *The Super Shinobi II*).
+**Retro Recomp was originally developed for the Sega Mega Drive, and that is
+still its first — and currently only — implemented platform:** Motorola 68000
+game code is translated to native Windows x86-64 machine code and run against
+the Mega Drive hardware model in this repository (VDP, Z80 sound subsystem,
+YM2612/PSG audio, controllers, bus, DMA and cartridge SRAM/EEPROM).
 
-> **ROM notice:** `Shinobi III.bin` is copyrighted. It is intentionally excluded
+**Adding more retro platforms, recompiled to PC the same way, is the project's
+goal from here on.** No other platform is implemented or supported yet; future
+platforms must go through the same decoder → IR → reference interpreter →
+native backend → hardware model → compatibility-evidence pipeline before they
+are documented as supported (see `docs/ROADMAP.md`).
+
+**Initial target (Mega Drive):** `Shinobi III.bin` (Japanese title: *The Super Shinobi II*).
+
+> **ROM notice:** Game ROMs are copyrighted. They are intentionally excluded
 > from this repository. Place a legally obtained dump in the project root or select
 > it in the launcher. The application never modifies the ROM file.
+
+> **Naming note:** the executables and library were renamed from their legacy
+> `md*` names to `retrolauncher.exe`, `retrogame.exe`, `retrotool.exe`,
+> `retrotests.exe` and `retrocore`. A few legacy identifiers are kept on
+> purpose for compatibility: the `.mdc` cache extension, the `MDROM1`
+> embedded-ROM trailer, and the `MD_*` diagnostic environment variables.
+> See `docs/BUILD.md`.
+
+---
+
+## Platforms
+
+| Platform | Status in Retro Recomp | Pipeline today |
+|---|---|---|
+| Sega Mega Drive / Genesis | **Implemented — the first platform** | 68000 decoder/disassembler and static analysis → architecture-independent IR → reference IR interpreter (differential testing) → x86-64 JIT with persistent cache, running on the Mega Drive hardware model; 82 games validated to first gameplay (see [GAMES.md](GAMES.md)) |
+| Additional retro platforms | **Planned, not yet implemented** | Each new platform will need its own ROM format/handling, guest CPU decoder and state, IR lowering, reference interpreter and differential tests, native backend/JIT integration, hardware model, and compatibility evidence. Nothing beyond the Mega Drive is supported today, and no other platform is claimed here. |
+| SEGA 32X | **Not supported by the current pipeline** | A genuine 32X ROM (e.g. RBI Baseball '95) fails its `MARS` mailbox check under the Genesis pipeline and is rejected; see `docs/COMPATIBILITY.md`. 32X support, if ever added, would be a separate platform effort. |
+
+The host target today is Windows x86-64 (MSVC, Direct3D 11, WASAPI). Other host
+backends are likewise future work, not current support.
 
 ---
 
@@ -28,10 +61,13 @@ hardware model, and presents the result through a native Direct3D 11 window.
 
 ## Current status (read this first)
 
-The project contains a real, testable recompilation pipeline and a working Windows
-launcher. It is **not yet a fully compatible Shinobi III runtime**. The table below
-separates what is implemented and verified from what remains. The games with a
-verified dump are listed in [GAMES.md](GAMES.md).
+The project contains a real, testable Mega Drive recompilation pipeline and a
+working Windows launcher. It is **not yet a fully compatible Shinobi III runtime**,
+and the Mega Drive is the only retro platform implemented so far. The table below
+is the **Mega Drive platform's** status: it separates what is implemented and
+verified from what remains. The Mega Drive games with a verified dump are listed
+in [GAMES.md](GAMES.md); games for any future platform will be listed under their
+own platform heading once validated.
 
 | Area | Status | Evidence |
 |---|---|---|
@@ -58,6 +94,8 @@ documented with concrete addresses and symptoms rather than hidden.
 
 ## Features
 
+Current Mega Drive implementation:
+
 - Native Win32 launcher with:
   - automatic detection of `Shinobi III.bin` in the project root
   - ROM browsing (`.bin`, `.md`, `.gen`)
@@ -83,7 +121,7 @@ documented with concrete addresses and symptoms rather than hidden.
 - Direct3D 11 renderer with nearest-neighbour scaling and optional FXAA
 - WASAPI shared-mode audio output
 - Keyboard, XInput and PlayStation (DualShock 4 / DualSense) controller input
-- Headless developer tool (`mdtool`) and automated tests (`mdtests`)
+- Headless developer tool (`retrotool`) and automated tests (`retrotests`)
 
 ---
 
@@ -92,7 +130,7 @@ documented with concrete addresses and symptoms rather than hidden.
 - Windows 10 or Windows 11 (x64)
 - Visual Studio 2022 or 2026 with the **Desktop development with C++** workload
 - CMake 3.25 or newer
-- A legally obtained Sega Mega Drive ROM (Shinobi III recommended)
+- A legally obtained ROM for the platform in use — today, a Sega Mega Drive ROM (Shinobi III recommended)
 
 No third-party runtime libraries are required. The launcher links only against
 Windows system libraries (D3D11, DXGI, D3DCompiler, WASAPI, XInput, common controls).
@@ -125,15 +163,15 @@ ctest --test-dir build -C Release --output-on-failure
 
 Outputs:
 
-- `build/Release/mdlauncher.exe` — launcher and game host
-- `build/Release/mdgame.exe` — standalone game host used in the generated `Release/` folder
-- `build/Release/mdtool.exe` — analysis / diagnostics
-- `build/Release/mdtests.exe` — automated tests
+- `build/Release/retrolauncher.exe` — launcher and game host
+- `build/Release/retrogame.exe` — standalone game host used in the generated `Release/` folder
+- `build/Release/retrotool.exe` — analysis / diagnostics
+- `build/Release/retrotests.exe` — automated tests
 
-Icons live in `resources/icons` (`launcher.ico`, the generic `game.ico`
-fallback, and one per-game icon: `shinobi.ico`, `sonic1.ico`, `sonic2.ico`,
-`sonic3.ico`, `sonicknuckles.ico`); run `python tools/make_icons.py` to
-regenerate them. The game window selects its icon by ROM SHA-256.
+There are exactly two icons, in `resources/icons`: `launcher.ico` (the
+launcher window/Explorer icon) and `game.ico` (a generic retro gamepad used
+for every game window and for the standalone game executable; there is no
+per-game artwork). Run `python tools/make_icons.py` to regenerate them.
 
 ---
 
@@ -187,7 +225,7 @@ redistributable is required.
 The explicit command-line form of the host is still available:
 
 ```bat
-build\Release\mdlauncher.exe --play "Shinobi III.bin"
+build\Release\retrolauncher.exe --play "Shinobi III.bin"
 ```
 
 Cache locations: `cache/<sha256>.mdc` for conversion and
@@ -239,6 +277,9 @@ Screenshots are written to `screenshots/`.
 
 ## Architecture at a glance
 
+Current (Mega Drive) pipeline — the reference implementation future platforms
+are expected to follow:
+
 ```
 ROM (read-only)
   │
@@ -268,22 +309,28 @@ See `docs/ARCHITECTURE.md` for the detailed design.
 CMakeLists.txt             Build configuration
 compile.bat                One-step Windows build
 src/
-  common/                  ROM, hashing, paths, logging
-  recompiler/m68k/         Decoder, disassembler, analysis, CPU state
+  common/                  ROM, hashing, paths, logging (Mega Drive ROM format today)
+  recompiler/m68k/         68000 decoder, disassembler, analysis, CPU state
   recompiler/ir/           IR, builder, interpreter, optimizer
   recompiler/x64/          x86-64 emitter and backend
   recompiler/              JIT, cache, recompilation workflow
   hardware/memory/         Mega Drive bus
-  hardware/vdp/            VDP and rendering
+  hardware/vdp/            Mega Drive VDP and rendering
   hardware/dma/            DMA component boundary
-  hardware/controllers/    Controller protocol
+  hardware/controllers/    Mega Drive controller protocol
   hardware/audio/          YM2612, PSG, mixer
-  hardware/z80/            Z80 core
+  hardware/z80/            Z80 core (Mega Drive sound subsystem)
   runtime/                 Machine loop, framebuffer, input
   renderer/                Direct3D 11, WASAPI, input device
   launcher/                Win32 launcher and game host
-tests/                     Automated tests (56 tests)
-tools/mdtool.cpp           Headless analysis / differential diagnostics
+tests/                     Automated tests
+
+The layout above is the Mega Drive implementation as it exists today. Future
+platforms are expected to follow the same shape — a guest CPU frontend under
+`recompiler/`, shared IR/JIT infrastructure, and a per-platform hardware model
+— but that generalisation has not been made yet; no other platform's code
+exists in the tree.
+tools/retrotool.cpp           Headless analysis / differential diagnostics
 docs/                      Technical documentation
 ```
 
@@ -292,10 +339,12 @@ docs/                      Technical documentation
 ## Testing
 
 ```bat
-build\Release\mdtests.exe
+build\Release\retrotests.exe
 ```
 
-The suite covers:
+The suite covers the current Mega Drive pipeline (future platforms must bring
+equivalent decoder, interpreter and JIT-versus-interpreter differential tests
+of their own before any support is claimed):
 
 - ROM validation and the actual Shinobi III header (when the ROM is present)
 - 68000 decoding, control flow, MOVEM and indexed addressing
@@ -312,13 +361,13 @@ The suite covers:
 Developer diagnostics:
 
 ```bat
-build\Release\mdtool.exe analyze
-build\Release\mdtool.exe disasm "Shinobi III.bin" 320 40
-build\Release\mdtool.exe steps "Shinobi III.bin" 5000
-build\Release\mdtool.exe diff "Shinobi III.bin" 200000
-build\Release\mdtool.exe diffboot "Shinobi III.bin" 700
-build\Release\mdtool.exe boot "Shinobi III.bin" 600 screenshot.ppm
-build\Release\mdtool.exe dumpmem "Shinobi III.bin" 6000 build\mem
+build\Release\retrotool.exe analyze
+build\Release\retrotool.exe disasm "Shinobi III.bin" 320 40
+build\Release\retrotool.exe steps "Shinobi III.bin" 5000
+build\Release\retrotool.exe diff "Shinobi III.bin" 200000
+build\Release\retrotool.exe diffboot "Shinobi III.bin" 700
+build\Release\retrotool.exe boot "Shinobi III.bin" 600 screenshot.ppm
+build\Release\retrotool.exe dumpmem "Shinobi III.bin" 6000 build\mem
 ```
 
 Set `MD_MOVIE=Release\input_movie.bin` to replay a recorded session, and see
@@ -328,17 +377,22 @@ Set `MD_MOVIE=Release\input_movie.bin` to replay a recorded session, and see
 
 ## Documentation
 
-- [Supported games](GAMES.md)
+Project-wide documents describe Retro Recomp as a whole; platform documents
+describe the Mega Drive implementation that exists today. A future platform
+gets its own hardware/CPU/compatibility documents rather than inheriting the
+Mega Drive ones.
+
+- [Supported games — Mega Drive](GAMES.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Recompiler pipeline](docs/RECOMPILER.md)
-- [68000 core](docs/M68K.md)
-- [Z80 core](docs/Z80.md)
+- [68000 core — Mega Drive guest CPU](docs/M68K.md)
+- [Z80 core — Mega Drive sound subsystem](docs/Z80.md)
 - [Mega Drive hardware](docs/MEGA_DRIVE_HARDWARE.md)
-- [VDP](docs/VDP.md)
-- [Audio](docs/AUDIO.md)
-- [Native code generation](docs/NATIVE_CODE_GENERATION.md)
-- [Performance](docs/PERFORMANCE.md)
+- [VDP — Mega Drive](docs/VDP.md)
+- [Audio — Mega Drive (YM2612/PSG)](docs/AUDIO.md)
+- [Native code generation — Windows x86-64 backend](docs/NATIVE_CODE_GENERATION.md)
+- [Performance — Mega Drive measurements](docs/PERFORMANCE.md)
 - [Testing](docs/TESTING.md)
-- [Compatibility report](docs/COMPATIBILITY.md)
+- [Compatibility report — Mega Drive evidence](docs/COMPATIBILITY.md)
 - [Build guide](docs/BUILD.md)
-- [Roadmap](docs/ROADMAP.md)
+- [Roadmap — including the multi-platform expansion](docs/ROADMAP.md)

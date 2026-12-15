@@ -1,5 +1,13 @@
 # Recompiler Pipeline
 
+**Scope.** This document describes the recompiler pipeline as implemented for
+Retro Recomp's first platform, the Sega Mega Drive: a 68000 guest frontend,
+architecture-independent IR, and a Windows x86-64 native backend. It is also
+the reference pattern for future platforms — each new guest CPU/backend pair
+must provide the same stages (validation, analysis, IR lowering, reference
+interpreter, native generation, JIT/cache) with its own decoder and state —
+but no second pair exists yet, and none is claimed here.
+
 ## 1. ROM validation
 
 `Rom::load` reads the image without modifying it and computes SHA-256 and the
@@ -112,8 +120,8 @@ CompiledBlock {
 - serve as a diagnosis/reference path for non-ROM code
 - validate flag, addressing and memory semantics
 
-`mdtool diff` compares JIT and interpreter after every block.
-`mdtool diffboot` compares complete machines, including VDP state and RAM, at frame
+`retrotool diff` compares JIT and interpreter after every block.
+`retrotool diffboot` compares complete machines, including VDP state and RAM, at frame
 boundaries (and `blockdiff` can localize the first differing block).
 
 `diff`/`diffboot` drive both machines from reset with no controller input, so they
@@ -126,6 +134,10 @@ vs. interpreter test.
 
 ## 8. Current limitations
 
+- Only one guest frontend / host backend pair is implemented (68000 → IR →
+  x86-64). The stage list above is Mega Drive/68000-shaped today; a future
+  platform repeats it with its own frontend (and, if needed, its own host
+  backend) rather than reinterpreting these modules.
 - Static analysis cannot follow computed jumps/tables; runtime JIT fills the gap.
 - Non-ROM execution is not JIT-compiled; it would require a memory-view abstraction.
 - The optimizer is local to a basic block.
