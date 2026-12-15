@@ -62,7 +62,7 @@ void writeReadme(const std::string& releaseDirectory, const std::string& romPath
             .filename().wstring());
     std::ofstream f(toWide(joinPath(releaseDirectory, "README.txt")), std::ios::trunc);
     if (!f) return;
-    f << "Shinobi III - native recompiler release build\n\n"
+    f << "Retro Recomp release build\n\n"
       << "Run \"" << exe << "\" to play directly, without the launcher.\n\n"
       << "Files:\n"
       << "  " << exe << "          self-contained game executable (ROM embedded)\n"

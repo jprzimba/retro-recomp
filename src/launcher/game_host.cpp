@@ -28,7 +28,7 @@ struct HostState {
     HWND hwnd = nullptr;
     Settings settings;
     GameInputResult lastInput;
-    std::wstring title = L"Native Recompiler";
+    std::wstring title = L"Retro Recomp";
 };
 
 // Window title taken from the loaded ROM's header instead of a hard-coded game

@@ -18,7 +18,7 @@ std::string ownExecutablePath() {
 }
 
 int showError(const wchar_t* text) {
-    MessageBoxW(nullptr, text, L"Shinobi III - Native Recompiler", MB_ICONERROR);
+    MessageBoxW(nullptr, text, L"Retro Recomp", MB_ICONERROR);
     return 1;
 }
 } // namespace
@@ -73,7 +73,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     }
 
     if (!ok && !error.empty()) {
-        MessageBoxW(nullptr, md::toWide(error).c_str(), L"Shinobi III - Native Recompiler",
+        MessageBoxW(nullptr, md::toWide(error).c_str(), L"Retro Recomp",
                     MB_ICONERROR);
     }
     CoUninitialize();

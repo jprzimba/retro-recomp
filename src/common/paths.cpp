@@ -91,7 +91,7 @@ std::wstring headerNameToWide(const std::string& name) {
     // Japanese headers pad the name field with fullwidth spaces (U+3000)
     // instead of ASCII ones; collapse every whitespace run to a single
     // ASCII space and trim the ends, or the window title gets a huge gap
-    // before " - Native Recompiler".
+    // before " - Retro Recomp".
     std::wstring out;
     bool lastSpace = true;
     for (wchar_t c : wide) {

@@ -209,8 +209,8 @@ void LauncherWindow::createControls() {
         return CreateWindowExW(0, L"STATIC", t, WS_CHILD | WS_VISIBLE | style,
                                0, 0, 10, 10, hwnd_, nullptr, instance_, nullptr);
     };
-    title_ = text(L"MEGA DRIVE NATIVE RECOMPILER", SS_LEFT);
-    subtitle_ = text(L"Motorola 68000 \x2192 x86-64 native recompilation \x2022 Shinobi III", SS_LEFT);
+    title_ = text(L"RETRO RECOMP", SS_LEFT);
+    subtitle_ = text(L"Retro platforms \x2192 native PC code \x2022 Mega Drive: 68000 \x2192 x86-64", SS_LEFT);
     SendMessageW(title_, WM_SETFONT, reinterpret_cast<WPARAM>(titleFont_), TRUE);
     SendMessageW(subtitle_, WM_SETFONT, reinterpret_cast<WPARAM>(subtitleFont_), TRUE);
 
@@ -386,13 +386,13 @@ void LauncherWindow::paintChrome(HDC dc) {
         HGDIOBJ oldFont = SelectObject(dc, titleFont_);
         SetTextColor(dc, RGB(235, 240, 250));
         RECT titleRect{28, 14, rc.right - 28, 50};
-        DrawTextW(dc, L"MEGA DRIVE NATIVE RECOMPILER", -1, &titleRect,
+        DrawTextW(dc, L"RETRO RECOMP", -1, &titleRect,
                   DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         SelectObject(dc, oldFont);
         oldFont = SelectObject(dc, subtitleFont_);
         SetTextColor(dc, RGB(170, 182, 205));
         RECT subRect{28, 52, rc.right - 28, 74};
-        DrawTextW(dc, L"Motorola 68000 \x2192 x86-64 native recompilation \x2022 Shinobi III", -1, &subRect,
+        DrawTextW(dc, L"Retro platforms \x2192 native PC code \x2022 Mega Drive: 68000 \x2192 x86-64", -1, &subRect,
                   DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         SelectObject(dc, oldFont);
         oldFont = SelectObject(dc, subtitleFont_);

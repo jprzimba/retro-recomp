@@ -47,7 +47,7 @@ int runDirectPlay(HINSTANCE instance, std::string romPath) {
     }
     if (!std::filesystem::exists(path, ec)) {
         const std::wstring message = L"ROM not found:\n" + path.wstring();
-        MessageBoxW(nullptr, message.c_str(), L"Shinobi III - Native Recompiler", MB_ICONERROR);
+        MessageBoxW(nullptr, message.c_str(), L"Retro Recomp", MB_ICONERROR);
         return 1;
     }
 
@@ -56,7 +56,7 @@ int runDirectPlay(HINSTANCE instance, std::string romPath) {
     std::string error;
     const bool ok = md::GameHost::run(instance, resolvedRom, settings, error);
     if (!ok && !error.empty()) {
-        MessageBoxW(nullptr, md::toWide(error).c_str(), L"Shinobi III - Native Recompiler",
+        MessageBoxW(nullptr, md::toWide(error).c_str(), L"Retro Recomp",
                     MB_ICONERROR);
     }
     return ok ? 0 : 1;
