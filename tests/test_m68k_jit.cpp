@@ -95,6 +95,28 @@ TEST(jit_tas_sets_bit7_and_flags) {
     EXPECT_FALSE(t.jitEnv.state.flagC);
 }
 
+TEST(jit_not_byte_flags_materialize_from_result) {
+    // NOT.B D1 with D1 = $123456FF: the byte NOT yields $00, so Z must
+    // be set and BEQ taken. x86 NOT does not affect the host flags, so
+    // the JIT must TEST the result before materializing N/Z (Normy's
+    // Beach Babe-O-Rama derailed at boot on exactly this sequence:
+    // CLR.B -> NOT.B -> BEQ took the fallthrough in the JIT only).
+    JitTest t({
+        0x22, 0x3C, 0x12, 0x34, 0x56, 0xFF, // MOVE.L #$123456FF,D1
+        0x46, 0x01,                         // NOT.B D1
+        0x67, 0x04,                         // BEQ.S +4 (-> MOVEQ #0,D0)
+        0x70, 0x01,                         // MOVEQ #1,D0 (wrong path)
+        0x60, 0x02,                         // BRA.S +2 (-> RTS)
+        0x70, 0x00,                         // MOVEQ #0,D0 (right path)
+        0x4E, 0x75
+    });
+    t.run();
+    EXPECT_EQ(t.jitEnv.state.d[0], 0u);
+    EXPECT_EQ(t.jitEnv.state.d[1] & 0xFFu, 0u);
+    EXPECT_TRUE(t.jitEnv.state.flagZ);
+    EXPECT_FALSE(t.jitEnv.state.flagN);
+}
+
 TEST(jit_self_loop_blocks_are_single_stepped) {
     // A block that branches back to its own start polls interrupt-
     // driven state (VR Troopers' SEGA-logo wait: MOVE.W $A050,D0 /

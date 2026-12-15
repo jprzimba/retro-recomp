@@ -448,10 +448,15 @@ void Vdp::beginLine(int line) {
     if (line >= height && line < (pal_ ? 313 : 262)) {
         status_ |= 0x08;
         if (line == height) {
+            // The VBlank status flag (bit 7) asserts at VBlank whether or
+            // not the interrupt itself is enabled; register 1 bit 5 only
+            // gates delivery. Mega-Lo-Mania writes reg1=$14 (VInt off)
+            // during init and then polls bit 7 for the first VBlank, so
+            // gating the flag on the enable bit hangs its boot forever.
+            status_ |= 0x80;
             if (reg_[1] & 0x20) {
                 vintPending_ = true;
                 z80VintPending_ = true;
-                status_ |= 0x80;
             }
         }
     } else {

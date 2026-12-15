@@ -486,6 +486,10 @@ private:
         case ir::Op::Not: {
             loadRmw(in.b, size, R13);
             e_.notReg(R13, sz(size));
+            // x86 NOT does not affect the flags, so materializing N/Z from
+            // the host flags would read stale values; TEST the result at
+            // the operand size first (as TST does).
+            testReg(R13, size);
             if (!in.suppressFlags) flagsNZClearVC(size);
             storeRmw(in.b, size, R13);
             break;

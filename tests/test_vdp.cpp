@@ -111,6 +111,26 @@ TEST(vdp_status_and_vint) {
     EXPECT_TRUE((v.readStatus() & 0x08) == 0);
 }
 
+TEST(vdp_vblank_flag_asserts_with_vint_disabled) {
+    // The status bit 7 flag asserts at VBlank even when register 1
+    // bit 5 (VInt enable) is clear; the enable bit only gates the
+    // interrupt. Mega-Lo-Mania writes reg1=$14 during init and polls
+    // bit 7 for its first VBlank, hanging forever if the flag is
+    // gated on the enable bit.
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 1, 0x14); // display on, VInt DISABLED
+    v.beginFrame();
+    v.beginLine(224);
+    EXPECT_TRUE((v.readStatus() & 0x80) != 0);
+    EXPECT_FALSE(v.vintPending());
+    EXPECT_FALSE(v.z80VintPending());
+}
+
 TEST(vdp_z80_vint_edge_is_independent_of_68k_acceptance) {
     // The Z80 INT pin follows the VBlank edge even while the 68k
     // has not accepted (or has masked) IRQ6, and is a one-shot
