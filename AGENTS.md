@@ -379,6 +379,25 @@ Europe border glyphs, Team USA court's repeating motif, Super Hang-On menu
 noise) awaits a common VDP investigation. Super 15-in-1's other 14 slots
 still need the <=4 MiB `$A13000` multicart mapper.
 
+The following 25 dumps (Aa! Harimanada, Advanced Daisenryaku, Air Buster,
+American Gladiators, Clay Fighter, College Football USA 97, Congo, Fantasia,
+Ferias Frustradas, Fire Mustang, Jammit, Joe Montana Sports, Mystical
+Fighter, NBA Live '98, Rampart, RBI Baseball '93, Road Rash 3, Slaughter
+Sport, Soldiers of Fortune, Tony La Russa Baseball (1993), True Lies, Two
+Crude Dudes, Warpspeed, World Championship Soccer and Yuu Yuu Hakusho
+Gaiden) are validated headlessly to first stage/fight/race/map/activity
+for all 25 registrations (169 total), each compared against a Kega Fusion
+3.64 capture. One emulator defect was fixed: dispatch loops returned on
+`stopped` before delivering an already-consumed pending interrupt, parking
+STOP-waiting games forever (defect 62; Slaughter Sport verified fixed,
+same class as the previous batch's HardBall '95 stall). Documented known
+issues per game in `docs/COMPATIBILITY.md`: Congo's boat-section freeze,
+NBA Live '98's Exhibition court-load crash (Practice works), Warlock's
+black-on-play, American Gladiators' unreached events, and the continuing
+tile-overlay family (Galaxy Force II flight, Operation Europe borders,
+Team USA court motif, Soldiers of Fortune forest stripes, Super Hang-On
+menus) awaiting a common VDP investigation.
+
 Remaining work is compatibility evidence for the later rounds, audio timbre
 accuracy (the `$28` key-on channel field, the hardware envelope-generator rate
 tables, the algorithm topologies, operator feedback and the timer rate were all
