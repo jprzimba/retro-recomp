@@ -207,6 +207,14 @@ retrotool diffboot "Shinobi III.bin" 700
 stopped at an exact frame and its VRAM, CRAM, VSRAM, Z80 RAM, 68k RAM and
 framebuffer written to `build\mem_*.bin` for offline analysis.
 
+Queue smoke test: launch `build\Release\retrolauncher.exe`, click **Browse...**,
+Ctrl+click two ROMs in `roms/` and confirm both appear in the queue list as
+`Queued`, click **Recompile ROM**, and verify each item converts in order,
+leaves the list on success (or stays as `Failed` on error), the log ends
+with `[Queue] Complete: N converted, M failed.`, and `Release\<ROM>.exe`
+exists per converted ROM. Selecting a converted ROM in the list (or
+re-browsing it) enables **Start Game** for that build.
+
 In-game Extras smoke test: launch `Release\Shinobi III.exe`, press **F2** (or
 Back+Start on a controller), confirm the **Extras** dialog opens, use
 **Tab/Shift+Tab** to move between controls, toggle an option, press **F2** again
