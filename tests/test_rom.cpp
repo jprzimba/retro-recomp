@@ -26,6 +26,26 @@ TEST(rom_validation_synthetic) {
     EXPECT_FALSE(validateRom(bad, header, err));
 }
 
+TEST(rom_validation_headerless_image) {
+    // Zany Golf's dump has no SEGA signature at $100 (executable code
+    // lives there) yet boots in Kega Fusion: the signature is header
+    // metadata the hardware never checks, so a headerless image with
+    // sane vectors must validate (with the fields left blank), while
+    // a bogus reset vector still rejects.
+    std::vector<u8> data(0x1000, 0x4E);
+    md::writeBE32(data.data() + 0, 0x00FF0000);
+    md::writeBE32(data.data() + 4, 0x00000200);
+    RomHeader header;
+    std::string err;
+    EXPECT_TRUE(validateRom(data, header, err));
+    EXPECT_TRUE(header.valid);
+    EXPECT_TRUE(header.systemName.empty());
+
+    md::writeBE32(data.data() + 4, 0x00000999); // odd + beyond code area
+    data.resize(0x400);
+    EXPECT_FALSE(validateRom(data, header, err));
+}
+
 TEST(rom_smd_image_converts_to_raw) {
     // SMD dumps (512-byte header, 16 KB blocks with odd bytes first) load
     // as the raw image, so hashing/GameId match the .bin/.md dump.
@@ -300,6 +320,50 @@ TEST(game_identity_is_keyed_on_sha256) {
                 GameId::SlamDunk);
     EXPECT_TRUE(identifyGame("9918ce00ffeacabdb9884659c5b96007cb605c27f5231ac3e1538f71db6932fb") ==
                 GameId::NakajimaF1Hero);
+    EXPECT_TRUE(identifyGame("b3596cd161858bcd47e95717b0151c07050c408eab25a50139eba4ebca683554") ==
+                GameId::JurassicPark);
+    EXPECT_TRUE(identifyGame("7adcd0a571b04a02ee29cf98bb47606248d60fc969b266870a6aabf2ecf71dda") ==
+                GameId::JurassicParkRampageEdition);
+    EXPECT_TRUE(identifyGame("9dc5c6de99895018c102b558d9a8b0d24e6ce22df2da8e8f0e4bb96e7210bd6f") ==
+                GameId::JurassicPark2TheLostWorld);
+    EXPECT_TRUE(identifyGame("1f09b10515bcb95e9624a4ea3103ce76c834fdf0f84f9ba4470a31a657d40657") ==
+                GameId::MichaelJacksonsMoonwalker);
+    EXPECT_TRUE(identifyGame("e48c8d89f16b4f605e0eb2f675df8d11f2f63f0d858f83e45f92b68e080bee2c") ==
+                GameId::NormysBeachBabeORama);
+    EXPECT_TRUE(identifyGame("993908ec2bfd4ced318f8284f6450a591809195986dd49d957e077fd399440e3") ==
+                GameId::OutRun2019);
+    EXPECT_TRUE(identifyGame("b2f5ea0d6900341263d60db868acf250828128d2de461e01e4dfff32652a9e27") ==
+                GameId::PaddleFighter);
+    EXPECT_TRUE(identifyGame("c5999af3fbc2805086f537b18ecaeed74d2a23eecf105f9e782ae1682d457840") ==
+                GameId::MightyMorphinPowerRangers);
+    EXPECT_TRUE(identifyGame("af29e0e11eafbe1c845760668cf5d80461a4840558cd067d28e1cc6922d832a1") ==
+                GameId::PsychoPinball);
+    EXPECT_TRUE(identifyGame("4b84bd9e6813233e97bae16e3fb5924aa2c459710131e9be9f1aa025787ccf27") ==
+                GameId::ThePunisher);
+    EXPECT_TRUE(identifyGame("e57fbd0d52ed6cfad0638ff2c375a902b814600600be2e96e17677e7258ed99e") ==
+                GameId::SamuraiShodown);
+    EXPECT_TRUE(identifyGame("84f30a72a7d5e4690fa353b588680553a50c7034fc7f156052de141e49958bff") ==
+                GameId::ShadowDancer);
+    EXPECT_TRUE(identifyGame("7d13314df6406e82549383cd1d8789e193066a909c89fe84962496df23f6fcef") ==
+                GameId::Stormlord);
+    EXPECT_TRUE(identifyGame("9a89a5ad222faf7a1a68f6ad60202f425e359107dd9541e3fcee639652fd1e2d") ==
+                GameId::SuperHangOn);
+    EXPECT_TRUE(identifyGame("87801f642d9adf00948565a695c4f74f4320f7cb085bd8fcb7667abce59e2979") ==
+                GameId::Tetris);
+    EXPECT_TRUE(identifyGame("b4fc212c96ca6f3e3520bce5f0f7bcb31726a6e9ee332882d248640b0f8657fd") ==
+                GameId::ThomasTheTankEngineAndFriends);
+    EXPECT_TRUE(identifyGame("026d7ddf8d5e1e18e4329b53764f7dbc8d96fa299d0271f22191234f72ff1ffd") ==
+                GameId::ThunderProWrestlingRetsuden);
+    EXPECT_TRUE(identifyGame("796c0297bbd6053372e8aa030f4203e113567309f3f6ac4f6a1b6edae2657339") ==
+                GameId::TinyToonAdventuresAcmeAllStars);
+    EXPECT_TRUE(identifyGame("abcc06c409c374d16f054cb4047e7e4fd2475fd41822ad88ad0f6d9fbf7abbc1") ==
+                GameId::TonyLaRussa95);
+    EXPECT_TRUE(identifyGame("50762411fc0e1b87b82721398203c7e3f3f9d9c332b1fee0946d3434a332c742") ==
+                GameId::EuropeanClubSoccer);
+    EXPECT_TRUE(identifyGame("a0d8e6f7393e0b52ddc1d32c203376e4d2979122b39572b03688fa4ee1d60cfa") ==
+                GameId::Xzr);
+    EXPECT_TRUE(identifyGame("63ec1440afc329c08a6b940fa32b59bd8b2959c050ff7a669e67d2f101881428") ==
+                GameId::ZanyGolf);
     EXPECT_TRUE(std::string(gameIdName(GameId::Ton16)) == "16 Ton");
     EXPECT_TRUE(std::string(gameIdName(GameId::RhythmLand)) == "16-Bit Rhythm Land");
     EXPECT_TRUE(std::string(gameIdName(GameId::SixPak)) == "6-Pak (MegaGames 6-in-1)");

@@ -943,6 +943,55 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     override) proceeds through intro/title/menus to live
     Exhibition play.
 
+57. **JIT `NOT` materialized flags from stale host flags (Normy's Beach
+    Babe-O-Rama derailed on unpause).** The x86-64 codegen for the IR
+    `Not` operation emitted `notReg` followed by `flagsNZClearVC`, but
+    x86 `NOT` does not affect the flags, so N/Z were materialized from
+    whatever the preceding instructions had left. Normy's title-to-level
+    sequence (`CLR.B` -> `NOT.B D1` at `$005214` -> `BEQ $0051EA`) took
+    the fallthrough in the JIT while the interpreter correctly saw the
+    byte NOT result `$00` (Z set, branch taken); blockdiff localized the
+    first divergence to that block, and the JIT then derailed into a
+    vector-4 storm at `$420800C` about two seconds after unpausing,
+    while the interpreter played cleanly with identical scripts. Fix
+    (cache version 20): `TEST` the result at the operand size before
+    materializing N/Z, exactly as `TST` already did. Regression test:
+    `jit_not_byte_flags_materialize_from_result`. Verified: Normy's
+    unpaused first level now plays headlessly with zero exceptions
+    (Normy on screen, the "30" HUD icon that rendered as a grey box in
+    the JIT before), and the full suite stays green.
+
+58. **VDP VBlank status flag was gated on the VInt enable bit
+    (Mega-Lo-Mania boot stall, partial).** `Vdp::beginLine` only set
+    status bit 7 (the VBlank/VInt flag) when register 1 bit 5 was set.
+    On hardware the flag asserts at VBlank regardless of the enable
+    bit (which gates only interrupt delivery); Mega-Lo-Mania writes
+    reg1=$14 during init and polls bit 7 for its first VBlank before
+    enabling anything. The flag now always asserts at the VBlank line;
+    `vintPending_`/`z80VintPending_` remain gated on bit 5. Regression
+    test: `vdp_vblank_flag_asserts_with_vint_disabled`. Verified by
+    status-read tracing (the poll loop at `$0009E6` now exits once per
+    frame) — but the game still does not reach its intro in ours: VRAM
+    uploads land, yet CRAM stays zero and the main loop spins in its
+    upload/upload-flag chain ($FF28E6/$FF3C00) while Kega Fusion shows
+    the intro story screen within ~20 s. Mega-Lo-Mania remains a known
+    issue below (unregistered); the remaining stall is in the game's
+    upload-flag sequencing, not the status flag.
+
+59. **Headerless ROMs were rejected before frame 0 (Zany Golf).**
+    `validateRom` hard-rejected any image without a `SEGA` signature
+    at `$100`, but the signature is header metadata the hardware never
+    checks: Zany Golf's dump has executable trampoline code where the
+    header would be (entry `$000CD4` jumps into `$100` dispatch) and
+    boots in Kega Fusion (credits screen captured). A missing
+    signature is now a validation warning: header fields are skipped
+    (they would be read out of code bytes), and validity is decided
+    by the existing reset-vector sanity checks. Regression test:
+    `rom_validation_headerless_image`. Verified: Zany Golf now boots
+    in Retro Recomp through the credits/title art ("Press start to
+    begin") to hole 1 "Wacky Windmill" in playable aiming state,
+    matching the Fusion boot.
+
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
 The VDP, CPU and DMA were all faithful; the corrupted pictures came from the IR
@@ -1398,9 +1447,10 @@ image. `MD_VERSION` overrides it for experiments.
   pace in the hosted build; with the fix his acceleration,
   camera scroll and level timer match the 3-button-pad run
   exactly, headlessly and hosted. One suspect remains: Super Hang-On's
-  title logo band garbles in ours at the title wait frames (also
-  under the interpreter; attract race is clean) — verify the
-  raster effect against Fusion if revisited.
+  menu screens garble in ours (also under the interpreter; attract
+  race is clean) — since revisited standalone: the Fusion mode menu
+  is clean, confirming a VDP defect on those static screens (see the
+  Super Hang-On bullet below).
 - 688 Attack Sub (verified dump, `21808f8b...`, GM MK-1401-00
   region U, registered as `GameId::AttackSub688`) boots through
   the SEGA logo and title ("PRESS START BUTTON TO BEGIN MISSION
@@ -2148,6 +2198,185 @@ image. `MD_VERSION` overrides it for experiments.
   evidenced; race visuals were verified in the interpreter
   investigation runs and in a Fusion capture of the pseudo-3D
   race view. No SRAM is declared.
+- Mega-Lo-Mania (dump `d95a4a99...`, GM T-68053-00 region J) — **known
+  issue, not registered**: static analysis is COMPLETE (0 unsupported),
+  and defect 58 fixed its first boot stall (VBlank flag poll), but the
+  game still never reaches its intro in ours: VRAM uploads land, CRAM
+  stays zero, framebuffer stays black, and the main loop spins in its
+  upload-flag chain (`$FF28E6`/`$FF3C00`, DMA at `$001FA0` issued with
+  reg1=$64) indefinitely — identically in JIT and interpreter, zero
+  exceptions. Kega Fusion shows the intro story screen within ~20 s
+  (captured), so the remaining divergence is in the game's
+  upload/flag sequencing (possibly the reg1 DMA-enable gate interaction
+  at `$8164|$FF00B2`), not instruction decoding. It stays unregistered
+  until the intro/title is reached.
+- Jurassic Park (verified dump, `b3596cd1...`, GM MK-1056-00 region U,
+  registered as `GameId::JurassicPark`) boots through the title and
+  island map into first-stage jungle gameplay (Grant + Triceratops
+  encounter) with the clean 5-Start entry script (further Start pulses
+  pause), Right verified by paired screenshots, zero exceptions; the
+  Fusion title capture matches ours. Jump/attack were not isolated
+  (the spawn encounter dominates early poses); later stages are not
+  yet validated.
+- Jurassic Park: Rampage Edition (verified dump, `7adcd0a5...`,
+  GM MK-1557-00 region UJE, registered as
+  `GameId::JurassicParkRampageEdition`) boots through title/menu/map
+  into Level 1 Aviary gameplay (Start pulses at 600/1400/2200; extra
+  Start pauses), Right verified with camera scroll, zero exceptions;
+  the Fusion title capture matches ours. Jump/fire were not verified
+  in the opening climb/nest segment (they appear disabled there);
+  later levels are not yet validated.
+- Jurassic Park 2: The Lost World (verified dump, `9dc5c6de...`,
+  4 MiB, GM MK-1846-00 region F, registered as
+  `GameId::JurassicPark2TheLostWorld`) boots through logo/attract to
+  the main menu and top-down helipad first stage (Start at
+  2600/3000, then Right), D-pad verified with camera scroll, zero
+  exceptions; the Fusion logo capture matches ours. Static analysis
+  reports INCOMPLETE with 6 undecodable data sites at high ROM
+  addresses (never executed). Later levels are not yet validated.
+- Paddle Fighter (verified dump, `b2f5ea0d...`, GM 00054503-00 region
+  J, header name "SEGANET GAME", registered as
+  `GameId::PaddleFighter`) boots through title/rules/opponent profile
+  into a Rank 1 match vs U-MAZLER (6 Start pulses to 2600; do not pulse
+  Start in match, it pauses), Left/Right paddle control verified by
+  paired screenshots, zero exceptions; the Fusion title capture
+  matches ours (Japanese title/SELECT screen). A/B/C force actions and
+  a full match conclusion are not yet validated.
+- Normy's Beach Babe-O-Rama (verified dump, `e48c8d89...`,
+  GM T-50786-00 region UEJ, registered as
+  `GameId::NormysBeachBabeORama`) was blocked in the JIT by defect 57;
+  with the NOT flags fix it boots through the dense-pulse title entry
+  (800–1200f window) into the first level's surf-in intro and unpaused
+  gameplay (Normy on screen, HUD icon correct), zero exceptions; the
+  Fusion title capture matches ours. The interpreter agreed throughout
+  via diffboot/blockdiff localization of defect 57. Later levels are
+  not yet validated.
+- Michael Jackson's Moonwalker (verified dump, `1f09b105...`,
+  GM 00004028-00 region JUE, registered as
+  `GameId::MichaelJacksonsMoonwalker`) boots through title/mode menu
+  into Round 1-1 Club 30 with Start(600)+Start(1000), movement and
+  A/B/C punch/kick/jump verified and an enemy defeated (score 100),
+  zero exceptions; a Fusion gameplay capture at the equivalent idle
+  moment shows MJ present next to the enemy. **Known glitch:** in ours
+  MJ's sprite intermittently vanishes while an enemy is in melee range
+  (health keeps depleting, death/respawn work; present again in later
+  frames) — a sprite-rendering/contact issue to revisit, not a freeze.
+  Later rounds are not yet validated.
+- OutRun 2019 (verified dump, `993908ec...`, GM MK-1118-00 region U,
+  registered as `GameId::OutRun2019`) boots through title/stage select
+  into Stage 1 racing (B held accelerates — A/C do not; steering
+  verified), zero exceptions; static analysis is INCOMPLETE only for
+  one undecodable data word never executed. The attract HUD's
+  overlapping speed digits are also present in the Fusion attract
+  capture (faithful game quirk, not a rendering defect). Later stages
+  are not yet validated.
+- Mighty Morphin Power Rangers (verified dump, `c5999af3...`,
+  GM MK-1570-00 region U, registered as
+  `GameId::MightyMorphinPowerRangers`) boots through title/mode menu/
+  story/player select (Right changes Red to Yellow Ranger, Start
+  confirms) into a controllable first fight vs Minotaur with movement
+  and attack poses verified, zero exceptions; the Fusion attract-fight
+  capture (Yellow vs Minotaur) matches ours. Per-button attack mapping
+  was not isolated; later fights are not yet validated.
+- Psycho Pinball (verified dump, `af29e0e1...`, GM T-120086-50 region
+  JUE, header checksum mismatch in the dump, registered as
+  `GameId::PsychoPinball`) boots through language/menu/table select
+  (staged input sequence in the validation notes) into Wild West table
+  play: Down plunger launches, Left/C flippers verified, score/bonus
+  advancing, zero exceptions; the Fusion language-select capture
+  matches ours. Later tables are not yet validated.
+- The Punisher (verified dump, `4b84bd9e...`, GM T-12026-00 region U,
+  registered as `GameId::ThePunisher`) boots through the intro story
+  into Stage 1 bar combat (Start pulses through 3000 are essential;
+  later Start pauses), Left/Right movement in grapple verified, zero
+  exceptions; the Fusion intro capture matches ours. Specific
+  attack-button mapping was not isolated; later stages are not yet
+  validated.
+- Samurai Shodown (verified dump, `e57fbd0d...`, GM T-103066-00
+  region U, registered as `GameId::SamuraiShodown`) boots through the
+  long title sequence (~7200f) into a first fight (Haohmaru vs Jubei)
+  with repeated Start entry pulses, movement/attacks verified by
+  state divergence, zero exceptions; the Fusion title capture matches
+  ours. The minimal essential Start press was not isolated; later
+  opponents are not yet validated.
+- Shadow Dancer (verified dump, `84f30a72...`, GM 00001114-00 region
+  JUE, registered as `GameId::ShadowDancer`) boots through the
+  Portuguese intro/story and title into Stage 1 (a long Start hold is
+  required to open the menu; short pulses do not advance it), Right/
+  C-jump/B-attack verified with score progression, zero exceptions;
+  the Fusion intro capture (Portuguese text) matches ours. Later
+  stages are not yet validated.
+- Stormlord (verified dump, `7d13314d...`, GM T-56026-00 region U,
+  registered as `GameId::Stormlord`) boots through title into level 1
+  (Start pulses to 1800 only — later Start pauses), Right+A jump
+  clears the skull obstacle, zero exceptions; the Fusion title/menu
+  capture matches ours. B/C showed no effect at spawn; later levels
+  are not yet validated.
+- Super Hang-On (verified dump, `9a89a5ad...`, GM 00004011-00 region
+  JUE, registered as `GameId::SuperHangOn`) boots through mode/class/
+  music select into Stage 1 (Africa) racing (B accelerates, steering
+  verified; the stage times out under open-loop input), zero
+  exceptions. **Known glitch (same one noted under 6-Pak):** the
+  static menu screens (mode/class/music select) show horizontal
+  multicolour noise slivers through the logo/headers in ours while
+  attract/race/HUD render cleanly; a Fusion capture of the mode menu
+  is clean, confirming a VDP tile/upload defect on those screens
+  (attract/race unaffected). Later stages are not yet validated.
+- Tetris (verified dump, `87801f64...`, GM 00004007-00 region JU,
+  registered as `GameId::Tetris`) boots through title/select/settings
+  (Start pulses at 240/300/360, spaced 60f) into a live 1P board;
+  Left/Right/A/B/C effects isolated by paired screenshots (C is hard
+  drop), game still playing at 12000f, zero exceptions; the Fusion
+  title capture matches ours. Static analysis reports one undecodable
+  data word never executed. Full-game completion is not yet validated.
+- Thomas the Tank Engine & Friends (verified dump, `b4fc212c...`,
+  GM T-100036-00 region U, header checksum mismatch in the dump,
+  registered as `GameId::ThomasTheTankEngineAndFriends`) boots through
+  title/name-entry (typed name + EXIT required)/skill/mode screens
+  into the first GAME activity with Down driving Thomas along the
+  track (verified against a no-input baseline), zero exceptions; the
+  Fusion title capture matches ours. The delivery mission itself and
+  later activities are not yet validated.
+- Thunder Pro Wrestling Retsuden (verified dump, `026d7ddf...`,
+  GM T-43013-00 region J, header checksum mismatch in the dump,
+  registered as `GameId::ThunderProWrestlingRetsuden`) boots through
+  logo/mode/wrestler selects into a live Round 01 match that concludes
+  to the CONTINUE screen, menu controls verified, zero exceptions; the
+  Fusion logo/title capture matches ours. Static analysis reports one
+  undecodable data word never executed. Later rounds are not yet
+  validated.
+- Tiny Toon Adventures: Acme All-Stars (verified dump, `796c0297...`,
+  GM T-95146-00 region UJ, registered as
+  `GameId::TinyToonAdventuresAcmeAllStars`) boots through title/member
+  select into the soccer event in active play (clock/score advancing,
+  directional input verified by divergence), zero exceptions; the
+  Fusion title capture matches ours. Other events are not yet validated.
+- Tony La Russa Baseball '95 (verified dump, `abcc06c4...`,
+  GM T-50846-00 region UEJ, registered as `GameId::TonyLaRussa95`)
+  boots through setup/matchup into in-game pitch views (scorebug,
+  MPH, half-inning flips under CPU play to 12000f), Start confirms and
+  A swing verified, zero exceptions; the Fusion title capture matches
+  ours. Player pitching input was not isolated (CPU auto-throws when
+  idle); later innings/season play are not yet validated.
+- European Club Soccer (verified dump, `50762411...`, header
+  "Club Soccer (Console Edition)", GM T-70046-00 region E, registered
+  as `GameId::EuropeanClubSoccer`) boots through attract/main menu/
+  European Cup screens into a live first-half match (B dismisses the
+  pre-match card and kicks off; D-pad play verified by divergence),
+  zero exceptions; the Fusion attract-match capture matches ours.
+  Arcade-mode kickoff was not separately verified.
+- XZR (verified dump, `a0d8e6f7...`, GM T-49093-00 region J,
+  registered as `GameId::Xzr`) boots through title/intro dialogue into
+  first-town control — **B confirms** (Start/A/C do not advance the
+  title), Right verified with camera scroll, deterministic across
+  runs, zero exceptions; the Fusion title capture matches ours.
+  Battles/dungeons past the opening are not yet validated.
+- Zany Golf (verified dump, `63ec1440...`, headerless image,
+  registered as `GameId::ZanyGolf`) was blocked by defect 59; with the
+  headerless-validation fix it boots through the credits/title art to
+  hole 1 "Wacky Windmill" in playable aiming state, zero exceptions;
+  Kega Fusion boots the same dump to its credits screen (captured).
+  Later holes are not yet validated.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame

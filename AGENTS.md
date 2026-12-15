@@ -318,6 +318,25 @@ per-game Japan version-register override (defect 56: its
 non-standard region string `"1"` mapped to USA and tripped the
 game's NTSC-only halt).
 
+The 23-dump batch (Jurassic Park trilogy, Mega-Lo-Mania, Moonwalker,
+Normy's Beach Babe-O-Rama, OutRun 2019, Paddle Fighter, Mighty Morphin
+Power Rangers, Psycho Pinball, The Punisher, Samurai Shodown, Shadow
+Dancer, Stormlord, Super Hang-On, Tetris, Thomas, Thunder Pro Wrestling,
+Tiny Toon, Tony La Russa '95, European Club Soccer, XZR and Zany Golf)
+is validated headlessly to first stage/fight/race/table/board for 22
+titles (104 registered), each compared against a Kega Fusion 3.64 title
+or gameplay capture. Three defects were fixed (cache version 20): the
+JIT `NOT` flag materialization read stale host flags, derailing Normy's
+on unpause (defect 57); the VBlank status flag was gated on the VInt
+enable bit (defect 58, partial — Mega-Lo-Mania still stalls in its
+upload-flag chain with CRAM zero and stays unregistered as a known
+issue); and headerless ROMs were rejected for a missing SEGA signature
+although the hardware never checks it (defect 59, Zany Golf). Two
+rendering glitches remain documented: Super Hang-On's static menu
+screens show noise slivers in ours (Fusion clean), and Moonwalker's
+sprite intermittently vanishes during enemy melee. OutRun 2019's
+overlapping attract HUD digits also appear in Fusion (faithful).
+
 Remaining work is compatibility evidence for the later rounds, audio timbre
 accuracy (the `$28` key-on channel field, the hardware envelope-generator rate
 tables, the algorithm topologies, operator feedback and the timer rate were all

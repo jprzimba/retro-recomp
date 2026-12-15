@@ -79,10 +79,17 @@ bool validateRom(const std::vector<u8>& data, RomHeader& out, std::string& error
     if (data.size() < 0x200) { error = "ROM is smaller than the 512-byte header"; return false; }
     if (data.size() % 2) { error = "ROM size is not a multiple of 2 bytes"; return false; }
     std::string system = field(data, 0x100, 16);
-    if (system.rfind("SEGA", 0) != 0 && data[0x100] != 'S') {
-        error = "Missing SEGA signature at 0x100";
-        return false;
-    }
+    // The SEGA signature is header metadata: the hardware never checks
+    // it, and headerless images exist whose $100-$1FF is executable code
+    // (Zany Golf's dump: a trampoline dispatch sits where the header
+    // would be, and the image boots in Kega Fusion). Missing signature
+    // is therefore a warning, not a rejection: skip the header fields
+    // (they would be read out of code bytes) and let the reset-vector
+    // sanity checks below decide validity.
+    const bool hasSignature = system.rfind("SEGA", 0) == 0 || data[0x100] == 'S';
+    if (!hasSignature) {
+        out.validationMessage += "Missing SEGA signature at 0x100 (headerless image). ";
+    } else {
     out.systemName = system;
     out.copyright = field(data, 0x110, 16);
     out.domesticName = field(data, 0x120, 48);
@@ -105,6 +112,7 @@ bool validateRom(const std::vector<u8>& data, RomHeader& out, std::string& error
     std::string regionUpper = out.region;
     for (char& c : regionUpper) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
     out.pal = regionUpper.find('E') != std::string::npos && regionUpper.find('J') == std::string::npos;
+    } // hasSignature
 
     u32 sp = readBE32(data.data() + 0);
     u32 entry = readBE32(data.data() + 4);
@@ -113,7 +121,7 @@ bool validateRom(const std::vector<u8>& data, RomHeader& out, std::string& error
             [&]{ char b[16]; std::snprintf(b, sizeof b, "%08X", sp); return std::string(b); }() + "). ";
     if (entry < 0x200 || entry >= data.size() || (entry & 1))
         out.validationMessage += "Reset vector is outside ROM or unaligned. ";
-    if (out.checksum != computeRomChecksum(data))
+    if (hasSignature && out.checksum != computeRomChecksum(data))
         out.validationMessage += "Stored checksum does not match the computed ROM checksum. ";
 
     out.valid = entry >= 0x200 && entry < data.size() && !(entry & 1);
