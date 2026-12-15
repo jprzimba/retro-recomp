@@ -38,6 +38,9 @@ constexpr int ID_LOG = 1008;
 constexpr int ID_STATUS = 1009;
 constexpr int ID_TAB_PLAY = 1010;
 constexpr int ID_TAB_SETTINGS = 1011;
+constexpr int ID_QUEUE_LIST = 1012;
+constexpr int ID_QUEUE_REMOVE = 1013;
+constexpr int ID_QUEUE_CLEAR = 1014;
 constexpr UINT_PTR ID_CAPTURE_TIMER = 2001;
 inline HMENU idMenu(int id) { return reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)); }
 constexpr int WM_APP_LOG = WM_APP + 1;
@@ -221,6 +224,14 @@ void LauncherWindow::createControls() {
                                0, 0, 10, 10, hwnd_, idMenu(ID_ROM_EDIT), instance_, nullptr);
     browse_ = CreateWindowExW(0, L"BUTTON", L"Browse...", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
                               0, 0, 10, 10, hwnd_, idMenu(ID_BROWSE), instance_, nullptr);
+    queueList_ = CreateWindowExW(WS_EX_CLIENTEDGE, L"LISTBOX", L"",
+                                 WS_CHILD | WS_VISIBLE | WS_VSCROLL | LBS_NOTIFY,
+                                 0, 0, 10, 10, hwnd_, idMenu(ID_QUEUE_LIST), instance_, nullptr);
+    queueRemove_ = CreateWindowExW(0, L"BUTTON", L"Remove", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+                                   0, 0, 10, 10, hwnd_, idMenu(ID_QUEUE_REMOVE), instance_, nullptr);
+    queueClear_ = CreateWindowExW(0, L"BUTTON", L"Clear Queue", WS_CHILD | WS_VISIBLE | BS_OWNERDRAW,
+                                  0, 0, 10, 10, hwnd_, idMenu(ID_QUEUE_CLEAR), instance_, nullptr);
+    SetWindowTheme(queueList_, L"DarkMode_Explorer", nullptr);
     info_ = CreateWindowExW(0, L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_LEFT,
                             0, 0, 10, 10, hwnd_, nullptr, instance_, nullptr);
 
@@ -247,10 +258,10 @@ void LauncherWindow::createControls() {
                                ES_AUTOVSCROLL | ES_NOHIDESEL,
                                0, 0, 10, 10, hwnd_, idMenu(ID_LOG), instance_, nullptr);
 
-    for (HWND h : {romEdit_, info_, status_, logEdit_})
+    for (HWND h : {romEdit_, info_, status_, logEdit_, queueList_})
         SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(bodyFont_), TRUE);
     SendMessageW(logEdit_, WM_SETFONT, reinterpret_cast<WPARAM>(logFont_), TRUE);
-    for (HWND h : {browse_, recompile_, start_, settingsButton_, clearCache_})
+    for (HWND h : {browse_, recompile_, start_, settingsButton_, clearCache_, queueRemove_, queueClear_})
         SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(bodyFont_), TRUE);
     for (HWND h : {playTab_, settingsTab_})
         SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(tabFont_), TRUE);
@@ -283,7 +294,11 @@ void LauncherWindow::layout() {
         MoveWindow(clearCache_, margin + 456, buttonY, 120, 40, TRUE);
         MoveWindow(progress_, margin, buttonY + 52, wdt - margin * 2, 14, TRUE);
         MoveWindow(status_, margin, buttonY + 72, wdt - margin * 2, 22, TRUE);
-        int logTop = buttonY + 104;
+        const int queueY = buttonY + 104;
+        MoveWindow(queueList_, margin, queueY, wdt - margin * 2 - 250, 84, TRUE);
+        MoveWindow(queueRemove_, wdt - margin - 240, queueY, 110, 32, TRUE);
+        MoveWindow(queueClear_, wdt - margin - 120, queueY, 120, 32, TRUE);
+        int logTop = queueY + 94;
         MoveWindow(logEdit_, margin, logTop, wdt - margin * 2, hgt - logTop - 20, TRUE);
     }
     InvalidateRect(hwnd_, nullptr, TRUE);
@@ -854,7 +869,8 @@ void LauncherWindow::switchTab(Tab tab) {
     if (captureKind_ != CaptureKind::None) finishCapture(true);
     activeTab_ = tab;
     const int show = tab == Tab::Play ? SW_SHOW : SW_HIDE;
-    for (HWND h : {romEdit_, browse_, recompile_, start_, settingsButton_, clearCache_, logEdit_})
+    for (HWND h : {romEdit_, browse_, recompile_, start_, settingsButton_, clearCache_, logEdit_,
+                   queueList_, queueRemove_, queueClear_})
         ShowWindow(h, show);
     if (tab == Tab::Settings) {
         SetFocus(hwnd_);
@@ -1125,11 +1141,16 @@ void LauncherWindow::settingsKeyInput(WPARAM vk) {
 }
 
 void LauncherWindow::updateButtons() {
-    EnableWindow(recompile_, romLoaded_ && !working_ && !gameRunning_);
+    const bool hasQueued = firstQueuedIndex() >= 0;
+    EnableWindow(recompile_, (romLoaded_ || hasQueued) && !working_ && !gameRunning_);
     EnableWindow(start_, compiled_ && !working_ && !gameRunning_);
     EnableWindow(browse_, !working_ && !gameRunning_);
     EnableWindow(settingsButton_, !working_ && !gameRunning_);
     EnableWindow(clearCache_, !working_ && !gameRunning_);
+    EnableWindow(queueList_, !working_ && !gameRunning_);
+    const int sel = queueList_ ? static_cast<int>(SendMessageW(queueList_, LB_GETCURSEL, 0, 0)) : -1;
+    EnableWindow(queueRemove_, !working_ && !gameRunning_ && sel >= 0);
+    EnableWindow(queueClear_, !working_ && !gameRunning_ && !queue_.empty());
 }
 
 void LauncherWindow::setStatus(const std::string& text) {
@@ -1198,28 +1219,119 @@ void LauncherWindow::updateRomInfo() {
     if (hwnd_) InvalidateRect(hwnd_, nullptr, TRUE);
 }
 
+int LauncherWindow::firstQueuedIndex() const {
+    for (int i = 0; i < static_cast<int>(queue_.size()); ++i)
+        if (queue_[i].status == "Queued") return i;
+    return -1;
+}
+
+void LauncherWindow::refreshQueueList() {
+    if (!queueList_) return;
+    const int sel = static_cast<int>(SendMessageW(queueList_, LB_GETCURSEL, 0, 0));
+    SendMessageW(queueList_, LB_RESETCONTENT, 0, 0);
+    for (int i = 0; i < static_cast<int>(queue_.size()); ++i) {
+        const std::string text = std::to_string(i + 1) + ". " + queue_[i].fileName +
+                                 " - " + queue_[i].status;
+        SendMessageW(queueList_, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(w(text).c_str()));
+    }
+    const int restore = convertingIndex_ >= 0 ? convertingIndex_ : sel;
+    if (restore >= 0 && restore < static_cast<int>(queue_.size()))
+        SendMessageW(queueList_, LB_SETCURSEL, restore, 0);
+    updateButtons();
+}
+
+void LauncherWindow::removeSelectedFromQueue() {
+    if (working_ || gameRunning_ || !queueList_) return;
+    const int sel = static_cast<int>(SendMessageW(queueList_, LB_GETCURSEL, 0, 0));
+    if (sel < 0 || sel >= static_cast<int>(queue_.size())) return;
+    appendLog("[Queue] Removed " + queue_[sel].fileName);
+    queue_.erase(queue_.begin() + sel);
+    if (convertingIndex_ > sel) --convertingIndex_;
+    refreshQueueList();
+}
+
+void LauncherWindow::clearQueue() {
+    if (working_ || gameRunning_) return;
+    queue_.clear();
+    convertingIndex_ = -1;
+    refreshQueueList();
+    appendLog("[Queue] Cleared.");
+}
+
 void LauncherWindow::browseRom() {
-    wchar_t file[MAX_PATH]{};
+    // Multi-select: OFN_ALLOWMULTISELECT returns the directory in the
+    // first string followed by one string per selected file name
+    // (a single selection returns just the full path, no second string).
+    std::vector<wchar_t> buffer(32768, L'\0');
     OPENFILENAMEW ofn{};
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = hwnd_;
     ofn.lpstrFilter = L"Mega Drive ROMs (*.bin;*.md;*.gen;*.smd)\0*.bin;*.md;*.gen;*.smd\0All files (*.*)\0*.*\0";
-    ofn.lpstrFile = file;
-    ofn.nMaxFile = MAX_PATH;
-    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
-    if (GetOpenFileNameW(&ofn)) loadRom(u(file));
+    ofn.lpstrFile = buffer.data();
+    ofn.nMaxFile = static_cast<DWORD>(buffer.size());
+    const std::wstring romsDir = toWide(joinPath(findProjectRoot(), "roms"));
+    const std::wstring* initialDir = nullptr;
+    std::error_code ec;
+    if (std::filesystem::exists(romsDir, ec)) initialDir = &romsDir;
+    ofn.lpstrInitialDir = initialDir ? initialDir->c_str() : nullptr;
+    ofn.Flags = OFN_EXPLORER | OFN_ALLOWMULTISELECT | OFN_FILEMUSTEXIST |
+                OFN_PATHMUSTEXIST | OFN_HIDEREADONLY;
+    if (!GetOpenFileNameW(&ofn)) {
+        appendLog("[Queue] File dialog failed (CommDlgExtendedError=" +
+                  std::to_string(CommDlgExtendedError()) + ").");
+        return;
+    }
+
+    std::vector<std::string> paths;
+    const wchar_t* p = buffer.data();
+    const std::wstring first(p);
+    p += first.size() + 1;
+    if (*p == L'\0') {
+        paths.push_back(u(first));
+    } else {
+        while (*p) {
+            const std::wstring name(p);
+            paths.push_back(joinPath(u(first), u(name)));
+            p += name.size() + 1;
+        }
+    }
+    int added = 0;
+    for (const std::string& path : paths) {
+        bool exists = false;
+        for (const QueueItem& item : queue_) {
+            if (_stricmp(item.path.c_str(), path.c_str()) == 0) { exists = true; break; }
+        }
+        if (exists) continue;
+        Rom probe;
+        QueueItem item;
+        item.path = path;
+        item.fileName = std::filesystem::path(toWide(path)).filename().string();
+        if (item.fileName.empty()) item.fileName = path;
+        item.status = "Queued";
+        queue_.push_back(item);
+        ++added;
+    }
+    refreshQueueList();
+    if (added > 0)
+        appendLog("[Queue] Added " + std::to_string(added) + " ROM(s); " +
+                  std::to_string(queue_.size()) + " in queue.");
+    if (!paths.empty()) loadRom(paths.front());
 }
 
-void LauncherWindow::startRecompile() {
-    if (!romLoaded_) { browseRom(); if (!romLoaded_) return; }
-    if (working_) return;
+void LauncherWindow::beginConvertCurrent() {
     working_ = true;
     compiled_ = false;
     updateButtons();
     SendMessageW(progress_, PBM_SETPOS, 0, 0);
-    appendLog("[Recompile] Starting for " + rom_.fileName);
-    setStatus("Recompiling...");
-    std::string romPath = rom_.path;
+    if (convertingIndex_ >= 0 && convertingIndex_ < static_cast<int>(queue_.size())) {
+        appendLog("[Queue] Converting " + std::to_string(convertingIndex_ + 1) + "/" +
+                  std::to_string(queue_.size()) + ": " + rom_.fileName);
+        setStatus("Recompiling (" + std::to_string(convertingIndex_ + 1) + "/" +
+                  std::to_string(queue_.size()) + "): " + rom_.fileName);
+    } else {
+        appendLog("[Recompile] Starting for " + rom_.fileName);
+        setStatus("Recompiling...");
+    }
     Rom romCopy = rom_;
     std::string cacheDir = joinPath(findProjectRoot(), "cache");
     worker_ = std::thread([this, romCopy, cacheDir]() mutable {
@@ -1231,6 +1343,46 @@ void LauncherWindow::startRecompile() {
         auto* result = new RecompileReport(std::move(report));
         PostMessageW(hwnd_, WM_APP_RECOMPILE_DONE, 0, reinterpret_cast<LPARAM>(result));
     });
+}
+
+bool LauncherWindow::startNextInQueue() {
+    while (true) {
+        const int idx = firstQueuedIndex();
+        if (idx < 0) return false;
+        convertingIndex_ = idx;
+        queue_[idx].status = "Converting";
+        refreshQueueList();
+        loadRom(queue_[idx].path);
+        if (!romLoaded_) {
+            queue_[idx].status = "Failed";
+            appendLog("[Queue] Could not load " + queue_[idx].fileName + "; skipping.");
+            refreshQueueList();
+            continue;
+        }
+        beginConvertCurrent();
+        return true;
+    }
+}
+
+void LauncherWindow::startRecompile() {
+    if (working_) return;
+    if (queue_.empty()) {
+        if (!romLoaded_) { browseRom(); if (!romLoaded_ && queue_.empty()) return; }
+        if (queue_.empty() && romLoaded_) {
+            queue_.push_back(QueueItem{rom_.path, rom_.fileName, "Queued"});
+            refreshQueueList();
+        }
+    }
+    if (convertingIndex_ < 0) {
+        queueDoneCount_ = 0;
+        queueFailedCount_ = 0;
+        // Retry semantics: pressing Recompile again re-queues failures.
+        for (QueueItem& item : queue_)
+            if (item.status == "Failed") item.status = "Queued";
+        refreshQueueList();
+    }
+    if (!startNextInQueue())
+        setStatus("Nothing queued to convert. Browse for one or more ROMs first.");
 }
 
 void LauncherWindow::startGame() {
@@ -1523,6 +1675,12 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         SetTextColor(dc, RGB(210, 218, 235));
         return reinterpret_cast<LRESULT>(editBrush_);
     }
+    case WM_CTLCOLORLISTBOX: {
+        HDC dc = reinterpret_cast<HDC>(wp);
+        SetBkColor(dc, RGB(12, 14, 19));
+        SetTextColor(dc, RGB(210, 218, 235));
+        return reinterpret_cast<LRESULT>(editBrush_);
+    }
     case WM_DRAWITEM: {
         auto* dis = reinterpret_cast<DRAWITEMSTRUCT*>(lp);
         if (dis->CtlID == ID_TAB_PLAY) drawTabButton(dis, 0);
@@ -1531,8 +1689,16 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         return TRUE;
     }
     case WM_COMMAND:
+        if (LOWORD(wp) == ID_QUEUE_LIST && HIWORD(wp) == LBN_SELCHANGE) {
+            const int sel = static_cast<int>(SendMessageW(queueList_, LB_GETCURSEL, 0, 0));
+            if (sel >= 0 && sel < static_cast<int>(queue_.size()) && !working_ && !gameRunning_)
+                loadRom(queue_[sel].path);
+            return 0;
+        }
         switch (LOWORD(wp)) {
         case ID_BROWSE: browseRom(); return 0;
+        case ID_QUEUE_REMOVE: removeSelectedFromQueue(); return 0;
+        case ID_QUEUE_CLEAR: clearQueue(); return 0;
         case ID_RECOMPILE: startRecompile(); return 0;
         case ID_START: startGame(); return 0;
         case ID_SETTINGS: switchTab(Tab::Settings); return 0;
@@ -1605,6 +1771,39 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
                 SendMessageW(progress_, PBM_SETPOS, 0, 0);
             }
             updateButtons();
+            if (convertingIndex_ >= 0 && convertingIndex_ < static_cast<int>(queue_.size())) {
+                const bool okItem = compiled_;
+                const std::string finishedName = queue_[convertingIndex_].fileName;
+                const int finishedPos = convertingIndex_ + 1;
+                const int totalAtFinish = static_cast<int>(queue_.size());
+                if (okItem) {
+                    // Converted successfully: the item leaves the queue.
+                    ++queueDoneCount_;
+                    appendLog("[Queue] (" + std::to_string(finishedPos) + "/" +
+                              std::to_string(totalAtFinish) + ") " + finishedName +
+                              ": Done (removed from queue).");
+                    queue_.erase(queue_.begin() + convertingIndex_);
+                } else {
+                    // Failures stay listed so they can be inspected,
+                    // removed manually, or retried with Recompile.
+                    ++queueFailedCount_;
+                    queue_[convertingIndex_].status = "Failed";
+                    appendLog("[Queue] (" + std::to_string(finishedPos) + "/" +
+                              std::to_string(totalAtFinish) + ") " + finishedName +
+                              ": Failed (kept in queue).");
+                }
+                convertingIndex_ = -1;
+                refreshQueueList();
+                if (!closing_.load() && startNextInQueue()) return 0;
+                appendLog("[Queue] Complete: " + std::to_string(queueDoneCount_) +
+                          " converted, " + std::to_string(queueFailedCount_) + " failed.");
+                setStatus("Queue complete: " + std::to_string(queueDoneCount_) +
+                          " converted, " + std::to_string(queueFailedCount_) + " failed.");
+                queueDoneCount_ = 0;
+                queueFailedCount_ = 0;
+                refreshQueueList();
+                updateButtons();
+            }
         }
         return 0;
     }

@@ -25,11 +25,23 @@ private:
     enum class Tab { Play, Settings };
     enum class CaptureKind { None, Keyboard, Xbox, Sony };
 
+    struct QueueItem {
+        std::string path;
+        std::string fileName;
+        std::string status; // Queued / Converting / Done / Failed
+    };
+
     void createControls();
     void layout();
     void loadRom(const std::string& path);
     void browseRom();
     void startRecompile();
+    void refreshQueueList();
+    int firstQueuedIndex() const;
+    bool startNextInQueue();
+    void beginConvertCurrent();
+    void removeSelectedFromQueue();
+    void clearQueue();
     void startGame();
     void clearCache();
     void switchTab(Tab tab);
@@ -79,6 +91,13 @@ private:
     HWND romEdit_ = nullptr;
     HWND browse_ = nullptr;
     HWND info_ = nullptr;
+    HWND queueList_ = nullptr;
+    HWND queueRemove_ = nullptr;
+    HWND queueClear_ = nullptr;
+    std::vector<QueueItem> queue_;
+    int convertingIndex_ = -1;
+    int queueDoneCount_ = 0;
+    int queueFailedCount_ = 0;
     HWND recompile_ = nullptr;
     HWND start_ = nullptr;
     HWND settingsButton_ = nullptr;

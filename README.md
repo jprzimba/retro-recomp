@@ -98,7 +98,13 @@ Current Mega Drive implementation:
 
 - Native Win32 launcher with:
   - automatic detection of `Shinobi III.bin` in the project root
-  - ROM browsing (`.bin`, `.md`, `.gen`)
+  - ROM browsing (`.bin`, `.md`, `.gen`, `.smd`), including multi-select
+  - multi-ROM conversion queue: Browse accepts several ROMs at once
+    (Ctrl+click); they queue with per-item status, **Recompile ROM**
+    converts them sequentially, each converted ROM leaves the queue
+    automatically and is packaged as its own `<ROM>.exe` in `Release/`
+    (failures stay listed for retry/removal), and selecting a queued
+    ROM loads its info so Start Game launches that build
   - validation, size, checksum, SHA-256, reset entry display
   - staged recompilation progress and a live log viewer
   - automatic generation of a self-contained `Release/` folder after recompilation
