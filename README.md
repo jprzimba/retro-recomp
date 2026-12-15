@@ -36,7 +36,7 @@ are documented as supported (see `docs/ROADMAP.md`).
 
 | Platform | Status in Retro Recomp | Pipeline today |
 |---|---|---|
-| Sega Mega Drive / Genesis | **Implemented — the first platform** | 68000 decoder/disassembler and static analysis → architecture-independent IR → reference IR interpreter (differential testing) → x86-64 JIT with persistent cache, running on the Mega Drive hardware model; 144 games validated to first gameplay (see [GAMES.md](GAMES.md)) |
+| Sega Mega Drive / Genesis | **Implemented — the first platform** | 68000 decoder/disassembler and static analysis → architecture-independent IR → reference IR interpreter (differential testing) → x86-64 JIT with persistent cache, running on the Mega Drive hardware model; 169 games validated to first gameplay (see [GAMES.md](GAMES.md)) |
 | Additional retro platforms | **Planned, not yet implemented** | Each new platform will need its own ROM format/handling, guest CPU decoder and state, IR lowering, reference interpreter and differential tests, native backend/JIT integration, hardware model, and compatibility evidence. Nothing beyond the Mega Drive is supported today, and no other platform is claimed here. |
 | SEGA 32X | **Not supported by the current pipeline** | A genuine 32X ROM (e.g. RBI Baseball '95) fails its `MARS` mailbox check under the Genesis pipeline and is rejected; see `docs/COMPATIBILITY.md`. 32X support, if ever added, would be a separate platform effort. |
 

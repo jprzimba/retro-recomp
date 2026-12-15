@@ -446,6 +446,56 @@ TEST(game_identity_is_keyed_on_sha256) {
                 GameId::WorldOfIllusion);
     EXPECT_TRUE(identifyGame("3199b6fc274835c9e0559852a99c8ed75dfc5d01abd4c4d82bf8eb0688df6cf1") ==
                 GameId::Zoom);
+    EXPECT_TRUE(identifyGame("5e8628add0c73b852441c1885c14d175e8597108e81f7ffcc52ae7f4cc824f39") ==
+                GameId::AaHarimanada);
+    EXPECT_TRUE(identifyGame("47360b90ee077c2df7bb8f8bb6f46bbea25d7e5b1fd975cdf507c1048d80b062") ==
+                GameId::AdvancedDaisenryaku);
+    EXPECT_TRUE(identifyGame("5ccc81dfc2d4ca9a8fb6a9a029933be18b43fe89972750aab4a62b7bacf26189") ==
+                GameId::AirBuster);
+    EXPECT_TRUE(identifyGame("0c5e5d3c4c75f38c314f19b62193a1e66a3c5adf1c2ffafb38ef83ac668ac01a") ==
+                GameId::AmericanGladiators);
+    EXPECT_TRUE(identifyGame("832d01399fea1416340ac6137f8cda54ba7f0b9496417b0848e27c5ad6a86c15") ==
+                GameId::ClayFighter);
+    EXPECT_TRUE(identifyGame("4593f42cf55c86e323a50fde4975fe549eef88e2532631aac6f94624d1d1da0f") ==
+                GameId::CollegeFootballUSA97);
+    EXPECT_TRUE(identifyGame("87e26355742ede822f32d03296a25b51f83549e1c3c6049cca0acee3f53ee2fa") ==
+                GameId::CongoTheGame);
+    EXPECT_TRUE(identifyGame("4350f748894b9f5384ae0cf7b2e7f7a15d4761c6263fba8c421298f14146ed2e") ==
+                GameId::Fantasia);
+    EXPECT_TRUE(identifyGame("e3f0a300189e8fb5c1da7152e193ffc6fd194f2bec25e8d04a589dc3f7ed239a") ==
+                GameId::FeriasFrustradasDoPicaPau);
+    EXPECT_TRUE(identifyGame("9c4a43fc45c784ad82a363c3b9f79f439b7b7feebf1486b36f3e25c69d3bcf27") ==
+                GameId::FireMustang);
+    EXPECT_TRUE(identifyGame("ec2ecedd27a3f82d4437602e8a6b0c4d152cb5cdeca6d7b38b1187abd0bddd11") ==
+                GameId::Jammit);
+    EXPECT_TRUE(identifyGame("b62bc5b3606cab119e29bb0dbbdfe37ed6dc1de8312f5334bba64dc7bcb40fc3") ==
+                GameId::JoeMontanaSports);
+    EXPECT_TRUE(identifyGame("2b358a711f12d0d71f88aa3f1b6d57029e21cc82f23b2ba5b7c46fd9d98990ba") ==
+                GameId::MysticalFighter);
+    EXPECT_TRUE(identifyGame("9de38bd95d7ae8910fe5440651feafaef540ed743ea61925503dce6605192b0e") ==
+                GameId::NbaLive98);
+    EXPECT_TRUE(identifyGame("50b8982c3f60ad16c9ab10c8a168bdad09ae1ec984a73a1004f0fc738083750c") ==
+                GameId::Rampart);
+    EXPECT_TRUE(identifyGame("9812b059fe64321b970ba15ea84c0d737c9a12a62c6f30a085cf766bc1c8f8e1") ==
+                GameId::RbiBaseball93);
+    EXPECT_TRUE(identifyGame("1da6a37c09ab87370334cb26dc0339bee85a6b581d3dc7216dc880a71a52aae6") ==
+                GameId::RoadRash3);
+    EXPECT_TRUE(identifyGame("fb3746a8105f0add29837f04934ea128ff746d3f38403728786809deaa8d6bb8") ==
+                GameId::SlaughterSport);
+    EXPECT_TRUE(identifyGame("6566228d5f6b51d51d25ba3ee53ab4be2a273d424508b7a93cdad68b8f4ba54e") ==
+                GameId::SoldiersOfFortune);
+    EXPECT_TRUE(identifyGame("62902f5026e2f5fdebb2cc1b9d57caa0114ec6946ad871730928b5a5ebdb92dc") ==
+                GameId::TonyLaRussa93);
+    EXPECT_TRUE(identifyGame("dcf74cd6f61070d875469215c510a010ba7bc19230c4d34e3611cbdb86ceecae") ==
+                GameId::TrueLies);
+    EXPECT_TRUE(identifyGame("ec81bd383a172e61221f84596d3303f8b8c946a417c851d03d75e3eb119bd4b6") ==
+                GameId::TwoCrudeDudes);
+    EXPECT_TRUE(identifyGame("80210b85786cf6ad2781484c1f43c6b0b7166e45536263925580186123e5aa29") ==
+                GameId::WarpSpeed);
+    EXPECT_TRUE(identifyGame("e25ab490722b4264bd6a0e087f49d657aebf070fe52465f1c793e1651e3af598") ==
+                GameId::WorldChampionshipSoccer);
+    EXPECT_TRUE(identifyGame("a225691370c9be1ad44921d1b1f41b257d40288cfb5b4ae7cd7f374e35038814") ==
+                GameId::YuuYuuHakushoGaiden);
     EXPECT_TRUE(std::string(gameIdName(GameId::Ton16)) == "16 Ton");
     EXPECT_TRUE(std::string(gameIdName(GameId::RhythmLand)) == "16-Bit Rhythm Land");
     EXPECT_TRUE(std::string(gameIdName(GameId::SixPak)) == "6-Pak (MegaGames 6-in-1)");

@@ -228,6 +228,21 @@ bool Jit::run(u32 targetCycles, int pendingLevel, u32 pendingVector) {
     if (!state_) return false;
     int safeguard = 0;
     while (state_->cycles < targetCycles) {
+        // Deliver a pending interrupt before honouring STOP: the frame
+        // loop has already consumed the VDP pending flag when it passes
+        // the level in, so returning on `stopped` first would drop the
+        // interrupt forever and park the CPU (Super Off Road / Shadow of
+        // the Beast / HardBall '95 boot stalls). A request at or below
+        // the mask still terminates STOP without being taken, per the
+        // 68000 STOP semantics.
+        if (pendingLevel > 0) {
+            if (m68k_take_interrupt(*state_, pendingLevel, pendingVector)) {
+                pendingLevel = 0;
+            } else if (state_->stopped) {
+                state_->stopped = false;
+                pendingLevel = 0;
+            }
+        }
         if (state_->stopped) return true;
         if (state_->exc != 0) {
             u16 vec = state_->exc;

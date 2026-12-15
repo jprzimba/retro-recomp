@@ -148,15 +148,22 @@ void Machine::reset() {
 bool Machine::runCpuInterpreted(u32 targetCycles, int pendingLevel, u32 pendingVector) {
     u32 guard = 0;
     while (state_.cycles < targetCycles) {
+        // Deliver/wake on a pending interrupt before honouring STOP
+        // (same ordering fix as Jit::run; see jit.cpp).
+        if (pendingLevel > 0) {
+            if (m68k_take_interrupt(state_, pendingLevel, pendingVector)) {
+                pendingLevel = 0;
+            } else if (state_.stopped) {
+                state_.stopped = false;
+                pendingLevel = 0;
+            }
+        }
         if (state_.stopped) return true;
         if (state_.exc != 0) {
             u16 vec = state_.exc;
             state_.exc = 0;
             m68k_take_exception(state_, vec);
             continue;
-        }
-        if (pendingLevel > 0) {
-            if (m68k_take_interrupt(state_, pendingLevel, pendingVector)) pendingLevel = 0;
         }
         const u8* image = rom_.data.data();
         size_t imageSize = rom_.data.size();

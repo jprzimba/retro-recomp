@@ -117,6 +117,35 @@ TEST(jit_not_byte_flags_materialize_from_result) {
     EXPECT_FALSE(t.jitEnv.state.flagN);
 }
 
+TEST(jit_stop_wakes_on_pending_interrupt) {
+    // STOP suspends the CPU until an interrupt arrives. The dispatcher
+    // must deliver the pending interrupt before honouring `stopped`:
+    // the frame loop has already consumed the VDP pending flag when it
+    // passes the level in, so returning on `stopped` first dropped the
+    // interrupt forever and parked Super Off Road / Shadow of the Beast
+    // / Slaughter Sport / HardBall '95 at boot.
+    testutil::Env env;
+    // Exception vector 30 (offset 0x78) -> handler at $300.
+    env.rom.data[0x78] = 0x00; env.rom.data[0x79] = 0x00;
+    env.rom.data[0x7A] = 0x03; env.rom.data[0x7B] = 0x00;
+    testutil::setCode(env.rom, 0x200, {
+        0x4E, 0x72, 0x20, 0x00, // STOP #$2000
+        0x70, 0x01,             // MOVEQ #1,D0
+        0x60, 0xFE              // BRA.S $206 (self-loop)
+    });
+    testutil::setCode(env.rom, 0x300, {
+        0x72, 0x07,             // MOVEQ #7,D1
+        0x4E, 0x73              // RTE
+    });
+    Jit jit;
+    jit.init(&env.rom, &env.state);
+    EXPECT_TRUE(jit.run(2000, 0, 0));
+    EXPECT_TRUE(env.state.stopped);
+    EXPECT_TRUE(jit.run(env.state.cycles + 2000, 6, 30));
+    EXPECT_EQ(env.state.d[1], 7u); // interrupt handler ran (vector taken)
+    EXPECT_EQ(env.state.d[0], 1u); // execution resumed after STOP
+}
+
 TEST(jit_self_loop_blocks_are_single_stepped) {
     // A block that branches back to its own start polls interrupt-
     // driven state (VR Troopers' SEGA-logo wait: MOVE.W $A050,D0 /

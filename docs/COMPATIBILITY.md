@@ -1019,6 +1019,25 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     byte-doubled trailing tail beyond the declared ROM end; it is not
     needed for the probe to pass.)
 
+62. **STOP never woke on a pending interrupt (Slaughter Sport permanent
+    black screen).** Both dispatch loops checked `state_->stopped`
+    before delivering the pending interrupt the frame loop had already
+    consumed from the VDP (`takeVint()`/`takeHint()` at the line-start
+    delivery check), so a CPU parked in `STOP` dropped every interrupt
+    forever: Slaughter Sport sat in its idle loop at `$000274` from
+    boot (CRAM zero, Z80 never started, no exceptions), and the same
+    ordering explains the HardBall '95 logo stall from the previous
+    batch. Fix: in `Jit::run` and `Machine::runCpuInterpreted`, deliver
+    (or, for a request at/below the mask, wake without taking, per
+    68000 STOP semantics) before honouring `stopped`. Regression test:
+    `jit_stop_wakes_on_pending_interrupt`. Verified: Slaughter Sport
+    now boots through its attract high-score screen into the arena
+    gameplay (PAUSE overlay from scripted Start pulses), and the full
+    suite stays green. Super Off Road / Shadow of the Beast share the
+    `$A11100` poll class but their ROMs were not in the current folder
+    to retest; their polarity conflict remains documented at their
+    bullets in the previous batch.
+
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
 The VDP, CPU and DMA were all faithful; the corrupted pictures came from the IR
@@ -2811,6 +2830,216 @@ image. `MD_VERSION` overrides it for experiments.
   timer advancing to 7200f, zero exceptions; the Fusion logo capture
   matches ours. Static analysis reports one undecodable data site
   never executed. Later boards not yet validated.
+- Aa! Harimanada (verified dump, `5e8628ad...`, G-4086 region J,
+  registered as `GameId::AaHarimanada`) is a sumo-wrestling fighter
+  (not mahjong): boots through title/menu (Down moves cursor, A
+  confirms) into a bout vs Tateyama with grapple/KO/continue/retry
+  flow working (Start skips the entrance demo), zero fault exceptions
+  (constant TRAP #4 lines are the game's own); the Fusion title
+  capture matches ours. Player attack landing was not isolated
+  (scripted inputs change bout state but the scripted player still
+  loses Bout 1); later tournament bouts not validated.
+- Advanced Daisenryaku (verified dump, `47360b90...`, GM 00005505-01
+  region J, registered as `GameId::AdvancedDaisenryaku`) boots through
+  menu/scenario card/narrative into the Case White hex map with
+  cursor movement and unit command menu verified (4f taps = 1 step;
+  A confirms); battery SRAM declared (`$F8`, `$200001-$20FFFF`, 64 KiB)
+  but no `.srm` created in the segment reached (Load dialog empty);
+  the Fusion map capture matches ours. STANDARD mode start was not
+  achieved (scenario load path); battle resolution not yet validated.
+- Air Buster (verified dump, `5ccc81df...`, GM T-33026-00 region U,
+  header checksum mismatch in the dump, registered as
+  `GameId::AirBuster`) boots through title into Phase 1 Seaside Front
+  flight (Start at the title prompt; B held fires — isolated by
+  score/projectile differentials vs A/C holds), zero fault exceptions
+  (constant TRAP #1/#2/#3 lines are the game's own); the Fusion title
+  capture matches ours. The 2P HUD reads GAME OVER in solo mode
+  (intended). Later phases not yet validated.
+- American Gladiators (verified dump, `0c5e5d3c...`, GM T-83056-00
+  region U, registered as `GameId::AmericanGladiators`) boots through
+  title/main menu/both name entries to GAME ON! and its logo/marquee
+  intro (Down/Right/A verified in menus and name grid), zero
+  exceptions; the Fusion title capture matches ours. No controllable
+  event/minigame was reached by 14000f (marquee loop; may need a
+  second-player ready or longer intro) — event play not validated.
+  Start inside name entry switches to a dark blue-only screen until a
+  second Start restores the palette (observed, recoverable).
+- Clay Fighter (verified dump, `832d0139...`, GM T-125036-00 region U,
+  registered as `GameId::ClayFighter`) boots through intro/title/VS
+  into a live first fight (Bad Mr. Frosty vs Helga) with a KO
+  sequence reached under aggressive scripted input, zero exceptions;
+  the Fusion title capture matches ours. P1 attack landing/jump were
+  not cleanly captured (whiffs against constant CPU jumping).
+- College Football USA 97 (verified dump, `4593f42c...`,
+  GM T-172126-01 region "4", registered as
+  `GameId::CollegeFootballUSA97`) boots through title/menus into the
+  Florida-Nebraska playbook and live plays (run, 2nd & 8 presnap,
+  punt return) advancing under idle input after Starts-only entry,
+  zero exceptions; battery SRAM declared (`$F8`, `$200001-$203FFF`)
+  but persistence not exercised; the Fusion title capture matches
+  ours. Human live-play button mapping was not established (CPU/demo
+  drives idle play), and post-playbook C presses return to title
+  (avoid C after play selection). Static analysis reports 17
+  undecodable data sites never executed.
+- Congo: The Game (verified dump, `87e26355...`, GM 00000001-00
+  region JUE, nonstandard 1015094-byte image, header checksum zeroed,
+  registered as `GameId::CongoTheGame`) boots through its
+  splash/logo/title cycle into the opening river-boat section
+  (dense Start+A pulses in the title window; boat auto-scrolls
+  downstream), zero exceptions; the Fusion splash capture matches
+  ours. **Known issue:** the boat section freezes at the cliff
+  framing (byte-identical frames to 15000f; only a later Start exits
+  to title) and no on-foot stage or steering/attack response was
+  observed in the boat — first playable stage not validated.
+- Fantasia (verified dump, `4350f748...`, GM MK-1021-00 region U,
+  registered as `GameId::Fantasia`) boots through title (Start only
+  registers at the prompt, not during boot/demo — demo ignores all
+  input bit-identically) and options into Stage 1 tower-interior
+  play (Right exits the ready-state, C jump verified by differential,
+  score to 3600 by 6500f, death/restart flow works), zero exceptions;
+  the Fusion title capture matches ours. Static analysis reports
+  four undecodable data sites never executed. First stage not
+  completed; A/B spell effects not isolated.
+- Ferias Frustradas do Pica-Pau (verified dump, `e3f0a300...`,
+  GM T-274016-00 region F, registered as
+  `GameId::FeriasFrustradasDoPicaPau`) boots through copyright/title
+  (attract demo ignores the pad bit-identically) and the manual
+  Start path (long black load -> story scroll) into Stage 1
+  countryside play, Right verified (walk/scroll/collectible vs idle
+  baseline), zero exceptions; the Fusion title capture matches ours.
+  Jump/attack were not isolated; later stages not yet validated.
+- Fire Mustang (verified dump, `9c4a43fc...`, GM T-11123-00 region J,
+  header checksum mismatch in the dump, registered as
+  `GameId::FireMustang`) boots through title/briefing into Stage 1
+  flight (Start at title, Start at briefing launches; B gunfire and
+  C bombs verified by score differentials), zero exceptions; the
+  Fusion title capture matches ours. HUD microtext renders
+  garbled/squiggled in ours (unverified vs Fusion flight); death on
+  idle/fixed input is faithful gameplay (CONTINUE screen).
+- Jammit (verified dump, `ec2ecedd...`, GM T-70296-00 region U,
+  registered as `GameId::Jammit`) boots through title/CHOICES/
+  character-select/bet into live 1-on-1 street-court play (A shoots —
+  ball airborne vs byte-identical idle baseline; Right movement
+  verified), zero exceptions; the Fusion title capture matches ours.
+  Static analysis reports three undecodable data sites never
+  executed. Left/B/C actions not isolated.
+- Joe Montana Sports (NFL Sports Talk Football) (verified dump,
+  `b62bc5b3...`, GM MK-1216-00 region U, 1.5 MiB flat image with no
+  bankswitching observed, registered as
+  `GameId::JoeMontanaSports`) boots through title/Game Select into
+  kickoff and a completed scrimmage play (Start confirms, B picks
+  plays, A snaps, Right during play moves the ball carrier), zero
+  exceptions; the Fusion title capture matches ours. The game clock
+  read 05:00 in every field screenshot through a full play (down/
+  ball advanced normally) — possibly slow-ticking by design, flagged
+  for Fusion comparison of clock behaviour.
+- Mystical Fighter (verified dump, `2b358a71...`, GM T-11143-00
+  region U, header checksum mismatch in the dump, registered as
+  `GameId::MysticalFighter`) boots through title/menu (Start@2000
+  timing matters) into Stage 1 bridge/temple combat, clearing the
+  first locked wave (score 8800) into a second area, Right/A/lane
+  shifts verified deterministically, zero exceptions; the Fusion
+  title capture matches ours. Stage/boss completion not reached.
+- NBA Live '98 (verified dump, `9de38bd9...`, GM T-172186-00 region
+  F, registered as `GameId::NbaLive98`) boots through all menus into
+  Exhibition Starting Lineup, where court load reproducibly crashes
+  with the game's own "SEGA Library Internal Error" (illegal
+  instruction at `$A00280`; Boston opponent: "checksmgr watch
+  id=353") — also with no input (auto-advance). **Practice mode
+  reaches live court play** (Chicago court, D-pad displacement
+  verified by pixel differential vs idle), zero exceptions there;
+  menu backgrounds show repeating teal tile corruption and Starting
+  Lineup names render as `.....` in ours. Registered with those
+  known issues; Fusion title capture matches ours.
+- Rampart (verified dump, `50b8982c...`, GM T-48106-00 region UE,
+  registered as `GameId::Rampart`) boots through title/player-select/
+  map into build phase and battle phase, completing a full
+  build->battle cycle into round 2 unaided (Right build-frame
+  movement and B placement verified by pixel-diff), zero exceptions;
+  the Fusion title capture matches ours (its title also shows the
+  green checkerboard backdrop seen in our build phase).
+- RBI Baseball '93 (verified dump, `9812b059...`, GM T-48196-00
+  region UEJ, registered as `GameId::RbiBaseball93`) boots through
+  setup/team/pitcher selects into both half-innings in play (Top 1
+  batting with C interaction; Bottom 1 pitching with A — Down-arrow
+  side pitches in the '95 edition's successor UI are direct here),
+  zero exceptions; the Fusion title capture matches ours. B had no
+  detectable at-bat effect. Distinct dump from RBI Baseball 3/'95.
+- Road Rash 3 (verified dump, `1da6a37c...`, GM T-50966-00 region
+  UEJ, registered as `GameId::RoadRash3`) boots through credits/
+  menus into the first race with B accelerating (isolated vs C/Up
+  holds), Left/Right steering and crash behaviour verified, gaining
+  positions from 15th, zero exceptions; the Fusion credits capture
+  matches ours. Later tracks/bike upgrades not validated.
+- Slaughter Sport (verified dump, `fb3746a8...`, GM T-56046-00
+  (garbled header fields) region UE, registered as
+  `GameId::SlaughterSport`) was blocked at boot by defect 62 (STOP
+  never woke; CRAM zero, Z80 never started); with the STOP-wake fix
+  it boots through the attract TOP WARRIORS screen into arena
+  gameplay (scripted Start pulses reach the PAUSE overlay over the
+  arena), zero exceptions; the Fusion title capture matches ours.
+  Header serial/checksum fields in the dump are garbled (stored
+  FFFF vs computed) but do not affect play.
+- Soldiers of Fortune (verified dump, `6566228d...`, GM T-124016-00
+  region U, 1.5 MiB flat image, registered as
+  `GameId::SoldiersOfFortune`) boots through intro/character selects
+  (A confirms both; C at Player-2 select cancels — avoid) into World
+  1 Level 1 with both mercenaries moving/firing (score advances),
+  zero exceptions; the Fusion story capture matches ours. **Known
+  rendering glitch:** the forest level background renders as dense
+  vertical stripes with glyph-like tiles along the bottom in all
+  gameplay shots (sprites/HUD correct) — same overlay family as
+  Galaxy Force II/Team USA above; Fusion gameplay comparison still
+  pending (title/story captures only). Static analysis reports two
+  undecodable data sites never executed.
+- Tony La Russa Baseball (1993) (verified dump, `62902f50...`,
+  GM T-50546-01 region U, registered as `GameId::TonyLaRussa93`) boots
+  through matchup/field-type/stadium screens into the pitch view
+  (direct pitch shortcuts: Down = Slider verified with an 84 MPH
+  strike; at-bat resolves to next batter and Bottom 1 pitching
+  progresses), zero exceptions; the Fusion title capture matches
+  ours. Distinct dump from the registered '95 edition. Later
+  innings not validated.
+- True Lies (verified dump, `dcf74cd6...`, GM T-81386-00 region F,
+  registered as `GameId::TrueLies`) boots through title into the
+  chateau courtyard/mall combat areas and the interior briefing
+  (objective: attach modem upstairs), Right/B verified by
+  differential screenshots, zero fault exceptions (recurring
+  Line-A/F-style TRAPs are the game's own); the Fusion title capture
+  matches ours. Free movement inside the briefing-gated interior and
+  later stages not yet validated. Static analysis reports two
+  undecodable data sites never executed.
+- Two Crude Dudes (verified dump, `ec81bd38...`, CLUDE BUSTER,
+  GM T-13026-00 region J, registered as `GameId::TwoCrudeDudes`)
+  boots through story/title (third Start confirms 1P START) into
+  Stage 1 belt-scroll combat past the first arena into the second
+  encounter (score 1300; B punch "KRAK" and A contact effects
+  verified), zero exceptions; the Fusion story capture matches ours.
+  Static analysis only covers the entry stub (INCOMPLETE, one data
+  site) with no runtime effect. Jump/grab not isolated.
+- WarpSpeed (verified dump, `80210b85...`, GM ACLD014-00 region JUE,
+  registered as `GameId::WarpSpeed`) boots through title/intro
+  (A advances)/main menu/briefing/ship screens into cockpit flight
+  (D-pad steering, B photon guns edge-triggered, C scanner/status
+  verified; A missiles unverifiable on the Stinger's 00 loadout),
+  zero exceptions; the Fusion title capture matches ours. Enemy
+  kills/score were not achieved in scouted runs (timed Hyperwave
+  Receiver challenge event observed in a variant run).
+- World Championship Soccer (verified dump, `e25ab490...`,
+  GM 00004009-03 region JU, 256 KiB, registered as
+  `GameId::WorldChampionshipSoccer` — distinct dump from the
+  registered World Cup Soccer) boots through title/team/member
+  selects (position-exact map hit boxes for Brazil/USA) into a live
+  BRA-USA Test Match with running clock, Right dribble and A kick
+  verified, zero exceptions; the Fusion title capture matches ours.
+  Tournament mode beyond Test Match and later matches not validated.
+- Yuu Yuu Hakusho Gaiden (verified dump, `a2256913...`, GM G-5523-00
+  region J, registered as `GameId::YuuYuuHakushoGaiden`) boots
+  through title/story dialogue (A/C advances)/adventure command menu
+  into its first turn-based battle and exits back to adventure play
+  (Down+A selects Move; HP bars deplete both ways), zero exceptions;
+  the Fusion title capture matches ours. Later areas/battles not yet
+  validated.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame
