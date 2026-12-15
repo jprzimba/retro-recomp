@@ -357,6 +357,28 @@ noise) awaits a common VDP investigation. OutRunners' HUD strips over menus
 and Marko's blank-on-kick and Zero Tolerance's intermittent sprite glitch
 are also documented per game.
 
+The next 25 dumps (AAAHH Real Monsters, Action 52, HardBall '95, Hit The
+Ice, Crash Test Dummies, Micro Machines 2, Might & Magic III, Flink,
+Pachinko Kuunyan, Pat Riley Basketball, PGA Tour Golf II, Phantom 2040,
+Scooby-Doo Mystery, Shadow of the Beast, Show do Milhao 2, Spider-Man vs
+The Kingpin, Star Trek DS9, Super Off Road, Team USA Basketball, Thunder
+Force III, Top Pro Golf 2, Warlock, Wild Snake, World of Illusion and Zoom)
+are validated headlessly to first stage/fight/race/map/activity for 21
+registrations (144 total), each compared against a Kega Fusion 3.64
+capture. Two per-game overrides were added: Phantom 2040 reports PAL
+version 0xC0 (defect 60; stock USA halts at its region check, Fusion -eur
+boots) and Might & Magic III gets a forced 64 KiB byte-odd battery-SRAM
+mapping (defect 61; its header declares none). Known issues documented per
+game in `docs/COMPATIBILITY.md`: HardBall '95 freezes at its logo (VInt
+handler counters stall ~frame 226), Super Off Road/Shadow of the Beast spin
+on the `$A11100` bus-grant poll (polarity conflict with defect 37; a
+delayed-grant model is needed), Warlock fades to permanent black on play,
+Flink faults during its boot tile upload, and the tile-overlay family
+(Galaxy Force II flight fragments confirmed ours vs clean Fusion, Operation
+Europe border glyphs, Team USA court's repeating motif, Super Hang-On menu
+noise) awaits a common VDP investigation. Super 15-in-1's other 14 slots
+still need the <=4 MiB `$A13000` multicart mapper.
+
 Remaining work is compatibility evidence for the later rounds, audio timbre
 accuracy (the `$28` key-on channel field, the hardware envelope-generator rate
 tables, the algorithm topologies, operator feedback and the timer rate were all

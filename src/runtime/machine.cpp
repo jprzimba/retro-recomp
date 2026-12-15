@@ -53,6 +53,17 @@ bool Machine::loadRomFromMemory(std::vector<u8> data, const std::string& sourceN
 
 bool Machine::start(std::string& error) {
     if (!rom_.size()) { error = "No ROM loaded"; return false; }
+    // Might and Magic III's dump declares no battery SRAM (header fields
+    // at $1B0 are blank) but the game probes $200001 at new-game init
+    // and halts with "Could not initialize Battery RAM" when nothing
+    // answers. Force the standard 64 KiB byte-odd window for this hash
+    // (same per-game pattern as the Slam Dunk version override below).
+    if (identifyGame(rom_.sha256) == GameId::MightAndMagicIII) {
+        rom_.header.sramPresent = true;
+        rom_.header.sramType = 0xF8;
+        rom_.header.sramStart = 0x200001;
+        rom_.header.sramEnd = 0x20FFFF;
+    }
     bus_.init(&rom_);
     {
         // Console version register (0xA10001): Japan = 0x00, USA = 0x80,
@@ -73,6 +84,14 @@ bool Machine::start(std::string& error) {
         // byte contains no J/U/E letter, so the heuristic above maps
         // it to USA and the game never boots stock.
         if (identifyGame(rom_.sha256) == GameId::SlamDunk) version = 0x00;
+        // Phantom 2040's header region is the digit-only string "8":
+        // the heuristic maps it to USA (0x80, code 2), whose table entry
+        // rejects bit-3-only regions and self-loops forever at $0464.
+        // Kega Fusion boots it with a PAL console (-eur) but not USA:
+        // a PAL console reports export+PAL (0xC0, code 3), whose table
+        // entry accepts the bit-3 region. Report 0xC0 for this hash
+        // (same class as the Slam Dunk override above).
+        if (identifyGame(rom_.sha256) == GameId::Phantom2040) version = 0xC0;
         bus_.setVersion(version);
         bus_.vdp().setPal(version == 0x40);
     }

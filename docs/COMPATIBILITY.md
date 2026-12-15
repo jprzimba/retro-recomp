@@ -992,6 +992,33 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     begin") to hole 1 "Wacky Windmill" in playable aiming state,
     matching the Fusion boot.
 
+60. **Phantom 2040 region-digit halt (stock black screen).** Its header
+    region is the digit-only string "8" (bit 3). The version heuristic
+    maps digit-only strings to USA (`0x80`, code 2), whose region table
+    entry rejects bit-3-only regions, so the boot region check at
+    `$02FA` falls into the unconditional self-loop at `$0464` (black
+    screen, 46 blocks compiled, no input path). Kega Fusion shows the
+    same split: black with a USA console, title menu with PAL (`-eur`).
+    Fix (same per-game pattern as Slam Dunk, defect 56): report the
+    PAL/export+PAL version `0xC0` (code 3, whose table accepts bit 3)
+    for this ROM hash in `Machine::start`. Verified stock (no
+    `MD_VERSION`): title -> story -> city map -> Stage 1 controllable,
+    zero exceptions. (Note a PAL console reports `0xC0`, not `0x40`;
+    `0x40` was also tested and halts identically to USA.)
+
+61. **Might and Magic III battery-RAM probe (new-game halt).** The
+    dump's header declares no SRAM (the `$1B0` "RA"/range fields are
+    spaces), so the bus maps none and the game's new-game init dialog
+    loops forever on "Could not initialize Battery RAM." Fix (same
+    per-game pattern): for this ROM hash, `Machine::start` forces the
+    standard 64 KiB byte-odd battery window `$200001-$20FFFF` (type
+    `$F8`) into the header before `Bus::init`, so the existing SRAM
+    path (including `.srm` persistence) applies. Verified: new game
+    proceeds past the dialog to the first-person town view with the
+    default party portraits. (The dump is 2 MiB + 16 KiB with a
+    byte-doubled trailing tail beyond the declared ROM end; it is not
+    needed for the probe to pass.)
+
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
 The VDP, CPU and DMA were all faithful; the corrupted pictures came from the IR
@@ -2576,6 +2603,214 @@ image. `MD_VERSION` overrides it for experiments.
   the Fusion capture shows its logo/title transition. Mid-play
   directional control and fight-button timing were not isolated;
   later downs/season play not yet validated.
+- HardBall '95 (dump `05543203...`, GM T-119176-00 region F,
+  unregistered) — **known issue**: boots to the Accolade logo and
+  freezes there in both engines (VBlank-handler frame counters
+  `$FFFF1A5C/$FFFF1A60` advance to frame ~226 then stop; main thread
+  parks in its STOP wait loop at `$048528` targeting the stalled
+  `$1A60` counter; pad word `$FFFF1334` stays 0). No input (either
+  port, 3/6-button, early holds, interpreter) has any effect; no
+  exceptions. Kega Fusion passes the logo to an at-bat view
+  (Montreal vs Florida, captured), so the stall is in our
+  interrupt/STOP sequencing around the handler's `$FFFF1856` gate.
+  Battery SRAM is declared (`$F8`, `$300001-$30FFFF`) but never
+  reached. Unregistered until the title/menu is reached.
+- Super Off Road (dump `cbe95c92...`, GM ACLD010-00 region U,
+  unregistered) and Shadow of the Beast (dump `200c65b9...`,
+  GM T-50266-00 region U, unregistered) — **known issue (shared)**:
+  both spin forever in their Z80 bus-request poll at `$A11100`
+  (Super Off Road at `$000730` before the title; Beast after its EA
+  logo at `$01EB30`), waiting for the status byte to read nonzero
+  after `MOVE.W #$0100,$A11100`, which our defect-37 polarity
+  (granted=0) can never produce; inverting the polarity instead
+  breaks Beast's earlier boot path (EA logo/upload sequence), so the
+  real semantics need a delayed-grant model (request pending reads 1
+  while the Z80 finishes its bus cycle, then granted reads 0).
+  Identical in JIT and interpreter, zero exceptions before the poll.
+  Kega Fusion boots both to playable screens (Super Off Road race
+  track, Beast title card — captured). Both stay unregistered until
+  the delayed-grant handshake is implemented and 3 Ninjas Kick Back
+  (defect 37) is regression-checked against it.
+- Warlock (verified dump, `f2c0ad06...`, GM T-81446-00 region JUE,
+  registered as `GameId::Warlock`) boots through logos/title/options/
+  story attract (Start/A/B/C at title open Options; sustained Right
+  is the only input that progresses the post-Start black state), zero
+  exceptions. **Known issue:** pressing Start to play fades to a pure
+  black screen by ~1050f with execution parked in a loop (~$0094A4,
+  1408 blocks); only sustained Right advances it through silhouette
+  illustrations back to the title loop (checked to 30000f) — no stage
+  is ever visible, suggesting the palette/first-level upload never
+  lands (same upload-chain family as Mega-Lo-Mania above). The Fusion
+  title capture matches ours. First stage not validated.
+- AAAHH!!! Real Monsters (verified dump, `64922a43...`,
+  GM T139066-00 region "4", registered as
+  `GameId::AaahhRealMonsters`) boots through title/cutscene into the
+  first cave stage (Start/A pulses advance the cutscene), Right
+  verified with camera scroll, zero exceptions; the Fusion title
+  capture matches ours. Jump/attack were not isolated and blind
+  Right stalls at a pink-mass obstacle; deeper progression not yet
+  validated.
+- Action 52 (verified dump, `dec23d16...`, GM T-00000-00 region UJE,
+  header checksum mismatch in the dump, registered as
+  `GameId::Action52`) boots to its 52-game selection menu (Start
+  exits the logo loop; Down/Up/Right navigate, Start launches) and
+  entries 01 BONKERS and 02 DARKSYNE reach gameplay boards/HUD
+  (Bonkers dot movement verified) with no mapper writes in the image
+  (fixed-offset entries), zero exceptions; the Fusion capture shows
+  a launched entry's gameplay. The other 50 entries are unverified.
+- Hit The Ice (verified dump, `b19c2f51...`, GM T-11096-00 region U,
+  header checksum mismatch in the dump, registered as
+  `GameId::HitIce`) boots through title/mode/team menus into a live
+  1P match (faceoff, clock, goal-area play to 7200f), sustained Right
+  verified vs baseline, zero exceptions; the Fusion title capture
+  matches ours. No goal was scored under scripted play.
+- The Incredible Crash Test Dummies (verified dump, `1627739b...`,
+  GM T-081246-00 region JUE, registered as
+  `GameId::IncredibleCrashTestDummies`) boots through title/cutscene
+  (A advances panels) into the first-stage exterior (DUMMY PARKING ->
+  CRASH CENTER), Left/Right verified with scrolling, zero exceptions;
+  the Fusion title capture matches ours. The blue car is a solid
+  blocker in tested scripts; the indoor attract level was not reached
+  via the player path.
+- Micro Machines 2 Turbo Tournament (verified dump, `57fa3662...`,
+  GM T-120096-50 region JUE, header checksum mismatch in the dump,
+  registered as `GameId::MicroMachines2TurboTournament`) boots
+  through menus into Race 1 and completes it (podium, player 4th)
+  with B accelerating and A braking (isolated vs no-input), steering
+  verified, then Race 2 driving, zero exceptions; the Fusion title
+  capture matches ours. Static analysis reports one undecodable site
+  never executed.
+- Might and Magic III: Isles of Terra (verified dump, `37d02ae1...`,
+  GM T-XXXXX-XX region U, header checksum mismatch in the dump,
+  registered as `GameId::MightAndMagicIII`) was blocked at new-game
+  init by defect 61; with the forced battery-SRAM mapping it boots
+  through intro/credits/title into the first-person town view with
+  the default party, zero exceptions; the Fusion intro capture
+  matches ours. Exploration beyond the first view and save
+  persistence are not yet validated.
+- The Misadventures of Flink (verified dump, `19efa6d3...`,
+  GM T-113046-00 region E, registered as
+  `GameId::MisadventuresOfFlink`) — **known defect, partial**: static
+  analysis is COMPLETE, but boot deterministically faults during the
+  tile-upload loop (~550f, `EXC vector=4 pc=$660034E4`) into the
+  game's own exception reporter, freezing on multicolour tile noise;
+  no title/gameplay is ever visible and no input has any effect
+  (identical in scope to the Flintstones dispatch fault: a wild
+  computed jump during first-load object/tile processing). Kega
+  Fusion boots it to its title art (captured). Unregistered known
+  issue; not validated to any playable scene.
+- Pachinko Kuunyan (verified dump, `e941e8ba...`, GM T-73013-02
+  region J, registered as `GameId::PachinkoKuunyan`) boots through
+  story/title menu into the controllable multi-screen town (gate,
+  parlor exterior, stalls), D-pad movement verified, zero
+  exceptions; the Fusion story capture matches ours. The parlor
+  interior/machine screen was not reached despite ~27 calibrated
+  door-entry attempts (tile-quantized movement), so pachinko play is
+  not yet validated.
+- Pat Riley Basketball (verified dump, `31452b7a...`, GM MK-1201-00
+  region U, registered as `GameId::PatRileyBasketball`) boots through
+  title/menus (Start confirms; A does not)/team-select/roster into
+  live court play with clock/score advancing (Right verified by
+  state divergence from 9600f), zero exceptions; the Fusion title
+  capture matches ours. Later quarters/season play not yet validated.
+- PGA Tour Golf II (verified dump, `8ff58e4a...`, GM T-106113-00
+  region J, registered as `GameId::PgaTourGolf2`) boots through
+  menus/course select into Hole 1 play with Strokes 1-2 executed
+  (A confirms menus, B is the 3-click swing; dense taps needed),
+  zero exceptions; battery SRAM declared (word, `$E0`) but
+  persistence not exercised; the Fusion title capture matches ours.
+  Scripted drives land short/sideways (3-click timing sensitivity,
+  recorded as observed behaviour). Static analysis reports two
+  undecodable data sites never executed.
+- Phantom 2040 (verified dump, `afd44a84...`, GM T-139036-50 region
+  "8", registered as `GameId::Phantom2040`) was halted stock by
+  defect 60; with the PAL version override it boots through title/
+  story (A advances)/city map into Stage 1 controllable (Right/
+  A/B actions and C jump verified), zero exceptions; Fusion -eur
+  reaches its title menu (captured) while Fusion -usa halts black
+  exactly like stock ours did. Static analysis reports 4 undecodable
+  data sites never executed. Later stages not yet validated.
+- Scooby-Doo Mystery (verified dump, `39f81f82...`, GM T-81526-00
+  region JUE, registered as `GameId::ScoobyDooMystery`) boots through
+  title/sub-menu/exterior dialogue into The Lobby investigation
+  scene (Start confirms menus — A alone does not; A advances
+  dialogue; Down/Left party movement verified), zero exceptions; the
+  Fusion title capture matches ours. The lobby's three-panel
+  diagonal-band framing (characters occluded behind bands) reads as
+  intentional multi-view framing in both. Verb-menu actions beyond
+  movement not yet validated.
+- Show do Milhao 2 (verified dump, `7accf499...`, TECTOY 2001-03,
+  header checksum mismatch in the dump, registered as
+  `GameId::ShowDoMilhao2`) boots through title/name-entry/scoreboard
+  into three answered questions (Down moves the answer cursor, A
+  selects + S/N confirms; wrong answers return to title by design),
+  zero exceptions; the Fusion title capture matches ours. Later
+  prize rounds not yet validated.
+- Spider-Man vs. The Kingpin (verified dump, `74a8ec0c...`,
+  GM MK-1016-00 region U, registered as
+  `GameId::SpiderManVsTheKingpin`) boots through title/menu (second
+  Start confirms; A/C do not)/cutscene into the opening street with
+  the policeman and mugger defeated (B punches, C jump verified),
+  zero exceptions; the Fusion title capture matches ours. Apartment
+  climb/interior entry was not achieved with tested inputs (wall
+  stick/drop-back observed); Spider-Man's sprite also blinks out
+  while being shot at the screen edge (minor, logic unaffected).
+- Star Trek: Deep Space Nine — Crossroads of Time (verified dump,
+  `fb5be05f...`, GM T-132016-00 region U, registered as
+  `GameId::StarTrekDeepSpaceNineCrossroadsOfTime`) boots through
+  title/intro dialogue into the Ops room controllable (Left/Right
+  traversed with camera scroll; reaching the console triggers Odo's
+  Security message), zero exceptions; the Fusion title capture
+  matches ours. Static analysis reports one undecodable site never
+  executed. Turbolift entry and later scenes not yet validated.
+- Team USA Basketball (verified dump, `962d674c...`, GM T-50376-00
+  region U, header checksum mismatch in the dump, registered as
+  `GameId::TeamUsaBasketball`) boots through title/options/country/
+  intro into live play (Right verified) with clock/foul logic running
+  to 15000f, zero exceptions. **Known rendering defect:** from the
+  options screen onward the background plane is severely corrupted
+  (dense vertical stripes on menus, repeating tile motif for the
+  court floor) while sprites/HUD/text remain correct — same overlay
+  family as Galaxy Force II below; the Fusion title capture is clean.
+  Mid-play directional control beyond Right not isolated.
+- Thunder Force III (verified dump, `ba651a42...`, GM T-18033-00
+  region JU, registered as `GameId::ThunderForceIII`) boots through
+  title/stage-select into Stage 1 Hydra flight (B held fires —
+  isolated against A/C holds; D-pad movement verified in all
+  directions), GAME OVER/continue/title flow intact, zero exceptions;
+  the Fusion attract capture matches ours. Static analysis reports
+  six undecodable data sites never executed. Later stages not yet
+  validated.
+- Top Pro Golf 2 (verified dump, `6ffb65e7...`, GM T-73043-00 region
+  J, registered as `GameId::TopProGolf2`) boots through
+  menus/course select into Hole 1 with Strokes 1-2 executed (B is the
+  swing; dense A taps advance cards/menus), zero exceptions (the
+  constant TRAP #7 log lines are the game's own);
+  battery SRAM is not declared. The Fusion title capture matches
+  ours. A red/yellow garbled-looking overlay in one ball-flight frame
+  was not isolated (possible trajectory/message rendering, unverified
+  vs Fusion flight).
+- Wild Snake (verified dump, `5888ab12...`, GM T-124066-00 region U,
+  registered as `GameId::WildSnake`) boots through title/OPTIONS into
+  live puzzle play advancing NESTLING -> GARTER SNAKE -> WATER SNAKE
+  (Left/Right/Down steer verified by score/pixel divergence; Up had no
+  effect in the tested window), zero exceptions; the Fusion title
+  capture matches ours. Static analysis reports four undecodable data
+  sites never executed.
+- World of Illusion (verified dump, `51e48f9f...`, GM MK-1070-00
+  region U, registered as `GameId::WorldOfIllusion`) boots through
+  title/story/card menus (C confirms PLAYER/1P cards, Start exits to
+  game) into Level 1 Enchanted Forest controllable as Mickey (1P):
+  Right walk/scroll, C jump and B attack verified, zero exceptions
+  (TRAP/HInt log lines are interrupt noise); the Fusion title capture
+  matches ours. Later levels not yet validated.
+- Zoom! (verified dump, `3199b6fc...`, GM G-4023-00 region JU,
+  registered as `GameId::Zoom`) boots through logo/player-select into
+  the first board with full D-pad movement verified by paired
+  screenshots (input only accepted after the intro, ~3300f), score/
+  timer advancing to 7200f, zero exceptions; the Fusion logo capture
+  matches ours. Static analysis reports one undecodable data site
+  never executed. Later boards not yet validated.
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame
