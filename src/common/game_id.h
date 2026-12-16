@@ -206,6 +206,11 @@ enum class GameId {
     TecmoSuperNbaBasketball,
     TecmoWorldCup93,
     TeitokuNoKetsudan,
+    AlteredBeast,
+    ArtAlive,
+    BarbieVacationAdventure,
+    ChikiChikiBoys,
+    Clue,
 };
 
 // Returns the known game matching `sha256` (64 lowercase hex characters), or

@@ -454,10 +454,14 @@ void Vdp::beginLine(int line) {
             // during init and then polls bit 7 for the first VBlank, so
             // gating the flag on the enable bit hangs its boot forever.
             status_ |= 0x80;
-            if (reg_[1] & 0x20) {
-                vintPending_ = true;
-                z80VintPending_ = true;
-            }
+            // The Z80 /INT line follows the VBlank edge directly: reg1
+            // bit 5 enables the 68000 IRQ6 only. Championship Pro-Am's
+            // sound driver clears its mailbox in the Z80 VBlank handler
+            // while the 68k runs with VInt disabled (reg1=$44); gating
+            // the Z80 edge on bit 5 deadlocked the pre-race load
+            // forever (Kega Fusion proceeds).
+            z80VintPending_ = true;
+            if (reg_[1] & 0x20) vintPending_ = true;
         }
     } else {
         status_ &= static_cast<u16>(~0x08);
