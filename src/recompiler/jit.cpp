@@ -89,10 +89,12 @@ bool Jit::selectImage(u32 pc, const u8*& image, size_t& imageSize, u32& memBase,
     if (state_->bus && pc24 >= 0xE00000u) {
         // The 68000 can execute code placed in work RAM (interrupt trampolines,
         // decompression stubs). Work RAM mirrors every 64 KB, so the low 16
-        // bits index it and memBase keeps absolute addresses intact.
+        // bits index it; memBase is the canonical 24-bit mirror base of
+        // pc24 (a $FFFFxxxx register form and its $00FFxxxx bus form land
+        // on the same bytes).
         image = state_->bus->ram();
         imageSize = state_->bus->ramSize();
-        memBase = pc & 0xFFFF0000u;
+        memBase = pc24 & 0xFF0000u;
         ramCode = true;
         return true;
     }
@@ -109,6 +111,10 @@ void Jit::clearHook(u32 address) { hooks_.erase(address); }
 void Jit::clearHooks() { hooks_.clear(); }
 
 CompiledBlock* Jit::compile(u32 pc) {
+    // Canonicalize to the 24-bit bus address (see selectImage): a raw
+    // PC such as $04000812 or $FFFFF608 must compile the block the bus
+    // would fetch, keyed by that canonical address.
+    pc &= 0xFFFFFFu;
     if (!rom_ || !state_) return nullptr;
     const u8* image = nullptr;
     size_t imageSize = 0;
@@ -185,6 +191,7 @@ CompiledBlock* Jit::findRamVariant(u32 pc) {
 }
 
 CompiledBlock* Jit::get(u32 pc) {
+    pc &= 0xFFFFFFu; // canonical bus address; compile() keys blocks by it
     auto it = blocks_.find(pc);
     if (it != blocks_.end()) {
         CompiledBlock* blk = it->second.get();

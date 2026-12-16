@@ -70,6 +70,41 @@ TEST(decoder_movem_mask_precedes_ea_extension) {
     EXPECT_EQ(store.insn.length, 6);
 }
 
+TEST(decoder_long_dn_to_ea_sizes_are_four) {
+    // ADD/SUB/OR/AND/EOR Dn,<ea> and CMPM use opmode 4/5/6 for .B/.W/.L.
+    // The decoder computed size = opmode - 3, so every long form reported
+    // size 3 instead of 4; the IR then used accessSize=3 as the post-
+    // increment/predecrement step, advancing the EA register by 3 bytes
+    // instead of 4. Madden NFL '94/'95/'96 and Bill Walsh '95/'96 build
+    // their VDP transfer queue with ADD.L Dn,(A5)+, so the queue pointer
+    // drifted by one byte per entry and the VBlank handler eventually
+    // DMA'd zeroed descriptors (64K-word DMA of ROM 0 per frame, black
+    // screen). The five long forms must decode as size 4 and the .W/.B
+    // forms as 2/1.
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    auto dec = [&](std::initializer_list<u8> bytes) {
+        testutil::setCode(rom, 0x200, bytes);
+        return m68k::decode(rom.data.data(), rom.data.size(), 0x200);
+    };
+    struct Case { std::initializer_list<u8> bytes; m68k::Mnemonic mnemonic; u8 size; };
+    const Case cases[] = {
+        {{0xD5, 0x9D}, m68k::Mnemonic::Add, 4}, // ADD.L D2,(A5)+
+        {{0xD5, 0x5D}, m68k::Mnemonic::Add, 2}, // ADD.W D2,(A5)+ (opmode 5)
+        {{0x95, 0x9D}, m68k::Mnemonic::Sub, 4}, // SUB.L D2,(A5)+
+        {{0x85, 0x9D}, m68k::Mnemonic::Or, 4},  // OR.L D2,(A5)+
+        {{0xC5, 0x9D}, m68k::Mnemonic::And, 4}, // AND.L D2,(A5)+
+        {{0xB5, 0x9D}, m68k::Mnemonic::Eor, 4}, // EOR.L D2,(A5)+
+        {{0xB3, 0x88}, m68k::Mnemonic::CmpM, 4}, // CMPM.L (A0)+,(A1)+
+    };
+    for (const Case& c : cases) {
+        auto r = dec(c.bytes);
+        EXPECT_TRUE(r.status == m68k::DecodeStatus::Ok);
+        EXPECT_TRUE(r.insn.mnemonic == c.mnemonic);
+        EXPECT_EQ(r.insn.size, c.size);
+    }
+}
+
 TEST(decoder_adda_suba_cmpa_long_not_addx_subx_cmpm) {
     Rom rom;
     rom.data.assign(0x1000, 0);

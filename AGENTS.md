@@ -398,6 +398,34 @@ tile-overlay family (Galaxy Force II flight, Operation Europe borders,
 Team USA court motif, Soldiers of Fortune forest stripes, Super Hang-On
 menus) awaiting a common VDP investigation.
 
+The next 27-dump batch (Addams Family Values, Asterix and the Power of the
+Gods, Baby's Day Out, Bill Walsh Football '95, Bonanza Bros., Brett Hull
+Hockey '95, Double Dragon 2/3/V, Double Dribble, Ecco Jr., ESPN Baseball
+Tonight, ESPN Sunday Night NFL, Ex-Mutants, Lotus II RECS, Madden NFL
+'94/'95/'96/'97/'98, Tecmo Cup Football, Tecmo Super Bowl III Final
+Edition, Tecmo Super Bowl, Tecmo Super Hockey, Tecmo Super NBA Basketball,
+Tecmo World Cup '93 and Teitoku no Ketsudan) is validated headlessly to
+first stage/fight/race/map/play-call for 25 registrations (194 total), each
+compared against a Kega Fusion 3.64 boot capture. Two emulator defects were
+fixed: exception/interrupt vector PCs were loaded unmasked (defect 63 —
+Tecmo Super Hockey's top-byte vector numbers and Tecmo Super NBA
+Basketball's garbage-top-byte input handler PCs faulted on vector 4, fixed
+with a 24-bit mask at the vector fetch and canonical 24-bit PC keying in
+the JIT/interpreter, cache version 21), and the long `Dn,<ea>` ALU forms
+(`ADD/SUB/OR/AND/EOR Dn,<ea>`, `CMPM`) decoded with size 3 instead of 4 so
+post-increment/pre-decrement advanced address registers by 3 bytes
+(defect 64 — the 1994-96 EA football engine's VDP transfer queue drifted
+one byte per entry and eventually DMA'd zeroed descriptors over VRAM;
+Madden '94/'95/'96 and Bill Walsh '95 now reach live play, cache version
+22). Asterix gets the Phantom 2040 export+PAL `0xC0` region override.
+Documented known issues in `docs/COMPATIBILITY.md`: Ex-Mutants (stays on a
+white screen after the Malibu logo while Fusion reaches the title art),
+Bonanza Bros. (Stage 1 reached but P1 confined to the spawn pocket),
+ESPN Baseball Tonight's team-select/HUD rendering, Tecmo World Cup '93's
+HUD overlap, Tecmo Super Bowl's kicking-side kickoff stall/preseason box,
+Tecmo Super Bowl III's MAN play-select limitation and Teitoku no
+Ketsudan's goal-map limitation.
+
 Remaining work is compatibility evidence for the later rounds, audio timbre
 accuracy (the `$28` key-on channel field, the hardware envelope-generator rate
 tables, the algorithm topologies, operator feedback and the timer rate were all

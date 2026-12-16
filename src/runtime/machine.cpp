@@ -92,6 +92,12 @@ bool Machine::start(std::string& error) {
         // entry accepts the bit-3 region. Report 0xC0 for this hash
         // (same class as the Slam Dunk override above).
         if (identifyGame(rom_.sha256) == GameId::Phantom2040) version = 0xC0;
+        // Asterix and the Power of the Gods has the same digit-only
+        // region "8" header and the same PAL/French-SEGA splash halt
+        // under USA (0x80) and PAL-only (0x40): only export+PAL (0xC0,
+        // code 3) accepts it, exactly as Phantom 2040 above.
+        if (identifyGame(rom_.sha256) == GameId::AsterixAndThePowerOfTheGods)
+            version = 0xC0;
         bus_.setVersion(version);
         bus_.vdp().setPal(version == 0x40);
     }
@@ -173,13 +179,16 @@ bool Machine::runCpuInterpreted(u32 targetCycles, int pendingLevel, u32 pendingV
         // $FFFFF608 (full long from the table) misses the RAM window,
         // the builder fails, and the guest takes an illegal-instruction
         // exception into the crash vector at $200 (Sonic 3 demo 2).
+        // Build from the canonical pc24 (same as the JIT): a vector
+        // long with the vector number in the top byte ($1E000802,
+        // Tecmo Super Hockey) must fetch $000802 from the ROM image.
         const u32 pc24 = state_.pc & 0xFFFFFFu;
         if (pc24 >= rom_.size() && pc24 >= 0xE00000u) {
             image = bus_.ram();
             imageSize = bus_.ramSize();
-            memBase = state_.pc & 0xFFFF0000u;
+            memBase = pc24 & 0xFF0000u;
         }
-        auto built = ir::buildBlock(image, imageSize, state_.pc, {}, memBase);
+        auto built = ir::buildBlock(image, imageSize, pc24, {}, memBase);
         if (!built.ok) {
             state_.exc = 4;
             if (++guard > 1000) return false;
