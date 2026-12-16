@@ -101,6 +101,10 @@ disappear).
   display already blanked.
 - VBlank status is set from line 224 to the end of the frame.
 - VInt is requested at line 224 when register 1 bit 5 is set.
+- The Z80 /INT line is asserted at every VBlank for one scanline,
+  independently of register 1 bit 5 (which only gates the 68000 IRQ6): no
+  VDP register setting can disable it, and the Z80's own IFF1 gates delivery
+  (defect 65; Chiki Chiki Boys and Championship Pro-Am rely on it).
 - HInt decrements the line counter on active lines; when it expires and
   register 0 bit 4 is set, a level-4 interrupt is requested. The counter is
   loaded from register 10 at line zero, at every expiry, and on every

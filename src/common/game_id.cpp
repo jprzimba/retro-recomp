@@ -406,6 +406,16 @@ constexpr KnownGame kKnownGames[] = {
      "6952313c8db17fcc4f71011e18d4cddf4493277f217c568f76db016407d4d62a"},
     {GameId::TeitokuNoKetsudan, "Teitoku no Ketsudan",
      "99ad50ef172192f759351361fb93dfeedef7fa8ccd496e97607e3a7485c0edaf"},
+    {GameId::AlteredBeast, "Altered Beast",
+     "cbe8baeab2efe531a674f53bfddd0c7944cfe2dcda6446ef300f98254f8e80bc"},
+    {GameId::ArtAlive, "Art Alive",
+     "6c26ba9273b3f2bab4dfcfbeafb0668d043912344791dfcee23e6bd522880814"},
+    {GameId::BarbieVacationAdventure, "Barbie: Vacation Adventure",
+     "d4e11036a92c53806282f414c5afb0ebddf4263386b6ac5a8bb72939733f31f2"},
+    {GameId::ChikiChikiBoys, "Chiki Chiki Boys",
+     "721e42c60963473a0032428fba98415c3e52656cef10bbc629725a01d74c29b4"},
+    {GameId::Clue, "Clue",
+     "baaab3f184d26092e4a6090ac4e83532c5c228f0ce60e87fe65357ce9046bcf9"},
 };
 } // namespace
 

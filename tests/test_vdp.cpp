@@ -128,7 +128,10 @@ TEST(vdp_vblank_flag_asserts_with_vint_disabled) {
     v.beginLine(224);
     EXPECT_TRUE((v.readStatus() & 0x80) != 0);
     EXPECT_FALSE(v.vintPending());
-    EXPECT_FALSE(v.z80VintPending());
+    // The Z80 /INT line follows the VBlank edge regardless of the 68000
+    // VInt enable: Championship Pro-Am's sound driver clears its mailbox
+    // in the Z80 VBlank handler while reg1 has bit 5 clear.
+    EXPECT_TRUE(v.z80VintPending());
 }
 
 TEST(vdp_z80_vint_edge_is_independent_of_68k_acceptance) {

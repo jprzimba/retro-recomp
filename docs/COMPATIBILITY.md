@@ -1097,6 +1097,26 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     explains the earlier unregistered Bill Walsh College Football '96
     stall (PC `$011A3A` polling status bit 1 inside the `$017C06` DMA
     descriptor flush) documented in the previous batch.
+65. **Z80 /INT gated on the 68000 VInt enable (Chiki Chiki Boys stage
+    path, Championship Pro-Am pre-race stall).** The VDP asserted the
+    Z80 VBlank interrupt edge only when register 1 bit 5 was set. Bit 5
+    is the 68000 vertical-interrupt enable: the Z80's /INT line is
+    asserted by the VDP every frame for one scanline and cannot be
+    disabled by any VDP register setting (Charles MacDonald, VDP
+    hardware notes). Chiki Chiki Boys and Championship Pro-Am run their
+    sound drivers with bit 5 clear for long stretches, so the Z80
+    missed VBlank interrupts it receives on hardware. Fix: the Z80 edge
+    (`z80VintPending_`) is set at every VBlank; bit 5 still gates only
+    `vintPending_` (IRQ6). Regression test:
+    `vdp_vblank_flag_asserts_with_vint_disabled` now also requires
+    `z80VintPending()`. Verified: the previous Chiki Chiki Boys menu
+    chain now reaches Stage 1 with controllable movement (a 20-frame
+    Right hold shifts the player and starts the camera scroll, HUD
+    unchanged; A changes the sprite state), and Championship Pro-Am
+    passes the pre-race stall without the VDP register poke. Note that
+    the fix changes Z80-driver behaviour in every game whose driver
+    runs with bit 5 clear, so cross-batch regressions are possible;
+    in-batch captures were re-checked (Cyborg Justice unchanged).
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -3441,6 +3461,61 @@ image. `MD_VERSION` overrides it for experiments.
 - Not yet validated: rounds 2-8, round-clear/continue flow, ending sequence and
   a full soundtrack comparison.
 
+- Altered Beast (verified dump, `cbe8baea...`, GM 00054002-02 region JU,
+  registered in `common/game_id` as `GameId::AlteredBeast`) boots through the
+  title/attract into Round 1 Stage 1: Right/Left/Down movement, A jump,
+  B attack and Start pause are verified by same-frame baseline diffs, the
+  YM2612 music runs, JIT and reference interpreter match (0.00% pixel
+  difference), zero exceptions to 20000f, and static analysis is COMPLETE
+  (0 unsupported). Later rounds not yet validated.
+  Script: `600:128:3,700:8:1000,1800:16:8,2200:64:8`.
+- Art Alive (verified dump, `6c26ba92...`, GM MK-1703-00 region U, registered
+  in `common/game_id` as `GameId::ArtAlive`) boots to the title, then the
+  canvas: B opens the Toolbox (colour/tool pick), A draws strokes, C cycles
+  tool speed; the drawn canvas and Toolbox navigation were verified.
+  Analysis COMPLETE, zero exceptions. Script:
+  `400:64:10,600:128:10,700:2:5,800:16:10,900:128:10,1000:64:10,1050:8:90,1150:2:60,1250:4:90,1350:1:60`.
+- Barbie Vacation Adventure (verified dump, `d4e11036...`, GM T-112066-00
+  region U, registered in `common/game_id` as
+  `GameId::BarbieVacationAdventure`) boots through the title/attract menu
+  (Start) and A enters the first controllable scene (Barbie's bedroom):
+  D-pad walking with doorway room transitions and the description line
+  updating, A drives interactions, carried to 20000f. Analysis COMPLETE
+  (0 unsupported), zero exceptions/glitches. The vacation minigames were not
+  reached; B/C/Start have no visible effect in the bedroom.
+- Chiki Chiki Boys (verified dump, `721e42c6...`, GM MK-1075-00 region U,
+  registered in `common/game_id` as `GameId::ChikiChikiBoys`) boots through
+  the title/name entry/1P screen into the Stage 1 intro and gameplay after
+  defect 65: a 20-frame Right hold moves the player and starts the camera
+  scroll (HUD unchanged), A changes the player sprite state, and the earlier
+  1P-menu dead end was the Z80 VBlank gating, not a game gate. Static
+  analysis INCOMPLETE (one LINE-F data site in the static path never
+  executed). Script:
+  `7000:128:6,7600:64:6,8000:128:6,8600:64:6,9200:128:6,12500:128:6,14500:128:6`.
+- Clue (verified dump, `baaab3f1...`, GM T-89016-00 region U, registered in
+  `common/game_id` as `GameId::Clue`) boots to the title, then the menu
+  (Start), the illustrated intro chain (A) into in-mansion walking (Down
+  moves the sprite) and the detective board (Down moves the cursor, A
+  opens/advances notebook pages). Analysis INCOMPLETE (one unsupported
+  jump-table data site at `$05E42A`, never executed), zero
+  exceptions/freezes. Scripts: board `12000:128:30`; intro chain
+  `3600:128:30` + A pulses.
+
+- Unregistered with known issues (this batch):
+  - Championship Pro-Am: with defect 65 the pre-race stall no longer needs
+    the VDP poke and the track/attract race sequence runs with zero
+    exceptions, but no button affects it (idle and A/B/C/Up runs are
+    pixel-identical at frame 6000 even with reg1 forced to `$64`; the pad
+    trace shows the game polling the pad and ignoring it). Kega Fusion 3.64
+    driven the same way shows the same attract sequence, so the comparison
+    is inconclusive.
+  - Cyborg Justice: the title menu works (1 PLAYER selectable with A,
+    cursor confirmed in VRAM), but the following 1P intro/story/fight-HUD
+    sequences ignore every button except Start for 70000 frames; the
+    P1 fight scene plays as CPU playback. JIT and interpreter are identical
+    at frame 4700 and the pad trace confirms the game reads the pad.
+    Fusion comparison inconclusive.
+
 ## Graphics
 
 - VDP plane and sprite rendering is implemented and unit-tested in isolation.
@@ -3554,6 +3629,7 @@ image. `MD_VERSION` overrides it for experiments.
 | VDP plane/sprite/window rendering | Implemented; matches Fusion reference |
 | Compressed artwork and tilemaps | **Fixed** (optimizer constant-fold bug) |
 | Z80 sound driver startup | Verified (PC/SP/cycles observed) |
+| Z80 VBlank interrupt | Asserted every frame independently of the 68000 VInt enable (defect 65); the Z80's IFF1 gates delivery |
 | YM2612/PSG | Functional; hardware EG tables, algorithms, feedback and timer rate fixed; band balance compared with Fusion, timbre still approximate |
 | Controller input | Implemented for Player 1 **and** Player 2 (3/6-button; independent remappable keyboard/XInput/PlayStation bindings per player in Settings > Controls — keyboard Player 1 arrows+Z/X/C+Enter, Player 2 WASD+F/G/H+Space; the first connected XInput/Sony pad drives Player 1, the second drives Player 2) |
 | Intro/title screens | Reached, stable and rendered correctly |

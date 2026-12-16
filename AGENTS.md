@@ -405,7 +405,7 @@ Tonight, ESPN Sunday Night NFL, Ex-Mutants, Lotus II RECS, Madden NFL
 '94/'95/'96/'97/'98, Tecmo Cup Football, Tecmo Super Bowl III Final
 Edition, Tecmo Super Bowl, Tecmo Super Hockey, Tecmo Super NBA Basketball,
 Tecmo World Cup '93 and Teitoku no Ketsudan) is validated headlessly to
-first stage/fight/race/map/play-call for 25 registrations (194 total), each
+first stage/fight/race/map/play-call for 25 registrations (199 total), each
 compared against a Kega Fusion 3.64 boot capture. Two emulator defects were
 fixed: exception/interrupt vector PCs were loaded unmasked (defect 63 —
 Tecmo Super Hockey's top-byte vector numbers and Tecmo Super NBA
@@ -425,6 +425,24 @@ ESPN Baseball Tonight's team-select/HUD rendering, Tecmo World Cup '93's
 HUD overlap, Tecmo Super Bowl's kicking-side kickoff stall/preseason box,
 Tecmo Super Bowl III's MAN play-select limitation and Teitoku no
 Ketsudan's goal-map limitation.
+
+The next seven-dump batch (Altered Beast, Art Alive, Barbie Vacation
+Adventure, Championship Pro-Am, Chiki Chiki Boys, Clue, Cyborg Justice) is
+validated to first stage/scene for five registrations (199 total): Altered
+Beast (Round 1 Stage 1 with movement/jump/attack/pause verified), Art Alive
+(Toolbox and canvas strokes), Barbie Vacation Adventure (bedroom walking,
+room transitions, A interactions), Chiki Chiki Boys (Stage 1 after defect
+65) and Clue (mansion walking, detective board and notebook pages).
+Defect 65 corrected the Z80 /INT model: the VDP asserts the Z80 VBlank
+interrupt every frame for one scanline regardless of register 1 bit 5,
+which only gates the 68000 IRQ6 (Charles MacDonald's VDP notes). Chiki
+Chiki Boys had been stuck on its 1P screen and Championship Pro-Am on its
+pre-race wait before the fix; Championship Pro-Am now reaches the
+track/attract race sequence with zero exceptions but no button affects it
+(the pad is polled and ignored, Fusion shows the same attract sequence), and
+Cyborg Justice reaches its menu and long 1P sequences with no button except
+Start having any effect. Both stay unregistered with documented known
+issues in `docs/COMPATIBILITY.md`.
 
 Remaining work is compatibility evidence for the later rounds, audio timbre
 accuracy (the `$28` key-on channel field, the hardware envelope-generator rate
