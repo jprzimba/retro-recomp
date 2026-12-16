@@ -1038,6 +1038,66 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     to retest; their polarity conflict remains documented at their
     bullets in the previous batch.
 
+63. **Vector PCs not masked to 24 bits (Tecmo Super Hockey black boot,
+    Tecmo Super NBA Basketball input death).** `m68k_take_exception`
+    and `m68k_take_interrupt` loaded the vector-table long into `s.pc`
+    unmasked and the dispatchers keyed blocks on the raw 32-bit value.
+    Tecmo Super Hockey stores the vector number in the top byte of
+    every vector entry (`$1E000802` for VInt) and relies on the 24-bit
+    bus truncating the handler address to `$000802`; the raw PC missed
+    the ROM image, block building failed and the guest looped on vector
+    4 from the first VBlank (black screen, VDP frame stuck at 10, Z80
+    never started). Tecmo Super NBA Basketball's input dispatcher
+    (`MOVEA.L 0(A2,D1.W),A2` at `$35566` then `JSR (A2)`) loads
+    handler PCs such as `$0203562E` whose garbage top byte defeated
+    block lookup, so the first menu input faulted on vector 4 and froze
+    the VDP frame counter at 8301 while the mode menu stayed on screen.
+    Fix: mask vector fetches with `& 0xFFFFFF` in both exception paths,
+    canonicalize PC to 24 bits in `Jit::get`/`Jit::compile`, and use
+    the canonical 24-bit mirror base (`pc24 & 0xFF0000`) for work-RAM
+    code in `Jit::selectImage` and `Machine::runCpuInterpreted` so a
+    `$FFFFxxxx` register PC and its `$00FFxxxx` bus form share blocks.
+    `kRecompilerCacheVersion` 21. Regression tests:
+    `jit_vector_pc_masked_to_24bit` and
+    `jit_movea_indexed_base_is_destination` (JIT and interpreter agree
+    on `MOVEA.L 0(A2,D1.W),A2` with A2 as base and destination).
+    Verified: Tecmo Super Hockey boots stock through the title/control
+    menus, division and team selects into live 1P-vs-CPU hockey (faceoff
+    dropped, players moving); Tecmo Super NBA Basketball reaches the
+    live court (Knicks-76ers, clock 03:14); full suite green.
+
+64. **Long `Dn,<ea>` ALU forms decoded with size 3 (EA football family
+    VDP queue corruption: black freeze or static noise).** The shared
+    line-8/9/B/C/D opmode decoder computed the destination-EA size as
+    `opmode - 3`, giving 1, 2, 3 for opmodes 4-6 instead of 1, 2, 4:
+    the long forms of `ADD/SUB/OR/AND/EOR Dn,<ea>` and `CMPM` reported
+    `size = 3`. Arithmetic masked anything not 1/2 as 32 bits so data
+    results looked right, but the IR stored `accessSize = 3` on the
+    memory operand and both backends used `accessSize` as the
+    post-increment/pre-decrement byte step: `ADD.L D2,(A5)+` advanced
+    A5 by 3 bytes instead of 4. The 1994-96 EA football engine builds
+    a per-frame VDP transfer queue at `$BD3A` with
+    `MOVE.L #base,(A5); ADD.L Dn,(A5)+; MOVE.W len,(A5)+; MOVE.W dst,(A5)+`;
+    one byte of drift per entry misaligned the queue, and the VBlank
+    drainer (handler `$1B9FA`, drain `$1BA86`) eventually popped a
+    zeroed descriptor and issued a 64K-word DMA from ROM 0 to VRAM 0
+    every frame (CRAM zeroed, black screen; from the no-team-selected
+    branch static noise), with the 68k alive in the DMA loop and zero
+    CPU exceptions. Fix: `1u << (opmode - 4)` in all six places (OR,
+    SUB, CMPM, EOR, AND, ADD). `kRecompilerCacheVersion` 22.
+    Regression tests: `decoder_long_dn_to_ea_sizes_are_four` (decoder
+    returns .B/.W/.L byte sizes including CMPM.L) and
+    `jit_add_long_memory_postincrement_steps_by_four` (JIT and
+    interpreter step A5 by 4 and place the `MOVE.W` queue fields at
+    +4/+6). Verified: Madden NFL '94 reaches the kickoff return and the
+    scrimmage play-call screen, Madden NFL '95 reaches the live kickoff
+    field, Madden NFL '96 reaches live scrimmage play, and Bill Walsh
+    College Football '95 passes the gameplay load — see each game's
+    bullet for the verified depth — with zero exceptions. This also
+    explains the earlier unregistered Bill Walsh College Football '96
+    stall (PC `$011A3A` polling status bit 1 inside the `$017C06` DMA
+    descriptor flush) documented in the previous batch.
+
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
 The VDP, CPU and DMA were all faithful; the corrupted pictures came from the IR
@@ -3040,6 +3100,330 @@ image. `MD_VERSION` overrides it for experiments.
   (Down+A selects Move; HP bars deplete both ways), zero exceptions;
   the Fusion title capture matches ours. Later areas/battles not yet
   validated.
+- Addams Family Values (verified dump, `4d56acdb...`, GM T-164046-00
+  region "8", registered as `GameId::AddamsFamilyValues`) boots stock
+  (no region override needed despite the digit-only region string)
+  through the title/OPTIONS/PASSWORD menu (Start alone confirms) into
+  the top-down mansion garden first area: Uncle Fester spawns on the
+  south bridge, an NPC wanders the garden live, and Up/Right walking
+  with camera scroll and foreground-tree depth occlusion are verified,
+  zero exceptions; the Fusion boot capture matches (licence screen).
+  Jump/attack (A/B/C) pose effects were not captured; later areas not
+  validated.
+- Asterix and the Power of the Gods (verified dump, `517327e5...`,
+  GM MK-1095-00 region "8", registered as
+  `GameId::AsterixAndThePowerOfTheGods`; defect 60 digit-only-region
+  class) stock halts on the "DEVELOPED FOR USE ONLY WITH PAL AND
+  FRENCH SECAM MEGA DRIVE SYSTEMS" splash loop under USA (0x80) and
+  PAL-only (0x40), so `Machine::start` reports export+PAL (0xC0) for
+  this hash. With the override: CORE/copyright/licence -> language
+  select (A confirms English) -> title (PRESS START) -> START GAME ->
+  top-down world map (avatar auto-walks to a junction; Up takes the NE
+  path to Roman Camp - Compendium, Right/Down/Start/A are no-ops
+  there) -> camp-path Stage 1: Asterix walks Right with camera scroll
+  (tents, rocks, foreground trees) and reaches the gatehouse guard
+  dialogue ("NO GAULS ALLOWED..."), 14,700-14,750f; zero exceptions,
+  verified stock after the override. Enemy combat was not seen within
+  16,200f and later stages are not validated.
+- Baby's Day Out (verified dump, `fbb5ed91...`, GM T-112056-00 region
+  U, registered as `GameId::BabysDayOut`) boots through the title
+  (START/PASSWORD/CREDITS; Start) and stage intro/password card (A
+  dismisses) into the Kidnapper's Hideout first stage: the player's
+  guardian angel flies Up/Right/Left over the crawling baby, A
+  dismisses the tutorial help boxes, the HUD score advanced 0->1 and
+  the in-game timer ran; zero exceptions; static analysis reports one
+  undecodable data word never executed (INCOMPLETE). Fusion boot
+  capture matches (licence screen). Down/B/C effects were not
+  verified; later stages not validated.
+- Bill Walsh College Football '95 (verified dump, `81a62d8a...`, GM
+  T-50826-00 region U, registered as
+  `GameId::BillWalshCollegeFootball95`) boots through High
+  Score/title (Start), GAME SET UP, both-port team select (Right
+  readies P1), the Tallahassee intro, pre-game menu and the
+  Receive/Kick/Defend choice (C confirms Defend); before defect 64 the
+  gameplay load froze black (or static on the Start-only branch) at PC
+  `$070944` with CRAM zero -- the same EA VDP-queue corruption as the
+  '96 edition. After the decoder fix: the defensive play-call screen
+  (NOTRE DAME vs FLORIDA STATE, formation cards) and the live-game
+  pause menu (Resume Game / Replay-Normal / Replay-Reverse / Team
+  Rosters over the 0-0 scoreboard) are reached with zero exceptions.
+  Battery SRAM is declared (`$F8`, `$200001-$203FFF`), no save
+  round-trip. Fusion boot capture matches (licence screen). Later game
+  flow not validated.
+- Bonanza Bros. (verified dump, `8e0a42f8...`, GM G-4046-00 region
+  JUE) -- **known issue, not registered**: analysis COMPLETE; boots
+  through story/title/demo and Start advances into real split-screen
+  Stage 1 (Mobo at the west doorway, guard patrolling, TIME counting
+  from 3:00, EXIT meter, PRESS 2P START sign in the empty P2 strip),
+  zero exceptions. Input reaches P1 (facing/pose changes, 15-20 px
+  translation inside the spawn pocket) but no tested direction, route
+  or button combo moved Mobo past the pillar/doorway into the main
+  room, so first-room control is unverified. Fusion title capture
+  matches ours (title art).
+- Brett Hull Hockey '95 (verified dump, `2498de5f...`, GM T-119076-00
+  region JUE, registered as `GameId::BrettHullHockey95`) analysis
+  COMPLETE; boots through title (Start) and the 1P/Exhibition menu
+  (Down moves, Start confirms) into live rink play: faceoff around the
+  circle with the controlled-player ring/name label, and Right/Left
+  holds change the scene/camera vs the identical-input baseline, zero
+  exceptions. Note C on the Exhibition row opens the SPORTS PAGE
+  standings/attract branch (pad ignored there) -- confirm with Start.
+  Fusion boot capture matches (title art). In-play A/B/C and clock
+  readout were not isolated; later periods not validated.
+- Double Dragon 2 (verified dump, `6967d219...`, GM T-74023-00 region
+  J, registered as `GameId::DoubleDragon2`) analysis COMPLETE (3799
+  instructions); boots through the title/menu chain (Start x3: 1
+  PLAY -> START/OPTION -> stage) into Stage 1 belt-scroll combat:
+  Right walk with camera scroll, A/C punch and B flying-kick poses
+  verified by isolation screenshots, TIME counting 97->85 with lives
+  and POW meters responding; the attract demo self-plays and returns to
+  the title cleanly; zero exceptions/glitches. A/C taps during an enemy
+  grapple are ignored (game behaviour). Blind mashing did not land a
+  kill (score 0); stage clear/boss and 2P are not validated. Fusion
+  boot capture matches (title art).
+- Double Dragon 3 (verified dump, `7ced0a24...`, GM T-081166-00 region
+  U, registered as `GameId::DoubleDragon3`) analysis COMPLETE; the
+  Start chain (>=1500f first press) advances title -> story -> mission
+  map -> Mission 1 America Weapon Shop street stage: Right walks with
+  camera scroll, the A/C/B attack pattern knocks enemies down, Billy's
+  health drops 250->040 under hits, Start toggles pause; blind play
+  reaches CONTINUE/GAME OVER/black fade and returns cleanly to the
+  title; zero exceptions/glitches (HUD text over the POWER sign is the
+  stage background). Per-button attack mapping was not isolated; later
+  missions not validated. Fusion boot capture matches (Flying Edge
+  logo).
+- Double Dragon V (verified dump, `cfc66d52...`, GM T-97106-00 region
+  U, 3 MiB, registered as `GameId::DoubleDragon5`) analysis COMPLETE;
+  the Start chain (title logo -> mode menu -> character grid -> Billy
+  Lee stats page -> fight intro) reaches the first fight: Billy Lee vs
+  Countdown on the Hotel street, round timer 76, both health bars live.
+  Right walk, attack taps (a "200" score pop-up and Countdown stagger
+  absent in the movement-only run) and Up+Right jump are verified;
+  zero exceptions/glitches. C on the character grid does not confirm
+  (Start does); the specific attack button landing the hit was not
+  isolated; later fighters not validated. Fusion boot capture matches
+  (licence screen).
+- Double Dribble (verified dump, `b9c23529...`, domestic HYPER DUNK /
+  international DOUBLE DRIBBLE THE PLAYOFF EDITION, GM T-95126-00
+  region U, registered as `GameId::DoubleDribble`) analysis COMPLETE;
+  the Start/Down/A/Up chain (with mirrored P2 confirms) advances title
+  -> GAME SELECTION -> EXHIBITION -> VERSUS MODE -> TEAM SELECT (Utah
+  vs New York) -> lineups -> tip-off into live court play: clock
+  04:52->04:04 ticking, players/camera moving, and post-tip-off
+  D-pad/A/B/C holds change the run vs baseline, zero exceptions.
+  Observations: the SHOT 24.0 readout was unchanged in the sampled
+  in-game frames, the score stayed 000-000 through 12,600f (no basket
+  in that window), and one clock glyph read oddly in an input run
+  (font/overlay misread). Fusion boot capture matches (Konami logo).
+  Full-quarter/game flow not validated.
+- Ecco Jr. (verified dump, `bc4c5e65...`, GM MK-1554-00 region UJE,
+  registered as `GameId::EccoJr`) boots through SEGA/title ("PRESS
+  START!"; narrow first-Start window) -> three-dolphin menu -> Home Sea
+  intro card ("USE YOUR SONAR TO FIND YOUR FRIENDS...") -> Home Sea
+  level: Right/Down/Left/Up swimming with camera scroll verified (Up
+  reaches the surface), C forward thrust, A/B identical sonar arc; zero
+  exceptions. Static analysis reports 2 undecodable data sites never
+  executed (INCOMPLETE). Fusion boot capture matches (ECCO Jr. title).
+  A transient HUD overlap by rock tiles at some scroll positions was
+  observed but not classified; later areas/objectives not validated.
+- ESPN Baseball Tonight (verified dump, `956cdf4e...`, GM T-93056-00
+  region U, registered as `GameId::EspnBaseballTonight`) analysis
+  COMPLETE; the A/Start menu chain (Exhibition -> team select -> Padres
+  lineup) reaches Top 1st pitching view with the live scoreboard
+  (SAN DIEGO vs SAN DIEGO, 1 R / 1 H after earlier in-game taps); nine
+  further in-game frames (14,400-18,000f) are pixel-identical between
+  pitches while guest activity and DMA keep advancing (a waiting pose,
+  not a freeze), zero exceptions. Observations to classify against
+  Fusion gameplay: the team-select list renders black with only the
+  ESPN watermark, "SONY IMAGESOFT" is overlapped by the ESPN/TOP 1ST
+  overlay, and the lineup headers are cramped. Fusion boot capture
+  matches (SONY IMAGESOFT logo). Pitch/swing button mapping was not
+  isolated.
+- ESPN Sunday Night NFL (verified dump, `cb4dcf1b...`, GM T-093046-00
+  region U, registered as `GameId::EspnSundayNightNfl`) analysis
+  COMPLETE; the pre-game flow (setup, options, coin call 1 with P1 B
+  tails, the P2 call sequence required for coin call 2, SportsCenter
+  and team-comparison pages, deep-kick A, kick B) reaches the live
+  kickoff return around midfield: game clock 15:00->14:54 (play clock
+  :40) in pause, Down moves the controlled Lions coverage player vs
+  the identical-input baseline, Start pauses; zero exceptions. Fusion
+  boot capture matches (licence screen). The no-input attract field
+  rendered grey/static-speckled vs solid green on the scripted play
+  path (unclassified); later gameplay not validated.
+- Ex-Mutants (verified dump, `7826a95a...`, GM MK-1074-00 region U)
+  -- **known issue, not registered**: boots through SEGA and the
+  Malibu Interactive Presents logo (~360-400f) and fades to a solid
+  white screen that is bit-identical from ~420f through 15,000f under
+  no input and all tested input (Start/A/B/C/directions, taps and
+  holds): CRAM all `$1FF` and frozen, VDP/RAM counters frozen, while
+  the 68k main loop keeps running the sprite-table clear at `$0098C6`
+  and Z80/DMA keep running; zero exceptions. The post-logo
+  fade-in/palette step never progresses in our emulator, while the
+  Kega Fusion 3.64 boot capture shows the red city title art by 12s, so
+  this is an open emulator defect to investigate (the 15,000f run stays
+  at PC `$0098C6`).
+- Lotus II RECS (verified dump, `7bf533fd...`, GM T-50746-00 region
+  EUJ, registered as `GameId::LotusIIRecs`) analysis COMPLETE; boots
+  through long loading/title -> SELECT A CAR (Esprit Turbo SE) ->
+  dash/stereo screen (Start) -> NEXT RACE ("BURUVUHAA-45, Level 1 -
+  Race 01 of 07, 05 laps of 3.008 KM") into player race control:
+  B accelerates (098 km/h, score counting), A brakes to 000 km/h with
+  an empty rev bar, Right/Left steer visibly (angled rear view, track
+  swing), Start advances screens; an extended B-only run reaches RACE
+  RESULTS (76810) and returns to the responsive dashboard menu; zero
+  exceptions. The flat tan band above the sky in straight shots behaves
+  like horizon/dune parallax; no corrupt tiles observed. Fusion boot
+  capture matches (GREMLIN logo).
+- Madden NFL '94 (verified dump, `a3174723...`, GM T-50676-00 region
+  UEJ, header checksum mismatch in the dump, registered as
+  `GameId::MaddenNfl94`) analysis INCOMPLETE (32 unsupported data
+  sites never executed). The Start chain through credits/Game
+  Setup/Sega Controls/coin toss/pause+resume reaches the live kickoff
+  return ("59 YARD KICK RETURN #80 FOR 12 YARDS" banner over moving
+  players) and the defensive play-call screen (Cowboys/Bills, 4-4/
+  NICKEL/GOAL LINE/SPECIAL TEAMS cards) into the live field with the
+  clock at 4:40 (BUF 0 - DAL 3), zero exceptions. Before defect 64 the
+  queue-pointer drift derailed this exact point into full-screen static
+  (64K-word zero DMA at block `$01C38A`, PC `$01C500`). Fusion boot
+  capture matches (High Score logo). Full game flow not validated.
+- Madden NFL '95 (verified dump, `a2481c50...`, GM T-50926-00 region
+  JUE, registered as `GameId::MaddenNfl95`) analysis INCOMPLETE (34
+  unsupported data sites never executed). Boots through credits/Game
+  Setup/Sega Controls/Madden booth menu/coin toss; C confirms Receive
+  (A confirms Kick) and the kickoff formation loads into the live
+  kickoff play (field, players, POWER/DIRECTION kick meter, controlled
+  returner #18), zero exceptions. Before defect 64 the coin-toss
+  confirm froze permanently black (64K-word zero DMA from ROM 0 to
+  VRAM 0 every frame; VRAM overwritten with code bytes, CRAM zero;
+  PC `$017B7C` in the DMA-busy poll). Fusion boot capture matches
+  (High Score logo). Scrimmage play beyond the kickoff was not
+  validated in this pass.
+- Madden NFL '96 (verified dump, `ad99068c...`, GM T-172076-00 region
+  F, registered as `GameId::MaddenNfl96`) analysis INCOMPLETE (49
+  unsupported data sites never executed). Boots through
+  credits/Game Setup/pregame menu/coin toss into the kickoff formation
+  and live scrimmage play ("3 YARD RUN BY #20 N.MEANS." banner over
+  the players on the field at 6000f), and the extended script's pause
+  menu (Resume Game / Replay-Normal / Replay-Reverse) is reached over
+  the live field at 9000f; zero exceptions. Before defect 64 the idle
+  formation decayed to full-screen noise (36.8 MB DMA explosion by
+  4800f) and A/B exited to attract. Fusion boot capture matches (Madden
+  NFL 96 splash). Full game flow not validated.
+- Madden NFL '97 (verified dump, `211134ca...`, GM T-172136-00 region
+  F, registered as `GameId::MaddenNfl97`) analysis INCOMPLETE (10
+  unsupported data sites never executed). Boots through the title (New
+  Game) -> pregame Start Game -> Controller Setup (Steelers vs Cowboys)
+  -> coin toss -> kickoff return ("57 YARD KICK. RETURN BY #36 D.ROSS
+  FOR A 16 YARD GAIN.") into live scrimmage play: teams lined up at
+  midfield, then the Cowboys 2nd & 6 play-call screen at ball on 48
+  with the game clock 4:22->4:19 and play clock 39->36 ticking; zero
+  exceptions/glitches. Fusion boot capture matches (white boot flash
+  at 12s; ours reaches menus/play). Later game flow not validated.
+- Madden NFL '98 (verified dump, `736dd880...`, GM T-172196-00 region
+  U, header checksum mismatch in the dump, registered as
+  `GameId::MaddenNfl98`) analysis INCOMPLETE (9 unsupported data sites
+  never executed). Boots through the SETUP/PLAY NOW/SINGLE menus
+  (A/Start/C) -> TEAM SELECT (Packers vs Patriots) -> JOYPADS -> START
+  GAME -> offensive play-select (1st & 10 at the 30, QTR 4:53, play
+  clock 21) and live snaps: mid-play tackle pile at 9900f, next
+  play-select with the ball at the 40 and time 4:44, and the bundled
+  control probe produced "RUN BY #28 C. MARTIN FOR A 2 YARD GAIN" vs
+  the no-input baseline; sustained to a 3rd-and-goal pre-snap at
+  18,000f with zero exceptions/glitches. Fusion boot capture matches
+  (THQ logo). Later game flow not validated.
+- Tecmo Cup Football (verified dump, `e0e299b9...`, T-61013-00 region
+  J, header checksum FFFF vs computed 0E1C in the dump, registered as
+  `GameId::TecmoCupFootball`) analysis COMPLETE; boots through title
+  (Start) -> NATIONAL TOURNAMENT splash (C) -> pre-match meeting menu
+  (B toggles the menu; Down x2 then C selects KICK OFF) -> kickoff
+  (1ST 30:00) -> open play and the first battle encounter: Direction+C
+  battle commands (Right+C Shot menu, Down+C One Two) execute the move
+  and advance the match clock 28:40->28:00 and the mini-pitch ball;
+  zero fault exceptions (the Line-F vector-11 trap flood is the game's
+  own engine idiom and is handled without hangs). Battle close-up
+  sprites are static by design while the clock/minimap animate. Fusion
+  boot capture matches (black boot). Later matches not validated.
+- Tecmo Super Bowl (verified dump, `fc6cbb84...`, GM T-36023-00 region
+  J, registered as `GameId::TecmoSuperBowl`) analysis COMPLETE; the
+  Season route (title -> TEAM CONTROL (B backs out, A sets MAN) ->
+  GAME START -> coin toss RETURN via A -> play select: Up+B selects a
+  run play, A snaps) reaches live play: 1st & 10 play diagrams at
+  4:49, then after the snap 2nd & 19 with the game clock 4:40->4:32
+  and down/distance advancing; the all-SKP season route auto-sims to a
+  final newspaper; zero fault exceptions (the vector 35/TRAP #3 flood
+  is the library's own). Fusion boot capture matches (Tecmo logo).
+  Known issues: P1 kicking-side kickoff formation never advances
+  (receiving side works through the CPU kick), and the preseason setup
+  box advance was not found (bypassed via Season). Battery SRAM
+  declared (`$F8`, `$200001-$203FFF`), no save round-trip; later
+  game-flow not validated.
+- Tecmo Super Bowl III Final Edition (verified dump, `18b1f58c...`,
+  GM T-36066-00 region F, registered as
+  `GameId::TecmoSuperBowlIIIFinalEdition`) analysis COMPLETE; the
+  MAN-vs-COM route (alternating Start/C 15f taps, A confirms GAME
+  START, coin toss defaults) reaches the post-kickoff playbook screen
+  (1st & 10, ball on 18; timeout menu and Jim Kelly stats card open;
+  Right->SELECT then B cancels) while a COM-vs-COM run proves live
+  play: touchdown scored, extra-point screen with the clock at 4:08
+  (from 5:00) and the next kickoff formation; the vector 35/TRAP #3
+  flood is the library's own and there are zero faults/glitches.
+  Known issues: no tested A/B/C/D-pad combo selected a MAN play to snap
+  the ball (the playbook pre-snap is the deepest MAN state), and the
+  second kickoff waits for input. Battery SRAM declared (`$F8`,
+  `$200001-$20FFFF`), not exercised. Fusion boot capture matches
+  (NFLPA copyright text).
+- Tecmo Super Hockey (verified dump, `2894d057...`, GM T-36036-00
+  region U, registered as `GameId::TecmoSuperHockey`) was blocked at
+  boot (black screen, VDP frame stuck at 10, vector-4 loop) by defect
+  63: its vectors store the vector number in the top byte (`$1E000802`
+  for VInt) and rely on the 24-bit truncation to `$000802`. After the
+  vector-PC mask fix it boots stock through TECMO/Super Hockey,
+  control menu (PRESEASON), division/team selects (BOSTON vs BUFFALO),
+  the PRE SEASON card and faceoff into live 1P-vs-CPU hockey (faceoff
+  dropped, players moving, seen at 28,800f), zero exceptions. Fusion
+  boot capture matches (licence screen). Later game flow not validated.
+- Tecmo Super NBA Basketball (verified dump, `e9e378c6...`, GM
+  T-36026-00 region JUE, registered as `GameId::TecmoSuperNbaBasketball`)
+  analysis COMPLETE; after defect 63 canonicalized its input-handler PCs
+  (`MOVEA.L 0(A2,D1.W),A2` loads `$0203562E` then `JSR (A2)`) it boots
+  through the looping intro slideshow, START GAME title and mode menu:
+  C/Menu navigation (PRESEASON, TEAM/division selects, pause/resume)
+  reaches live court play (Knicks vs 76ers, clock 03:14, players
+  moving), zero exceptions. Before the fix the first menu input faulted
+  on vector 4 and froze the VDP frame counter at 8301 while the menu
+  stayed on screen. Fusion boot capture matches (NBA licence screen).
+  Later game flow not validated.
+- Tecmo World Cup '93 (verified dump, `6952313c...`, GM T-44016 region
+  JU, 256 KiB, registered as `GameId::TecmoWorldCup93`) boots through
+  title (Start: 1P PLAY) -> TEAM SELECT 1P (C confirms; D-pad Right
+  moved ALGERIA->ARGENTINA) -> FORMATION SELECT (C) -> ALG vs HOL
+  versus screen -> live match: First Half, score ALG 0-0 HOL, players
+  around the penalty area, camera scrolling under a 600f Right hold,
+  match clock changing 43:45->38:45; zero exceptions. Static analysis
+  reports one undecodable MOVEQ at `$000548` (INCOMPLETE) with no
+  runtime effect. Fusion boot capture matches (Tecmo World Cup logo).
+  HUD: the scrolling hoardings overlap the "1ST/FIRST HALF" text, the
+  top score/clock row is partly covered at some camera positions, and
+  a thin grey line appears in the top strip at 7200f -- a tile-overlay
+  family candidate awaiting a Fusion gameplay comparison. In-match
+  control support is not conclusively isolated.
+- Teitoku no Ketsudan (verified dump, `99ad50ef...`, GM T-76073-00
+  region J, header checksum 000B vs computed 8754, registered as
+  `GameId::TeitokuNoKetsudan` -- the Japanese P.T.O., distinct from the
+  registered US `PacificTheaterOfOperations`) analysis COMPLETE; Start
+  skips the cinematic to the title, C confirms New Game / scenario /
+  force / briefing / budget, Up increments numeric fields (1 player,
+  Japan, difficulty 10), budget Left moves the 10 points to Fuel, the
+  20-officer ability-set screens reroll with C and accept with Left,
+  and the flow reaches the main operational map (1941-11-01 12:00,
+  1st Fleet/Akagi panel), the commander dispatch list and the
+  operations-conference proposal to the goal-specification Pacific map
+  where D-pad Right moves the cursor +150 units/tap, zero
+  exceptions/glitches. A on the empty goal map only opens the
+  recall-data slot menu (A/C/Start inert on empty slots) -- the same
+  goal-confirmation limitation as the US PTO dump. Battery SRAM
+  declared (`$F8`, `$200001-$20FFFF`), not exercised. Fusion boot
+  capture matches (KOEI PRESENTS).
 - Audio band balance has been compared with a Kega Fusion 3.64 capture of the
   Round 1 music (~1 dB from 20 Hz to 9 kHz, ~3 dB excess in 9-20 kHz), but the
   timbre is approximate (no LFO, SSG-EG or native-rate decimation) and per-frame

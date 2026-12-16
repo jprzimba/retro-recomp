@@ -56,7 +56,12 @@ void takeException(M68KState& s, u16 vector) {
     s.sr = static_cast<u16>((s.sr | 0x2000) & ~0x8000);
     s.flagN = s.flagZ = s.flagV = s.flagC = 0;
     s.stopped = 0;
-    if (s.bus) s.pc = s.bus->read32(static_cast<u32>(vector) * 4);
+    // The handler address arrives over the 24-bit bus: mask the vector
+    // fetch. Tecmo Super Hockey stores the vector number in the top
+    // byte of every entry (vector 30 = $1E000802) and relies on this
+    // truncation to land at $000802; unmasked, the PC misses the ROM
+    // image, block building fails, and the guest loops on vector 4.
+    if (s.bus) s.pc = s.bus->read32(static_cast<u32>(vector) * 4) & 0xFFFFFFu;
     else s.pc = 0;
 }
 
@@ -413,7 +418,9 @@ bool m68k_take_interrupt(M68KState& s, int level, u32 vector) {
     s.sr = static_cast<u16>((s.sr | 0x2000) & ~0x8000);
     s.sr = static_cast<u16>((s.sr & ~0x0700) | ((level & 7) << 8));
     s.stopped = 0;
-    s.pc = s.bus ? s.bus->read32(vector * 4) : 0;
+    // Same 24-bit truncation as takeException: the vector must reach
+    // the handler the bus sees, not the raw table long.
+    s.pc = s.bus ? (s.bus->read32(vector * 4) & 0xFFFFFFu) : 0;
     return true;
 }
 

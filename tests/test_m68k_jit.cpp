@@ -146,6 +146,83 @@ TEST(jit_stop_wakes_on_pending_interrupt) {
     EXPECT_EQ(env.state.d[0], 1u); // execution resumed after STOP
 }
 
+TEST(jit_vector_pc_masked_to_24bit) {
+    // Tecmo Super Hockey stores the vector number in the top byte of
+    // every vector-table entry (vector 30 = $1E000802) and relies on
+    // the 24-bit bus truncating the handler address to $000802.
+    // Unmasked, $1E000802 misses the ROM image, block building fails,
+    // and the guest loops on vector 4 forever at boot (black screen,
+    // VDP frame frozen). Exceptions, interrupts and JIT block entry
+    // must all canonicalize the fetched PC to 24 bits.
+    testutil::Env env;
+    env.rom.data[0x78] = 0x1E; env.rom.data[0x79] = 0x00; // vector 30 -> $1E000300
+    env.rom.data[0x7A] = 0x03; env.rom.data[0x7B] = 0x00;
+    env.rom.data[16] = 0x04; env.rom.data[17] = 0x00;     // vector 4 -> $04000380
+    env.rom.data[18] = 0x03; env.rom.data[19] = 0x80;
+    env.state.sr = 0x2000; // supervisor, interrupt mask 0
+    EXPECT_TRUE(m68k_take_interrupt(env.state, 6, 30));
+    EXPECT_EQ(env.state.pc, 0x300u);
+    m68k_take_exception(env.state, 4);
+    EXPECT_EQ(env.state.pc, 0x380u);
+
+    testutil::setCode(env.rom, 0x300, {
+        0x72, 0x07, // MOVEQ #7,D1
+        0x4E, 0x73  // RTE
+    });
+    Jit jit;
+    jit.init(&env.rom, &env.state);
+    CompiledBlock* blk = jit.get(0x1E000300u);
+    EXPECT_TRUE(blk != nullptr);
+    if (blk) EXPECT_EQ(blk->start, 0x300u);
+}
+
+TEST(jit_add_long_memory_postincrement_steps_by_four) {
+    // ADD.L D2,(A5)+ decoded with size 3 (instead of 4), so the IR
+    // post-increment step was 3 bytes. EA's football engine builds its
+    // VDP transfer queue with this exact idiom (MOVE.L #base,(A5);
+    // ADD.L Dn,(A5)+; MOVE.W len,(A5)+; MOVE.W dst,(A5)+): the queue
+    // pointer drifted one byte per entry and the VBlank drainer DMA'd
+    // zeroed descriptors (Madden '94/'95/'96, Bill Walsh '95/'96).
+    JitTest t({
+        0x2A, 0x7C, 0x00, 0xFF, 0x00, 0x00, // MOVEA.L #$FF0000,A5
+        0x2A, 0xBC, 0x00, 0x0B, 0x35, 0x12, // MOVE.L #$000B3512,(A5)
+        0x74, 0x08,                         // MOVEQ.L #8,D2
+        0xD5, 0x9D,                         // ADD.L D2,(A5)+
+        0x3A, 0xFC, 0x00, 0x10,             // MOVE.W #$10,(A5)+
+        0x3A, 0xFC, 0xA0, 0x00,             // MOVE.W #$A000,(A5)+
+        0x4E, 0x75                          // RTS
+    });
+    t.run();
+    EXPECT_EQ(t.jitEnv.state.a[5], 0xFF0008u);
+    EXPECT_EQ(t.intEnv.state.a[5], 0xFF0008u);
+    EXPECT_EQ(t.jitEnv.bus.read32(0xFF0000), 0x000B351Au);
+    EXPECT_EQ(t.intEnv.bus.read32(0xFF0000), 0x000B351Au);
+    EXPECT_EQ(t.jitEnv.bus.read16(0xFF0004), 0x0010u);
+    EXPECT_EQ(t.jitEnv.bus.read16(0xFF0006), 0xA000u);
+}
+
+TEST(jit_movea_indexed_base_is_destination) {
+    // Tecmo Super NBA's input dispatcher does MOVEA.L 0(A2,D1.W),A2
+    // with A2 as both table base and destination, and the loaded
+    // handler PC even carries a garbage top byte ($0203562E, accepted
+    // via the 24-bit truncation above). The JIT must compute the EA
+    // from the OLD A2 before overwriting it, exactly like the IR
+    // interpreter; JitTest::run compares every register.
+    JitTest t({
+        0x24, 0x7C, 0x00, 0x00, 0x03, 0x00, // MOVEA.L #$300,A2
+        0x72, 0x08,                         // MOVEQ #8,D1
+        0x24, 0x72, 0x10, 0x00,             // MOVEA.L 0(A2,D1.W),A2
+        0x4E, 0x75                          // RTS
+    });
+    for (auto* env : {&t.jitEnv, &t.intEnv}) {
+        env->rom.data[0x308] = 0x02; env->rom.data[0x309] = 0x03;
+        env->rom.data[0x30A] = 0x56; env->rom.data[0x30B] = 0x2E;
+    }
+    t.run();
+    EXPECT_EQ(t.jitEnv.state.a[2], 0x0203562Eu);
+    EXPECT_EQ(t.intEnv.state.a[2], 0x0203562Eu);
+}
+
 TEST(jit_self_loop_blocks_are_single_stepped) {
     // A block that branches back to its own start polls interrupt-
     // driven state (VR Troopers' SEGA-logo wait: MOVE.W $A050,D0 /
