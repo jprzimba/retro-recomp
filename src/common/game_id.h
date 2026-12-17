@@ -211,6 +211,16 @@ enum class GameId {
     BarbieVacationAdventure,
     ChikiChikiBoys,
     Clue,
+    AfterBurner2,
+    AtomicRunner,
+    BahamutSenki,
+    BattleMania,
+    BeautyAndTheBeast,
+    DavisCupTennis,
+    DickTracy,
+    EaSports2In1,
+    MickAndMack,
+    RaidenTrad,
 };
 
 // Returns the known game matching `sha256` (64 lowercase hex characters), or

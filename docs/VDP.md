@@ -18,7 +18,9 @@ its own evidence.
 - 68k→VDP DMA (VRAM, CRAM, VSRAM), VRAM fill, VRAM copy
 - Plane A, plane B, window plane (fixed 32x32-cell nametable in H32 mode,
   64x32 in H40; register 17/18 RIGHT/DOWN boundaries in 16px/8-line units,
-  either-axis window test, transparent window pixels show plane A)
+  either-axis window test, window plane replaces plane A inside its region;
+  transparent window pixels fall through to plane B, sprites and the
+  backdrop rather than revealing the scrolled plane-A cell underneath)
 - Horizontal scrolling (full-screen / per-line / cell modes partially)
 - Vertical scrolling (full and 2-cell column modes)
 - 32/64-cell plane sizes
@@ -78,7 +80,8 @@ For each scanline:
 
 1. Fill with backdrop.
 2. Compute plane A/B cells using horizontal/vertical scroll.
-3. Apply the window plane in its configured region.
+3. Replace plane A with the window plane in its configured region
+   (transparent window pixels fall through to plane B/sprites/backdrop).
 4. Sample 4bpp tiles with flips and palette selection.
 5. Parse the sprite list, apply 20/16 sprite and per-line limits, and composite
    using sprite/plane priority.

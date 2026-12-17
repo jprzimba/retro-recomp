@@ -197,12 +197,19 @@ bool Machine::runCpuInterpreted(u32 targetCycles, int pendingLevel, u32 pendingV
         ir::optimize(built.block);
         u32 before = state_.pc;
         const u32 cyclesBefore = state_.cycles;
+        // Charge the block's cycles before executing it, matching the
+        // generated code (codegen emits the block cycle add in the
+        // prologue). Helpers that read the current cycle position inside a
+        // block (VDP HV counter, HBlank status, DMA-busy test) then see the
+        // same time in both engines. Charging after the block made EA
+        // Hockey's RNG seed read at $00E1E8 ($C00008 -> $DAE0) differ
+        // between JIT and interpreter and derailed its live match.
+        state_.cycles += built.block.cycles;
         ir::executeBlock(state_, built.block);
         // Helpers executed during the block may charge extra cycles (the
         // 68000 halt during 68k-to-VDP DMA); totalCycles must include them
         // or the VDP DMA-busy windows would drift in interpreted mode.
-        state_.totalCycles += (state_.cycles - cyclesBefore) + built.block.cycles;
-        state_.cycles += built.block.cycles;
+        state_.totalCycles += state_.cycles - cyclesBefore;
         if (blockObserver_) blockObserver_(state_);
         if (state_.pc == before && built.block.cycles == 0) return false;
         if (++guard > 300000) return false;

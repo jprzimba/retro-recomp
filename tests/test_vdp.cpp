@@ -796,14 +796,16 @@ TEST(vdp_interlace_double_res_tiles_and_sprite_y) {
     EXPECT_EQ(row8[0], 0xFF000000u); // plane row 1 is transparent (backdrop)
 }
 
-TEST(vdp_window_transparent_pixel_shows_plane_a) {
-    // Inside the window area a transparent window pixel must show plane A
-    // behind it (the window overlays only where it draws). Replacing
-    // plane A wholesale punched backdrop-coloured holes through
-    // 3 Ninjas Kick Back's HUD: its window row 0 is all-zero over the
-    // score digits and the icon rows are mostly transparent over the
-    // brown status bar, which rendered as a blue band clipping the top
-    // of the screen.
+TEST(vdp_window_replaces_plane_a_with_transparent_window) {
+    // The window plane replaces plane A inside its region (MacDonald:
+    // "the window plane acts as a replacement for plane A"). A transparent
+    // window pixel therefore does not reveal the scrolled plane-A tile
+    // underneath: it falls through to plane B/sprite/backdrop. Dick Tracy's
+    // window nametable shares VRAM with plane-A rows at vscroll $0100, and
+    // showing plane A through transparent window cells painted a duplicate
+    // HUD shifted by hscroll when the level scrolled. Here column 1 has a
+    // transparent window cell over plane-A tile 1, and plane B is empty, so
+    // the pixel must be backdrop black rather than plane A red.
     Rom rom;
     rom.data.assign(0x1000, 0);
     Bus bus;
@@ -841,8 +843,8 @@ TEST(vdp_window_transparent_pixel_shows_plane_a) {
 
     u32 row[320]{};
     v.renderLine(0, row);
-    EXPECT_EQ(row[0], 0xFF00FF00u); // window tile 2 over plane A tile 1
-    EXPECT_EQ(row[8], 0xFFFF0000u); // transparent window: plane A tile 1
+    EXPECT_EQ(row[0], 0xFF00FF00u); // window tile 2 replaces plane A tile 1
+    EXPECT_EQ(row[8], 0xFF000000u); // transparent window: plane A is replaced, backdrop shows
 }
 
 TEST(vdp_window_h32_nametable_stride_is_32_cells) {

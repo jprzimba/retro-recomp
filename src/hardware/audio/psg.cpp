@@ -63,10 +63,16 @@ void Psg::generate(s16* outStereo, int frames) {
         s32 mix = 0;
         for (int c = 0; c < 3; ++c) {
             Tone& t = tones_[c];
-            if (t.period < 2) t.period = 2;
+            // SN76489 tone counter is 10-bit: a register value of 0 wraps
+            // like 1024 and gives the lowest tone (~109 Hz on the Mega
+            // Drive clock), not the highest. Clamping 0/1 to 2 turned After
+            // Burner II's period-0 PSG write into a 22 kHz near-Nyquist
+            // buzz, and mutating t.period corrupted the next 10-bit
+            // frequency write.
+            const u32 period = t.period ? t.period : 1024u;
             t.counter += cyclesPerSample;
-            if (t.counter >= t.period) {
-                t.counter -= t.period;
+            if (t.counter >= period) {
+                t.counter -= period;
                 t.output = !t.output;
             }
             if (t.volume < 15) {

@@ -172,9 +172,12 @@ period-15 writes and frequency writes into max-volume tones: a constant
 constant DC offset). The YM2612 DAC is likewise AC-coupled with a ~10 Hz
 one-pole high-pass, so a held last sample decays to silence instead of
 sitting as DC. The per-sample phase increment follows the SN76489 timing,
-so tone periods produce the expected pitch. The noise LFSR and periods are
-approximations. Stereo is dual-mono, as on the original hardware (the PSG
-is mono).
+so tone periods produce the expected pitch. The tone counter is 10-bit: a
+period register value of 0 wraps like 1024 and produces the lowest tone
+(~109 Hz on the Mega Drive clock), not the highest (defect 68); the register
+value itself is never mutated by sample generation. The noise LFSR and
+periods are approximations. Stereo is dual-mono, as on the original hardware
+(the PSG is mono).
 
 ## Mixer
 
