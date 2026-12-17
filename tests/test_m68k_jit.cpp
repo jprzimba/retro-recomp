@@ -345,6 +345,30 @@ TEST(jit_movem_postincrement_base_in_list) {
     t.run();
 }
 
+TEST(jit_movem_load_base_register_in_list_uses_original_base) {
+    // MOVEM.L 10(A0),A0-A3 must read all four registers from the original
+    // base address. Once A0 is overwritten by the first loaded word, the
+    // remaining slots must still use the original effective address (F-15
+    // Strike Eagle II's decompressor uses this pattern; recomputing the
+    // address from state corrupted the title text on JIT only).
+    JitTest t({
+        0x41, 0xF9, 0x00, 0xFF, 0x01, 0x00,       // LEA $FF0100,A0
+        0x4C, 0xE8, 0x0F, 0x00, 0x00, 0x0A,       // MOVEM.L 10(A0),A0-A3
+        0x4E, 0x75                                // RTS
+    });
+    for (auto& env : {&t.jitEnv, &t.intEnv}) {
+        env->bus.write32(0xFF010A, 0xCAFEBABEu); // 10(A0), little displacement
+        env->bus.write32(0xFF010E, 0xA1A1A1A1u);
+        env->bus.write32(0xFF0112, 0xA2A2A2A2u);
+        env->bus.write32(0xFF0116, 0xA3A3A3A3u);
+    }
+    t.run();
+    EXPECT_EQ(t.jitEnv.state.a[0], 0xCAFEBABEu);
+    EXPECT_EQ(t.jitEnv.state.a[1], 0xA1A1A1A1u);
+    EXPECT_EQ(t.jitEnv.state.a[2], 0xA2A2A2A2u);
+    EXPECT_EQ(t.jitEnv.state.a[3], 0xA3A3A3A3u);
+}
+
 TEST(jit_movem_word_load_sign_extends_data_registers) {
     // Differential twin of interp_movem_word_load_sign_extends_data_registers:
     // the JIT must sign-extend MOVEM.W loads into Dn like the original 68000.

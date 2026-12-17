@@ -669,6 +669,41 @@ TEST(vdp_dma_from_ram) {
     EXPECT_EQ(v.peekVram(0x2002), 0xBE);
 }
 
+TEST(vdp_vram_copy_dma_is_byte_granular) {
+    // VRAM copy DMA transfers bytes: the length register counts bytes, the
+    // source advances one byte per step and the destination advances by the
+    // auto-increment register (1 for a contiguous block). F-15 Strike Eagle
+    // II copies 0xE00 bytes from $E400 to $F200 with inc=1; the old
+    // word-based copy advanced the destination 1 byte per word, overlapped
+    // the source and left page B corrupt.
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 15, 2);
+    setVramAddress(v, 0xE400);
+    v.writeData(0x1122);
+    v.writeData(0x3344);
+    v.writeData(0x5566);
+    writeReg(v, 1, 0x54);   // display off, DMA on
+    writeReg(v, 15, 1);     // byte copy stride
+    writeReg(v, 19, 6);     // 6 bytes = three words
+    writeReg(v, 20, 0);
+    writeReg(v, 21, 0x00);  // source $E400
+    writeReg(v, 22, 0xE4);
+    writeReg(v, 23, 0xC0);  // VRAM copy DMA
+    v.writeControl(0x7200); // destination $F200 low bits
+    v.writeControl(0x0083); // high bits + DMA trigger
+    EXPECT_EQ(v.peekVram(0xF200), 0x11);
+    EXPECT_EQ(v.peekVram(0xF201), 0x22);
+    EXPECT_EQ(v.peekVram(0xF202), 0x33);
+    EXPECT_EQ(v.peekVram(0xF203), 0x44);
+    EXPECT_EQ(v.peekVram(0xF204), 0x55);
+    EXPECT_EQ(v.peekVram(0xF205), 0x66);
+}
+
 TEST(vdp_68k_dma_halts_cpu_cycles) {
     // 68k-to-VDP DMA owns the bus on hardware: the 68000 is halted for the
     // transfer (one bus read plus the VDP write per word, ~4 cycles/word).

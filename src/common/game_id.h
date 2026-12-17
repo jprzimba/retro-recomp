@@ -225,6 +225,10 @@ enum class GameId {
     ArcusOdyssey,
     EccoTheDolphin,
     ZombiesAteMyNeighbors,
+    F1WorldChampionship,
+    FatalFury,
+    FatalFury2,
+    F15StrikeEagleII,
 };
 
 // Returns the known game matching `sha256` (64 lowercase hex characters), or

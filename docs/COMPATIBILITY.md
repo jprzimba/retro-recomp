@@ -1171,6 +1171,49 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     ~218 transitions, not ~48,000). Verified: After Burner II's 2600-frame
     WAV is now dominated by the 109 Hz fundamental (and its harmonics), FM
     channels still active, zero clicks/dropped samples.
+69. **VRAM copy DMA treated as a word transfer (F-15 Strike Eagle II
+    corrupted page-flip cockpit and title).** F-15 Strike Eagle II uses a
+    double-buffered 64-row plane pair (both planes at `$E000`, VSRAM
+    alternating `$0040` and `$0120`) and fills page B with a VDP VRAM copy
+    DMA from page A (`$09CC8E`: source `$E400`, destination `$F200`, length
+    `$0E00`, auto-increment `$01`). On hardware VRAM copy DMA is
+    byte-granular: registers 19/20 count **bytes**, the source address
+    advances by one byte per step, and the destination advances by register
+    15 (1 byte here; Genesis Plus GX `vdp_dma_copy`). `Vdp::dmaCopy`
+    instead treated the length as words, read words at `source + i*2`, wrote
+    words with `dest += reg[15]`, and overlapped the source with the
+    destination; page B rows 49-63 stayed pattern-like garbage and the
+    cockpit alternated every ~8 frames between a clean instrument panel and
+    a corrupted one, with similar scrambled title/menu fragments. Fix:
+    byte-by-byte copy loop (`vram_[d] = vram_[s]; s++; d += reg[15]`).
+    Regression test: `vdp_vram_copy_dma_is_byte_granular`. Verified:
+    F-15's cockpit frames 4300/4480/4500/5000 no longer alternate with the
+    corrupt instrument panel and match Kega Fusion 3.64 (USA country)
+    captures (`build/fusion9/f15_cockpit1..3.png`). Investigating the
+    remaining missing title/name-entry text exposed defect 70.
+70. **JIT MOVEM load re-read the base register after loading it (F-15 Strike
+    Eagle II title/name-entry text missing on JIT only).** F-15's tile
+    decompressor at `$0DD504` executes `MOVEM.L 10(A0),A0-A3` (mask `$0F00`)
+    with the base register A0 inside the mask. The interpreter computes the
+    effective address once and reads all four longs from the original
+    `A0+10`; `Codegen::lowerMovem` recomputed the address from the state
+    register for every slot, so after loading A0 from the first slot the
+    remaining A1-A3 were read from the loaded value as an address. Result:
+    the JIT left the title menu, name entry, pilot/weapon menus and other
+    bitmap-font tiles empty while the reference interpreter rendered the
+    full text (and JIT versus interpreter already diverged at boot frame 293,
+    block 7289). Fix in `lowerMovem`: when the base register is in the mask,
+    materialize the original effective address into callee-saved R12 before
+    the loop and address each slot as `R12 + slot*size`; postincrement still
+    leaves the advanced address in the base register and non-postincrement
+    keeps the loaded value, matching the interpreter/M68000 semantics. This
+    changes generated code, so `kRecompilerCacheVersion` is bumped from 22 to
+    23. Regression test:
+    `jit_movem_load_base_register_in_list_uses_original_base` (loads A0-A3
+    from `10(A0)` and checks all four values). Verified: F-15 frame 1800 is
+    pixel-identical between JIT and interpreter with the full name-entry
+    text, blockdiff frame 293 is identical, and title/menu/cockpit captures
+    match Fusion (`build/fusion9/f15_title..f15_cockpit3.png`).
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -2267,16 +2310,22 @@ image. `MD_VERSION` overrides it for experiments.
   `GameId::NakajimaF1SuperLicense`) shares the defect-54 family:
   stock play now reaches the title/club/SETTING menus (EXIT
   confirm advances to the mode menu where defect 54 looped it
-  back), the OPTIONS screen (documented mapping: C accelerator,
-  B brake, A overtake, Up/Down shift) and qualifying/test-run
-  race screens with the lap timer running. As in the sibling
-  game, player-car input is inert in the entered race under every
-  variant tried (including Player 2 and 6-button), so live
-  control is unverified; the AI demo race runs correctly. The
-  sibling's launch technique (accelerator held + fresh shift-up
-  tap after the start lights go out) was found after this ROM
-  left the dump set and is expected to apply here too, but was
-  not re-verified on this dump. Battery
+  back), the OPTIONS screen and Test Run round 1 (South Africa
+  GP / Kyalami) race screens with the lap timer running. The
+  earlier note here had the OPTIONS mapping swapped and called
+  race input inert; both are corrected by the batch 9
+  revalidation: CONTROL TYPE 1 labels A `[BRAKE]`, B
+  `[ACCELERATOR]` and C `[OVER TAKE]`, and live control is
+  verified with the sibling's launch technique (script
+  `drive_input.txt`): holding B from f5200 and a fresh Up shift
+  tap at f5500 launches the car from neutral (gear 0->1),
+  Left/Right steer (38,022 px diff at f5800), and A brakes
+  (19,652 px diff at f5950 vs the drive run). C (over-take)
+  produced 0 px in this solo Test Run window with no opponents,
+  not treated as a defect. Revalidation: analysis COMPLETE
+  (0 unsupported), recompile 505 blocks, blockdiff frame 5950
+  identical JIT/interpreter, YM2612 active on channels 1-6,
+  zero exceptions/glitches. Battery
   SRAM is declared (`$F8`, `$200001-$203FFF`); an 8 KiB `.srm` is
   created at init (`APRINET` signature) but no gameplay save
   round-trip was reached.
@@ -2377,7 +2426,12 @@ image. `MD_VERSION` overrides it for experiments.
   at race-entry frames), so no JIT-specific renderer defect is
   evidenced; race visuals were verified in the interpreter
   investigation runs and in a Fusion capture of the pseudo-3D
-  race view. No SRAM is declared.
+  race view. Batch 9 revalidation on the same SHA-256 confirms
+  analysis COMPLETE (0 unsupported), recompile 930 blocks, live
+  accelerate (0->269 km/h) / brake (230->25) / steer (Left-vs-Right
+  8,266 px) control, audio active, zero exceptions, and a
+  0-pixel JIT/interpreter diff at race frame 3000. No SRAM is
+  declared.
 - Mega-Lo-Mania (dump `d95a4a99...`, GM T-68053-00 region J) — **known
   issue, not registered**: static analysis is COMPLETE (0 unsupported),
   and defect 58 fixed its first boot stall (VBlank flag poll), but the
@@ -3775,6 +3829,87 @@ image. `MD_VERSION` overrides it for experiments.
   the default European/Japanese setting stays at the Konami logo). Later
   levels not yet validated. Script:
   `1800:128:5,2500:128:5,3950:24:200`.
+- F1 World Championship (verified dump, `e6536179...`, GM T-88146-50 region
+  E/PAL, registered in `common/game_id` as `GameId::F1WorldChampionship`)
+  boots through title/main menu/Championship One Player/controls card/
+  constructor/driver/name/track order/Brazil info/garage into the Brazilian
+  GP (Interlagos) Round 1 LAP 1 race (grid ~8300, race ~8800-9000, validated
+  at frame 9200). Controls verified at frame 9200: baseline rolls at
+  011 km/h; A accelerates (125 km/h, 15,239 px diff), C gives 112 km/h
+  (16,419 px), B holds the car on the grid at 000 km/h (8,192 px), Left/
+  Right steer (11,792/6,363 px, 12,851 px Left-vs-Right), Up/Down are
+  identical under the default AUTO gearbox. Static analysis COMPLETE (0
+  unsupported); zero exceptions; audio active (peak 20,628, RMS 3414.7,
+  YM2612 key-ons/DAC/PSG, 0 dropped); the PAL header maps to version `0x40`
+  and boots with no region halt; JIT vs interpreter at frame 9200 is a
+  0-pixel diff and frame-diff 1..9200 reports identical CPU/RAM every frame.
+  Fusion title/garage/cockpit race captures (with repeated A needed to clear
+  the name-entry poll) match. Later rounds not yet validated. Script:
+  `2000:128:3,2400:64:3,2800:64:3,3500:64:3,4000:64:3,5600:128:3,6200:64:3,7000:64:3,7800:64:3`.
+- F-15 Strike Eagle II (verified dump, `fe33a55e...`, GM T-104036-03 region
+  U, registered in `common/game_id` as `GameId::F15StrikeEagleII`) boots
+  through title/name entry/pilot ROOKIE/weapon selection/mission LIBYA
+  briefing/target map into the first cockpit at ~frame 4300 (validated at
+  frame 5000). Defects 69 and 70 were found and fixed: copy-DMA is now
+  byte-granular (removing the alternating clean/corrupt page-flip cockpit)
+  and JIT MOVEM loads with the base register in the mask keep the original
+  effective address (restoring the title/name-entry bitmap text that the
+  interpreter already rendered; cache version 23). Controls in the cockpit
+  verified by same-frame baseline diffs at frame 5000 (inputs held from
+  frame 4300): Up opens/toggles the mission map/score view (66,747 px diff),
+  Down changes the view/horizon (29,837 px), Left/Right bank the horizon
+  (10,968/28,900 px), A/B/C alter the HUD target/weapon panes
+  (1,251/3,071/1,418 px) and Start opens the `PLEASE SELECT` controller/pause
+  menu (64,459 px). Static analysis COMPLETE (0 unsupported); zero exceptions;
+  audio active (YM2612 all six channels + DAC: peak 14,801, RMS 1365.9,
+  key-ons 1,837, 0 dropped); JIT and interpreter are pixel-identical at
+  cockpit frame 5000 (0 px) and identical through the boot decompressor
+  (blockdiff frame 293); Fusion (USA country) title/menu/cockpit captures
+  match. Later missiles/missions not yet validated. Script:
+  `1250:128:5,1400:64:5,1800:64:5,2300:64:5,3000:64:5,3500:128:5,4000:128:5`.
+- Fatal Fury 2 (verified dump, `b91a8768...`, GM T-103046-00 region UE; the
+  dump's stored checksum differs from computed 0F99 but the 3 MiB image runs
+  correctly including code above 2 MiB, registered in `common/game_id` as
+  `GameId::FatalFury2`) boots through title/menu/player select/area select
+  into "THE 1ST ROUND" and FIGHT! (~frame 3600, controllable from ~3660,
+  validated at 3668/3740/3900). Controls verified: A punch (2,227 px), B
+  kick (3,202 px), C attack (2,042 px), Right walk (4,486 px), Down crouch
+  (3,081 px), Up jump (35,284 px), and Down+B low kick shrinks the CPU life
+  bar from x=184..279 to x=193..279 at frame 3740. A no-input run shows the
+  CPU winning ("YOU LOST" at 6000) and the next round starting by 6500-7000,
+  not a freeze. Static analysis COMPLETE (0 unsupported); zero exceptions
+  across all runs; 3-button and `MD_SIX_BUTTON=1` outputs are
+  pixel-identical; audio active (YM2612 music + DAC percussion, 0 clicks/0
+  dropped); interpreter at 3668 is 0 pixels vs JIT and blockdiff/frame-diff
+  3658-3709 is identical. Fusion title/select/fight captures match. Later
+  rounds not yet validated. Script:
+  `1600:128:6,1950:128:6,2500:64:6,3000:64:6,3660:8:35,3700:64:4,3725:16:4,3750:32:4,3775:8:10,3790:64:4,3820:64:4`.
+- Fatal Fury (verified dump, `3616ab02...`, GM T-103016-00 region U, 1.5 MiB,
+  registered in `common/game_id` as `GameId::FatalFury`) boots through
+  title/menu/character select/map/VS into ROUND 1/FIGHT! at Pao Pao Cafe
+  (Terry vs Richard Meyer, controllable from ~3540-3600). Controls verified:
+  Right moves (8,379 px at 3600), B attack (40,838 px), A attack (38,296 px),
+  Start pauses (39,428 px), C is read on the bus but ignored by the game
+  (0 px); map screen waits for A. Static analysis COMPLETE (0 unsupported);
+  zero exceptions through 5200f; audio active on 5 FM channels + DAC/PCM
+  (0 dropped, PSG 0); blockdiff frames 3600-3780 identical; the mode-select
+  menu text overlap (`PRESS START BUTTON`/`King Of Fighters` retained over
+  `1P/VS/OPTIONS`) was compared against Fusion and matches the game's own
+  layout (`build/fusion9/ff1_menu.png`), as does the fight capture. Later
+  fights not yet validated. Script:
+  `1800:128:6,2100:128:6,2500:64:6,3000:64:6`.
+- Revalidated existing registrations in this batch (same SHA-256 dumps from
+  earlier batches): F1 Hero MD (`9918ce00...`, `GameId::NakajimaF1Hero`) —
+  analysis COMPLETE, recompile 930 blocks, qualifying/race HUD reachable by
+  frames 2300-2500, accelerate 0->269 km/h, brake 230->25 km/h, steer
+  Left-vs-Right 8,266 px, zero exceptions, audio active, 0-pixel JIT/
+  interpreter diff at race frame 3000; F1 Super License (`d7d21b3e...`,
+  `GameId::NakajimaF1SuperLicense`) — analysis COMPLETE, recompile 505
+  blocks, South Africa GP/Kyalami Round 1 race at 4700-5200, live launch
+  with B accelerator held + fresh Up shift at 5500 (gear 0->1), steer
+  Left/Right (38,022 px at 5800), A brake (19,652 px at 5950), C over-take
+  0 px in the solo Test Run window (no opponents), blockdiff frame 5950
+  identical, YM2612 channels 1-6 active, zero exceptions/glitches.
 
 - Unregistered with known issues (this batch):
   - Championship Pro-Am: with defect 65 the pre-race stall no longer needs
@@ -3902,9 +4037,10 @@ image. `MD_VERSION` overrides it for experiments.
 | Recompilation cache | Verified; RAM blocks are not persisted |
 | Battery-backed SRAM | Implemented from the ROM header (`$1B0` block): word / byte-even / byte-odd lanes, `.srm` persistence; Phantasy Star II/III/IV title flows verified (defect 39) |
 | VDP register/VRAM/CRAM/VSRAM access | Implemented and exercised |
-| VDP DMA (68k→VRAM/CRAM/VSRAM, fill, copy) | Implemented and exercised |
+| VDP DMA (68k→VRAM/CRAM/VSRAM, fill, copy) | Implemented and exercised; VRAM copy is byte-granular like hardware (defect 69) |
 | VDP plane/sprite/window rendering | Implemented; matches Fusion reference; window replaces plane A inside its region (defect 66) |
 | Reference interpreter timing | Matches JIT block-cycle prologue for mid-block helpers (defect 67) |
+| JIT MOVEM load with base register in mask | Uses original effective address for all slots (defect 70, cache version 23) |
 | PSG period 0 | Treated as 10-bit wrap 1024 / ~109 Hz lowest tone (defect 68) |
 | Compressed artwork and tilemaps | **Fixed** (optimizer constant-fold bug) |
 | Z80 sound driver startup | Verified (PC/SP/cycles observed) |

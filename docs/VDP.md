@@ -61,7 +61,10 @@ with `CD5` set while DMA is disabled (used by Shinobi III for VSRAM writes).
 - RAM-region sources use `$FF0000 | low16`; ROM-region sources use the 23-bit
   address.
 - Fill writes alternating bytes from the last data-port value.
-- Copy reads VRAM and writes the destination space.
+- Copy is byte-granular: the length registers count bytes, the source
+  increments by one byte per step and the destination advances by register 15
+  (games set increment 1 for contiguous copy-DMA blocks; defect 69 in
+  `COMPATIBILITY.md`).
 
 DMA data is applied immediately, but the timing is modelled where guests can
 observe it: 68k-to-VDP DMA (types 0/1) halts the 68000 for ~4 cycles per word

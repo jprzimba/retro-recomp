@@ -329,22 +329,31 @@ private:
             }
         } else {
             u32 slot = 0;
-            // Postincrement with the base register inside the mask: hardware
-            // leaves the *incremented address* in the register and ignores the
-            // value read from memory. The load of A7 overwrites the state field,
-            // so the final address is computed up front and parked in R12
-            // (callee-saved, so the read helpers preserve it). Re-reading the
-            // register afterwards would return the loaded value and add the
-            // increment on top of it, which walks the stack off into space.
-            const bool baseInList = in.a.mem.postInc && in.a.mem.baseReg != 0xFF &&
+            // A load whose register mask contains the base register must use
+            // the original effective address for every slot: loading An from
+            // memory overwrites the state field, so recomputing the address
+            // from state on the next slot would walk off the loaded value.
+            // This hit F-15 Strike Eagle II's decompressor: MOVEM.L
+            // 10(A0),A0-A3 loaded A0 first and then used it as the base for
+            // A1-A3, corrupting the title/name-entry graphics on the JIT only.
+            // Park the original address in R12 (callee-saved, preserved by the
+            // read helpers). Postincrement additionally leaves the advanced
+            // address in the base register (hardware behavior; needed for the
+            // stack-walk fix on A7 in the mask).
+            const bool baseInList = in.a.mem.baseReg != 0xFF &&
                                     (in.mask & (1u << (8 + in.a.mem.baseReg))) != 0;
             if (baseInList) {
-                e_.movRegMem(R12, R15, offA(in.a.mem.baseReg), D);
-                e_.aluRegImm(0, R12, count * size, D);
+                emitAddressRaw(in.a.mem, R12);
+                if (in.a.mem.preDec) e_.aluRegImm(5, R12, predecAdjust, D);
             }
             for (int bit = 0; bit < 16; ++bit) {
                 if (!(in.mask & (1u << bit))) continue;
-                addressFor(slot * size, RDX);
+                if (baseInList) {
+                    e_.movRegReg(RDX, R12, D);
+                    if (slot * size) e_.aluRegImm(0, RDX, slot * size, D);
+                } else {
+                    addressFor(slot * size, RDX);
+                }
                 emitRead(size);
                 if (bit < 8) {
                     if (size == 2) {
@@ -362,7 +371,10 @@ private:
                 ++slot;
             }
             if (baseInList) {
-                e_.movMemReg(R15, offA(in.a.mem.baseReg), R12, D);
+                if (in.a.mem.postInc) {
+                    e_.aluRegImm(0, R12, count * size, D);
+                    e_.movMemReg(R15, offA(in.a.mem.baseReg), R12, D);
+                }
                 return;
             }
         }

@@ -444,6 +444,14 @@ constexpr KnownGame kKnownGames[] = {
      "48b280520c4f1b36d43a252d4a137443a714f78832e17b729811ac0d28eefef7"},
     {GameId::ZombiesAteMyNeighbors, "Zombies Ate My Neighbors",
      "b575e4e13d04c20e2be5aeeceb189f51a7a913ddb02d7b8f14d89c4ba2850845"},
+    {GameId::F1WorldChampionship, "F1 World Championship",
+     "e6536179dabf7e59674af52742822b4ea6335eebfd142f8d2512768a89373a83"},
+    {GameId::FatalFury, "Fatal Fury",
+     "3616ab02a6b7301b9c370df58b8b216c185eec52c8f474fe8a29c9a473975ec5"},
+    {GameId::FatalFury2, "Fatal Fury 2",
+     "b91a87685b92e19ba43106e2b620adaa88c5343be8b4a6ab8d687696f7c4e677"},
+    {GameId::F15StrikeEagleII, "F-15 Strike Eagle II",
+     "fe33a55e19b82a9f8bb95b0dbce52f511d60a4cdce04b2114d2cff05b069f952"},
 };
 } // namespace
 
