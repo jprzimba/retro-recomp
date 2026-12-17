@@ -476,6 +476,21 @@ only intentional TRAP #0 calls) and Zombies Ate My Neighbors reaches Level 1
 batch; all four match Fusion 3.64 captures through their first playable
 scenes with active audio and JIT/interpreter equivalence.
 
+The next six-dump batch (F1 Hero MD, F1 Super License - Nakajima Satoru,
+F1 World Championship, F15 Strike Eagle II, Fatal Fury 2 and Fatal Fury)
+produces four new registrations (217 total): F1 World Championship (Brazilian
+GP race), F-15 Strike Eagle II (first cockpit mission, after defect 69 fixed
+byte-granular VRAM copy DMA and defect 70 fixed the JIT MOVEM load whose base
+register is in the register mask, cache version 23), Fatal Fury 2 (first
+fight, Mount Rushmore) and Fatal Fury (Pao Pao Cafe fight). The two already
+registered Nakajima F1 dumps from earlier batches (F1 Hero MD and F1 Super
+License) were revalidated without regression; F1 Super License's live race
+control is now verified (B accelerator + fresh Up shift launches the car,
+Left/Right steer, A brakes) and its earlier documented OPTIONS mapping was
+corrected (A brake, B accelerator, C over take). All six match Fusion 3.64
+through their playable scenes (Fusion needed USA country for F15 Strike
+Eagle II; the other five ran with the default country setting).
+
 Remaining work is compatibility evidence for the later rounds, audio timbre
 accuracy (the `$28` key-on channel field, the hardware envelope-generator rate
 tables, the algorithm topologies, operator feedback and the timer rate were all

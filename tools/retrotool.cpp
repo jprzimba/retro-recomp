@@ -418,7 +418,7 @@ int main(int argc, char** argv) {
     }
     if (cmd == "blockdiff") {
         struct Snap {
-            u32 pc; u32 d[8]; u32 a[8]; u16 sr; u8 n,z,v,c,x;
+            u32 pc; u32 d[8]; u32 a[8]; u16 sr; u8 n,z,v,c,x; u64 ramHash;
         };
         auto a = std::make_unique<Machine>();
         auto b = std::make_unique<Machine>();
@@ -435,12 +435,22 @@ int main(int argc, char** argv) {
         if (const char* e = std::getenv("MD_BLOCKDIFF_END")) endFrame = std::atoi(e);
         const bool frameDiff = std::getenv("MD_FRAMEDIFF") != nullptr;
         bool comparing = false;
+        const bool checkRam = std::getenv("MD_BLOCKDIFF_RAM") != nullptr;
         std::vector<Snap> ta, tb;
-        auto snap = [](M68KState& s) {
+        auto snap = [checkRam](M68KState& s) {
             Snap q{};
             q.pc = s.pc; q.sr = getSR(s);
             std::memcpy(q.d, s.d, sizeof(q.d)); std::memcpy(q.a, s.a, sizeof(q.a));
             q.n = s.flagN; q.z = s.flagZ; q.v = s.flagV; q.c = s.flagC; q.x = s.flagX;
+            if (checkRam && s.bus) {
+                const u8* ram = s.bus->ram();
+                u64 h = 1469598103934665603ull;
+                for (u32 i = 0; i < 0x10000; ++i) {
+                    h ^= ram[i];
+                    h *= 1099511628211ull;
+                }
+                q.ramHash = h;
+            }
             return q;
         };
         a->setBlockObserver([&](M68KState& s) { if (comparing && !frameDiff) ta.push_back(snap(s)); });
@@ -484,7 +494,8 @@ int main(int argc, char** argv) {
                 const auto& x = ta[i]; const auto& y = tb[i];
                 if (x.pc != y.pc || x.sr != y.sr || std::memcmp(x.d, y.d, sizeof(x.d)) ||
                     std::memcmp(x.a, y.a, sizeof(x.a)) || x.n != y.n || x.z != y.z ||
-                    x.v != y.v || x.c != y.c || x.x != y.x) {
+                    x.v != y.v || x.c != y.c || x.x != y.x ||
+                    (checkRam && x.ramHash != y.ramHash)) {
                     frameDiverged = true; idx = i; break;
                 }
             }
@@ -506,6 +517,11 @@ int main(int argc, char** argv) {
                 }
                 if (idx > 1) {
                     std::printf("prior    JIT pc=%06X sr=%04X INT pc=%06X sr=%04X\n", ta[idx-2].pc, ta[idx-2].sr, tb[idx-2].pc, tb[idx-2].sr);
+                }
+                if (checkRam) {
+                    std::printf("RAM hash JIT=%016llX INT=%016llX\n",
+                                static_cast<unsigned long long>(x.ramHash),
+                                static_cast<unsigned long long>(y.ramHash));
                 }
             }
             return 9;

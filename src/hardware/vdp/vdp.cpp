@@ -340,17 +340,25 @@ void Vdp::dmaFill(u32 length, u32 dest, u16 value, u8 destCode) {
 }
 
 void Vdp::dmaCopy(u32 source, u32 length, u32 dest) {
-    u32 addr = dest;
+    // Hardware VRAM copy DMA is a byte transfer, not a word transfer:
+    // regs 19/20 count bytes (zero = 65536), the source address advances
+    // by one byte per step, and the destination advances by register 15
+    // (games set inc=1 for contiguous copy-DMA blocks). F-15 Strike
+    // Eagle II copies its 0xE00-byte page-A viewport with a word-based
+    // emulation that advanced the destination by 1 byte per word, so the
+    // source overlapped the destination and only a corrupted partial page
+    // landed in VRAM; the cockpit page flip then alternated between a
+    // clean and a garbage instrument panel. See Genesis Plus GX
+    // vdp_dma_copy for the byte loop.
+    u32 s = source & 0xFFFF;
+    u32 d = dest & 0xFFFF;
+    const u32 inc = reg_[15];
     for (u32 i = 0; i < length; ++i) {
-        u16 w = static_cast<u16>(readVramWord(source + i * 2));
-        switch (code_ & 0x0F) {
-        case 0x03: cramWrite(addr, w); break;
-        case 0x05: vsramWrite(addr, w); break;
-        default: vramWriteWord(addr, w); break;
-        }
-        addr += reg_[15];
+        vram_[d & 0xFFFF] = vram_[s & 0xFFFF];
+        s = (s + 1) & 0xFFFF;
+        d = (d + inc) & 0xFFFF;
     }
-    address_ = static_cast<u16>(addr);
+    address_ = static_cast<u16>(d);
 }
 
 void Vdp::vramWriteWord(u32 addr, u16 value) {
