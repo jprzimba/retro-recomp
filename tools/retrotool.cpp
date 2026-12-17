@@ -427,8 +427,14 @@ int main(int argc, char** argv) {
         b->setInterpreted(true);
         if (!a->start(err) || !b->start(err)) return 2;
         int frame = argc >= 4 ? std::atoi(argv[3]) : 12;
-        InputState in;
-        for (int f = 0; f < frame; ++f) { a->runFrame(in); b->runFrame(in); }
+        // Optional scripted run comparable with `boot`: MD_INPUT_SCRIPT and
+        // MD_BLOCKDIFF_END compare every frame from `frame` through END-1
+        // (default: only the single frame `frame`).
+        auto inputScript = parseInputScript(std::getenv("MD_INPUT_SCRIPT"));
+        int endFrame = frame + 1;
+        if (const char* e = std::getenv("MD_BLOCKDIFF_END")) endFrame = std::atoi(e);
+        const bool frameDiff = std::getenv("MD_FRAMEDIFF") != nullptr;
+        bool comparing = false;
         std::vector<Snap> ta, tb;
         auto snap = [](M68KState& s) {
             Snap q{};
@@ -437,32 +443,74 @@ int main(int argc, char** argv) {
             q.n = s.flagN; q.z = s.flagZ; q.v = s.flagV; q.c = s.flagC; q.x = s.flagX;
             return q;
         };
-        a->setBlockObserver([&](M68KState& s) { ta.push_back(snap(s)); });
-        b->setBlockObserver([&](M68KState& s) { tb.push_back(snap(s)); });
-        a->runFrame(in);
-        b->runFrame(in);
-        std::printf("blocks: jit=%zu interp=%zu\n", ta.size(), tb.size());
-        size_t n = std::min(ta.size(), tb.size());
-        for (size_t i = 0; i < n; ++i) {
-            const auto& x = ta[i]; const auto& y = tb[i];
-            if (x.pc != y.pc || x.sr != y.sr || std::memcmp(x.d, y.d, sizeof(x.d)) ||
-                std::memcmp(x.a, y.a, sizeof(x.a)) || x.n != y.n || x.z != y.z ||
-                x.v != y.v || x.c != y.c || x.x != y.x) {
-                std::printf("first block divergence at index %zu\n", i);
+        a->setBlockObserver([&](M68KState& s) { if (comparing && !frameDiff) ta.push_back(snap(s)); });
+        b->setBlockObserver([&](M68KState& s) { if (comparing && !frameDiff) tb.push_back(snap(s)); });
+        for (int f = 0; f < endFrame; ++f) {
+            InputState in;
+            for (const auto& ev : inputScript) {
+                if (f >= ev.frame && f < ev.frame + ev.duration) in.port1 |= ev.mask;
+            }
+            ta.clear(); tb.clear();
+            comparing = f >= frame;
+            a->runFrame(in); b->runFrame(in);
+            if (!comparing) continue;
+            if (frameDiff) {
+                Snap sa = snap(a->cpu()), sb = snap(b->cpu());
+                bool cpuDiff = sa.pc != sb.pc || sa.sr != sb.sr ||
+                    std::memcmp(sa.d, sb.d, sizeof(sa.d)) || std::memcmp(sa.a, sb.a, sizeof(sa.a)) ||
+                    sa.n != sb.n || sa.z != sb.z || sa.v != sb.v || sa.c != sb.c || sa.x != sb.x;
+                bool ramDiff = std::memcmp(a->bus().ram(), b->bus().ram(), 0x10000) != 0;
+                if (cpuDiff || ramDiff) {
+                    std::printf("frame divergence at frame %d (cpu=%d ram=%d)\n", f, cpuDiff ? 1 : 0, ramDiff ? 1 : 0);
+                    std::printf("JIT pc=%06X sr=%04X D=%08X %08X %08X %08X A=%08X %08X %08X %08X flags=%u%u%u%u%u\n",
+                                sa.pc, sa.sr, sa.d[0], sa.d[1], sa.d[2], sa.d[3], sa.a[0], sa.a[1], sa.a[2], sa.a[3], sa.n,sa.z,sa.v,sa.c,sa.x);
+                    std::printf("INT pc=%06X sr=%04X D=%08X %08X %08X %08X A=%08X %08X %08X %08X flags=%u%u%u%u%u\n",
+                                sb.pc, sb.sr, sb.d[0], sb.d[1], sb.d[2], sb.d[3], sb.a[0], sb.a[1], sb.a[2], sb.a[3], sb.n,sb.z,sb.v,sb.c,sb.x);
+                    int shown = 0;
+                    for (u32 i = 0; i < 0x10000 && shown < 32; ++i) {
+                        if (a->bus().ram()[i] != b->bus().ram()[i]) {
+                            std::printf("  RAM[%04X] %02X / %02X\n", i, a->bus().ram()[i], b->bus().ram()[i]);
+                            ++shown;
+                        }
+                    }
+                    return 8;
+                }
+                continue;
+            }
+            size_t n = std::min(ta.size(), tb.size());
+            bool frameDiverged = ta.size() != tb.size();
+            size_t idx = n;
+            for (size_t i = 0; i < n; ++i) {
+                const auto& x = ta[i]; const auto& y = tb[i];
+                if (x.pc != y.pc || x.sr != y.sr || std::memcmp(x.d, y.d, sizeof(x.d)) ||
+                    std::memcmp(x.a, y.a, sizeof(x.a)) || x.n != y.n || x.z != y.z ||
+                    x.v != y.v || x.c != y.c || x.x != y.x) {
+                    frameDiverged = true; idx = i; break;
+                }
+            }
+            if (!frameDiverged) {
+                if (endFrame - frame == 1)
+                    std::printf("block traces identical for frame %d (pc=$%06X)\n", frame, a->cpu().pc);
+                continue;
+            }
+            std::printf("block divergence at frame %d index %zu (jit blocks=%zu interp blocks=%zu)\n",
+                        f, idx, ta.size(), tb.size());
+            if (idx < n) {
+                const auto& x = ta[idx]; const auto& y = tb[idx];
                 std::printf("JIT  pc=%06X sr=%04X D=%08X %08X %08X %08X A=%08X %08X %08X %08X flags=%u%u%u%u%u\n",
                             x.pc, x.sr, x.d[0], x.d[1], x.d[2], x.d[3], x.a[0], x.a[1], x.a[2], x.a[3], x.n,x.z,x.v,x.c,x.x);
                 std::printf("INT  pc=%06X sr=%04X D=%08X %08X %08X %08X A=%08X %08X %08X %08X flags=%u%u%u%u%u\n",
                             y.pc, y.sr, y.d[0], y.d[1], y.d[2], y.d[3], y.a[0], y.a[1], y.a[2], y.a[3], y.n,y.z,y.v,y.c,y.x);
-                if (i > 0) {
-                    std::printf("previous JIT pc=%06X sr=%04X INT pc=%06X sr=%04X\n", ta[i-1].pc, ta[i-1].sr, tb[i-1].pc, tb[i-1].sr);
+                if (idx > 0) {
+                    std::printf("previous JIT pc=%06X sr=%04X INT pc=%06X sr=%04X\n", ta[idx-1].pc, ta[idx-1].sr, tb[idx-1].pc, tb[idx-1].sr);
                 }
-                if (i > 1) {
-                    std::printf("prior    JIT pc=%06X sr=%04X INT pc=%06X sr=%04X\n", ta[i-2].pc, ta[i-2].sr, tb[i-2].pc, tb[i-2].sr);
+                if (idx > 1) {
+                    std::printf("prior    JIT pc=%06X sr=%04X INT pc=%06X sr=%04X\n", ta[idx-2].pc, ta[idx-2].sr, tb[idx-2].pc, tb[idx-2].sr);
                 }
-                return 9;
             }
+            return 9;
         }
-        std::printf("block traces identical for frame %d (pc=$%06X)\n", frame, a->cpu().pc);
+        std::printf("block traces identical for frames %d..%d (pc=$%06X)\n", frame, endFrame - 1, a->cpu().pc);
         return 0;
     }
     if (cmd == "diffboot") {

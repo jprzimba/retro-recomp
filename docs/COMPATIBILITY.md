@@ -1117,6 +1117,60 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     the fix changes Z80-driver behaviour in every game whose driver
     runs with bit 5 clear, so cross-batch regressions are possible;
     in-batch captures were re-checked (Cyborg Justice unchanged).
+66. **Window plane overlaid plane A instead of replacing it (Dick Tracy
+    duplicate HUD when scrolling).** Inside the window region the VDP uses
+    the window nametable *instead of* plane A (Charles MacDonald; the window
+    acts as a replacement for plane A). The renderer fetched plane A anyway
+    and let a transparent window pixel show it through, a workaround added
+    with the 3 Ninjas Kick Back fix. Dick Tracy programs the window nametable
+    at `$F000` and plane A at `$E000` in 64x64 mode with VSRAM `$0100`:
+    plane-A rows 32-35 alias `$F000-$F1FF` (the window HUD rows), so whenever
+    hscroll was nonzero the alias of the HUD appeared shifted by the scroll
+    (e.g. `-82 px` in attract mode, `-277 px` while walking) under the real
+    HUD, turning `SCORE 0` / `STAGE 1-A` into overlapped garbled text. Kega
+    Fusion 3.64 keeps the HUD clean while scrolling. Fix: inside the window
+    region only the window nametable is fetched; a transparent window pixel
+    falls through to plane B, sprites and the backdrop. The existing window
+    priority tiers are unchanged. Regression test:
+    `vdp_window_replaces_plane_a_with_transparent_window` (replaces the old
+    `vdp_window_transparent_pixel_shows_plane_a` expectation). Verification:
+    Dick Tracy's scripted Stage 1-A frame 3400 with Right held now renders
+    the same clean HUD as Fusion; Golden Axe I (3000f attract gameplay HUD)
+    and Sonic The Hedgehog (2500f Green Hill HUD) frames are pixel-identical
+    to the pre-fix binary.
+67. **Reference interpreter charged block cycles after the block (EA Hockey
+    JIT/interpreter divergence).** Generated blocks add their cycle count in
+    the prologue (`emitAddCycles(b_.cycles)`), so helpers executed inside a
+    block observe the end-of-block cycle position. The interpreter instead
+    called `executeBlock` with the block-start cycle count and added the
+    block cycles afterwards. EA Hockey's live match reads the VDP HV counter
+    at `$00E1E8`/`$00E1F0`/`$00E20A`/`$00E212` (`MOVE.W $C00008,$DAE0.W`)
+    to seed its RNG: the JIT stored HV word `$E9A8` and the interpreter
+    `$E952` at frame 3600, so RAM `$DAE0/$DAE2` diverged, followed by 21 RAM
+    bytes at 6380 and a different match picture by 6600. Both engines stayed
+    playable with zero exceptions. Fix in `Machine::runCpuInterpreted`:
+    charge `built.block.cycles` before `executeBlock` and compute
+    `totalCycles` from the pre-block value (matching JIT exactly). No
+    generated code changed, so the cache version did not change. Regression
+    test: `interp_and_jit_hv_read_agree_inside_block` (a tiny ROM reads HV
+    twice in one block and stops). Verified: EA Hockey full script to frame
+    6800 now ends with the same PC (`$00C794`) and a 0-pixel JIT/interpreter
+    framebuffer diff; frame-by-frame CPU/RAM comparison from 3500 through
+    6399 shows no divergence.
+68. **SN76489 PSG period 0 clamped to 2 (After Burner II 22 kHz buzz).**
+    The PSG tone counter is 10-bit; a period register value of 0 wraps like
+    1024 and gives the lowest tone (~109 Hz at the 3.579545 MHz PSG clock),
+    not the highest. `Psg::generate` clamped every period below 2 to 2 and
+    also mutated `tone.period`, which corrupted later 10-bit frequency
+    writes. After Burner II's driver writes period 0 on a tone channel; the
+    clamp turned it into a full-volume 22.05 kHz near-Nyquist square wave
+    that dominated the audio capture (RMS ~3840, FFT peak 22050/22039 Hz).
+    Fix: use a local `period = tone.period ? tone.period : 1024u` without
+    mutating the register. Regression test:
+    `psg_period_zero_is_lowest_tone_1024` (48,000 samples at 48 kHz yield
+    ~218 transitions, not ~48,000). Verified: After Burner II's 2600-frame
+    WAV is now dominated by the 109 Hz fundamental (and its harmonics), FM
+    channels still active, zero clicks/dropped samples.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -3501,6 +3555,157 @@ image. `MD_VERSION` overrides it for experiments.
   exceptions/freezes. Scripts: board `12000:128:30`; intro chain
   `3600:128:30` + A pulses.
 
+- After Burner II (verified dump, `f68818ae...`, GM MK-1104-00 region U,
+  registered in `common/game_id` as `GameId::AfterBurner2`) boots through
+  the title and attract into Stage 1: Start at 500/1300 launches from the
+  carrier (HUD by 1310, airborne ~1620); finishes Stage 1 and reaches the
+  Stage 2 desert by frame 5000. Controls verified against a same-frame
+  baseline at frame 1900: Up/Down climb/dive (23,303/25,797 px diff),
+  Left/Right bank/roll (34,894/35,287 px), A FAST extends the speed gauge,
+  B missile launches with supply 50->49, C SLOW shortens the gauge, Start
+  pauses (`PAUSE!!` overlay, 3966 px). Static analysis COMPLETE (0
+  unsupported); zero CPU faults (only intentional `TRAP #0` calls at
+  `$000840/$00095C/$006712/$006732`); YM2612 six channels active; defect 68
+  removed the PSG period-0 22 kHz buzz (WAV now 109 Hz fundamental, no
+  clicks/dropped samples); JIT vs interpreter at frame 1900 is 0 pixels and
+  64 KiB RAM byte-identical. Fusion title/Stage 1 captures match. Later
+  stages not yet validated. Script:
+  `500:128:5,1300:128:10,1620:8:90,1720:1:50,1800:64:100,1950:16:20,2020:32:120`.
+- Atomic Runner (verified dump, `03cf042e...`, GM T-13073-00 region J,
+  registered in `common/game_id` as `GameId::AtomicRunner`) boots through
+  Data East/title and two Start presses into the Stage 1 intro; the first
+  controllable frame is ~3580. Controls verified at frame 3630: Right/Left
+  move/turn (418/472 px diffs), Down crouches/retreats (454 px), A jumps
+  and B fires a projectile (score rises to 200/600). Static analysis
+  COMPLETE (0 unsupported); zero exceptions through 6600f (idle death ->
+  GET READY -> CONTINUE countdown is normal); audio YM+FM active; JIT and
+  interpreter are pixel-identical at frame 3630 (0 px). Fusion title/Stage 1
+  captures match. Script: `1600:128:5,3200:128:5,3600:16:600`. Later stages
+  not yet validated.
+- Bahamut Senki (verified dump, `f362b3cf...`, GM 00004521-00 region J;
+  the dump's stored header checksum differs from computed F6F2 but the game
+  boots normally, registered in `common/game_id` as
+  `GameId::BahamutSenki`) is a Japanese strategy title: Start taps skip the
+  opening narration and navigate rule/scenario/lord/character/difficulty
+  screens to the first controllable strategy map by frames 7000-7600
+  (validated at frame 9000: `第1ターン 政策`, ruler `ジーク 65P`, command
+  list 情報/外交/策略/委任/機能/終了). Controls verified at frame 9000: C
+  opens/highlights the command menu (diff 7572 px, bbox `(3,4)-(315,103)`),
+  Down moves the highlight (612 px `(272,4)-(315,103)` relative to the open
+  menu), C on 機能 opens its submenu (8038 px vs an A control at 10000), and
+  外交 opens its own submenu. Static analysis INCOMPLETE (6 unsupported
+  `invalid PEA source` sites, all inline data words skipped by adjacent
+  branches and never executed); zero exceptions; audio active (all six FM
+  channels + PSG); JIT vs interpreter at frame 9000 is 0 pixels with
+  identical CPU state/CRAM/VRAM/RAM. Fusion boot/map captures match. Deeper
+  turns/battles not yet validated. Base script `S`:
+  `60:128:20,180:128:20,300:128:20,420:128:20,540:128:20,1000:2:10,1200:64:10,2400:64:10,3200:64:10,4000:64:10,4800:64:10,5600:64:10,6800:64:10`
+  (menu checks append e.g. `,8000:32:5`).
+- Battle Mania (verified dump, `246e0a8d...`, GM T-23013-00 region U,
+  registered in `common/game_id` as `GameId::BattleMania`) boots through
+  the title (Start at 2450), story/garage dialogue advanced by B pulses
+  every 25 frames through 5195, and the GET READY intro into Stage 1
+  (side-scrolling city street, live by ~6600, validated at frame 7000).
+  Controls verified at frame 7000: Right moves Maria/partner and scrolls
+  the camera (2604 px diff), A charge shows `CHARGIN'` and depletes the
+  gauge (1173 px), B fires and destroys an enemy raising score
+  `1P-000000` -> `1P-001300` (1906 px). Static analysis INCOMPLETE (3
+  unsupported sites `$005CE8/$019ECA/$00056A`, never executed); zero
+  exceptions across 42 runs; audio YM2612/DAC active; JIT and interpreter
+  pixel-identical at frame 7000. Fusion title/Stage 1 captures match.
+  Script: Start `2450:128:4` + `{2520..5195 step 25}:16:3`. Later stages not
+  yet validated.
+- Beauty and the Beast: Roar of the Beast (verified dump, `ea1cb1e2...`,
+  GM T-15116-00 region U, registered in `common/game_id` as
+  `GameId::BeautyAndTheBeast`) boots through the title/menu/prologue into
+  Beast's castle hallway (~frame 5900, validated at frame 6500 with HUD and
+  ghost enemy active). Controls verified at frame 6500: Right walks/scrolls
+  (43,248 px diff, 60.3% of the frame), B jumps (4,095 px, bbox
+  `(17,34)-(84,202)`), A attacks (2,518 px `(17,139)-(79,200)`), C roars
+  (2,754 px, HUD resource decrements 3->2). Static analysis COMPLETE (0
+  unsupported); zero exceptions to 12000f (idle reaches the normal
+  RESTART GAME / CONTINUE screen); audio active on all six FM channels;
+  JIT vs interpreter at frame 6500 is 0 pixels. The title menu's
+  `CONFIGURE A` / `A ATTACK` text overlap observed in our capture matches
+  the game's own layout in Fusion, as do its prologue pages and the castle
+  hallway gameplay (Fusion must be set to USA country for this ROM; the
+  European setting stops at the NTSC-region notice). Script:
+  `1500:128:3,1900:128:3,3000:128:3,3800:128:3,4600:128:3,5400:128:3`.
+  Later areas not yet validated.
+- Davis Cup World Tour Tennis (verified dump, `c0e6cf15...`, GM T-48206-00
+  region UJE, registered in `common/game_id` as `GameId::DavisCupTennis`)
+  boots through the title/main menu/player-select/match setup into the first
+  playable match (visible at frame 1800, validated at frame 2200 with A
+  serving). Controls verified at frames 1800/2200: D-pad moves the player
+  and scrolls the court (Right/Left 20,154/1,064 px pre-serve and
+  21,795/20,751 px during the point; Up/Down 799/855 px), Start opens the
+  pause menu, A tosses/serves, and the idle serve timer counts down to
+  `OUT OF TIME` with normal CPU point progression. Static analysis
+  INCOMPLETE (1 unsupported site `$000202` in the unused vector `$3C`
+  data, never executed); zero runtime exceptions through 3000f; audio
+  active (YM2612 + DAC); JIT vs interpreter at frame 2200 is 0 pixels with
+  all 65,536 WRAM bytes and CPU state identical. Fusion title/match captures
+  match. Script: `800:128:6,1000:128:6,1300:128:6,2000:64:3,2015:64:3`.
+  Later matches/tournament not yet validated.
+- Dick Tracy (verified dump, `75897437...`, GM 00001014-00 region JUE,
+  registered in `common/game_id` as `GameId::DickTracy`) boots through the
+  title menu (Start at 700), two intro comic panels (Start at 2100/2400)
+  and loads Stage 1-A outside the police station by frame 3200 (validated
+  at frame 3400: `SCORE 0`, `STAGE 1-A`, lives x2, timer counting 3:58;
+  extended run raises SCORE to 600). Controls verified at frame 3400:
+  Right walks/scrolls the street bringing enemies on screen (43,088 px),
+  Left walks to the edge (2,176 px), Down crouches (1,191 px), B jumps
+  (2,056 px), A fires the handgun (895 px), Start pauses (356 px); Up/C had
+  no effect in this window. Defect 66 fixed the duplicated HUD when
+  hscroll != 0 (previously `SCORE`/`STAGE 1-A` overlapped with their shifted
+  plane-A alias); the fixed HUD matches Fusion's clean scrolling HUD.
+  Static analysis COMPLETE (0 unsupported); zero exceptions; audio active
+  (YM2612/DAC + PSG); JIT vs interpreter at frame 3400 is 0 pixels and
+  0/65,536 RAM bytes different. Script:
+  `700:128:5,2100:128:5,2400:128:5,2800:128:5`. Later stages not yet
+  validated.
+- EA Sports 2-in-1 (verified dump, `35bbd217...`, GM T-50536-50 region E,
+  registered in `common/game_id` as `GameId::EaSports2In1`) is a 1 MiB
+  multicart with a boot selector: A selects EA Hockey, B selects John
+  Madden Football, Start is ignored. EA Hockey boots through title/lineup
+  into the Sweden vs Soviet Union match (face-off ~6600, live gameplay by
+  6800: D-pad skates/tracks the camera, B/C shoot/check, scoreboard clock
+  counts down; script `450:64:6,2600:128:6,3600:128:6`). John Madden
+  Football boots through title/setup/scouting report/kickoff/play-call,
+  C at 6000 snaps the ball and live play runs; a Right hold changes the
+  result from `2ND 10 @18` to `2ND 7 @11` (18,554 px diff; script
+  `450:16:6,2600:128:6,3000:128:4,3200:128:4,3400:128:4,3600:128:4,3800:128:4,4000:128:4,5050:32:4,5200:64:4,5600:32:4,6000:32:4,6050:8:450`).
+  Static analysis INCOMPLETE (27 unsupported/invalid sites, 2 blocks not
+  generated, none executed); zero exceptions; audio active in both games;
+  defect 67 made EA Hockey JIT/interpreter identical (0 pixels at frame
+  6800; Madden already 0 pixels at 6500). Fusion title/selector/gameplay
+  captures match. Later matches not yet validated.
+- Mick and Mack as the Global Gladiators (verified dump, `be46c86a...`,
+  GM T-70066-00 region U, registered in `common/game_id` as
+  `GameId::MickAndMack`) boots through SEGA/Virgin/title/attract; Start at
+  600 fades into the Stage 1 jungle (~680, fully visible 760). Controls
+  verified at frame 960: Right runs and scrolls the camera (37,821 px
+  including playfield 36,959 px), B shoots with pose change and projectile
+  (690 px), C jumps (29,201 px); A had no effect in the tested window; HUD
+  timer counts down and the energy bar stays intact. Static analysis
+  COMPLETE (0 unsupported); zero exceptions; audio active (YM2612/DAC/PSG);
+  JIT vs interpreter at frames 700/900 is 0 pixels with identical
+  CPU/VDP/VRAM/RAM. Fusion title/Stage 1 captures match. Script:
+  `600:128:6` (+ probes `760:8:200`, `805:16:10`, `805:32:10`). Later
+  stages not yet validated.
+- Raiden Trad (verified dump, `35c0b22f...`, GM T-22043-03 region JU,
+  registered in `common/game_id` as `GameId::RaidenTrad`) boots through
+  title/attract; Start at 320 opens START/OPTIONS, Start at 430 starts 1P,
+  the airbase takeoff runs ~500-850 and Stage 1 is controllable from ~850.
+  Controls verified at frame 1000: D-pad moves the ship (Right/Left/Up/Down
+  diffs 648/649/659/585 px); A/C fire shots; at frame 1100 Right+B moved the
+  ship, dropped a bomb (3->2) and raised score to 150 (9697 px diff).
+  Static analysis COMPLETE (0 unsupported); zero exceptions; audio active
+  (YM2612 key-ons + PSG); `diffboot 1500` no divergence and interpreter at
+  frame 1050 is byte-identical to JIT (0 px). Fusion title/gameplay captures
+  match. Script: `320:128:5,430:128:5` (+ probes `900:8:200,950:16:200`).
+  Later stages not yet validated.
+
 - Unregistered with known issues (this batch):
   - Championship Pro-Am: with defect 65 the pre-race stall no longer needs
     the VDP poke and the track/attract race sequence runs with zero
@@ -3590,7 +3795,9 @@ image. `MD_VERSION` overrides it for experiments.
   of hard clipping; note retriggers keep the operator phase/envelope so they do
   not click, and DAC writes are captured per line instead of collapsing to the
   last value.
-- PSG uses the SN76489 latch format and correct per-sample pitch timing.
+- PSG uses the SN76489 latch format and correct per-sample pitch timing; a
+  period register of 0 is treated as the 10-bit wrap value 1024 (lowest tone,
+  ~109 Hz) instead of being clamped to a near-Nyquist buzz (defect 68).
 - The launcher exposes master, music and effects volume. Music scales FM channels
   1-4; effects scales FM channels 5-6, the DAC and the PSG (the Shinobi III driver
   adds its effect key-ons on the last two FM channels).
@@ -3626,7 +3833,9 @@ image. `MD_VERSION` overrides it for experiments.
 | Battery-backed SRAM | Implemented from the ROM header (`$1B0` block): word / byte-even / byte-odd lanes, `.srm` persistence; Phantasy Star II/III/IV title flows verified (defect 39) |
 | VDP register/VRAM/CRAM/VSRAM access | Implemented and exercised |
 | VDP DMA (68k→VRAM/CRAM/VSRAM, fill, copy) | Implemented and exercised |
-| VDP plane/sprite/window rendering | Implemented; matches Fusion reference |
+| VDP plane/sprite/window rendering | Implemented; matches Fusion reference; window replaces plane A inside its region (defect 66) |
+| Reference interpreter timing | Matches JIT block-cycle prologue for mid-block helpers (defect 67) |
+| PSG period 0 | Treated as 10-bit wrap 1024 / ~109 Hz lowest tone (defect 68) |
 | Compressed artwork and tilemaps | **Fixed** (optimizer constant-fold bug) |
 | Z80 sound driver startup | Verified (PC/SP/cycles observed) |
 | Z80 VBlank interrupt | Asserted every frame independently of the 68000 VInt enable (defect 65); the Z80's IFF1 gates delivery |

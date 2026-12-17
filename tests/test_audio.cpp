@@ -379,6 +379,28 @@ TEST(psg_tone_period_and_volume_produce_audio) {
     EXPECT_TRUE(transitions > 4);
 }
 
+TEST(psg_period_zero_is_lowest_tone_1024) {
+    // The SN76489 tone counter is 10-bit: period 0 wraps like 1024 and
+    // produces the lowest tone (~109 Hz on the 3.579545 MHz clock), not
+    // the highest. Clamping period < 2 to 2 turned After Burner II's PSG
+    // period-0 write into a constant 22 kHz near-Nyquist buzz. 48,000
+    // samples is one second, so the ~109 Hz square has ~218 transitions.
+    md::Psg psg;
+    psg.init();
+    psg.setSampleRate(48000);
+    psg.write(0x80); // tone 0 frequency latch, low nibble 0
+    psg.write(0x00); // high nibble 0 -> period 0
+    psg.write(0x90); // tone 0 volume = 0 (max)
+    std::vector<md::s16> out(48000 * 2);
+    psg.generate(out.data(), 48000);
+    EXPECT_TRUE(peakOf(out) > 0);
+    int transitions = 0;
+    for (size_t i = 1; i < 48000; ++i) {
+        if (out[i * 2] != out[(i - 1) * 2]) ++transitions;
+    }
+    EXPECT_TRUE(transitions > 190 && transitions < 250);
+}
+
 TEST(psg_volume15_latch_is_silent_not_period) {
     // Regression: the SMPS PSG init/silence writes 9F/BF/DF/FF are
     // VOLUME=15 latches (register addresses 001/011/101/111), not

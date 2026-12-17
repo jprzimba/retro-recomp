@@ -2,8 +2,10 @@
 #include "test_util.h"
 #include "recompiler/jit.h"
 #include "recompiler/x64/codegen.h"
+#include "runtime/machine.h"
 #include <windows.h>
 #include <cstring>
+#include <vector>
 
 using namespace md;
 
@@ -40,6 +42,50 @@ struct JitTest {
     }
 };
 } // namespace
+
+TEST(interp_and_jit_hv_read_agree_inside_block) {
+    // A block that reads the VDP HV counter ($C00008) must observe the same
+    // cycle position in the JIT and the reference interpreter. EA Hockey's
+    // live match seeds its RNG this way ($00E1E8 stores HV to $DAE0); the
+    // interpreter used to charge block cycles after executeBlock while the
+    // generated code charges them in the block prologue, so the RNG seed
+    // (RAM $DAE0/$DAE2) diverged and the two engines played different
+    // matches from frame 3600 on.
+    std::vector<u8> data(0x8000, 0);
+    auto put32 = [&](u32 at, u32 v) {
+        data[at] = static_cast<u8>(v >> 24);
+        data[at + 1] = static_cast<u8>(v >> 16);
+        data[at + 2] = static_cast<u8>(v >> 8);
+        data[at + 3] = static_cast<u8>(v);
+    };
+    put32(0x00, 0x00FFFF00); // initial stack pointer
+    put32(0x04, 0x00000200); // reset PC
+    const char sig[] = "SEGA MEGA DRIVE ";
+    std::memcpy(data.data() + 0x100, sig, 16);
+    data[0x1F0] = 'U';
+    const u8 code[] = {
+        0x33, 0xF9, 0x00, 0xC0, 0x00, 0x08, 0x00, 0xFF, 0x00, 0x00, // MOVE.W $C00008,$FF0000
+        0x33, 0xF9, 0x00, 0xC0, 0x00, 0x08, 0x00, 0xFF, 0x00, 0x02, // MOVE.W $C00008,$FF0002
+        0x4E, 0x72, 0x27, 0x00                                    // STOP #$2700
+    };
+    std::memcpy(data.data() + 0x200, code, sizeof(code));
+
+    auto runOneFrame = [&](bool interpreted) -> u32 {
+        Machine m;
+        std::string err;
+        if (!m.loadRomFromMemory(data, "hv_read_test", err)) throw std::runtime_error(err);
+        m.setInterpreted(interpreted);
+        if (!m.start(err)) throw std::runtime_error(err);
+        InputState in{};
+        m.runFrame(in);
+        return (static_cast<u32>(m.bus().read16(0xFF0000)) << 16) |
+               m.bus().read16(0xFF0002);
+    };
+    const u32 jit = runOneFrame(false);
+    const u32 interp = runOneFrame(true);
+    EXPECT_EQ(jit, interp);
+    EXPECT_TRUE(jit != 0); // the HV counter was actually sampled
+}
 
 TEST(jit_arithmetic_and_flags) {
     JitTest t({

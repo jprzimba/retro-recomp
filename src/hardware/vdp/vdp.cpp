@@ -714,31 +714,32 @@ int Vdp::renderLine(int line, u32* out) {
         const bool hInside = winRight ? (sx >= winHpx) : (sx < winHpx);
         const bool vInside = winDown ? (logicalLine >= winVBoundary) : (logicalLine < winVBoundary);
         const bool inWindow = hInside || vInside;
-        // Plane A is always fetched: inside the window area the window
-        // plane overlays it, but a transparent window pixel shows plane A
-        // through. Replacing A outright loses the picture behind the
-        // transparent parts of the window nametable (3 Ninjas Kick Back's
-        // HUD is exactly that: an all-zero window row over the score
-        // digits and mostly-transparent icon rows over the brown bar).
-        const int hsA = hscrollAt(line, 0);
-        const int vsA = columnVScroll ? vscrollAt(sx, 0) : vsA0;
-        const int wxA = (sx - hsA) & static_cast<int>(planeAW * 8 - 1);
-        const int wyA = (logicalLine + vsA) & static_cast<int>(planeAH * tileH - 1);
-        u16 cell = static_cast<u16>(readVramWord((nameA + ((wyA >> tileShift) * planeAW + (wxA >> 3)) * 2) & 0xFFFF));
-        u32 pix = tilePixel(vram_.data(), (cell & 0x7FF) * tileH * 4, wxA & 7, wyA & (tileH - 1),
-                            (cell & 0x0800) != 0, (cell & 0x1000) != 0, tileH);
+        // The window plane replaces plane A inside its region (MacDonald;
+        // confirmed against Fusion with Dick Tracy: its window nametable
+        // shares VRAM with scrolled plane-A rows, and showing plane A
+        // through transparent window cells painted a duplicate HUD shifted
+        // by hscroll). Outside the window plane A is fetched normally; inside
+        // it only the window nametable contributes, and a transparent window
+        // pixel falls through to plane B, sprites and the backdrop.
+        u16 cell = 0;
+        u32 pix = 0;
         bool windowWon = false;
         if (inWindow) {
             const int wxW = sx & static_cast<int>(winStride * 8 - 1);
             const int wyW = logicalLine & static_cast<int>(32 * tileH - 1);
             u16 wcell = static_cast<u16>(readVramWord((nameW + ((wyW >> tileShift) * winStride + (wxW >> 3)) * 2) & 0xFFFF));
-            u32 wpix = tilePixel(vram_.data(), (wcell & 0x7FF) * tileH * 4, wxW & 7, wyW & (tileH - 1),
-                                 (wcell & 0x0800) != 0, (wcell & 0x1000) != 0, tileH);
-            if (wpix) {
-                cell = wcell;
-                pix = wpix;
-                windowWon = true;
-            }
+            cell = wcell;
+            pix = tilePixel(vram_.data(), (cell & 0x7FF) * tileH * 4, wxW & 7, wyW & (tileH - 1),
+                            (cell & 0x0800) != 0, (cell & 0x1000) != 0, tileH);
+            windowWon = pix != 0;
+        } else {
+            const int hsA = hscrollAt(line, 0);
+            const int vsA = columnVScroll ? vscrollAt(sx, 0) : vsA0;
+            const int wxA = (sx - hsA) & static_cast<int>(planeAW * 8 - 1);
+            const int wyA = (logicalLine + vsA) & static_cast<int>(planeAH * tileH - 1);
+            cell = static_cast<u16>(readVramWord((nameA + ((wyA >> tileShift) * planeAW + (wxA >> 3)) * 2) & 0xFFFF));
+            pix = tilePixel(vram_.data(), (cell & 0x7FF) * tileH * 4, wxA & 7, wyA & (tileH - 1),
+                            (cell & 0x0800) != 0, (cell & 0x1000) != 0, tileH);
         }
         if (pix && !skipA) {
             const int palIdx = ((cell >> 13) & 3) * 16 + static_cast<int>(pix);

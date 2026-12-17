@@ -405,7 +405,7 @@ Tonight, ESPN Sunday Night NFL, Ex-Mutants, Lotus II RECS, Madden NFL
 '94/'95/'96/'97/'98, Tecmo Cup Football, Tecmo Super Bowl III Final
 Edition, Tecmo Super Bowl, Tecmo Super Hockey, Tecmo Super NBA Basketball,
 Tecmo World Cup '93 and Teitoku no Ketsudan) is validated headlessly to
-first stage/fight/race/map/play-call for 25 registrations (199 total), each
+first stage/fight/race/map/play-call for 25 registrations (194 total), each
 compared against a Kega Fusion 3.64 boot capture. Two emulator defects were
 fixed: exception/interrupt vector PCs were loaded unmasked (defect 63 —
 Tecmo Super Hockey's top-byte vector numbers and Tecmo Super NBA
@@ -443,6 +443,26 @@ track/attract race sequence with zero exceptions but no button affects it
 Cyborg Justice reaches its menu and long 1P sequences with no button except
 Start having any effect. Both stay unregistered with documented known
 issues in `docs/COMPATIBILITY.md`.
+
+The next ten-dump batch (After Burner II, Atomic Runner, Bahamut Senki,
+Battle Mania, Beauty and the Beast: Roar of the Beast, Davis Cup World Tour
+Tennis, Dick Tracy, EA Sports 2-in-1, Mick and Mack as the Global Gladiators
+and Raiden Trad) is validated to first stage/match/map for all ten
+registrations (209 total). Three hardware/timing defects were fixed: defect
+66 made the VDP window plane replace plane A inside its region (transparent
+window pixels fall through to plane B/sprites/backdrop instead of revealing
+the scrolled plane-A cell), fixing Dick Tracy's duplicated HUD while
+scrolling to match Fusion; defect 67 charged block cycles before
+`executeBlock` in the reference interpreter so mid-block VDP HV-counter
+reads (EA Hockey's RNG seed) match the JIT prologue and EA Hockey gameplay
+is pixel-identical between engines; defect 68 treated SN76489 PSG period 0
+as the 10-bit wrap 1024 (~109 Hz lowest tone) instead of clamping it to a
+22 kHz near-Nyquist buzz (After Burner II). All ten reach playable scenes
+with zero CPU exceptions, active audio and JIT/interpreter equivalence;
+Bahamut Senki (6), Battle Mania (3), Davis Cup (1) and EA Sports 2-in-1
+(27) report static-analysis data sites that are never executed. Cleanup:
+the earlier 27-dump batch line now counts its cumulative total (194) so the
+batch totals stay consistent.
 
 Remaining work is compatibility evidence for the later rounds, audio timbre
 accuracy (the `$28` key-on channel field, the hardware envelope-generator rate
