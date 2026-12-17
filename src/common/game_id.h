@@ -221,6 +221,10 @@ enum class GameId {
     EaSports2In1,
     MickAndMack,
     RaidenTrad,
+    Animaniacs,
+    ArcusOdyssey,
+    EccoTheDolphin,
+    ZombiesAteMyNeighbors,
 };
 
 // Returns the known game matching `sha256` (64 lowercase hex characters), or

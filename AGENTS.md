@@ -464,6 +464,18 @@ Bahamut Senki (6), Battle Mania (3), Davis Cup (1) and EA Sports 2-in-1
 the earlier 27-dump batch line now counts its cumulative total (194) so the
 batch totals stay consistent.
 
+The next four-dump batch (Animaniacs, Arcus Odyssey, Ecco the Dolphin and
+Zombies Ate My Neighbors) is validated to first stage/map for all four
+registrations (213 total): Animaniacs reaches the Warner Bros. Studios Lot
+tutorial street (zero exceptions, JIT/interpreter pixel-identical, static
+analysis INCOMPLETE with 3 unexecuted reserved-EA data sites), Arcus Odyssey
+reaches Act 1 top-down temple gameplay (analysis COMPLETE), Ecco the Dolphin
+reaches Home Bay (analysis INCOMPLETE with 1 unexecuted jump-table data site;
+only intentional TRAP #0 calls) and Zombies Ate My Neighbors reaches Level 1
+"Zombie Panic" (analysis COMPLETE). No emulator defect was found in this
+batch; all four match Fusion 3.64 captures through their first playable
+scenes with active audio and JIT/interpreter equivalence.
+
 Remaining work is compatibility evidence for the later rounds, audio timbre
 accuracy (the `$28` key-on channel field, the hardware envelope-generator rate
 tables, the algorithm topologies, operator feedback and the timer rate were all
