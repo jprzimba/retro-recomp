@@ -3705,6 +3705,76 @@ image. `MD_VERSION` overrides it for experiments.
   frame 1050 is byte-identical to JIT (0 px). Fusion title/gameplay captures
   match. Script: `320:128:5,430:128:5` (+ probes `900:8:200,950:16:200`).
   Later stages not yet validated.
+- Animaniacs (verified dump, `31fbf9d4...`, GM T-95176-00 region UJ,
+  registered in `common/game_id` as `GameId::Animaniacs`) boots through the
+  legal/SEGA/Konami logos, intro story panels and water tower into the first
+  controllable Warner Bros. Studios Lot tutorial street by frame 8800
+  (validated at frame 10300 with HUD face, star counter, brick wall/studio
+  door/backdrop). Controls verified at frame 10300: Left walks and scrolls
+  the camera (48,605 px diff), B+Right jumps in place (1,801 px), Right
+  against the wall gives walking-in-place (613 px), A attacks (503 px), C
+  switches the active sibling and HUD portrait (Yakko -> Wakko, 2,339 px),
+  and a jump at frame 9620 puts all three siblings airborne (2,181 px). The
+  HUD clock counts down normally in both engines. Static analysis INCOMPLETE
+  (3 unsupported `reserved EA mode 7 register` sites `$013A9E/$0005B6/$013DB4`,
+  recursive-descent data never executed; 2 blocks ungenerated); zero
+  exceptions through 13000f; audio active (YM2612 all six channels + DAC +
+  PSG); `diffboot 3000` no divergence, blockdiff frames 8200-9599 and
+  9600-10300 identical with the input script, and interpreter at frame 9620
+  is pixel-identical to JIT. Fusion boot/intro/Studios Lot captures match.
+  Later stages not yet validated. Script:
+  `4400:128:5,8250:16:10,8320:8:800`.
+- Arcus Odyssey (verified dump, `3a2086b7...`, GM T-32053-00 region U,
+  registered in `common/game_id` as `GameId::ArcusOdyssey`) boots through
+  the intro/cliff story and character select into the Act 1 ("Leaty's
+  Power") top-down temple stage by frame ~800 (character select at 600,
+  stage card 660, black fade/load 700-720, unpaused at 800; validated at
+  frames 960 and 1500 with `1P-000000`/health/`M 00` HUD). Controls verified
+  at frame 960: Right/Left/Up walk (899/899/876 px diffs), Down walks down
+  and scrolls the playfield/camera with the HUD fixed (43,324 px), A held
+  opens the M.P magic/weapon menu (9,965 px), C starts the attack animation
+  (254 px at 850); B had no observable effect for the default character.
+  Static analysis COMPLETE (0 unsupported); zero exceptions; audio active
+  (YM2612 six channels + DAC + PSG, 0 clicks/dropped); JIT vs interpreter is
+  identical across frame-diff frames 800-959 with the input script and
+  blockdiff frame 950 with Right held. Fusion title/ACT1 card/Act 1 gameplay
+  captures match. Later acts not yet validated. Script:
+  `420:128:4,480:128:4,540:128:4,600:128:4,660:128:4,720:128:4`.
+- Ecco the Dolphin (verified dump, `48b28052...`, GM MK-1042-00 region U,
+  registered in `common/game_id` as `GameId::EccoTheDolphin`) boots through
+  the SEGA logo/ocean intro/title, accepts Start at 2400 into the submerged
+  start cavern, and holding Right from 2900 exits into Home Bay by ~3400
+  (baseline validated at frame 4000 near the cliff/island at the surface).
+  Controls verified at frame 4000: Up/Down/Left/Right swim (67,730/66,174/
+  68,480/50,427 px diffs), B charge (52,255 px), C speed (52,217 px), A
+  sonar tap produces the sonar arc (822 px at frame 3510), and holding A
+  opens Ecco's circular Map overlay by frame 3600-3700. Static analysis
+  INCOMPLETE (1 unsupported site `$066414`, jump-table data after the
+  computed `JMP $00066410(PC,D0.1)`, never executed); zero fault exceptions
+  (the 3,733 logged `vector=32 pc=$FFFF02` entries are the game's intentional
+  TRAP #0 calls through the RAM stub `$FFFF00` with handler `RTE` at
+  `$000302`); audio active on all six FM channels; `diffboot 1200` no
+  divergence, blockdiff frame 3400 identical, frame-diff 3500-3600 with Up
+  held identical, and the frame-3700 map JIT==interpreter. Fusion
+  title/ocean/Home Bay captures match. Later levels not yet validated.
+  Script: `2400:128:8,2900:8:200`.
+- Zombies Ate My Neighbors (verified dump, `b575e4e1...`, GM T-95086-00
+  region U, header domestic `ZOMBIES ATE MY NEIGHBOURS` and dump checksum
+  mismatch, registered in `common/game_id` as
+  `GameId::ZombiesAteMyNeighbors`) boots through Konami logo/title/player
+  select (two Start presses) into the Level 1 "Zombie Panic" title card at
+  3200 and live top-down neighborhood gameplay by 3800 (validated at frame
+  4100 with hero/zombies/HUD). Controls verified at frame 4100: Right walks
+  right and scrolls the camera/background with HUD fixed (32,337 px diff),
+  B fires with ammo dropping 150 -> 137 and HUD/firing pose change (263 px),
+  Right+B combines both (32,410 px). Static analysis COMPLETE (0
+  unsupported); zero guest exceptions; audio active (YM2612 all six
+  channels); blockdiff at frame 4100 with scripted input is identical and
+  `diffboot 4000` no divergence. Fusion title/player-select/title-card/
+  gameplay captures match (Fusion must be set to USA country for this ROM;
+  the default European/Japanese setting stays at the Konami logo). Later
+  levels not yet validated. Script:
+  `1800:128:5,2500:128:5,3950:24:200`.
 
 - Unregistered with known issues (this batch):
   - Championship Pro-Am: with defect 65 the pre-race stall no longer needs

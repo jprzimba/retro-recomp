@@ -436,6 +436,14 @@ constexpr KnownGame kKnownGames[] = {
      "be46c86a05d702fbdce68811b0685b22ea4ce3acfec2e5ecc142ee1443eaa28f"},
     {GameId::RaidenTrad, "Raiden Trad",
      "35c0b22f41d6c9d2b1096f5274164adfff4fe1c4a5a0b983e91bc8d2cad48b53"},
+    {GameId::Animaniacs, "Animaniacs",
+     "31fbf9d442d578c43788a024336639648d5c7dab4502636e127190c991ff3604"},
+    {GameId::ArcusOdyssey, "Arcus Odyssey",
+     "3a2086b730f9ab9d673a555e72085c5c32956fca27dea46a8f9640e3a885ae30"},
+    {GameId::EccoTheDolphin, "Ecco the Dolphin",
+     "48b280520c4f1b36d43a252d4a137443a714f78832e17b729811ac0d28eefef7"},
+    {GameId::ZombiesAteMyNeighbors, "Zombies Ate My Neighbors",
+     "b575e4e13d04c20e2be5aeeceb189f51a7a913ddb02d7b8f14d89c4ba2850845"},
 };
 } // namespace
 
