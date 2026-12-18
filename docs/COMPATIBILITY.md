@@ -4464,7 +4464,7 @@ for this image. `MD_VERSION` overrides it for experiments.
 | Z80 sound driver startup | Verified (PC/SP/cycles observed) |
 | Z80 VBlank interrupt | Asserted every frame independently of the 68000 VInt enable (defect 65); the Z80's IFF1 gates delivery |
 | YM2612/PSG | Functional; hardware EG tables, algorithms, feedback and timer rate fixed; status reads keep latched timer flags and `$27` reset bits clear/self-clear (defect 71); band balance compared with Fusion, timbre still approximate |
-| Controller input | Implemented for Player 1 **and** Player 2 (3/6-button; independent remappable keyboard/XInput/PlayStation bindings per player in Settings > Controls — keyboard Player 1 arrows+Z/X/C+Enter, Player 2 WASD+F/G/H+Space; the first connected XInput/Sony pad drives Player 1, the second drives Player 2) |
+| Controller input | Implemented for Player 1 **and** Player 2 (3/6-button; independent remappable keyboard/XInput/PlayStation bindings per player in Settings > Controls — keyboard Player 1 arrows+Z/X/C+Enter, Player 2 WASD+F/G/H+Space; the first connected XInput/Sony pad drives Player 1, the second drives Player 2; generic HID/DirectInput PlayStation-style pads feed the same PlayStation binding column via a DirectInput fallback) |
 | Intro/title screens | Reached, stable and rendered correctly |
 | Attract-mode gameplay | Renders correctly (HUD + stage) |
 | Interactive play / menus | Validated with scripted Start/D-pad input (`GAME`/`OPTIONS`) |

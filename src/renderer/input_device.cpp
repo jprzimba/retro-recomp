@@ -1,10 +1,16 @@
 #include "renderer/input_device.h"
+#include "common/generic_pad.h"
+#include "common/log.h"
 #include "common/sony_pad.h"
 #include <cwchar>
 #include <string>
 #include <unordered_map>
 #include <vector>
 #include <xinput.h>
+#ifndef DIRECTINPUT_VERSION
+#define DIRECTINPUT_VERSION 0x0800
+#endif
+#include <dinput.h>
 
 namespace RetroRecomp {
 
@@ -18,6 +24,162 @@ bool g_sonyConnected[2] = {};
 std::unordered_map<HANDLE, SonyPadType> g_sonyDevices;
 std::unordered_map<HANDLE, int> g_sonySlots;
 int g_nextSonySlot = 0;
+
+// Generic HID/DirectInput gamepads (third-party PlayStation-style pads and
+// other DirectInput controllers that are not Sony VID/PID DS4/DualSense
+// devices handled by Raw Input). They are exposed through the same abstract
+// PlayStation-style button mask so the existing PlayStation remapping column
+// and capture path work unchanged.
+struct GenericPad {
+    IDirectInputDevice8W* device = nullptr;
+    bool connected = false;
+    bool reported = false;
+    LONG xMin = -1000, xMax = 1000;
+    LONG yMin = -1000, yMax = 1000;
+    u32 abstract = 0;
+};
+GenericPad g_generic[2];
+int g_genericCount = 0;
+IDirectInput8W* g_dinput = nullptr;
+HWND g_inputHwnd = nullptr;
+
+void releaseGenericPads() {
+    for (int i = 0; i < 2; ++i) {
+        if (g_generic[i].device) {
+            g_generic[i].device->Unacquire();
+            g_generic[i].device->Release();
+        }
+        g_generic[i] = GenericPad{};
+    }
+    g_genericCount = 0;
+    if (g_dinput) {
+        g_dinput->Release();
+        g_dinput = nullptr;
+    }
+}
+
+int normalizeGenericAxis(LONG value, LONG lo, LONG hi) {
+    if (hi <= lo) return 0;
+    const long long span = static_cast<long long>(hi) - lo;
+    long long n = (static_cast<long long>(value) - lo) * 2000 / span - 1000;
+    if (n < -1000) n = -1000;
+    if (n > 1000) n = 1000;
+    return static_cast<int>(n);
+}
+
+void setAxisRange(IDirectInputDevice8W* device, DWORD obj) {
+    DIPROPRANGE range{};
+    range.diph.dwSize = sizeof(DIPROPRANGE);
+    range.diph.dwHeaderSize = sizeof(DIPROPHEADER);
+    range.diph.dwObj = obj;
+    range.diph.dwHow = DIPH_BYOFFSET;
+    range.lMin = -1000;
+    range.lMax = 1000;
+    device->SetProperty(DIPROP_RANGE, &range.diph);
+}
+
+void readAxisRange(IDirectInputDevice8W* device, DWORD obj, LONG& lo, LONG& hi) {
+    lo = -1000;
+    hi = 1000;
+    DIPROPRANGE range{};
+    range.diph.dwSize = sizeof(DIPROPRANGE);
+    range.diph.dwHeaderSize = sizeof(DIPROPHEADER);
+    range.diph.dwObj = obj;
+    range.diph.dwHow = DIPH_BYOFFSET;
+    if (SUCCEEDED(device->GetProperty(DIPROP_RANGE, &range.diph)) && range.lMax > range.lMin) {
+        lo = range.lMin;
+        hi = range.lMax;
+    }
+}
+
+bool isKnownSonyVidPid(unsigned vid, unsigned pid) {
+    if (vid != 0x054C) return false;
+    // DualShock 4 revisions and DualSense/DualSense Edge are parsed
+    // directly from their Raw Input reports; other 054C PIDs (including
+    // third-party clones) go through the generic DirectInput path.
+    return pid == 0x05C4 || pid == 0x09CC || pid == 0x0CE6 || pid == 0x0DF2;
+}
+
+BOOL CALLBACK enumGenericPadCallback(LPCDIDEVICEINSTANCEW instance, LPVOID) {
+    if (!g_dinput || g_genericCount >= 2) return DIENUM_STOP;
+    IDirectInputDevice8W* device = nullptr;
+    if (FAILED(g_dinput->CreateDevice(instance->guidInstance, &device, nullptr)) || !device)
+        return DIENUM_CONTINUE;
+    DIPROPDWORD vidpid{};
+    vidpid.diph.dwSize = sizeof(DIPROPDWORD);
+    vidpid.diph.dwHeaderSize = sizeof(DIPROPHEADER);
+    vidpid.diph.dwObj = 0;
+    vidpid.diph.dwHow = DIPH_DEVICE;
+    DWORD vp = 0;
+    if (SUCCEEDED(device->GetProperty(DIPROP_VIDPID, &vidpid.diph))) vp = vidpid.dwData;
+    // DIPROP_VIDPID packs the vendor ID in the low word and product ID in the
+    // high word (confirmed by Windows device paths, e.g. 0C12:0E16).
+    const unsigned vid = vp & 0xFFFF;
+    const unsigned pid = (vp >> 16) & 0xFFFF;
+    if (isKnownSonyVidPid(vid, pid)) {
+        device->Release();
+        return DIENUM_CONTINUE;
+    }
+    if (!g_inputHwnd ||
+        FAILED(device->SetDataFormat(&c_dfDIJoystick2)) ||
+        FAILED(device->SetCooperativeLevel(g_inputHwnd, DISCL_BACKGROUND | DISCL_NONEXCLUSIVE))) {
+        device->Release();
+        return DIENUM_CONTINUE;
+    }
+    setAxisRange(device, DIJOFS_X);
+    setAxisRange(device, DIJOFS_Y);
+    GenericPad pad;
+    pad.device = device;
+    readAxisRange(device, DIJOFS_X, pad.xMin, pad.xMax);
+    readAxisRange(device, DIJOFS_Y, pad.yMin, pad.yMax);
+    const HRESULT acquire = device->Acquire();
+    char name[256]{};
+    WideCharToMultiByte(CP_UTF8, 0, instance->tszProductName, -1, name, sizeof(name), nullptr, nullptr);
+    char msg[384]{};
+    std::snprintf(msg, sizeof(msg),
+                  "Input: DirectInput generic gamepad '%s' (VID %04X PID %04X) X %ld..%ld Y %ld..%ld acquire=0x%08lX",
+                  name, vid, pid, pad.xMin, pad.xMax, pad.yMin, pad.yMax,
+                  static_cast<unsigned long>(acquire));
+    Log::instance().write(LogLevel::Info, msg);
+    g_generic[g_genericCount++] = pad;
+    return DIENUM_CONTINUE;
+}
+
+void pollGenericPads() {
+    for (int i = 0; i < g_genericCount; ++i) {
+        GenericPad& pad = g_generic[i];
+        if (!pad.device) {
+            pad.connected = false;
+            pad.abstract = 0;
+            continue;
+        }
+        DIJOYSTATE2 state{};
+        HRESULT hr = pad.device->GetDeviceState(sizeof(state), &state);
+        if (FAILED(hr)) {
+            hr = pad.device->Acquire();
+            if (SUCCEEDED(hr)) hr = pad.device->GetDeviceState(sizeof(state), &state);
+        }
+        if (FAILED(hr)) {
+            pad.connected = false;
+            pad.abstract = 0;
+            continue;
+        }
+        if (!pad.reported) {
+            pad.reported = true;
+            logInfo("Input: generic gamepad slot %d is delivering state", i);
+        }
+        GenericGamepadState generic;
+        for (int b = 0; b < 32; ++b) {
+            if (state.rgbButtons[b] & 0x80) generic.buttons |= (1u << b);
+        }
+        const DWORD pov = state.rgdwPOV[0];
+        generic.pov = (pov != 0xFFFFFFFF && pov <= 35999) ? static_cast<int>(pov) : -1;
+        generic.lx = normalizeGenericAxis(state.lX, pad.xMin, pad.xMax);
+        generic.ly = normalizeGenericAxis(state.lY, pad.yMin, pad.yMax);
+        pad.abstract = genericGamepadToSonyAbstract(generic);
+        pad.connected = true;
+    }
+}
 
 // Sony VID 0x054C; DualSense/DualSense Edge PIDs, everything else
 // (DualShock 4 revisions) parses with the DualShock layout.
@@ -99,9 +261,13 @@ std::array<u16, 2> pollActionMasks(bool windowActive,
         masks[slot] = b;
         ++slot;
     }
+    pollGenericPads();
     for (int p = 0; p < 2; ++p) {
-        if (!g_sonyConnected[p]) continue;
-        if (sonySettingsChord(g_sony[p].abstract)) {
+        const bool genericConnected = p < g_genericCount && g_generic[p].connected;
+        if (!g_sonyConnected[p] && !genericConnected) continue;
+        const u32 abstract = (g_sonyConnected[p] ? g_sony[p].abstract : 0) |
+                             (genericConnected ? g_generic[p].abstract : 0);
+        if (sonySettingsChord(abstract)) {
             // Share+Options: the Extras gesture, like Xbox Back+Start.
             settings = true;
             masks[p] = 0;
@@ -109,7 +275,7 @@ std::array<u16, 2> pollActionMasks(bool windowActive,
             const Bindings& pb = bindings[p];
             u16 b = masks[p];
             for (int i = 0; i < Count; ++i)
-                if (pb.sonyMask[i] && (g_sony[p].abstract & pb.sonyMask[i]) != 0)
+                if (pb.sonyMask[i] && (abstract & pb.sonyMask[i]) != 0)
                     b = static_cast<u16>(b | (1u << i));
             masks[p] = b;
         }
@@ -131,6 +297,17 @@ void registerSonyRawInput(HWND hwnd) {
     devices[1] = devices[0];
     devices[1].usUsage = 0x04;
     RegisterRawInputDevices(devices, 2, sizeof(RAWINPUTDEVICE));
+
+    // DirectInput fallback for generic HID gamepads (parallel PlayStation-
+    // style pads and other non-Sony DirectInput devices).
+    releaseGenericPads();
+    g_inputHwnd = hwnd;
+    if (SUCCEEDED(DirectInput8Create(GetModuleHandleW(nullptr), DIRECTINPUT_VERSION,
+                                     IID_IDirectInput8W,
+                                     reinterpret_cast<void**>(&g_dinput), nullptr))) {
+        g_dinput->EnumDevices(DI8DEVCLASS_GAMECTRL, enumGenericPadCallback, nullptr,
+                              DIEDFL_ATTACHEDONLY);
+    }
 }
 
 void handleSonyRawInput(LPARAM lParam) {
@@ -161,7 +338,11 @@ void handleSonyRawInput(LPARAM lParam) {
 
 u32 pollSonyAbstract(int player) {
     if (player < 0 || player > 1) return 0;
-    return g_sonyConnected[player] ? g_sony[player].abstract : 0;
+    pollGenericPads();
+    u32 abstract = g_sonyConnected[player] ? g_sony[player].abstract : 0;
+    if (player < g_genericCount && g_generic[player].connected)
+        abstract |= g_generic[player].abstract;
+    return abstract;
 }
 
 GameInputResult pollGameInput(bool windowActive, const std::array<InputBindings, 2>& bindings) {

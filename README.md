@@ -133,7 +133,9 @@ Current Mega Drive implementation:
 - Mega Drive bus, VDP, DMA, controllers, interrupts, Z80 and audio model
 - Direct3D 11 renderer with nearest-neighbour scaling and optional FXAA
 - WASAPI shared-mode audio output
-- Keyboard, XInput and PlayStation (DualShock 4 / DualSense) controller input
+- Keyboard, XInput and PlayStation controller input (DualShock 4 / DualSense
+  via Raw Input, plus generic/parallel PlayStation-style HID pads via a
+  DirectInput fallback mapped into the same PlayStation binding column)
 - Headless developer tool (`retrotool`) and automated tests (`retrotests`)
 
 ---
@@ -258,7 +260,7 @@ Cache locations: `cache/<sha256>.mdc` for conversion and
 
 ### Game controls
 
-| Mega Drive | Keyboard | Xbox controller | PlayStation controller (DS4/DS5) |
+| Mega Drive | Keyboard | Xbox controller | PlayStation controller (DS4/DS5 or generic PS-style) |
 |---|---|---|---|
 | D-pad | Arrow keys | D-pad or left stick | D-pad or left stick |
 | A | Z | A | Cross (✕) |
@@ -273,8 +275,12 @@ Cache locations: `cache/<sha256>.mdc` for conversion and
 | Reset machine | F5 | — | — |
 | Extras / in-game settings | F2 | Back + Start | Share + Options |
 
-PlayStation controllers connect over USB or Bluetooth (Raw Input). The
-PS button and touchpad click are not mapped; right-stick input is ignored.
+PlayStation controllers connect over USB or Bluetooth (Raw Input for
+DualShock 4 / DualSense). Generic/parallel PlayStation-style HID pads (for
+example PS3-style clones that do not use a Sony DS4/DualSense VID/PID) are
+detected through a DirectInput fallback and feed the same PlayStation binding
+column, including their POV hat and left stick. The
+PS button and touchpad click are not mapped by default; right-stick input is ignored.
 
 Two players are supported. Every device has independent bindings for
 Player 1 and Player 2 in the launcher's **Settings > Controls** tab

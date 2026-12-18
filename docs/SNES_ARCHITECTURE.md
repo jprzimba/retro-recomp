@@ -114,7 +114,9 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    `SNESROM1` ROM and `.snc` cache, logs the separate `SnesGameId`, loads
    `settings.ini` (window mode/size, vsync, integer scale, wide screen, fill
    window, anti-aliasing, Show FPS, SNES controller bindings), centres the
-   window, handles resize, maps keyboard/Xbox/PlayStation pads through the
+   window, handles resize, maps keyboard/Xbox/PlayStation pads (Sony Raw
+   Input plus a DirectInput fallback for generic/parallel PS-style HID pads)
+   through the
    SNES bindings, opens the F2 Extras modal settings dialog (live presentation
    changes plus the platform-aware Controls page for in-game Keyboard/Xbox/
    PlayStation remapping, saved back to settings.ini), and presents the

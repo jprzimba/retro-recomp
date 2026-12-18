@@ -134,7 +134,9 @@ per-console filters in the Browse dialog), identifies the console on load
     these SNES labels/bindings when a SNES ROM is loaded, supports keyboard,
     Xbox and PlayStation capture and Reset to Default, and keeps them separate
     from the Mega Drive `key*`/`p2*` keys. `snesgame` polls both players
-    through `renderer/input_device.cpp` (keyboard, XInput, Sony Raw Input) and
+    through `renderer/input_device.cpp` (keyboard, XInput, Sony Raw Input for
+  DualShock 4/DualSense, and a DirectInput fallback for generic/parallel
+  PlayStation-style HID pads mapped into the same abstract button bits) and
     passes both auto-joypad masks to `SnesMachine::runFrame`;
   - **F2 Extras panel**: F2, Xbox Back+Start, PlayStation Share+Options or the
     window system menu's **Extras...** entry opens the modal settings dialog

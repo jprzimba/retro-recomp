@@ -108,7 +108,9 @@ settings dialog and SNES control bindings, and the launcher creates an initial
 `settings.ini` when missing and updates it with the current launcher options
 on Start (`docs/SNES_ARCHITECTURE.md`). The platform-neutral PlayStation HID
 report parser lives in `src/common/sony_pad.*` (shared by Mega Drive and SNES
-hosts); the Mega Drive `applySonyBindings` adapter lives in
+hosts); the generic DirectInput PS-style pad mapping lives in
+`src/common/generic_pad.h` and the fallback polling in
+`src/renderer/input_device.cpp`; the Mega Drive `applySonyBindings` adapter lives in
 `src/megadrive/runtime/input.*`, and SNES bindings in `src/snes/input.h`.
 
 ## Runtime paths

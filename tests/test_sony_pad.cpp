@@ -2,6 +2,7 @@
 #include "megadrive/hardware/controllers/controllers.h"
 #include "megadrive/runtime/input.h"
 #include "common/sony_pad.h"
+#include "common/generic_pad.h"
 #include <vector>
 
 using namespace RetroRecomp;
@@ -133,4 +134,47 @@ TEST(sony_unknown_reports_are_invalid) {
     auto truncated = makeReport(0x01, 6, 1, 5, 0x08, 0);
     EXPECT_FALSE(parseSonyReport(SonyPadType::DualShock4, truncated.data(), truncated.size()).valid);
     EXPECT_FALSE(parseSonyReport(SonyPadType::DualSense, nullptr, 0).valid);
+}
+
+TEST(generic_directinput_pad_maps_buttons_pov_and_stick) {
+    // Generic/parallel PlayStation-style pads expose buttons in DirectInput
+    // order and a POV hat rather than a Sony HID report; the fallback maps
+    // them into the same abstract button bits used by the PlayStation column.
+    GenericGamepadState s;
+    s.buttons = 1u << 0; // first button -> Square
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), SonySquare);
+    s.buttons = 1u << 1; // Cross
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), SonyCross);
+    EXPECT_EQ(applySonyBindings(genericGamepadToSonyAbstract(s), defaultInputBindings()),
+              Controllers::A);
+    s.buttons = 1u << 2; // Circle
+    EXPECT_EQ(applySonyBindings(genericGamepadToSonyAbstract(s), defaultInputBindings()),
+              Controllers::B);
+    s.buttons = 1u << 7; // R2 -> Mode on the Mega Drive default layout
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), SonyR2);
+    s.buttons = (1u << 8) | (1u << 9); // Share/Select + Options/Start
+    EXPECT_TRUE(sonySettingsChord(genericGamepadToSonyAbstract(s)));
+    s.buttons = 0;
+    // POV hat cardinal and diagonal directions.
+    s.pov = 0;
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), SonyDpadUp);
+    s.pov = 9000;
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), SonyDpadRight);
+    s.pov = 18000;
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), SonyDpadDown);
+    s.pov = 27000;
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), SonyDpadLeft);
+    s.pov = 4500;
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), SonyDpadUp | SonyDpadRight);
+    s.pov = 22500;
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), SonyDpadDown | SonyDpadLeft);
+    s.pov = -1;
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), 0u);
+    // Left stick as d-pad with deadzone; negative Y is up.
+    s.lx = -900;
+    s.ly = -900;
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), SonyDpadLeft | SonyDpadUp);
+    s.lx = 250;
+    s.ly = -250;
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), 0u);
 }

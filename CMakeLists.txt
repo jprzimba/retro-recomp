@@ -147,8 +147,8 @@ add_executable(snesgame WIN32
     src/renderer/input_device.cpp
     resources/snesgame.rc
 )
-target_link_libraries(snesgame PRIVATE snescore d3d11 dxgi d3dcompiler xinput ole32 uuid
-    comctl32 uxtheme dwmapi winmm)
+target_link_libraries(snesgame PRIVATE snescore d3d11 dxgi d3dcompiler xinput dinput8 dxguid
+    ole32 uuid comctl32 uxtheme dwmapi winmm)
 target_compile_definitions(snesgame PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
 
 add_executable(snestests
@@ -180,7 +180,7 @@ add_executable(retrolauncher WIN32
 # SNES core as well to display the SNES container header. Recompilation stays
 # Mega Drive-only until the SNES pipeline exists (docs/ROADMAP.md Phase 9).
 target_link_libraries(retrolauncher PRIVATE retrocore snescore d3d11 dxgi d3dcompiler
-    xinput ole32 uuid comctl32 comdlg32 shell32 uxtheme dwmapi)
+    xinput dinput8 dxguid ole32 uuid comctl32 comdlg32 shell32 uxtheme dwmapi)
 target_compile_definitions(retrolauncher PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
 
 # Standalone game executable copied into the per-ROM Release folder. It has no
@@ -194,8 +194,8 @@ add_executable(retrogame WIN32
     src/renderer/input_device.cpp
     resources/retrogame.rc
 )
-target_link_libraries(retrogame PRIVATE retrocore d3d11 dxgi d3dcompiler xinput ole32 uuid
-    comctl32 uxtheme dwmapi)
+target_link_libraries(retrogame PRIVATE retrocore d3d11 dxgi d3dcompiler xinput dinput8 dxguid
+    ole32 uuid comctl32 uxtheme dwmapi)
 target_compile_definitions(retrogame PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
 
 set_property(TARGET retrolauncher PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
