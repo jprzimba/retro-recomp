@@ -240,6 +240,13 @@ Drive actions for Mega Drive games, SNES actions for SNES games) while always
 listing keyboard, Xbox and PlayStation remapping; the Mega Drive six-button
 switch is not shown for SNES games.
 
+Inside the **F2 Extras** dialog, a controller can navigate without the keyboard:
+the D-pad or left stick moves focus between tabs and items, A/Cross or Circle
+activates or cycles the focused control, Y/Triangle or Square cycles
+backward/decrements, LB/RB or L1/R1 switch between Video & Audio and Controls,
+Start/Options applies and closes, and Back/Share (or Xbox B) cancels. Keyboard
+navigation (Tab/arrows, F2 apply and Esc cancel) remains unchanged.
+
 The launcher itself remains in `build\Release`. D3D11, DXGI, WASAPI and XInput
 are Windows system components, the MSVC runtime is linked statically, and
 `d3dcompiler_47.dll` is copied locally when present, so no Visual C++

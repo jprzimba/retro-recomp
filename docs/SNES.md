@@ -150,7 +150,10 @@ per-console filters in the Browse dialog), identifies the console on load
     (D-Pad, A/B/X/Y/L/R, Start, Select) with Keyboard, Xbox and PlayStation
     columns and no Mega Drive six-button switch, and each binding can be
     clicked and reassigned in-game (Esc cancels, Backspace/Delete clears a
-    keyboard binding) for Player 1 or Player 2. F11 cycles
+    keyboard binding) for Player 1 or Player 2. The dialog itself is navigable
+    with a controller: D-pad/left stick moves focus spatially, A/Cross/Circle
+    activates or cycles controls, shoulders switch pages, Start/Options applies
+    and Back/Share cancels. F11 cycles
     Window/Borderless/Fullscreen. Audio remains silent even though the shared
     dialog fields are preserved;
   - handles `WM_SIZE` (`D3D11Renderer::resize`), minimum window size

@@ -119,7 +119,8 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    through the
    SNES bindings, opens the F2 Extras modal settings dialog (live presentation
    changes plus the platform-aware Controls page for in-game Keyboard/Xbox/
-   PlayStation remapping, saved back to settings.ini), and presents the
+   PlayStation remapping, saved back to settings.ini; the dialog is navigable
+   with D-pad/left stick, face buttons and shoulders without the keyboard), and presents the
    framebuffer via
    D3D11 with the generic game icon; the launcher converts SNES ROMs to
    `ReleaseSNES/<ROM>.exe`, switches Settings > Controls to SNES remapping when

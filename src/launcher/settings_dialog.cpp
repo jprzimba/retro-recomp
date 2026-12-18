@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cwchar>
 #include <iterator>
 #include <string>
 #include <vector>
@@ -58,9 +59,28 @@ struct SettingsDialog {
     int capturePlayer = 0;
     u16 captureBaselineX = 0;
     u32 captureBaselineSony = 0;
+    bool navInitialized = false;
+    u32 prevNav = 0;
+    u8 navRepeat[4]{};
     HFONT font = nullptr;
     bool hasBindings = false;
     bool ok = false;
+};
+
+// Controller navigation bits for the modal Extras dialog. Directions move
+// focus, Confirm activates the focused control, shoulders switch pages.
+enum NavBit : u32 {
+    NavUp = 1u << 0,
+    NavDown = 1u << 1,
+    NavLeft = 1u << 2,
+    NavRight = 1u << 3,
+    NavConfirm = 1u << 4,
+    NavSecondary = 1u << 5,
+    NavPrevPage = 1u << 6,
+    NavNextPage = 1u << 7,
+    NavStart = 1u << 8,
+    NavBackMenu = 1u << 9,
+    NavBack = 1u << 10,
 };
 
 HBRUSH g_settingsBackground = nullptr;
@@ -199,7 +219,6 @@ void updateBindingButtons(SettingsDialog& dlg) {
 void finishCapture(SettingsDialog& dlg) {
     dlg.captureAction = -1;
     dlg.captureDevice = ControllerDevice::Keyboard;
-    KillTimer(dlg.hwnd, kCaptureTimer);
     updateBindingButtons(dlg);
 }
 
@@ -217,7 +236,6 @@ void startCapture(SettingsDialog& dlg, ControllerDevice device, int action) {
     } else if (device == ControllerDevice::PlayStation) {
         dlg.captureBaselineSony = pollSonyAbstract(dlg.capturePlayer);
     }
-    SetTimer(dlg.hwnd, kCaptureTimer, 50, nullptr);
     SetFocus(dlg.hwnd);
     updateBindingButtons(dlg);
 }
@@ -327,6 +345,239 @@ void readSettingsControls(SettingsDialog& dlg) {
     dlg.settings->debugLogging = SendMessageW(dlg.debugLog, BM_GETCHECK, 0, 0) == BST_CHECKED;
 }
 
+u32 readDialogNavPad() {
+    u32 nav = 0;
+    // First connected XInput pad.
+    for (DWORD user = 0; user < XUSER_MAX_COUNT; ++user) {
+        XINPUT_STATE xi{};
+        if (XInputGetState(user, &xi) != ERROR_SUCCESS) continue;
+        const u16 w = xi.Gamepad.wButtons;
+        if ((w & XINPUT_GAMEPAD_DPAD_UP) ||
+            xi.Gamepad.sThumbLY > XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE)
+            nav |= NavUp;
+        if ((w & XINPUT_GAMEPAD_DPAD_DOWN) ||
+            xi.Gamepad.sThumbLY < -XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE)
+            nav |= NavDown;
+        if ((w & XINPUT_GAMEPAD_DPAD_LEFT) ||
+            xi.Gamepad.sThumbLX < -XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE)
+            nav |= NavLeft;
+        if ((w & XINPUT_GAMEPAD_DPAD_RIGHT) ||
+            xi.Gamepad.sThumbLX > XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE)
+            nav |= NavRight;
+        if (w & XINPUT_GAMEPAD_A) nav |= NavConfirm;
+        if (w & XINPUT_GAMEPAD_B) nav |= NavBack;
+        if (w & XINPUT_GAMEPAD_Y) nav |= NavSecondary;
+        if (w & XINPUT_GAMEPAD_START) nav |= NavStart;
+        if (w & XINPUT_GAMEPAD_BACK) nav |= NavBackMenu;
+        if (w & XINPUT_GAMEPAD_LEFT_SHOULDER) nav |= NavPrevPage;
+        if (w & XINPUT_GAMEPAD_RIGHT_SHOULDER) nav |= NavNextPage;
+        break;
+    }
+    // Sony Raw Input and generic DirectInput pads (abstract bitmask).
+    const u32 s = pollSonyAbstract(0) | pollSonyAbstract(1);
+    if (s & SonyDpadUp) nav |= NavUp;
+    if (s & SonyDpadDown) nav |= NavDown;
+    if (s & SonyDpadLeft) nav |= NavLeft;
+    if (s & SonyDpadRight) nav |= NavRight;
+    // Both Cross and Circle confirm so the swapped generic 0C12:0E16 pad
+    // still has an unambiguous confirm button; Share/Back cancels.
+    if (s & (SonyCross | SonyCircle)) nav |= NavConfirm;
+    if (s & (SonyTriangle | SonySquare)) nav |= NavSecondary;
+    if (s & SonyL1) nav |= NavPrevPage;
+    if (s & SonyR1) nav |= NavNextPage;
+    if (s & SonyOptions) nav |= NavStart;
+    if (s & SonyShare) nav |= NavBackMenu;
+    return nav;
+}
+
+bool isVisibleTabStop(HWND h) {
+    if (!h || !IsWindowVisible(h) || !IsWindowEnabled(h)) return false;
+    return (GetWindowLongPtrW(h, GWL_STYLE) & WS_TABSTOP) != 0;
+}
+
+bool controlCenter(HWND h, POINT& center) {
+    RECT r{};
+    if (!GetWindowRect(h, &r)) return false;
+    if (r.right <= r.left || r.bottom <= r.top) return false;
+    center.x = (r.left + r.right) / 2;
+    center.y = (r.top + r.bottom) / 2;
+    return true;
+}
+
+void focusDialogControl(SettingsDialog& dlg, HWND target) {
+    if (!target) return;
+    HWND old = GetFocus();
+    if (old == target) return;
+    SetFocus(target);
+    if (old) InvalidateRect(old, nullptr, TRUE);
+    InvalidateRect(target, nullptr, TRUE);
+    (void)dlg;
+}
+
+void moveDialogFocus(SettingsDialog& dlg, int direction) {
+    HWND current = GetFocus();
+    if (!isVisibleTabStop(current)) {
+        current = dlg.resolution;
+        if (!isVisibleTabStop(current)) current = dlg.pageButtons[dlg.page];
+        focusDialogControl(dlg, current);
+        return;
+    }
+    POINT cur{};
+    if (!controlCenter(current, cur)) return;
+    HWND best = nullptr;
+    int bestScore = 0x7FFFFFFF;
+    for (HWND h = GetWindow(dlg.hwnd, GW_CHILD); h; h = GetWindow(h, GW_HWNDNEXT)) {
+        if (h == current || !isVisibleTabStop(h)) continue;
+        POINT p{};
+        if (!controlCenter(h, p)) continue;
+        const int dx = p.x - cur.x;
+        const int dy = p.y - cur.y;
+        int primary = 0, secondary = 0;
+        switch (direction) {
+        case 0: // up
+            if (dy >= -2) continue;
+            primary = -dy;
+            secondary = std::abs(dx);
+            break;
+        case 1: // down
+            if (dy <= 2) continue;
+            primary = dy;
+            secondary = std::abs(dx);
+            break;
+        case 2: // left
+            if (dx >= -2) continue;
+            primary = -dx;
+            secondary = std::abs(dy);
+            break;
+        default: // right
+            if (dx <= 2) continue;
+            primary = dx;
+            secondary = std::abs(dy);
+            break;
+        }
+        const int score = primary + secondary * 2;
+        if (score < bestScore) {
+            bestScore = score;
+            best = h;
+        }
+    }
+    if (best) focusDialogControl(dlg, best);
+}
+
+void notifyComboChanged(SettingsDialog& dlg, HWND combo) {
+    const int id = static_cast<int>(GetDlgCtrlID(combo));
+    SendMessageW(dlg.hwnd, WM_COMMAND,
+                 MAKEWPARAM(static_cast<WORD>(id), CBN_SELCHANGE), reinterpret_cast<LPARAM>(combo));
+}
+
+void adjustFocusedValue(SettingsDialog& dlg, int delta) {
+    HWND focus = GetFocus();
+    if (!isVisibleTabStop(focus)) return;
+    wchar_t cls[32]{};
+    GetClassNameW(focus, cls, 32);
+    if (std::wcscmp(cls, L"ComboBox") == 0) {
+        const int count = static_cast<int>(SendMessageW(focus, CB_GETCOUNT, 0, 0));
+        if (count <= 0) return;
+        int sel = static_cast<int>(SendMessageW(focus, CB_GETCURSEL, 0, 0));
+        if (sel < 0) sel = 0;
+        sel = (sel + (delta < 0 ? count - 1 : 1)) % count;
+        SendMessageW(focus, CB_SETCURSEL, static_cast<WPARAM>(sel), 0);
+        notifyComboChanged(dlg, focus);
+    } else if (std::wcscmp(cls, L"Edit") == 0) {
+        wchar_t buf[32]{};
+        GetWindowTextW(focus, buf, 32);
+        int value = std::clamp(static_cast<int>(wcstol(buf, nullptr, 10)), 0, 100);
+        value = std::clamp(value + delta, 0, 100);
+        swprintf_s(buf, L"%d", value);
+        SetWindowTextW(focus, buf);
+    }
+}
+
+void activateFocusedControl(SettingsDialog& dlg) {
+    HWND focus = GetFocus();
+    if (!isVisibleTabStop(focus)) return;
+    wchar_t cls[32]{};
+    GetClassNameW(focus, cls, 32);
+    if (std::wcscmp(cls, L"Button") == 0) {
+        SendMessageW(focus, BM_CLICK, 0, 0);
+    } else if (std::wcscmp(cls, L"ComboBox") == 0) {
+        adjustFocusedValue(dlg, 1);
+    } else if (std::wcscmp(cls, L"Edit") == 0) {
+        adjustFocusedValue(dlg, 5);
+    }
+}
+
+void switchDialogPage(SettingsDialog& dlg, int delta) {
+    if (!dlg.hasBindings) return;
+    const int next = (dlg.page + (delta < 0 ? 1 : -1) + 2) % 2;
+    showPage(dlg, next);
+    if (dlg.pageButtons[next]) focusDialogControl(dlg, dlg.pageButtons[next]);
+}
+
+void pollDialogController(SettingsDialog& dlg) {
+    const u32 nav = readDialogNavPad();
+    if (!dlg.navInitialized) {
+        dlg.navInitialized = true;
+        dlg.prevNav = nav;
+        return;
+    }
+    const u32 pressed = nav & ~dlg.prevNav;
+    dlg.prevNav = nav;
+
+    if (dlg.captureAction >= 0) {
+        // While binding a pad button, let the capture poll consume it. For a
+        // keyboard binding, a controller Back button cancels the capture.
+        if (dlg.captureDevice == ControllerDevice::Keyboard &&
+            (pressed & (NavBack | NavBackMenu))) {
+            finishCapture(dlg);
+            return;
+        }
+        pollCapturePads(dlg);
+        for (u8& repeat : dlg.navRepeat) repeat = 0;
+        return;
+    }
+    if (pressed & NavStart) {
+        readSettingsControls(dlg);
+        dlg.ok = true;
+        DestroyWindow(dlg.hwnd);
+        return;
+    }
+    if (pressed & (NavBack | NavBackMenu)) {
+        DestroyWindow(dlg.hwnd);
+        return;
+    }
+    if (pressed & NavConfirm) {
+        activateFocusedControl(dlg);
+        return;
+    }
+    if (pressed & NavSecondary) {
+        adjustFocusedValue(dlg, -1);
+        for (u8& repeat : dlg.navRepeat) repeat = 0;
+        return;
+    }
+    if (pressed & NavPrevPage) {
+        switchDialogPage(dlg, -1);
+        return;
+    }
+    if (pressed & NavNextPage) {
+        switchDialogPage(dlg, 1);
+        return;
+    }
+    static constexpr u32 kDirBits[4] = {NavUp, NavDown, NavLeft, NavRight};
+    for (int i = 0; i < 4; ++i) {
+        if (pressed & kDirBits[i]) {
+            moveDialogFocus(dlg, i);
+            dlg.navRepeat[i] = 0;
+        } else if (nav & kDirBits[i]) {
+            if (dlg.navRepeat[i] < 255) ++dlg.navRepeat[i];
+            if (dlg.navRepeat[i] >= 12 && ((dlg.navRepeat[i] - 12) % 4) == 0)
+                moveDialogFocus(dlg, i);
+        } else {
+            dlg.navRepeat[i] = 0;
+        }
+    }
+}
+
 LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     auto* dlg = reinterpret_cast<SettingsDialog*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     switch (msg) {
@@ -364,7 +615,7 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_TIMER:
         if (dlg && wp == kCaptureTimer) {
-            pollCapturePads(*dlg);
+            pollDialogController(*dlg);
             return 0;
         }
         break;
@@ -524,7 +775,7 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             const int rowX[kControllerDeviceCount] = {195, 375, 600};
             const int rowW[kControllerDeviceCount] = {170, 210, 245};
             for (int action = 0; action < kControllerActionCapacity; ++action) {
-                const int y = 106 + action * 32;
+                const int y = 104 + action * 31;
                 dlg->actionLabels[action] = text(1, labels[action], 24, y + 3, 160, 22);
                 for (int device = 0; device < kControllerDeviceCount; ++device) {
                     if (!controllerDeviceShown(static_cast<ControllerDevice>(device))) continue;
@@ -532,7 +783,7 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     HWND button = CreateWindowExW(
                         0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPSIBLINGS |
                                              BS_OWNERDRAW,
-                        rowX[device], y, rowW[device], 27, hwnd,
+                        rowX[device], y, rowW[device], 26, hwnd,
                         reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), nullptr, nullptr);
                     SendMessageW(button, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
                     SetWindowTheme(button, L"DarkMode_Explorer", nullptr);
@@ -544,8 +795,9 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                  L"Backspace/Delete clears a keyboard binding.\n"
                  L"Xbox and PlayStation controllers are always listed; the action names follow "
                  L"the game platform.\n"
-                 L"Open Extras without the keyboard: Back+Start, Share+Options or L3+R3 (F2 always works).",
-                 24, 484, 820, 68);
+                 L"Open Extras without the keyboard: Back+Start, Share+Options or L3+R3 (F2 always works).\n"
+                 L"Controller: D-pad/stick move, A/Cross select, LB/RB or L1/R1 pages, Start OK, Back cancel.",
+                 24, 478, 820, 76);
         }
 
         HWND okBtn = CreateWindowExW(0, L"BUTTON", L"OK",
@@ -561,6 +813,7 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
         updateBindingButtons(*dlg);
         showPage(*dlg, 0);
+        SetTimer(hwnd, kCaptureTimer, 30, nullptr);
         return 0;
     }
     case WM_COMMAND:
@@ -607,6 +860,7 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 void drawDarkButton(const DRAWITEMSTRUCT* dis) {
     const bool pressed = (dis->itemState & ODS_SELECTED) != 0;
     const bool disabled = (dis->itemState & ODS_DISABLED) != 0;
+    const bool focus = (dis->itemState & ODS_FOCUS) != 0;
     const bool hot = (dis->itemState & ODS_HOTLIGHT) != 0;
     COLORREF top = RGB(52, 60, 80);
     COLORREF bottom = RGB(32, 37, 52);
@@ -619,6 +873,10 @@ void drawDarkButton(const DRAWITEMSTRUCT* dis) {
         top = RGB(0, 105, 205);
         bottom = RGB(0, 78, 175);
         border = RGB(110, 185, 255);
+    } else if (focus) {
+        top = RGB(72, 108, 168);
+        bottom = RGB(38, 58, 96);
+        border = RGB(150, 210, 255);
     } else if (hot) {
         top = RGB(66, 76, 102);
         bottom = RGB(42, 49, 67);
