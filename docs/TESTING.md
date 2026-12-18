@@ -10,7 +10,7 @@ for it is claimed; see `AGENTS.md` §1 and §5.
 
 ```bat
 build\Release\retrotests.exe   # Mega Drive suite
-build\Release\snestests.exe    # SNES core suite (container, 65C816, JIT/cache/machine, embed, release)
+build\Release\snestests.exe    # SNES core suite (container, 65C816, PPU, JIT/cache/machine, embed, release)
 ```
 
 `ctest --test-dir build -C Release` runs both suites. The runner prints the
@@ -34,6 +34,7 @@ framework (`tests/test_framework.h`).
 | `test_embedded_rom.cpp` | Embedded ROM trailer round-trip, hash reader, host bytes preserved, too-small trailer rejection, and Mega Drive reader ignoring a SNES `SNESROM1` trailer |
 | `test_snes_rom.cpp` | SNES container: SMC copier-header strip, LoROM/HiROM header parse, little-endian checksum/complement, reset-vector rejection, unsupported ExHiROM reporting, and the real Super Mario World dump when present |
 | `test_snes_platform.cpp` | SNES embed trailer round-trip (and rejection of an `MDROM1` trailer), `ReleaseSNES` packaging with `.snc` cache, and cache key carrying platform/guest/backend |
+| `test_snes_ppu.cpp` | SNES PPU: colour-math window gating, W12SEL/TMW layer window masking, and hidden scanline-0 vertical sampling |
 | `test_snes_cpu.cpp` | 65C816 frontend: decoder (known opcodes, all 256 across M/X widths), disassembler formatting, reset/load/store, addressing modes, binary and BCD ALU flags, branches, JSR/RTS, JSL/RTL, XCE/REP/SEP, MVN/MVP, NMI/IRQ/BRK/COP stack frames + RTI, WAI/STP, synthetic analysis, and the real Super Mario World boot slice + static analysis when the dump is present |
 | `test_snes_jit.cpp` | SNES JIT/cache/machine: synthetic JIT-vs-interpreter state/WRAM equality, block RET check, `.snc` cache round-trip and wrong-hash/corruption rejection, and a 300-frame Super Mario World JIT-vs-interpreter run with pixel-identical framebuffers, identical WRAM and identical APU upload bytes |
 | `test_platform_id.cpp` | Console identification (`common/platform_id.*`): SNES internal-header probe including the 512-byte copier-header offset and content-only mode, Mega Drive `SEGA` signature, extension fallback, unknown files, and the real Super Mario World / Shinobi III dumps when present |
@@ -82,11 +83,14 @@ title and attract gameplay frames match our renderer. `tools/tga2png.py` convert
 Fusion's TGA captures for comparison.
 
 For the SNES core the reference emulator is **Snes9x**
-(`C:\Games\Emuladores\snes9x`). A manual title-screen capture is recorded
-during development; pixel-level comparison is pending because the baseline PPU
-lacks HDMA/colour math/windows (`docs/SNES_GAMES.md`). `snesretrotool frames`
-runs the machine headlessly with the JIT or the reference interpreter
-(`--interp`) and writes PPM screenshots (`--shot`).
+(`C:\Games\Emuladores\snes9x`). Title-screen captures were compared
+pixel-for-pixel during development: Super Mario World's stable title frame
+is identical to Snes9x 1.63 (57,344/57,344 pixels) and an intro iris-opening
+frame matches 99.85% (the remaining 88 edge pixels are a mid-frame CPU/HDMA
+write-timing race, `docs/SNES_PPU.md`). General HDMA destinations, modes 2-6,
+mosaic and gameplay/control comparisons remain pending (`docs/SNES_GAMES.md`).
+`snesretrotool frames` runs the machine headlessly with the JIT or the reference
+interpreter (`--interp`) and writes PPM screenshots (`--shot`).
 
 ## Decompressor cross-checks
 

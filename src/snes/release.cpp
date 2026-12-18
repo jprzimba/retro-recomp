@@ -54,6 +54,7 @@ void writeReadme(const std::string& releaseDirectory, const std::string& romPath
       << "Files:\n"
       << "  " << exe << "          self-contained game executable (ROM embedded)\n"
       << "  snes_cache\\          persistent native x86-64 code cache (.snc)\n"
+      << "  settings.ini          presentation settings (window mode/size, vsync, scaling)\n"
       << "  README.txt            this file\n\n"
       << "The SNES ROM is embedded inside the executable with the SNESROM1\n"
       << "trailer, so the original ROM file is not required to play. Do not\n"

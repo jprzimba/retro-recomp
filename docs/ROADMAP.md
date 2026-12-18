@@ -96,36 +96,43 @@ folder untouched):
   binary and BCD ALU, all addressing modes, stack, `MVN`/`MVP`, NMI/IRQ/BRK/
   COP frames and `RTI`, `WAI`/`STP`); `src/snes/bus.*` maps LoROM/HiROM ROM,
   128 KiB WRAM and SRAM with placeholder `$2000-$5FFF` registers. Evidence:
-  35 `snestests` tests, including the real Super Mario World dump (analysis:
-  1368 instructions / 171 block entries / 1 indirect site / 0 issues, plus a
+  41 `snestests` tests, including the real Super Mario World dump (analysis:
+  1369 instructions / 172 block entries / 1 indirect site / 0 issues, plus a
   2000-instruction boot slice executed in the reference interpreter).
   `snesretrotool` gained `analyze` and `disasm` commands (`docs/SNES_CPU.md`).
 - **SNES IR, native JIT, cache and machine (baseline):** `snes/recompiler/`
   (IR, x64 block compiler with native PC/branch code + helper calls,
   `snesRecompileRom`, `.snc` cache round-trip/validation),
   `snes/bus.*` (MMIO routing), `snes/ppu.*` (registers, 64 KiB VRAM, CGRAM,
-  OAM, baseline modes 0/1/3/7 + 4bpp sprite renderer), `snes/apu.*` (mailbox +
+  OAM, modes 0/1/3/7 + 4bpp sprites, windows, colour math, hidden scanline 0,
+  per-line HDMA WH0-WH3 window updates), `snes/apu.*` (mailbox +
   IPL upload/echo/entry protocol, 64 KiB ARAM; SPC700/S-DSP not executed,
   audio silent), `snes/machine.*` (frame loop, VBlank/NMI, multiply/divide,
   8 DMA channels, WRAM ports, joypad).
 - **Host and launcher conversion:** `snesgame` reads the embedded `SNESROM1`
-  ROM and `.snc` cache, presents 256x224 at 3x through D3D11, maps keyboard
-  input and saves runtime blocks back to `.snc`. `retrolauncher` enables
-  Recompile/Start for SNES, converts to `ReleaseSNES/<ROM>.exe` (cache hits on
-  reconversion) and launches it. Super Mario World reaches its title screen at
-  ~60 fps; the 65C816 JIT and reference interpreter are pixel-identical over
-  300 frames (55,202 non-black pixels, 46,163 APU upload bytes, 0 compile
-  failures).
-- **Tests:** `snestests` (39 tests: container/checksum/vectors, 65C816
-  decoder/interpreter/analysis, JIT differential/cache round-trip/machine
-  300-frame differential, embed round trip, release packaging, cache key) plus
-  the Mega Drive-side test that the `MDROM1` reader ignores `SNESROM1`
-  trailers.
+  ROM and `.snc` cache, loads `settings.ini` (window mode/size, vsync,
+  integer scale, wide screen, fill window, anti-aliasing), centres its
+  window, resizes with the window, presents 256x224 through D3D11 with the
+  generic game icon, maps keyboard input and saves runtime blocks back to
+  `.snc`. `retrolauncher` enables Recompile/Start for SNES, converts to
+  `ReleaseSNES/<ROM>.exe` (cache hits on reconversion), creates/updates
+  `ReleaseSNES/settings.ini` and launches it. Super Mario World reaches its
+  title screen at ~60 fps; the 65C816 JIT and reference interpreter are
+  pixel-identical over 300 frames (53,699 non-black pixels, 46,163 APU
+  upload bytes, 0 compile failures), and title rendering matches Snes9x
+  1.63 (stable frame pixel-identical, intro iris frame 99.85% with
+  mid-frame CPU/HDMA timing on 88 edge pixels).
+- **Tests:** `snestests` (41 tests: container/checksum/vectors, 65C816
+  decoder/interpreter/analysis, PPU windows/colour math/scanline timing,
+  JIT differential/cache round-trip/machine 300-frame differential, embed
+  round trip, release packaging, cache key) plus the Mega Drive-side test
+  that the `MDROM1` reader ignores `SNESROM1` trailers.
 
-Still planned: SPC700/S-DSP audio (currently silent), PPU HDMA/windows/colour
-math/mosaic/modes 2-6 and pixel-level Snes9x comparison, SRAM persistence,
-control-input validation, JIT inlining of hot operations, and the full
-compatibility evidence in `docs/SNES_GAMES.md` before any SNES support claim.
+Still planned: SPC700/S-DSP audio (currently silent), general HDMA
+destinations, PPU mosaic/modes 2-6 and exact mid-frame timing, broader
+Snes9x gameplay/control comparisons, SRAM persistence, control-input
+validation, JIT inlining of hot operations, and the full compatibility
+evidence in `docs/SNES_GAMES.md` before any SNES support claim.
 
 ## Mega Drive platform (first platform) - Phases 1-8
 

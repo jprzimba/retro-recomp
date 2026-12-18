@@ -38,7 +38,10 @@ public:
     void writeOam(u8 value);
     u8 readOam();
 
-    void render(SnesFramebuffer& fb) const;
+    // Renders 256x224. `windowLines`, when non-null, provides per-scanline
+    // WH0-WH3 values produced by HDMA (rows 0..223); otherwise the current
+    // window registers are used for every line.
+    void render(SnesFramebuffer& fb, const u8 (*windowLines)[4] = nullptr) const;
 
     void setVBlank(bool v) { inVBlank_ = v; }
     bool inVBlank() const { return inVBlank_; }
@@ -55,6 +58,21 @@ public:
     u8 bg12nba() const { return bg12nba_; }
     u8 bg34nba() const { return bg34nba_; }
     u8 tm() const { return tm_; }
+    u8 ts() const { return ts_; }
+    u8 cgwsel() const { return cgwsel_; }
+    u8 cgadsub() const { return cgadsub_; }
+    u8 coldata() const { return coldata_; }
+    u8 wobjsel() const { return wobjsel_; }
+    u8 w12sel() const { return w12sel_; }
+    u8 w34sel() const { return w34sel_; }
+    u8 wh(int i) const { return wh_[i & 3]; }
+    u8 wbglog() const { return wbglog_; }
+    u8 wobjlog() const { return wobjlog_; }
+    u8 tmw() const { return tmw_; }
+    u8 tsw() const { return tsw_; }
+    u8 fixedR() const { return fixedR_; }
+    u8 fixedG() const { return fixedG_; }
+    u8 fixedB() const { return fixedB_; }
     u8 inidisp() const { return inidisp_; }
     u8 obsel() const { return obsel_; }
     u16 scroll(int idx) const { return scroll_[idx & 7]; }
@@ -112,6 +130,7 @@ private:
     u8 wbglog_ = 0, wobjlog_ = 0;
     u8 tm_ = 0, ts_ = 0, tmw_ = 0, tsw_ = 0;
     u8 cgwsel_ = 0, cgadsub_ = 0, coldata_ = 0;
+    u8 fixedR_ = 0, fixedG_ = 0, fixedB_ = 0;
     u8 setini_ = 0;
     bool inVBlank_ = false;
     int scanline_ = 0;

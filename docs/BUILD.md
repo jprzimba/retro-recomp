@@ -70,13 +70,14 @@ ctest --test-dir build -C Release --output-on-failure
 | `snescore` | SNES platform library: container, 65C816 + JIT, PPU/APU/bus/machine, embed/cache identity (`src/snes/`) |
 | `snesretrotool` | SNES headless diagnostics (`info`/`validate`/`analyze`/`disasm`/`frames`/`run`) |
 | `snesgame` | Standalone SNES game host (embedded ROM + `.snc` cache, D3D11 output) |
-| `snestests` | SNES automated tests (container, 65C816, JIT/cache/machine, embed, release, cache key) |
+| `snestests` | SNES automated tests (container, 65C816, PPU, JIT/cache/machine, embed, release, cache key) |
 
 Windows resource scripts in `resources/` embed `launcher.ico` into
 `retrolauncher` (icon id 1) and the generic retro-gamepad `game.ico` into
-both `retrolauncher` (game window) and `retrogame` (and therefore into the
-generated release exe) as icon id 2 — there are only these two icons, with
-no per-game artwork. Regenerate them with `python tools/make_icons.py`.
+`retrolauncher` (game window), `retrogame` and `snesgame`
+(`resources/snesgame.rc`, and therefore into the generated release exe) as
+icon id 2 — there are only these two icons, with no per-game artwork.
+Regenerate them with `python tools/make_icons.py`.
 
 ## Linking
 
@@ -100,8 +101,11 @@ No DLLs need to be copied. The launcher uses the static MSVC runtime
 The SNES core (`snescore`) links no extra libraries; `snesretrotool` and
 `snestests` are console targets with the same static runtime. Their release
 packaging (`snes/release.*`) writes `ReleaseSNES/<ROM>.exe` with the
-`SNESROM1` trailer and `snes_cache/<key>.snc`; the `snesgame` host that will
-read it is future work (`docs/SNES_ARCHITECTURE.md`).
+`SNESROM1` trailer and `snes_cache/<key>.snc`; `snesgame` (D3D11 + winmm,
+static MSVC runtime, generic game icon) reads it, loads `settings.ini` from
+the release folder, and the launcher creates an initial `settings.ini` when
+missing and updates it with the current launcher options on Start
+(`docs/SNES_ARCHITECTURE.md`).
 
 ## Runtime paths
 
@@ -109,8 +113,8 @@ read it is future work (`docs/SNES_ARCHITECTURE.md`).
 - Settings: `<project root>/settings.ini`
 - Launcher ROM state: `<project root>/last_rom.txt` (gitignored; never contains ROM data)
 - Cache: `<project root>/cache/<sha256>.mdc`
-- SNES cache: `<project root>/snes_cache/` (future `.snc` entries; gitignored)
-- SNES release: `<project root>/ReleaseSNES/` (future `snesgame` builds; gitignored)
+- SNES cache: `<project root>/snes_cache/` (`.snc` entries; gitignored)
+- SNES release: `<project root>/ReleaseSNES/` (`snesgame` builds + `settings.ini`; gitignored)
 - Launcher log: `<project root>/build/launcher.log`
 - Developer log: `<project root>/build/retrotool.log`
 - Screenshots: `<project root>/screenshots/`

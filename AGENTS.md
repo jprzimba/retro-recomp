@@ -207,11 +207,13 @@ This section is the evidence record for Retro Recomp's first platform, the
 Sega Mega Drive — still the only **validated** retro platform. The multi-platform
 goal (§1) is documented intent: the **Super Nintendo** core exists as a
 separate `snescore` library with its own ROM container, 65C816 frontend,
-baseline native x64 JIT and `.snc` cache, baseline PPU/APU/DMA machine,
-`snesgame` host and `ReleaseSNES/` packaging (tested by 39 `snestests`), but
-it has no audio (SPC700/S-DSP not executed) and lacks full PPU accuracy and
-Snes9x/control evidence, so it remains planned/unsupported
-(`docs/SNES.md`, `docs/SNES_GAMES.md`).
+baseline native x64 JIT and `.snc` cache, experimental PPU/APU/DMA machine
+(including windows, colour math and per-line HDMA WH0-WH3 window updates),
+`snesgame` host (settings.ini, centered/resizable window, icon) and
+`ReleaseSNES/` packaging (tested by 41 `snestests`), but it has no audio
+(SPC700/S-DSP not executed) and lacks general HDMA/modes 2-6/mosaic, gameplay
+and control evidence, so it remains planned/unsupported (`docs/SNES.md`,
+`docs/SNES_GAMES.md`).
 The launcher identifies the console of the selected ROM
 (`src/common/platform_id.*`), displays the SNES container header, and routes
 SNES images through the SNES conversion pipeline (Recompile/Start enabled,
@@ -222,10 +224,12 @@ the launcher converts SNES ROMs to `ReleaseSNES/<ROM>.exe` (embedded
 native x64 JIT, static analysis, PPU renderer, APU mailbox/IPL upload model,
 DMA, VBlank/NMI timing and the `snesgame` host. Super Mario World converts,
 boots to its title screen and matches the reference interpreter pixel-for-pixel
-over 300 frames, but audio is silent (no SPC700/S-DSP execution), the PPU
-lacks HDMA/windows/colour math/modes 2-6, and no control/Snes9x compatibility
-evidence exists yet, so the platform remains planned/unsupported for support
-claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 39 `snestests`).
+over 300 frames and title rendering matches Snes9x 1.63 (stable frame
+pixel-identical, intro iris frame 99.85% with mid-frame CPU/HDMA write timing
+on 88 edge pixels), but audio is silent (no SPC700/S-DSP execution), the PPU
+lacks general HDMA destinations/modes 2-6/mosaic, and no gameplay/control
+compatibility evidence exists yet, so the platform remains planned/unsupported
+for support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 41 `snestests`).
 
 Shinobi III boots, initializes the VDP and Z80, loads assets, renders its intro
 story screens, the title screen and attract-mode gameplay, and runs for 40,000+

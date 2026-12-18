@@ -1,7 +1,6 @@
 #include "snes/machine.h"
 #include "snes/cpu/interp.h"
 #include <algorithm>
-#include <cstdio>
 #include <cstring>
 #include <fstream>
 
@@ -59,6 +58,8 @@ void SnesMachine::reset() {
     serialData_ = 0;
     serialBit_ = 0;
     serialLatch_ = false;
+    hdmaWindowLinesValid_ = false;
+    std::memset(hdmaWindowLines_, 0, sizeof hdmaWindowLines_);
     frames_ = 0;
     totalCycles_ = 0;
     std::fill(framebuffer_.pixels.begin(), framebuffer_.pixels.end(), 0xFF000000u);
@@ -125,7 +126,16 @@ void SnesMachine::runDma(u8 mask) {
 void SnesMachine::runFrame(u16 joypad) {
     loadJoypad(joypad);
     cpu_.cycles = 0;
+    // Visible display period: the game prepares the current frame right
+    // after the previous NMI (HDMA tables, palettes, scrolls) and then idles.
+    // Render before VBlank/NMI so the framebuffer reflects the state that the
+    // PPU scanned out instead of an in-progress next-frame update.
     runCpuTo(kSnesVisibleCpuCycles);
+    ppu_.setVBlank(false);
+    runHdmaWindows();
+    ppu_.render(framebuffer_, hdmaWindowLinesValid_ ? hdmaWindowLines_ : nullptr);
+
+    // VBlank / NMI for the following frame.
     ppu_.setVBlank(true);
     vblankFlag_ = true;
     if (cpu_.waiting) cpu_.cycles = kSnesVisibleCpuCycles;
@@ -135,9 +145,83 @@ void SnesMachine::runFrame(u16 joypad) {
     }
     runCpuTo(kSnesFrameCpuCycles);
     ppu_.setVBlank(false);
-    ppu_.render(framebuffer_);
     ++frames_;
     totalCycles_ += cpu_.cycles;
+}
+
+void SnesMachine::runHdmaWindows() {
+    hdmaWindowLinesValid_ = false;
+    for (int y = 0; y < SnesFramebuffer::kHeight; ++y) {
+        for (int i = 0; i < 4; ++i) hdmaWindowLines_[y][i] = ppu_.wh(i);
+    }
+    if (hdmaen_ == 0) return;
+    static const int kUnit[8] = {1, 2, 2, 4, 4, 4, 2, 4};
+    static const u8 kPattern[8][4] = {
+        {0, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 0, 0}, {0, 0, 1, 1},
+        {0, 1, 2, 3}, {0, 1, 0, 1}, {0, 0, 0, 0}, {0, 0, 1, 1},
+    };
+    for (int ch = 0; ch < 8; ++ch) {
+        if (!(hdmaen_ & (1u << ch))) continue;
+        const u8 ctrl = dmaRegs_[ch][0];
+        const u8 bbad = dmaRegs_[ch][1];
+        const bool indirect = (ctrl & 0x40) != 0;
+        const int mode = ctrl & 7;
+        const int unit = kUnit[mode];
+        const u8 tableBank = dmaRegs_[ch][4];
+        u16 tableAddr = static_cast<u16>(dmaRegs_[ch][2] | (dmaRegs_[ch][3] << 8));
+        const u8 dataBankFixed = dmaRegs_[ch][7];
+        int remaining = 0;
+        int entryCount = 0;
+        bool multi = false;
+        bool done = false;
+        u8 dataBank = dataBankFixed;
+        u16 dataAddr = 0;
+        for (int y = 0; y < SnesFramebuffer::kHeight && !done; ++y) {
+            if (remaining == 0) {
+                const u8 hdr = bus_.read((static_cast<u32>(tableBank) << 16) | tableAddr);
+                ++tableAddr;
+                if (hdr == 0) {
+                    done = true;
+                    break;
+                }
+                // Bit 7 set: transfer a distinct unit on each of the count
+                // lines. Clear: transfer one unit on the first line, then
+                // pause for count-1 lines.
+                multi = (hdr & 0x80) != 0;
+                remaining = hdr & 0x7F;
+                if (remaining == 0) remaining = 128;
+                entryCount = remaining;
+                if (indirect) {
+                    const u8 lo = bus_.read((static_cast<u32>(tableBank) << 16) | tableAddr);
+                    ++tableAddr;
+                    const u8 hi = bus_.read((static_cast<u32>(tableBank) << 16) | tableAddr);
+                    ++tableAddr;
+                    dataAddr = static_cast<u16>(lo | (hi << 8));
+                    dataBank = dataBankFixed;
+                } else {
+                    dataBank = tableBank;
+                    dataAddr = tableAddr;
+                    const u32 advance =
+                        static_cast<u32>(unit) * (multi ? static_cast<u32>(remaining) : 1u);
+                    tableAddr = static_cast<u16>(tableAddr + advance);
+                }
+            }
+            const bool transfer = multi || remaining == entryCount;
+            if (transfer) {
+                for (int j = 0; j < unit; ++j) {
+                    const u8 val = bus_.read((static_cast<u32>(dataBank) << 16) |
+                                             static_cast<u16>(dataAddr + j));
+                    const u8 reg = static_cast<u8>((bbad + kPattern[mode][j]) & 0xFF);
+                    if (reg >= 0x26 && reg <= 0x29) {
+                        hdmaWindowLines_[y][reg - 0x26] = val;
+                        hdmaWindowLinesValid_ = true;
+                    }
+                }
+                dataAddr = static_cast<u16>(dataAddr + unit);
+            }
+            --remaining;
+        }
+    }
 }
 
 u8 SnesMachine::read(u32 addr) {

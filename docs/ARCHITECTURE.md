@@ -36,7 +36,7 @@ still shaped by the (only) Mega Drive implementation:
 | Native host backend | Lowers IR to host machine code, JIT dispatcher, persistent cache | x86-64 emitter/codegen and cache exist, bound to the `M68KState` ABI and Windows x64 calling convention |
 | IR + reference interpreter | Architecture-independent operations, optimizer, C++ interpreter used for differential testing | IR is architecture-neutral by design; the builder/interpreter are 68000-oriented (`megadrive/recompiler/m68k`, `megadrive/recompiler/ir`) |
 | Guest CPU frontend (per platform) | Decoder, disassembler, static analysis, architectural state | Only the 68000 frontend exists (`megadrive/recompiler/m68k`); the SNES 65C816 frontend is planned in the separate `snescore` (`src/snes/cpu/`) |
-| Platform hardware (per platform) | ROM format/identification, bus, video, audio, input, timing, battery persistence | Only the Mega Drive model exists (`src/megadrive/hardware/`, `megadrive/rom`, `megadrive/runtime/machine`); the SNES ROM container exists (`snes/rom`) but the SNES bus/PPU/APU are planned; the SEGA 32X is not part of it and stays unsupported |
+| Platform hardware (per platform) | ROM format/identification, bus, video, audio, input, timing, battery persistence | The Mega Drive model is validated (`src/megadrive/hardware/`, `megadrive/rom`, `megadrive/runtime/machine`); the SNES core has an experimental bus/PPU/APU/machine (`src/snes/`, windows/colour math/HDMA window lines, no audio) that stays unvalidated; the SEGA 32X is not part of it and stays unsupported |
 
 Generalising the platform boundary — a per-platform composition of guest
 frontend + state + cache keying + hardware, selected by ROM identification in
@@ -70,10 +70,10 @@ maintenance never touches it (and vice versa):
   (`common/sha256`, `common/crc32`, `common/paths`, `common/types`,
   `common/log`, `common/x64/emitter`).
 - The pipeline (65C816 → SNES IR → reference interpreter → native x64 JIT →
-  baseline PPU/APU/DMA machine → `snesgame` host) is implemented as an
-  experimental baseline; audio is silent, PPU accuracy (HDMA, windows, colour
-  math, modes 2-6) and Snes9x/control validation remain planned
-  (`docs/SNES_ARCHITECTURE.md`, `docs/SNES.md`).
+  experimental PPU/APU/DMA machine → `snesgame` host) is implemented as an
+  experimental baseline; audio is silent, general HDMA destinations, modes
+  2-6, mosaic, exact mid-frame timing and gameplay/control validation remain
+  planned (`docs/SNES_ARCHITECTURE.md`, `docs/SNES.md`).
 
 ## High-level components
 

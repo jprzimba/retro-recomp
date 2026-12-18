@@ -141,6 +141,7 @@ add_executable(snesgame WIN32
     src/snesgame/main.cpp
     src/common/log.cpp
     src/renderer/d3d11_renderer.cpp
+    resources/snesgame.rc
 )
 target_link_libraries(snesgame PRIVATE snescore d3d11 dxgi d3dcompiler ole32 uuid winmm)
 target_compile_definitions(snesgame PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
@@ -149,6 +150,7 @@ add_executable(snestests
     tests/test_main.cpp
     tests/test_snes_rom.cpp
     tests/test_snes_cpu.cpp
+    tests/test_snes_ppu.cpp
     tests/test_snes_jit.cpp
     tests/test_snes_platform.cpp
 )

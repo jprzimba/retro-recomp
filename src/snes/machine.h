@@ -49,6 +49,8 @@ public:
 
     void setUseJit(bool v) { useJit_ = v; }
     bool useJit() const { return useJit_; }
+    u8 hdmaEn() const { return hdmaen_; }
+    u8 dmaReg(int ch, int reg) const { return dmaRegs_[ch & 7][reg & 15]; }
 
     SnesCpuState& cpu() { return cpu_; }
     const SnesCpuState& cpu() const { return cpu_; }
@@ -69,6 +71,7 @@ public:
 private:
     void runCpuTo(u32 targetCycles);
     void runDma(u8 mask);
+    void runHdmaWindows();
     void loadJoypad(u16 pad);
 
     SnesRom rom_;
@@ -100,6 +103,9 @@ private:
     u16 serialData_ = 0;
     int serialBit_ = 0;
     bool serialLatch_ = false;
+    // Per-scanline window positions produced by HDMA for the current frame.
+    u8 hdmaWindowLines_[SnesFramebuffer::kHeight][4]{};
+    bool hdmaWindowLinesValid_ = false;
     u64 frames_ = 0;
     u64 totalCycles_ = 0;
 };

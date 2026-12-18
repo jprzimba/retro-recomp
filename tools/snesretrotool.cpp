@@ -150,11 +150,27 @@ int main(int argc, char** argv) {
         std::printf("Framebuffer:      %u non-black pixels of %u\n", nonBlack,
                     static_cast<u32>(machine.framebuffer().pixels.size()));
         const SnesPpu& ppu = machine.ppu();
-        std::printf("PPU:              mode=%u inidisp=$%02X tm=$%02X bgsc=$%02X/$%02X/$%02X/$%02X "
-                    "ch12=$%02X ch34=$%02X obsel=$%02X scroll0=$%04X scroll1=$%04X scroll4=$%04X scroll5=$%04X\n",
-                    ppu.bgMode() & 7, ppu.inidisp(), ppu.tm(), ppu.bgsc(0), ppu.bgsc(1),
-                    ppu.bgsc(2), ppu.bgsc(3), ppu.bg12nba(), ppu.bg34nba(), ppu.obsel(),
-                    ppu.scroll(0), ppu.scroll(1), ppu.scroll(4), ppu.scroll(5));
+        std::printf("PPU:              bgmode=$%02X inidisp=$%02X tm=$%02X ts=$%02X cgwsel=$%02X cgadsub=$%02X "
+                    "hdmaen=$%02X w12=$%02X w34=$%02X wobj=$%02X wh=%u/%u/%u/%u wblog=$%02X wojlog=$%02X tmw=$%02X tsw=$%02X fixed=$%02X/%02X/%02X\n",
+                    ppu.bgMode(), ppu.inidisp(), ppu.tm(), ppu.ts(), ppu.cgwsel(), ppu.cgadsub(),
+                    machine.hdmaEn(),
+                    ppu.w12sel(), ppu.w34sel(), ppu.wobjsel(), ppu.wh(0), ppu.wh(1), ppu.wh(2),
+                    ppu.wh(3), ppu.wbglog(), ppu.wobjlog(), ppu.tmw(), ppu.tsw(),
+                    ppu.fixedR(), ppu.fixedG(), ppu.fixedB());
+        for (int ch = 0; ch < 8; ++ch) {
+            if (machine.hdmaEn() & (1u << ch)) {
+                std::printf("HDMA ch%d:        dmap=$%02X bbad=$%02X table=$%02X:%04X indbank=$%02X data=$%04X\n",
+                            ch, machine.dmaReg(ch, 0), machine.dmaReg(ch, 1), machine.dmaReg(ch, 4),
+                            machine.dmaReg(ch, 2) | (machine.dmaReg(ch, 3) << 8),
+                            machine.dmaReg(ch, 7),
+                            machine.dmaReg(ch, 5) | (machine.dmaReg(ch, 6) << 8));
+            }
+        }
+        std::printf("PPU:              bgsc=$%02X/$%02X/$%02X/$%02X ch12=$%02X ch34=$%02X obsel=$%02X "
+                    "scroll0=%04X scroll1=%04X scroll2=%04X scroll3=%04X scroll4=%04X scroll5=%04X\n",
+                    ppu.bgsc(0), ppu.bgsc(1), ppu.bgsc(2), ppu.bgsc(3), ppu.bg12nba(), ppu.bg34nba(),
+                    ppu.obsel(), ppu.scroll(0), ppu.scroll(1), ppu.scroll(2), ppu.scroll(3),
+                    ppu.scroll(4), ppu.scroll(5));
         if (!shotPath.empty()) {
             machine.saveScreenshotPpm(shotPath);
             std::printf("Screenshot:       %s\n", shotPath.c_str());

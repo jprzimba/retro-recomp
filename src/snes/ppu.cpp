@@ -36,6 +36,7 @@ void SnesPpu::reset() {
     wbglog_ = wobjlog_ = 0;
     tm_ = ts_ = tmw_ = tsw_ = 0;
     cgwsel_ = cgadsub_ = coldata_ = 0;
+    fixedR_ = fixedG_ = fixedB_ = 0;
     setini_ = 0;
     inVBlank_ = false;
     scanline_ = 0;
@@ -207,7 +208,12 @@ void SnesPpu::writeReg(u8 reg, u8 value) {
     case 0x2F: tsw_ = value; break;
     case 0x30: cgwsel_ = value; break;
     case 0x31: cgadsub_ = value; break;
-    case 0x32: coldata_ = value; break;
+    case 0x32:
+        coldata_ = value;
+        if (value & 0x20) fixedR_ = static_cast<u8>(value & 0x1F);
+        if (value & 0x40) fixedG_ = static_cast<u8>(value & 0x1F);
+        if (value & 0x80) fixedB_ = static_cast<u8>(value & 0x1F);
+        break;
     case 0x33: setini_ = value; break;
     default: break;
     }
@@ -254,10 +260,14 @@ u16 SnesPpu::cgramAt(u16 bgr) const {
 }
 
 u32 SnesPpu::colorToArgb(u16 bgr) const {
-    const u32 r = static_cast<u32>(bgr & 0x1F) << 3;
-    const u32 g = static_cast<u32>((bgr >> 5) & 0x1F) << 3;
-    const u32 b = static_cast<u32>((bgr >> 10) & 0x1F) << 3;
-    const u32 br = static_cast<u32>(brightness()) + 1;
+    // 5-bit to 8-bit expansion replicates the top bits (matches Snes9x).
+    const u32 r5 = bgr & 0x1F;
+    const u32 g5 = (bgr >> 5) & 0x1F;
+    const u32 b5 = (bgr >> 10) & 0x1F;
+    const u32 r = (r5 << 3) | (r5 >> 2);
+    const u32 g = (g5 << 3) | (g5 >> 2);
+    const u32 b = (b5 << 3) | (b5 >> 2);
+    const u32 br = static_cast<u32>(brightness()) + 1; // 1..16
     const u32 r2 = std::min<u32>(255, (r * br) >> 4);
     const u32 g2 = std::min<u32>(255, (g * br) >> 4);
     const u32 b2 = std::min<u32>(255, (b * br) >> 4);
@@ -269,54 +279,60 @@ bool SnesPpu::sampleBg(int bg, int x, int y, u16& colorOut, int& scoreOut) const
     int bpp = 0;
     if (mode == 0) bpp = 2;
     else if (mode == 1) bpp = bg < 2 ? 4 : (bg == 2 ? 2 : 0);
-    else if (mode == 3) bpp = bg == 0 ? 8 : (bg == 1 ? 4 : 0);
-    else if (mode == 7) bpp = bg == 0 ? 8 : 0;
     else if (mode == 2) bpp = bg < 2 ? 4 : 0;
+    else if (mode == 3) bpp = bg == 0 ? 8 : (bg == 1 ? 4 : 0);
     else if (mode == 4) bpp = bg == 0 ? 8 : (bg == 1 ? 2 : 0);
     else if (mode == 5) bpp = bg == 0 ? 4 : (bg == 1 ? 2 : 0);
     else if (mode == 6) bpp = bg == 0 ? 4 : 0;
+    else if (mode == 7) bpp = bg == 0 ? 8 : 0;
     if (bpp == 0) return false;
 
+    const u16 hofs = scroll_[bg * 2] & 0x3FF;
+    const u16 vofs = scroll_[bg * 2 + 1] & 0x3FF;
+
     if (mode == 7) {
-        // Mode 7: affine transform of the 128x128 tilemap; 8bpp tiles.
-        const s16 A = static_cast<s16>(m7_[0]);
-        const s16 B = static_cast<s16>(m7_[1]);
-        const s16 C = static_cast<s16>(m7_[2]);
-        const s16 D = static_cast<s16>(m7_[3]);
-        const s16 cx = static_cast<s16>(m7_[4] << 3) >> 8; // 13-bit signed center
-        const s16 cy = static_cast<s16>(m7_[5] << 3) >> 8;
-        const s16 hofs = static_cast<s16>(scroll_[0]) >> 3;
-        const s16 vofs = static_cast<s16>(scroll_[1]) >> 3;
-        const int sx = x + hofs - cx;
-        const int sy = y + vofs - cy;
-        const int fx = (A * sx + B * sy + (cx << 8)) & 0xFFFFFF;
-        const int fy = (C * sx + D * sy + (cy << 8)) & 0xFFFFFF;
-        int tx = (fx >> 8) & 0x3FF;
-        int ty = (fy >> 8) & 0x3FF;
-        if ((m7sel_ & 0x80) == 0) { tx &= 0x3FF; ty &= 0x3FF; }
-        if (tx >= 1024 || ty >= 1024) return false;
-        const int tile = ((ty >> 3) & 127) * 128 + ((tx >> 3) & 127);
-        const u8 chr = vram_[(tile * 2) & 0xFFFF];
-        const u8 attr = vram_[(tile * 2 + 1) & 0xFFFF];
-        (void)attr;
-        int px = tx & 7, py = ty & 7;
-        if (m7sel_ & 1) px = 7 - px;
-        if (m7sel_ & 2) py = 7 - py;
-        const u16 tileAddr = static_cast<u16>((chr << 6) + py * 8 + px);
-        const u8 color = vram_[tileAddr & 0xFFFF];
+        // Mode 7: 128x128 tilemap at even VRAM bytes (low byte = tile
+        // number, the high byte region doubles as tile pixel data); 8bpp
+        // tiles occupy the odd bytes of a 128-byte region.
+        const int A = static_cast<s16>(m7_[0]);
+        const int B = static_cast<s16>(m7_[1]);
+        const int C = static_cast<s16>(m7_[2]);
+        const int D = static_cast<s16>(m7_[3]);
+        const int cx = (static_cast<int>(m7_[4]) << 3) >> 8;
+        const int cy = (static_cast<int>(m7_[5]) << 3) >> 8;
+        const int m7h = (static_cast<s16>(scroll_[0]) << 3) >> 8;
+        const int m7v = (static_cast<s16>(scroll_[1]) << 3) >> 8;
+        const int sx = x + m7h - cx;
+        const int sy = y + m7v - cy;
+        const int vx = ((A * sx + B * sy) & ~63) + (cx << 8);
+        const int vy = ((C * sx + D * sy) & ~63) + (cy << 8);
+        int tx = (vx >> 8) & 0x3FF;
+        int ty = (vy >> 8) & 0x3FF;
+        if ((m7sel_ & 0xC0) == 0x80 && (tx >= 1024 || ty >= 1024)) return false;
+        if (m7sel_ & 1) tx = 1023 - tx;
+        if (m7sel_ & 2) ty = 1023 - ty;
+        tx &= 1023;
+        ty &= 1023;
+        const int mapIndex = ((ty >> 3) & 127) * 128 + ((tx >> 3) & 127);
+        const u8 chr = vram_[(mapIndex * 2) & 0xFFFF];
+        const int px = tx & 7, py = ty & 7;
+        const u32 pixelAddr = static_cast<u32>(chr) * 128 + (py * 8 + px) * 2 + 1;
+        const u8 color = vram_[pixelAddr & 0xFFFF];
         if (color == 0) return false;
-        colorOut = static_cast<u16>((m7sel_ & 0x40) ? (color & 0xFF) : color);
+        colorOut = color;
         scoreOut = 5;
         return true;
     }
 
-    const u16 hofs = scroll_[bg * 2] & 0x3FF;
-    const u16 vofs = scroll_[bg * 2 + 1] & 0x3FF;
     const u8 bgsc = bgsc_[bg];
+    const bool large = ((bgmode_ >> (4 + bg)) & 1) != 0;
+    const int tileSize = large ? 16 : 8;
     const int mapW = (bgsc & 1) ? 64 : 32;
     const int mapH = (bgsc & 2) ? 64 : 32;
-    const int tx = ((x + hofs) >> 3) & (mapW - 1);
-    const int ty = ((y + vofs) >> 3) & (mapH - 1);
+    const int pxCoord = (x + hofs) & (mapW * tileSize - 1);
+    const int pyCoord = (y + vofs) & (mapH * tileSize - 1);
+    const int tx = pxCoord / tileSize;
+    const int ty = pyCoord / tileSize;
     const int sx = tx >> 5, sy = ty >> 5;
     const u32 baseByte = static_cast<u32>(bgsc & 0xFC) << 9;
     const u32 screenByte = static_cast<u32>((bgsc & 1) ? 0x800 : 0);
@@ -324,53 +340,77 @@ bool SnesPpu::sampleBg(int bg, int x, int y, u16& colorOut, int& scoreOut) const
                              static_cast<u32>(sy) * static_cast<u32>((bgsc & 1) ? 0x1000 : 0x800);
     const u32 entryAddr = (baseByte + screenOffset + static_cast<u32>((ty & 31) * 32 + (tx & 31)) * 2) & 0xFFFF;
     const u16 entry = vramRead16(static_cast<u16>(entryAddr));
-    const u16 tile = entry & 0x3FF;
+    u16 tile = entry & 0x3FF;
     const u16 palette = (entry >> 10) & 7;
     const bool prio = (entry & 0x2000) != 0;
     const bool hflip = (entry & 0x4000) != 0;
     const bool vflip = (entry & 0x8000) != 0;
-    int px = (x + hofs) & 7, py = (y + vofs) & 7;
-    if (hflip) px = 7 - px;
-    if (vflip) py = 7 - py;
-    const u16 nba = (bg == 0 || bg == 2) ? (bg12nba_ & 0x0F) : (bg12nba_ >> 4);
-    const u16 nba2 = (bg == 2) ? (bg34nba_ & 0x0F) : 0;
-    const u32 charBase = static_cast<u32>((bg == 2) ? nba2 : ((bg & 1) ? nba : (bg12nba_ & 0x0F))) << 13;
+    int lx = pxCoord % tileSize;
+    int ly = pyCoord % tileSize;
+    if (hflip) lx = tileSize - 1 - lx;
+    if (vflip) ly = tileSize - 1 - ly;
+    const int gx = lx >> 3, gy = ly >> 3;
+    const int px = lx & 7, py = ly & 7;
+    if (large) tile = static_cast<u16>((tile + gx + gy * 0x10) & 0x3FF);
+    u32 charBase = 0;
+    if (bg == 0) charBase = static_cast<u32>(bg12nba_ & 0x0F) << 13;
+    else if (bg == 1) charBase = static_cast<u32>(bg12nba_ >> 4) << 13;
+    else if (bg == 2) charBase = static_cast<u32>(bg34nba_ & 0x0F) << 13;
+    else charBase = static_cast<u32>(bg34nba_ >> 4) << 13;
+
     u8 color = 0;
+    const int bit = 7 - px;
     if (bpp == 4) {
         const u32 tileAddr = (charBase + static_cast<u32>(tile) * 32) & 0xFFFF;
         const u8 p0 = vramRead8(static_cast<u16>((tileAddr + py * 2) & 0xFFFF));
         const u8 p1 = vramRead8(static_cast<u16>((tileAddr + py * 2 + 1) & 0xFFFF));
         const u8 p2 = vramRead8(static_cast<u16>((tileAddr + 16 + py * 2) & 0xFFFF));
         const u8 p3 = vramRead8(static_cast<u16>((tileAddr + 16 + py * 2 + 1) & 0xFFFF));
-        const int bit = 7 - px;
         color = static_cast<u8>(((p0 >> bit) & 1) | (((p1 >> bit) & 1) << 1) |
                                 (((p2 >> bit) & 1) << 2) | (((p3 >> bit) & 1) << 3));
         if (color == 0) return false;
         colorOut = static_cast<u16>(palette * 16 + color);
     } else if (bpp == 2) {
         const u32 tileAddr = (charBase + static_cast<u32>(tile) * 16) & 0xFFFF;
-        const u8 p0 = vramRead8(static_cast<u16>((tileAddr + py) & 0xFFFF));
-        const u8 p1 = vramRead8(static_cast<u16>((tileAddr + 8 + py) & 0xFFFF));
-        const int bit = 7 - px;
+        const u8 p0 = vramRead8(static_cast<u16>((tileAddr + py * 2) & 0xFFFF));
+        const u8 p1 = vramRead8(static_cast<u16>((tileAddr + py * 2 + 1) & 0xFFFF));
         color = static_cast<u8>(((p0 >> bit) & 1) | (((p1 >> bit) & 1) << 1));
         if (color == 0) return false;
-        colorOut = static_cast<u16>(palette * 4 + color);
-    } else { // 8bpp
+        if (mode == 0) {
+            const u16 base = bg == 0 ? 0x00 : (bg == 1 ? 0x20 : (bg == 2 ? 0x40 : 0x60));
+            colorOut = static_cast<u16>(base + palette * 4 + color);
+        } else {
+            colorOut = static_cast<u16>(palette * 4 + color);
+        }
+    } else {
         const u32 tileAddr = (charBase + static_cast<u32>(tile) * 64) & 0xFFFF;
-        u16 sy2 = static_cast<u16>((tileAddr + py * 8 + (px >> 1)) & 0xFFFF);
-        u8 byte = vramRead8(sy2);
-        color = (px & 1) ? static_cast<u8>(byte >> 4) : static_cast<u8>(byte & 0x0F);
+        for (int pl = 0; pl < 4; ++pl) {
+            const u8 p0 = vramRead8(static_cast<u16>((tileAddr + pl * 16 + py * 2) & 0xFFFF));
+            const u8 p1 = vramRead8(static_cast<u16>((tileAddr + pl * 16 + py * 2 + 1) & 0xFFFF));
+            color |= static_cast<u8>((((p0 >> bit) & 1) << (pl * 2)) | (((p1 >> bit) & 1) << (pl * 2 + 1)));
+        }
         if (color == 0) return false;
         colorOut = color;
     }
-    int base = (bg == 0) ? 12 : (bg == 1) ? 10 : (bg == 2) ? 6 : 5;
-    if (prio) base += 10;
-    scoreOut = base;
+
+    if (mode == 1) {
+        // Priority order (front -> back) from Fullsnes:
+        //   e=0: 3AB2ab1C0c   e=1: C3AB2ab10c
+        // digits = OBJ priority, uppercase/lowercase = tile priority 1/0.
+        const bool bg3prio = (bgmode_ & 0x08) != 0;
+        if (bg == 0) scoreOut = prio ? 85 : 70;
+        else if (bg == 1) scoreOut = prio ? 80 : 65;
+        else if (bg == 2) scoreOut = bg3prio ? (prio ? 95 : 30) : (prio ? 50 : 20);
+        else scoreOut = 5;
+    } else {
+        int base = (bg == 0) ? 12 : (bg == 1) ? 10 : (bg == 2) ? 6 : 5;
+        if (prio) base += 10;
+        scoreOut = base;
+    }
     return true;
 }
 
 bool SnesPpu::sampleSprite(int x, int y, u16& colorOut, int& scoreOut) const {
-    // Sprite sizes: small/big from OBSEL bits 5-7.
     static const u8 kSizes[8][4] = {
         {8, 8, 16, 16}, {8, 8, 32, 32}, {8, 8, 64, 64}, {16, 16, 32, 32},
         {16, 16, 64, 64}, {32, 32, 64, 64}, {16, 32, 32, 64}, {16, 32, 32, 32},
@@ -379,6 +419,7 @@ bool SnesPpu::sampleSprite(int x, int y, u16& colorOut, int& scoreOut) const {
     const int smallW = kSizes[sel][0], smallH = kSizes[sel][1];
     const int bigW = kSizes[sel][2], bigH = kSizes[sel][3];
     const u32 objBase = static_cast<u32>(obsel_ & 7) << 14;
+    static const int kObjScore[4] = {40, 60, 75, 90};
     bool found = false;
     int bestScore = -1;
     u16 bestColor = 0;
@@ -401,30 +442,31 @@ bool SnesPpu::sampleSprite(int x, int y, u16& colorOut, int& scoreOut) const {
         int lx = x - sx, ly = y - sy;
         if (attr & 0x40) lx = w - 1 - lx;
         if (attr & 0x80) ly = h - 1 - ly;
-        // 8x8 tile grid inside the sprite.
         const int gx = lx >> 3, gy = ly >> 3;
-        const int tileX = gx * 8 + (lx & 7);
-        const int tileY = gy * 8 + (ly & 7);
-        int tile = tileLow | ((attr & 1) << 8);
-        // 16x16 sprites use consecutive tiles in a 16x16 grid; larger sizes
-        // use the name-select gap. Keep the common 8x8/16x16 arrangement.
-        if (w >= 16) tile = (tile & ~1) + gx;
-        if (h >= 16 && w < 16) tile = (tile & ~1) + gy;
-        int px = lx & 7, py = ly & 7;
-        const u32 charAddr = (objBase + static_cast<u32>(tile) * 32) & 0xFFFF;
-        const u8 p0 = vramRead8(static_cast<u16>((charAddr + py * 2) & 0xFFFF));
-        const u8 p1 = vramRead8(static_cast<u16>((charAddr + py * 2 + 1) & 0xFFFF));
-        const u8 p2 = vramRead8(static_cast<u16>((charAddr + 16 + py * 2) & 0xFFFF));
-        const u8 p3 = vramRead8(static_cast<u16>((charAddr + 16 + py * 2 + 1) & 0xFFFF));
+        const int px = lx & 7, py = ly & 7;
+        // OBJ tiles form a 16x32 grid: x wraps within the 16-tile row, y
+        // wraps within the 16-tile half without carrying into the other half.
+        const int tileLow9 = tileLow | ((attr & 1) << 8);
+        const int bank = tileLow9 & 0x100;
+        const int baseX = tileLow9 & 0x0F;
+        const int baseY = (tileLow9 >> 4) & 0x0F;
+        const int tile = bank | (((baseY + gy) & 0x0F) << 4) | ((baseX + gx) & 0x0F);
+        u32 charAddr = objBase;
+        if (tile & 0x100) charAddr += static_cast<u32>((obsel_ >> 3) & 3) << 13;
+        charAddr += static_cast<u32>(tile & 0xFF) * 32;
         const int bit = 7 - px;
+        const u32 ta = charAddr & 0xFFFF;
+        const u8 p0 = vramRead8(static_cast<u16>((ta + py * 2) & 0xFFFF));
+        const u8 p1 = vramRead8(static_cast<u16>((ta + py * 2 + 1) & 0xFFFF));
+        const u8 p2 = vramRead8(static_cast<u16>((ta + 16 + py * 2) & 0xFFFF));
+        const u8 p3 = vramRead8(static_cast<u16>((ta + 16 + py * 2 + 1) & 0xFFFF));
         const u8 color = static_cast<u8>(((p0 >> bit) & 1) | (((p1 >> bit) & 1) << 1) |
                                          (((p2 >> bit) & 1) << 2) | (((p3 >> bit) & 1) << 3));
-        (void)tileX; (void)tileY;
         if (color == 0) continue;
         const u16 palette = static_cast<u16>((attr >> 1) & 7);
         const u16 cg = static_cast<u16>(128 + palette * 16 + color);
         const int prio = (attr >> 4) & 3;
-        const int score = 8 + prio * 8; // approximate mode-1 ordering
+        const int score = kObjScore[prio];
         if (!found || score > bestScore) {
             found = true;
             bestScore = score;
@@ -437,38 +479,171 @@ bool SnesPpu::sampleSprite(int x, int y, u16& colorOut, int& scoreOut) const {
     return true;
 }
 
-void SnesPpu::render(SnesFramebuffer& fb) const {
+void SnesPpu::render(SnesFramebuffer& fb, const u8 (*windowLines)[4]) const {
     if (forcedBlank() || brightness() == 0 || (bgmode_ & 7) > 7) {
         std::fill(fb.pixels.begin(), fb.pixels.end(), 0xFF000000u);
         return;
     }
-    const bool objEnabled = (tm_ & 0x10) != 0;
     const int mode = bgmode_ & 7;
+    const u16 fixedBgr = static_cast<u16>((fixedB_ << 10) | (fixedG_ << 5) | fixedR_);
+    const bool useSubscreen = (cgwsel_ & 0x02) != 0;
+
+    // Each 2-bit window field: bit1 enables the window, bit0 selects the
+    // inverted (outside) area. The final per-layer clip mask is true where
+    // the layer is hidden (TMW/TSW enable clipping; window logic combines
+    // window 1 and window 2 when both are enabled for that layer).
+    auto windowSelected = [](int field, bool inside) {
+        return (field & 1) ? !inside : inside;
+    };
+    auto combineWindow = [&windowSelected](int field1, int field2, bool inside1,
+                                           bool inside2, int logic) {
+        const bool en1 = (field1 & 2) != 0;
+        const bool en2 = (field2 & 2) != 0;
+        if (!en1 && !en2) return false;
+        if (en1 && !en2) return windowSelected(field1, inside1);
+        if (!en1 && en2) return windowSelected(field2, inside2);
+        const bool a = windowSelected(field1, inside1);
+        const bool b = windowSelected(field2, inside2);
+        switch (logic & 3) {
+        case 0: return a || b;
+        case 1: return a && b;
+        case 2: return a != b;
+        default: return !(a != b);
+        }
+    };
+
     for (int y = 0; y < SnesFramebuffer::kHeight; ++y) {
+        // SNES scanline 0 is the hidden line at the end of vblank; the 224
+        // visible output rows correspond to PPU V-counter lines 1..224.
+        const int srcY = y + 1;
+        const u8 wh0 = windowLines ? windowLines[y][0] : wh_[0];
+        const u8 wh1 = windowLines ? windowLines[y][1] : wh_[1];
+        const u8 wh2 = windowLines ? windowLines[y][2] : wh_[2];
+        const u8 wh3 = windowLines ? windowLines[y][3] : wh_[3];
+        const bool inside1Valid = wh0 <= wh1;
+        const bool inside2Valid = wh2 <= wh3;
         for (int x = 0; x < SnesFramebuffer::kWidth; ++x) {
-            int bestScore = -1;
-            u16 bestCg = 0;
+            const bool inside1 = inside1Valid && wh0 <= x && x <= wh1;
+            const bool inside2 = inside2Valid && wh2 <= x && x <= wh3;
+
+            auto layerMasked = [&](int layer, int nibbleShift, u8 sel,
+                                   u8 log, int logShift, u8 disable) {
+                if (!(disable & (1 << layer))) return false;
+                const int field1 = (sel >> nibbleShift) & 3;
+                const int field2 = (sel >> (nibbleShift + 2)) & 3;
+                return combineWindow(field1, field2, inside1, inside2,
+                                     (log >> logShift) & 3);
+            };
+            auto bgMasked = [&](int bg, bool sub) {
+                const u8 sel = bg < 2 ? w12sel_ : w34sel_;
+                const int nibble = (bg & 1) ? 4 : 0;
+                const u8 disable = sub ? tsw_ : tmw_;
+                return layerMasked(bg, nibble, sel, wbglog_, bg * 2, disable);
+            };
+            auto objMasked = [&](bool sub) {
+                const u8 disable = sub ? tsw_ : tmw_;
+                return layerMasked(4, 0, wobjsel_, wobjlog_, 0, disable);
+            };
+
+            // --- main screen ---------------------------------------------
+            int mainScore = -1;
+            u16 mainCg = 0;
+            int mainLayer = 5; // 0-3 BG1-4, 4 OBJ, 5 backdrop
             for (int bg = 0; bg < 4; ++bg) {
-                if (!(tm_ & (1 << bg))) continue;
-                if (mode == 1 && bg == 3) continue;
-                if (mode == 0 && bg >= 4) continue;
-                if (mode == 1 && bg >= 3) continue;
+                if (!(tm_ & (1 << bg)) || bgMasked(bg, false)) continue;
                 u16 cg = 0;
                 int score = 0;
-                if (sampleBg(bg, x, y, cg, score) && score > bestScore) {
-                    bestScore = score;
-                    bestCg = cg;
+                if (sampleBg(bg, x, srcY, cg, score) && score > mainScore) {
+                    mainScore = score;
+                    mainCg = cg;
+                    mainLayer = bg;
                 }
             }
-            if (objEnabled) {
+            if ((tm_ & 0x10) && !objMasked(false)) {
                 u16 cg = 0;
                 int score = 0;
-                if (sampleSprite(x, y, cg, score) && (bestScore < 0 || score >= bestScore)) {
-                    bestScore = score;
-                    bestCg = cg;
+                if (sampleSprite(x, srcY, cg, score) && (mainScore < 0 || score >= mainScore)) {
+                    mainScore = score;
+                    mainCg = cg;
+                    mainLayer = 4;
                 }
             }
-            const u16 bgr = bestScore >= 0 ? cgramAt(bestCg) : cgramAt(0);
+            u16 bgr = mainScore >= 0 ? cgramAt(mainCg) : cgramAt(0);
+
+            // --- colour math (main screen + subscreen/fixed colour) ------
+            // MATH window: WOBJSEL high nibble, combined by WOBJLOG bits 3-2.
+            const bool colorWindow = combineWindow((wobjsel_ >> 4) & 3,
+                                                   (wobjsel_ >> 6) & 3,
+                                                   inside1, inside2,
+                                                   (wobjlog_ >> 2) & 3);
+            const int mm = (cgwsel_ >> 4) & 3;
+            const bool mathPrevented = (mm == 3) || (mm == 1 && !colorWindow) ||
+                                       (mm == 2 && colorWindow);
+            const int cc = (cgwsel_ >> 6) & 3;
+            const bool clipToBlack = (cc == 3) || (cc == 1 && !colorWindow) ||
+                                     (cc == 2 && colorWindow);
+            const bool mathEnabled = !mathPrevented && ((cgadsub_ & (1 << mainLayer)) != 0);
+            if (mathEnabled) {
+                if (clipToBlack) bgr = 0;
+                u16 operand = fixedBgr;
+                if (useSubscreen) {
+                    int subScore = -1;
+                    u16 subCg = 0;
+                    for (int bg = 0; bg < 4; ++bg) {
+                        if (!(ts_ & (1 << bg)) || bgMasked(bg, true)) continue;
+                        u16 cg = 0;
+                        int score = 0;
+                        if (sampleBg(bg, x, srcY, cg, score) && score > subScore) {
+                            subScore = score;
+                            subCg = cg;
+                        }
+                    }
+                    if ((ts_ & 0x10) && !objMasked(true)) {
+                        u16 cg = 0;
+                        int score = 0;
+                        if (sampleSprite(x, srcY, cg, score) && (subScore < 0 || score >= subScore)) {
+                            subScore = score;
+                            subCg = cg;
+                        }
+                    }
+                    // Subscreen backdrop is the COLDATA fixed colour.
+                    operand = subScore >= 0 ? cgramAt(subCg) : fixedBgr;
+                }
+                const bool subtract = (cgadsub_ & 0x80) != 0;
+                const bool half = (cgadsub_ & 0x40) != 0;
+                const int mr = bgr & 0x1F, mg = (bgr >> 5) & 0x1F, mb = (bgr >> 10) & 0x1F;
+                const int sr = operand & 0x1F, sg = (operand >> 5) & 0x1F, sb = (operand >> 10) & 0x1F;
+                int rr, rg, rb;
+                if (!subtract) {
+                    rr = mr + sr;
+                    rg = mg + sg;
+                    rb = mb + sb;
+                    if (half) {
+                        rr >>= 1;
+                        rg >>= 1;
+                        rb >>= 1;
+                    } else {
+                        rr = std::min(31, rr);
+                        rg = std::min(31, rg);
+                        rb = std::min(31, rb);
+                    }
+                } else {
+                    rr = mr - sr;
+                    rg = mg - sg;
+                    rb = mb - sb;
+                    if (half) {
+                        rr >>= 1;
+                        rg >>= 1;
+                        rb >>= 1;
+                    } else {
+                        rr = std::max(0, rr);
+                        rg = std::max(0, rg);
+                        rb = std::max(0, rb);
+                    }
+                }
+                bgr = static_cast<u16>((rb << 10) | (rg << 5) | rr);
+            }
+            (void)mode;
             fb.pixels[static_cast<size_t>(y * SnesFramebuffer::kWidth + x)] = colorToArgb(bgr);
         }
     }

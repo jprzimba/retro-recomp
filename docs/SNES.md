@@ -5,9 +5,10 @@ implemented and the launcher can convert a SNES ROM into a self-contained
 `ReleaseSNES/<ROM>.exe` (embedded `SNESROM1` ROM, persistent `.snc` native
 cache, native 65C816 JIT). Super Mario World converts and boots to its title
 screen in the standalone host, but the platform is not "supported" yet:
-audio is silent (SPC700/S-DSP not executed), the PPU model is a baseline
-(missing HDMA, windows, colour math, modes 2-6), and there is no
-gameplay/control/audio/Snes9x evidence. See `docs/SNES_GAMES.md`.
+audio is silent (SPC700/S-DSP not executed), the PPU model is an experimental
+baseline (windows, colour math and per-line HDMA WH0-WH3 window updates are
+implemented; general HDMA destinations, modes 2-6 and mosaic are missing), and
+there is no gameplay/control/audio evidence. See `docs/SNES_GAMES.md`.
 
 This document describes the SNES core only. The Mega Drive platform has its
 own documents (`docs/MEGA_DRIVE_HARDWARE.md`, `docs/M68K.md`, `docs/VDP.md`,
@@ -52,7 +53,7 @@ build\Release\snesretrotool.exe run     "roms\Super Mario World (U) [!].smc" 200
 - `info` / `validate`: container report and VALID/INVALID verdict.
 - `analyze`: recursive-descent static analysis from reset/exception vectors
   with M/X width tracking (instructions, block entries, code bytes, indirect
-  sites, issues, coverage). Super Mario World: 1368 instructions, 171 block
+  sites, issues, coverage). Super Mario World: 1369 instructions, 172 block
   entries, 1 indirect site (`$00:86F7`), 0 issues (COMPLETE).
 - `disasm`: disassembles from `[bank:pc]` (default reset vector), tracking
   `REP`/`SEP` widths.
@@ -76,19 +77,23 @@ build\Release\snesretrotool.exe run     "roms\Super Mario World (U) [!].smc" 200
 - `src/snes/bus.*` — LoROM/HiROM ROM map with mirroring, 128 KiB WRAM and
   cartridge SRAM; hardware registers routed through `SnesIo`.
 - `src/snes/ppu.*` — 64 KiB VRAM, CGRAM (256 colours), OAM (544 bytes),
-  register file, DMA-writable ports and a baseline scanline software renderer
-  for modes 0, 1, 3, 7 and 4bpp sprites (`docs/SNES_PPU.md`). Windows, colour
-  math, mosaic and HDMA are not implemented yet; PPU output is approximate.
+  register file, DMA-writable ports and a scanline software renderer for modes
+  0, 1, 3, 7, 4bpp sprites, 16x16 BG tiles, layer windows, colour math and
+  HDMA updates of the window positions (`docs/SNES_PPU.md`). General HDMA
+  destinations, mosaic, modes 2/4/5/6 and exact mid-frame raster timing are
+  not implemented yet; PPU output is still described as experimental.
 - `src/snes/apu.*` — mailbox (`$2140-$2143`) and the IPL boot/upload protocol
   (ready `$AA/$BB`, `$CC` upload blocks, byte echo, entry point) including the
   two-stage upload used by Super Mario World; uploaded bytes are stored in
   64 KiB ARAM. The SPC700 CPU and S-DSP are not executed, so audio is silent
   (`docs/SNES_AUDIO.md`).
 - `src/snes/machine.*` — owns the CPU, JIT, bus, PPU and APU; runs one NTSC
-  frame at a time (visible period, VBlank + NMI, PPU render), handles CPU
-  hardware registers (`$4200-$421F`: NMI enable, multiply/divide, VBlank/NMI
-  flags, HVBJOY, auto-joypad), 8 DMA channels (`$420B`, modes 0-7, source
-  step fixed/inc/dec), WRAM ports and the serial joypad.
+  frame at a time (visible period, VBlank + NMI), renders the visible frame
+  before VBlank/NMI so the completed frame state is shown, simulates HDMA
+  window-register transfers (`$2126-$2129`) per scanline, handles CPU hardware
+  registers (`$4200-$421F`: NMI enable, multiply/divide, VBlank/NMI flags,
+  HVBJOY, auto-joypad), 8 DMA channels (`$420B`, modes 0-7, source step
+  fixed/inc/dec), WRAM ports and the serial joypad.
 
 ## Launcher and game executable (`snesgame`)
 
@@ -104,14 +109,27 @@ per-console filters in the Browse dialog), identifies the console on load
   `.snc` cache under `snes_cache/`, then packages
   `ReleaseSNES/<ROM>.exe` by appending the raw ROM image as a `SNESROM1`
   trailer to `snesgame.exe` and copying the cache to
-  `ReleaseSNES/snes_cache/`. A README is written; no metadata file is needed.
-- **Start Game** launches `ReleaseSNES/<ROM>.exe`. `snesgame.exe`
-  (`src/snesgame/main.cpp`) reads its embedded SNES ROM, loads the matching
-  `.snc` cache, runs the machine at 59.92 Hz, presents the 256x224 framebuffer
-  through D3D11 (integer-scaled 3x) and maps keyboard input (arrows/WASD,
-  X/Space = A, Z = B, C = Y, V = X, Q/E = L/R, Shift = Select, Enter = Start,
-  Esc closes). Runtime-discovered blocks (including bank 1 and WRAM code) are
-  saved back into the `.snc` cache on close.
+  `ReleaseSNES/snes_cache/`. A README is written and an initial
+  `settings.ini` is created if missing; no metadata file is needed.
+- **Start Game** launches `ReleaseSNES/<ROM>.exe` and persists the launcher's
+  current presentation options into `ReleaseSNES/settings.ini` before
+  launching (SNES has no in-game Extras panel yet). `snesgame.exe`
+  (`src/snesgame/main.cpp`, icon id 2 from `resources/snesgame.rc`) reads its
+  embedded SNES ROM, loads the matching `.snc` cache, runs the machine at
+  59.92 Hz, centres its initial window on the monitor work area and presents
+  the 256x224 framebuffer through D3D11. It reads `settings.ini` next to the
+  executable:
+  - `windowWidth` / `windowHeight`, `windowMode` (Window/Borderless/
+    Fullscreen), `vsync`, `integerScale`, `wideScreen`, `fillWindow`,
+    `antiAliasing`;
+  - handles `WM_SIZE` (`D3D11Renderer::resize`), minimum window size
+    960x540, borderless/fullscreen styles, and stages the 256x224 image
+    centred in the renderer's 320x224 texture with matching side borders so
+    integer scaling, wide screen and fill-window modes frame correctly;
+  - maps keyboard input (arrows/WASD, X/Space = A, Z = B, C = Y, V = X,
+    Q/E = L/R, Shift = Select, Enter = Start, Esc closes). Runtime-discovered
+    blocks (including bank 1 and WRAM code) are saved back into the `.snc`
+    cache on close.
 - The launcher logs `[ROM] Console identified: Super Nintendo (SNES)`, the
   SNES release path and the queue result; SNES ROMs are no longer parked or
   rejected.
@@ -134,9 +152,13 @@ and vice versa (tests in both directions).
 ## Reference emulator
 
 Comparisons use **Snes9x** at `C:\Games\Emuladores\snes9x` (the Mega Drive
-pipeline uses Kega Fusion 3.64). A Snes9x title-screen capture has been
-recorded manually during development, but the PPU model is still approximate
-(no HDMA/colour math/windows), so pixel-level reference comparison is pending.
+pipeline uses Kega Fusion 3.64). Super Mario World title-screen captures were
+compared pixel-for-pixel during development: the stable title frame is
+identical to Snes9x 1.63 (57,344/57,344 pixels) and an intro iris-opening frame
+matches 99.85% of pixels, with the remaining 88 edge pixels attributable to
+mid-frame CPU/HDMA write timing rather than window logic (`docs/SNES_PPU.md`).
+The PPU still lacks general HDMA destinations, modes 2-6 and mosaic, and
+gameplay/control comparisons remain pending.
 
 ## Game list
 
@@ -150,9 +172,9 @@ Snes9x evidence are complete.
 
 1. SPC700 CPU + S-DSP audio model (currently only the IPL upload mailbox is
    modelled; `docs/SNES_AUDIO.md`).
-2. PPU accuracy: HDMA, windows, colour math, mosaic, modes 2-6, sprite tile
-   arrangement/name-select, sprite limits/status flags; compare against Snes9x
-   captures (`docs/SNES_PPU.md`).
+2. PPU accuracy: general HDMA destinations, mosaic, modes 2-6, sprite
+   limits/status flags and exact mid-frame raster timing; extend Snes9x
+   comparisons beyond the title screen (`docs/SNES_PPU.md`).
 3. JIT optimization: inline hot operations natively (the baseline backend
    currently calls semantic helpers per instruction from native blocks).
 4. Controls/input validation and SRAM persistence (`ReleaseSNES` `.srm`).

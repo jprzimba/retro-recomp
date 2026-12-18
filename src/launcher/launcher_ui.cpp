@@ -1494,6 +1494,10 @@ void LauncherWindow::startGame() {
     if (!snes) {
         std::error_code legacyEc;
         std::filesystem::remove(toWide(joinPath(releaseDir, "game.ini")), legacyEc);
+    } else {
+        // SNES has no in-game Extras panel yet: the launcher is the settings
+        // UI, so persist the current options for snesgame before launching.
+        settings_.save(joinPath(releaseDir, "settings.ini"));
     }
 
     const std::string exe = snes ? RetroRecomp::snes::snesReleaseExePath(rom_.path, releaseDir)
@@ -1880,6 +1884,15 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
                         gameExe, releaseDir, rom_.path, snesRom_.sha256, snesRom_.data,
                         report->cachePath, buildError);
                     if (packaged) {
+                        const std::string releaseSettings = joinPath(releaseDir, "settings.ini");
+                        if (!std::filesystem::exists(toWide(releaseSettings))) {
+                            settings_.save(releaseSettings);
+                            appendLog("[Recompile] Created initial ReleaseSNES settings: " +
+                                      releaseSettings);
+                        } else {
+                            appendLog("[Recompile] Preserved existing ReleaseSNES settings: " +
+                                      releaseSettings);
+                        }
                         appendLog("[Recompile] Release build: " +
                                   RetroRecomp::snes::snesReleaseExePath(rom_.path, releaseDir));
                     } else {

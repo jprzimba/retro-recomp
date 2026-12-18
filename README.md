@@ -37,7 +37,7 @@ are documented as supported (see `docs/ROADMAP.md`).
 | Platform | Status in Retro Recomp | Pipeline today |
 |---|---|---|
 | Sega Mega Drive / Genesis | **Implemented - the first platform** | 68000 decoder/disassembler and static analysis → architecture-independent IR → reference IR interpreter (differential testing) → x86-64 JIT with persistent cache, running on the Mega Drive hardware model; 243 games validated to first gameplay (see [GAMES.md](GAMES.md)) |
-| Super Nintendo / SNES | **Experimental - separate `snescore` pipeline (not validated)** | Full 65C816 frontend + baseline native x64 JIT, `.snc` persistent cache, SNES machine (LoROM/HiROM/WRAM/SRAM, baseline PPU renderer, APU mailbox/IPL upload protocol, DMA, VBlank/NMI, joypad), `snesretrotool`/`snestests`, `snesgame` host and `ReleaseSNES/` packaging. The launcher converts SNES ROMs to self-contained `ReleaseSNES/<ROM>.exe`; Super Mario World boots to its title screen and JIT/interpreter frames are pixel-identical. Still unvalidated: audio is silent (SPC700/S-DSP not executed), PPU lacks HDMA/windows/colour math/modes 2-6, no controls/Snes9x evidence yet (see [SNES games](docs/SNES_GAMES.md)) |
+| Super Nintendo / SNES | **Experimental - separate `snescore` pipeline (not validated)** | Full 65C816 frontend + baseline native x64 JIT, `.snc` persistent cache, SNES machine (LoROM/HiROM/WRAM/SRAM, experimental PPU renderer with modes 0/1/3/7, 16x16 BG tiles, windows, colour math and per-line HDMA WH0-WH3 window updates, APU mailbox/IPL upload protocol, DMA, VBlank/NMI, joypad), `snesretrotool`/`snestests` (41 tests), `snesgame` host (settings.ini, centered/resizable window, game icon) and `ReleaseSNES/` packaging. The launcher converts SNES ROMs to self-contained `ReleaseSNES/<ROM>.exe`; Super Mario World boots to its title screen, JIT/interpreter frames are pixel-identical over 300 frames, and title rendering matches Snes9x 1.63 (stable frame pixel-identical). Still unvalidated: audio is silent (SPC700/S-DSP not executed), general HDMA destinations/modes 2-6/mosaic are missing, no controls/gameplay evidence yet (see [SNES games](docs/SNES_GAMES.md)) |
 | Additional retro platforms | **Planned, not yet implemented** | Each new platform will need its own ROM format/handling, guest CPU decoder and state, IR lowering, reference interpreter and differential tests, native backend/JIT integration, hardware model, and compatibility evidence. Nothing beyond the Mega Drive is supported today, and no other platform is claimed here. |
 | SEGA 32X | **Not supported by the current pipeline** | A genuine 32X ROM (e.g. RBI Baseball '95) fails its `MARS` mailbox check under the Genesis pipeline and is rejected; see `docs/COMPATIBILITY.md`. 32X support, if ever added, would be a separate platform effort. |
 
@@ -185,8 +185,9 @@ Outputs:
 
 There are exactly two icons, in `resources/icons`: `launcher.ico` (the
 launcher window/Explorer icon) and `game.ico` (a generic retro gamepad used
-for every game window and for the standalone game executable; there is no
-per-game artwork). Run `python tools/make_icons.py` to regenerate them.
+for every game window and for the standalone Mega Drive and SNES game
+executables; there is no per-game artwork). Run `python tools/make_icons.py`
+to regenerate them.
 
 ---
 
@@ -359,9 +360,9 @@ docs/                      Technical documentation
 Each platform core lives under `src/<platform>/`; `src/common/` holds only
 platform-neutral code, so Mega Drive and SNES never share platform files. The
 Mega Drive is the only platform validated end to end; the SNES directory holds
-an experimental but complete pipeline (container, 65C816 + JIT, baseline
-PPU/APU/machine, `snesgame` host) that the launcher can convert to
-`ReleaseSNES/<ROM>.exe` (`docs/SNES_ARCHITECTURE.md`).
+an experimental end-to-end pipeline (container, 65C816 + JIT, experimental
+PPU/APU/machine with HDMA window lines, `snesgame` host) that the launcher can
+convert to `ReleaseSNES/<ROM>.exe` (`docs/SNES_ARCHITECTURE.md`).
 
 ---
 
