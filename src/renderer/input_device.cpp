@@ -34,6 +34,7 @@ struct GenericPad {
     IDirectInputDevice8W* device = nullptr;
     bool connected = false;
     bool reported = false;
+    bool swapCrossCircle = false;
     LONG xMin = -1000, xMax = 1000;
     LONG yMin = -1000, yMax = 1000;
     u32 abstract = 0;
@@ -130,6 +131,7 @@ BOOL CALLBACK enumGenericPadCallback(LPCDIDEVICEINSTANCEW instance, LPVOID) {
     setAxisRange(device, DIJOFS_Y);
     GenericPad pad;
     pad.device = device;
+    pad.swapCrossCircle = genericPadSwapsCrossCircle(vid, pid);
     readAxisRange(device, DIJOFS_X, pad.xMin, pad.xMax);
     readAxisRange(device, DIJOFS_Y, pad.yMin, pad.yMax);
     const HRESULT acquire = device->Acquire();
@@ -137,8 +139,9 @@ BOOL CALLBACK enumGenericPadCallback(LPCDIDEVICEINSTANCEW instance, LPVOID) {
     WideCharToMultiByte(CP_UTF8, 0, instance->tszProductName, -1, name, sizeof(name), nullptr, nullptr);
     char msg[384]{};
     std::snprintf(msg, sizeof(msg),
-                  "Input: DirectInput generic gamepad '%s' (VID %04X PID %04X) X %ld..%ld Y %ld..%ld acquire=0x%08lX",
-                  name, vid, pid, pad.xMin, pad.xMax, pad.yMin, pad.yMax,
+                  "Input: DirectInput generic gamepad '%s' (VID %04X PID %04X%s) X %ld..%ld Y %ld..%ld acquire=0x%08lX",
+                  name, vid, pid, pad.swapCrossCircle ? ", Cross/Circle swapped" : "",
+                  pad.xMin, pad.xMax, pad.yMin, pad.yMax,
                   static_cast<unsigned long>(acquire));
     Log::instance().write(LogLevel::Info, msg);
     g_generic[g_genericCount++] = pad;
@@ -176,7 +179,7 @@ void pollGenericPads() {
         generic.pov = (pov != 0xFFFFFFFF && pov <= 35999) ? static_cast<int>(pov) : -1;
         generic.lx = normalizeGenericAxis(state.lX, pad.xMin, pad.xMax);
         generic.ly = normalizeGenericAxis(state.lY, pad.yMin, pad.yMax);
-        pad.abstract = genericGamepadToSonyAbstract(generic);
+        pad.abstract = genericGamepadToSonyAbstract(generic, pad.swapCrossCircle);
         pad.connected = true;
     }
 }

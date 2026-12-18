@@ -279,7 +279,11 @@ PlayStation controllers connect over USB or Bluetooth (Raw Input for
 DualShock 4 / DualSense). Generic/parallel PlayStation-style HID pads (for
 example PS3-style clones that do not use a Sony DS4/DualSense VID/PID) are
 detected through a DirectInput fallback and feed the same PlayStation binding
-column, including their POV hat and left stick. The
+column, including their POV hat and left stick. Generic pad button order
+matches SDL/DirectInput, with a device-specific quirk for the Zeroplus
+"Wired Gamepad" (`VID 0C12 / PID 0E16`) whose Cross and Circle faces are
+swapped relative to a real PlayStation pad; real DualShock/DualSense mapping
+stays unchanged. The
 PS button and touchpad click are not mapped by default; right-stick input is ignored.
 
 Two players are supported. Every device has independent bindings for
