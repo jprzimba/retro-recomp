@@ -70,7 +70,7 @@ Reset enters **emulation mode** (`E=1`, `PBR=$00`, `DBR=$00`, `D=$0000`,
   executed by a helper call per instruction (no fetch/decode loop at runtime);
   inlining hot operations natively is planned.
 
-## Evidence (`snestests`, 45 tests)
+## Evidence (`snestests`, 46 tests)
 
 - `tests/test_snes_ppu.cpp` (4 tests): window layer masking/colour-math
   gating, hidden scanline-0 sampling, OBJ tile high-bit second pattern table
@@ -84,7 +84,9 @@ Reset enters **emulation mode** (`E=1`, `PBR=$00`, `DBR=$00`, `D=$0000`,
   `snesretrotool analyze`: **1369 instructions, 172 block entries, 1 indirect
   site (`$00:86F7`), 0 issues (COMPLETE)**.
 - `tests/test_snes_platform.cpp`: SNES embed/release/cache identity, separate
-  SNES game id (`snes/game_id.*`) and SNES settings/bindings round-trip.
+  SNES game id (`snes/game_id.*`), SNES settings/bindings round-trip and the
+  platform-aware in-game controller profile (SNES action labels, both Xbox and
+  PlayStation always shown, no Mega Drive-only six-button/C/Mode entries).
 - `tests/test_snes_jit.cpp`: synthetic JIT/interpreter state + WRAM equality,
   block structural check (ends in RET), `.snc` cache round-trip and rejection
   of wrong-hash/corrupted caches, and a 300-frame Super Mario World differential

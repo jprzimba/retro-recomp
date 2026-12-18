@@ -1,4 +1,5 @@
 #include "test_framework.h"
+#include "common/controller_bindings.h"
 #include "snes/embedded_rom.h"
 #include "common/paths.h"
 #include "snes/release.h"
@@ -7,6 +8,7 @@
 #include "snes/game_id.h"
 #include "snes/settings.h"
 #include <cstring>
+#include <cwchar>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -188,4 +190,25 @@ TEST(snes_settings_roundtrip_bindings_and_defaults) {
     EXPECT_EQ(snesPadMaskFromActions(1u << SnesPA_Start), static_cast<u16>(0x1000));
     EXPECT_EQ(snesPadMaskFromActions(1u << SnesPA_Select), static_cast<u16>(0x2000));
     std::filesystem::remove(path, ec);
+}
+
+TEST(snes_extras_controller_profile_uses_snes_actions_and_both_pads) {
+    EXPECT_TRUE(!controllerPlatformShowsSixButton(ControllerPlatform::Snes));
+    EXPECT_TRUE(controllerPlatformShowsSixButton(ControllerPlatform::MegaDrive));
+    EXPECT_TRUE(controllerDeviceShown(ControllerDevice::Keyboard));
+    EXPECT_TRUE(controllerDeviceShown(ControllerDevice::Xbox));
+    EXPECT_TRUE(controllerDeviceShown(ControllerDevice::PlayStation));
+    const wchar_t* const* labels = controllerActionLabels(ControllerPlatform::Snes);
+    EXPECT_TRUE(std::wcscmp(labels[4], L"A") == 0);
+    EXPECT_TRUE(std::wcscmp(labels[5], L"B") == 0);
+    EXPECT_TRUE(std::wcscmp(labels[6], L"X") == 0);
+    EXPECT_TRUE(std::wcscmp(labels[7], L"Y") == 0);
+    EXPECT_TRUE(std::wcscmp(labels[8], L"L") == 0);
+    EXPECT_TRUE(std::wcscmp(labels[9], L"R") == 0);
+    EXPECT_TRUE(std::wcscmp(labels[10], L"Start") == 0);
+    EXPECT_TRUE(std::wcscmp(labels[11], L"Select") == 0);
+    for (int i = 0; i < kControllerActionCapacity; ++i) {
+        EXPECT_TRUE(std::wcscmp(labels[i], L"C") != 0);
+        EXPECT_TRUE(std::wcscmp(labels[i], L"Mode") != 0);
+    }
 }

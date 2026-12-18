@@ -4361,8 +4361,10 @@ for this image. `MD_VERSION` overrides it for experiments.
 - `game.ini` metadata is not generated. The game's own title menu is ROM code;
   an extra literal menu item would require patching the ROM. Instead, **F2**
   (Back+Start on a controller, or the window system menu's **Extras...** entry)
-  opens a host-side Extras panel with all launcher settings. It pauses emulation,
-  applies changes live and saves them to the build's `settings.ini`.
+  opens a host-side Extras panel with all launcher settings (including the
+  in-game Controls page for keyboard/Xbox/PlayStation remapping with Mega
+  Drive action labels). It pauses emulation, applies changes live and saves
+  them to the build's `settings.ini`.
 - The launch flow is: recompile to create `Release`, then play the generated
   executable. In-game settings changes persist in `Release\settings.ini`; the
   launcher does not overwrite them on Play and recompiles only create the file

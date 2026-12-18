@@ -146,8 +146,25 @@ void openExtras(HINSTANCE instance, Machine& machine, WasapiAudio& audio, HostSt
     if (host.settings.audioEnabled) audio.stop();
 
     Settings edited = host.settings;
-    const bool accepted = showSettings(instance, host.hwnd, edited, L"Extras");
+    static_assert(PA_Count == kControllerActionCapacity);
+    EditableControllerBindings controls;
+    controls.platform = ControllerPlatform::MegaDrive;
+    for (int p = 0; p < kControllerPlayerCount; ++p) {
+        for (int a = 0; a < PA_Count; ++a) {
+            controls.keyboardVk[p][a] = edited.playerBindings[p].keyboardVk[a];
+            controls.xinputMask[p][a] = edited.playerBindings[p].xinputMask[a];
+            controls.sonyMask[p][a] = edited.playerBindings[p].sonyMask[a];
+        }
+    }
+    const bool accepted = showSettings(instance, host.hwnd, edited, L"Extras", &controls);
     if (accepted) {
+        for (int p = 0; p < kControllerPlayerCount; ++p) {
+            for (int a = 0; a < PA_Count; ++a) {
+                edited.playerBindings[p].keyboardVk[a] = controls.keyboardVk[p][a];
+                edited.playerBindings[p].xinputMask[a] = controls.xinputMask[p][a];
+                edited.playerBindings[p].sonyMask[a] = controls.sonyMask[p][a];
+            }
+        }
         host.settings = edited;
         if (host.windowMode == WindowMode::Window &&
             (edited.windowWidth != before.windowWidth ||

@@ -237,7 +237,10 @@ In-game Extras smoke test: launch `Release\Shinobi III.exe`, press **F2** (or
 Back+Start on a controller), confirm the **Extras** dialog opens, use
 **Tab/Shift+Tab** to move between controls, toggle an option, press **F2** again
 to apply/save/close, and verify the new value is written to
-`Release\settings.ini` and the game resumes. Cancelling must close the panel
+`Release\settings.ini` and the game resumes. Open the **Controls** page and
+verify it lists Mega Drive actions with Keyboard, Xbox and PlayStation
+columns, then click a binding and press a key to verify in-game remapping.
+Cancelling must close the panel
 without changing the settings. Pressing **Esc** or closing the window must show a
 Yes/No confirmation; **No** keeps the game running and **Yes** exits.
 

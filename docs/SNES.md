@@ -142,8 +142,14 @@ per-console filters in the Browse dialog), identifies the console on load
     pauses emulation, applies presentation options live (resolution, window
     mode, VSync, integer scale, wide screen, fill window, anti-aliasing, Show
     FPS, debug logging) and saves the full SNES `settings.ini` including the
-    SNES bindings. F11 cycles Window/Borderless/Fullscreen. Audio remains
-    silent even though the shared dialog fields are preserved;
+    SNES bindings. Its Controls page is platform-aware
+    (`common/controller_bindings.h`): SNES games show the SNES action set
+    (D-Pad, A/B/X/Y/L/R, Start, Select) with Keyboard, Xbox and PlayStation
+    columns and no Mega Drive six-button switch, and each binding can be
+    clicked and reassigned in-game (Esc cancels, Backspace/Delete clears a
+    keyboard binding) for Player 1 or Player 2. F11 cycles
+    Window/Borderless/Fullscreen. Audio remains silent even though the shared
+    dialog fields are preserved;
   - handles `WM_SIZE` (`D3D11Renderer::resize`), minimum window size
     960x540, borderless/fullscreen styles, stages the 256x224 image centred in
     the renderer's 320x224 texture with matching side borders so integer

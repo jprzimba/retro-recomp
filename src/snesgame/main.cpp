@@ -112,8 +112,25 @@ void openExtras(HINSTANCE instance, HWND hwnd, D3D11Renderer& renderer, SnesSett
                 WindowMode& currentMode, const std::string& settingsPath) {
     const PresentationSettings before = settings;
     SnesSettings edited = settings;
-    const bool accepted = showSettings(instance, hwnd, edited, L"Extras");
+    static_assert(kSnesActionCount == kControllerActionCapacity);
+    EditableControllerBindings controls;
+    controls.platform = ControllerPlatform::Snes;
+    for (int p = 0; p < kControllerPlayerCount; ++p) {
+        for (int a = 0; a < kSnesActionCount; ++a) {
+            controls.keyboardVk[p][a] = edited.playerBindings[p].keyboardVk[a];
+            controls.xinputMask[p][a] = edited.playerBindings[p].xinputMask[a];
+            controls.sonyMask[p][a] = edited.playerBindings[p].sonyMask[a];
+        }
+    }
+    const bool accepted = showSettings(instance, hwnd, edited, L"Extras", &controls);
     if (accepted) {
+        for (int p = 0; p < kControllerPlayerCount; ++p) {
+            for (int a = 0; a < kSnesActionCount; ++a) {
+                edited.playerBindings[p].keyboardVk[a] = controls.keyboardVk[p][a];
+                edited.playerBindings[p].xinputMask[a] = controls.xinputMask[p][a];
+                edited.playerBindings[p].sonyMask[a] = controls.sonyMask[p][a];
+            }
+        }
         if (before.windowMode == WindowMode::Window &&
             edited.windowMode == WindowMode::Window &&
             (edited.windowWidth != before.windowWidth ||

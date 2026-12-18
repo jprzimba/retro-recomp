@@ -1,13 +1,18 @@
 #include "launcher/settings_dialog.h"
 #include "common/log.h"
 #include "common/paths.h"
+#include "common/sony_pad.h"
+#include "renderer/input_device.h"
 #include <commctrl.h>
 #include <dwmapi.h>
 #include <uxtheme.h>
+#include <xinput.h>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <iterator>
 #include <string>
+#include <vector>
 
 #ifndef EM_SETBKGNDCOLOR
 #define EM_SETBKGNDCOLOR (WM_USER + 67)
@@ -18,9 +23,15 @@ namespace {
 
 std::string u(const std::wstring& s) { return toUtf8(s); }
 
+constexpr UINT_PTR kCaptureTimer = 1;
+constexpr int kBindingButtonBase = 1000;
+constexpr int kPlayerComboId = 20;
+
 struct SettingsDialog {
     PresentationSettings* settings = nullptr;
+    EditableControllerBindings* bindings = nullptr;
     HWND hwnd = nullptr;
+    HWND pageButtons[2]{};
     HWND resolution = nullptr;
     HWND volume = nullptr;
     HWND musicVolume = nullptr;
@@ -35,12 +46,248 @@ struct SettingsDialog {
     HWND audio = nullptr;
     HWND sixButton = nullptr;
     HWND debugLog = nullptr;
+    HWND playerCombo = nullptr;
+    HWND platformNote = nullptr;
+    HWND bindButtons[kControllerActionCapacity][kControllerDeviceCount]{};
+    HWND actionLabels[kControllerActionCapacity]{};
+    std::vector<HWND> pageControls[2];
+    int page = 0;
+    int currentPlayer = 0;
+    ControllerDevice captureDevice = ControllerDevice::Keyboard;
+    int captureAction = -1;
+    int capturePlayer = 0;
+    u16 captureBaselineX = 0;
+    u32 captureBaselineSony = 0;
     HFONT font = nullptr;
+    bool hasBindings = false;
     bool ok = false;
 };
 
 HBRUSH g_settingsBackground = nullptr;
 HBRUSH g_settingsEditBackground = nullptr;
+
+std::wstring maskNames(u32 mask, const std::pair<u32, const wchar_t*>* table, size_t count) {
+    if (mask == 0) return L"\u2014";
+    std::wstring out;
+    u32 known = 0;
+    for (size_t i = 0; i < count; ++i) {
+        if (mask & table[i].first) {
+            known |= table[i].first;
+            if (!out.empty()) out += L" + ";
+            out += table[i].second;
+        }
+    }
+    if (const u32 rest = mask & ~known) {
+        if (!out.empty()) out += L" + ";
+        wchar_t buf[16];
+        swprintf_s(buf, L"0x%04X", rest);
+        out += buf;
+    }
+    return out;
+}
+
+std::wstring keyName(int vk) {
+    if (vk == 0) return L"\u2014";
+    switch (vk) {
+    case VK_UP: return L"Up Arrow";
+    case VK_DOWN: return L"Down Arrow";
+    case VK_LEFT: return L"Left Arrow";
+    case VK_RIGHT: return L"Right Arrow";
+    case VK_RETURN: return L"Enter";
+    case VK_SPACE: return L"Space";
+    case VK_ESCAPE: return L"Esc";
+    case VK_BACK: return L"Backspace";
+    case VK_DELETE: return L"Delete";
+    case VK_SHIFT: return L"Shift";
+    case VK_CONTROL: return L"Ctrl";
+    case VK_MENU: return L"Alt";
+    case VK_TAB: return L"Tab";
+    case VK_HOME: return L"Home";
+    case VK_END: return L"End";
+    case VK_PRIOR: return L"PgUp";
+    case VK_NEXT: return L"PgDn";
+    case VK_OEM_1: return L";";
+    case VK_OEM_PLUS: return L"=";
+    case VK_OEM_COMMA: return L",";
+    case VK_OEM_MINUS: return L"-";
+    case VK_OEM_PERIOD: return L".";
+    case VK_OEM_2: return L"/";
+    case VK_OEM_3: return L"`";
+    case VK_OEM_4: return L"[";
+    case VK_OEM_5: return L"\\";
+    case VK_OEM_6: return L"]";
+    case VK_OEM_7: return L"'";
+    default: break;
+    }
+    if (vk >= '0' && vk <= '9') return std::wstring(1, static_cast<wchar_t>(vk));
+    if (vk >= 'A' && vk <= 'Z') return std::wstring(1, static_cast<wchar_t>(vk));
+    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9)
+        return L"Num " + std::to_wstring(vk - VK_NUMPAD0);
+    if (vk >= VK_F1 && vk <= VK_F12) return L"F" + std::to_wstring(vk - VK_F1 + 1);
+    wchar_t buf[64]{};
+    const UINT scan = MapVirtualKeyW(static_cast<UINT>(vk), MAPVK_VK_TO_VSC);
+    if (scan && GetKeyNameTextW(static_cast<LONG>(scan) << 16, buf, 64) > 0) return buf;
+    return L"VK " + std::to_wstring(vk);
+}
+
+std::wstring xboxMaskName(u16 mask) {
+    static constexpr std::pair<u32, const wchar_t*> kNames[] = {
+        {0x0001, L"D-Up"}, {0x0002, L"D-Down"}, {0x0004, L"D-Left"}, {0x0008, L"D-Right"},
+        {0x0010, L"Start"}, {0x0020, L"Back"}, {0x0040, L"LS"}, {0x0080, L"RS"},
+        {0x0100, L"LB"}, {0x0200, L"RB"}, {0x1000, L"A"}, {0x2000, L"B"},
+        {0x4000, L"X"}, {0x8000, L"Y"}};
+    return maskNames(mask, kNames, std::size(kNames));
+}
+
+std::wstring sonyMaskName(u32 mask) {
+    static constexpr std::pair<u32, const wchar_t*> kNames[] = {
+        {SonyDpadUp, L"D-Up"}, {SonyDpadDown, L"D-Down"}, {SonyDpadLeft, L"D-Left"},
+        {SonyDpadRight, L"D-Right"}, {SonyCross, L"Cross"}, {SonyCircle, L"Circle"},
+        {SonySquare, L"Square"}, {SonyTriangle, L"Triangle"}, {SonyL1, L"L1"},
+        {SonyR1, L"R1"}, {SonyL2, L"L2"}, {SonyR2, L"R2"}, {SonyShare, L"Share"},
+        {SonyOptions, L"Options"}, {SonyPs, L"PS"}, {SonyTouchpad, L"Touchpad"},
+        {SonyL3, L"L3"}, {SonyR3, L"R3"}, {SonyMute, L"Mute"}};
+    return maskNames(mask, kNames, std::size(kNames));
+}
+
+bool assignedXboxState(int player, XINPUT_STATE& out) {
+    int slot = 0;
+    for (DWORD user = 0; user < XUSER_MAX_COUNT; ++user) {
+        XINPUT_STATE xi{};
+        if (XInputGetState(user, &xi) != ERROR_SUCCESS) continue;
+        if (slot++ == player) {
+            out = xi;
+            return true;
+        }
+    }
+    return false;
+}
+
+std::wstring bindingText(const SettingsDialog& dlg, int action, ControllerDevice device) {
+    if (!dlg.bindings) return L"";
+    if (dlg.captureAction == action && dlg.capturePlayer == dlg.currentPlayer &&
+        dlg.captureDevice == device) {
+        switch (device) {
+        case ControllerDevice::Keyboard: return L"Press a key...";
+        case ControllerDevice::Xbox: return L"Press Xbox button...";
+        case ControllerDevice::PlayStation: return L"Press PS button...";
+        }
+    }
+    const auto& b = *dlg.bindings;
+    switch (device) {
+    case ControllerDevice::Keyboard: return keyName(b.keyboardVk[dlg.currentPlayer][action]);
+    case ControllerDevice::Xbox: return xboxMaskName(b.xinputMask[dlg.currentPlayer][action]);
+    case ControllerDevice::PlayStation: return sonyMaskName(b.sonyMask[dlg.currentPlayer][action]);
+    }
+    return L"";
+}
+
+void updateBindingButtons(SettingsDialog& dlg) {
+    if (!dlg.bindings) return;
+    for (int action = 0; action < kControllerActionCapacity; ++action) {
+        for (int device = 0; device < kControllerDeviceCount; ++device) {
+            HWND button = dlg.bindButtons[action][device];
+            if (!button) continue;
+            const std::wstring text =
+                bindingText(dlg, action, static_cast<ControllerDevice>(device));
+            SetWindowTextW(button, text.c_str());
+            InvalidateRect(button, nullptr, TRUE);
+        }
+    }
+}
+
+void finishCapture(SettingsDialog& dlg) {
+    dlg.captureAction = -1;
+    dlg.captureDevice = ControllerDevice::Keyboard;
+    KillTimer(dlg.hwnd, kCaptureTimer);
+    updateBindingButtons(dlg);
+}
+
+void startCapture(SettingsDialog& dlg, ControllerDevice device, int action) {
+    if (!dlg.bindings || action < 0 || action >= kControllerActionCapacity) return;
+    dlg.captureDevice = device;
+    dlg.captureAction = action;
+    dlg.capturePlayer = dlg.currentPlayer;
+    dlg.captureBaselineX = 0;
+    dlg.captureBaselineSony = 0;
+    if (device == ControllerDevice::Xbox) {
+        XINPUT_STATE xi{};
+        if (assignedXboxState(dlg.capturePlayer, xi))
+            dlg.captureBaselineX = xi.Gamepad.wButtons;
+    } else if (device == ControllerDevice::PlayStation) {
+        dlg.captureBaselineSony = pollSonyAbstract(dlg.capturePlayer);
+    }
+    SetTimer(dlg.hwnd, kCaptureTimer, 50, nullptr);
+    SetFocus(dlg.hwnd);
+    updateBindingButtons(dlg);
+}
+
+void pollCapturePads(SettingsDialog& dlg) {
+    if (!dlg.bindings || dlg.captureAction < 0) return;
+    const int player = dlg.capturePlayer;
+    const int action = dlg.captureAction;
+    if (dlg.captureDevice == ControllerDevice::Xbox) {
+        XINPUT_STATE xi{};
+        if (!assignedXboxState(player, xi)) return;
+        const u16 diff = static_cast<u16>(xi.Gamepad.wButtons & ~dlg.captureBaselineX);
+        if (diff) {
+            dlg.bindings->xinputMask[player][action] = diff;
+            finishCapture(dlg);
+        }
+    } else if (dlg.captureDevice == ControllerDevice::PlayStation) {
+        const u32 diff = pollSonyAbstract(player) & ~dlg.captureBaselineSony;
+        if (diff) {
+            dlg.bindings->sonyMask[player][action] = diff;
+            finishCapture(dlg);
+        }
+    }
+}
+
+void handleCaptureKey(SettingsDialog& dlg, UINT vk) {
+    if (vk == VK_ESCAPE) {
+        finishCapture(dlg);
+        return;
+    }
+    if (dlg.captureDevice != ControllerDevice::Keyboard || !dlg.bindings) return;
+    const int player = dlg.capturePlayer;
+    const int action = dlg.captureAction;
+    if (vk == VK_BACK || vk == VK_DELETE) {
+        dlg.bindings->keyboardVk[player][action] = 0;
+        finishCapture(dlg);
+        return;
+    }
+    // Ignore bare modifier presses so the user can hold Shift/Ctrl/Alt for
+    // the next key; matching the launcher's Controls capture behaviour.
+    if (vk == VK_SHIFT || vk == VK_CONTROL || vk == VK_MENU || vk == VK_LWIN ||
+        vk == VK_RWIN || vk == VK_LSHIFT || vk == VK_RSHIFT ||
+        vk == VK_LCONTROL || vk == VK_RCONTROL || vk == VK_LMENU || vk == VK_RMENU)
+        return;
+    dlg.bindings->keyboardVk[player][action] = static_cast<int>(vk);
+    finishCapture(dlg);
+}
+
+void showPage(SettingsDialog& dlg, int page) {
+    page = std::clamp(page, 0, dlg.hasBindings ? 1 : 0);
+    dlg.page = page;
+    for (int i = 0; i < 2; ++i) {
+        for (HWND h : dlg.pageControls[i]) {
+            if (h) ShowWindow(h, i == page ? SW_SHOW : SW_HIDE);
+        }
+    }
+    if (dlg.pageButtons[0])
+        SetWindowTextW(dlg.pageButtons[0], page == 0 ? L"\u25B8 Video & Audio" : L"Video & Audio");
+    if (dlg.pageButtons[1])
+        SetWindowTextW(dlg.pageButtons[1], page == 1 ? L"\u25B8 Controls" : L"Controls");
+    for (HWND button : dlg.pageButtons) {
+        if (button) InvalidateRect(button, nullptr, TRUE);
+    }
+}
+
+std::wstring platformDescription(ControllerPlatform platform) {
+    return platform == ControllerPlatform::Snes
+               ? L"Super Nintendo controller layout: D-Pad, A, B, X, Y, L, R, Start, Select"
+               : L"Mega Drive controller layout: D-Pad, A, B, C, X, Y, Z, Start, Mode";
+}
 
 void readSettingsControls(SettingsDialog& dlg) {
     wchar_t buf[32]{};
@@ -75,7 +322,8 @@ void readSettingsControls(SettingsDialog& dlg) {
     dlg.settings->fillWindow = SendMessageW(dlg.fillWindow, BM_GETCHECK, 0, 0) == BST_CHECKED;
     dlg.settings->showFps = SendMessageW(dlg.fps, BM_GETCHECK, 0, 0) == BST_CHECKED;
     dlg.settings->audioEnabled = SendMessageW(dlg.audio, BM_GETCHECK, 0, 0) == BST_CHECKED;
-    dlg.settings->sixButton = SendMessageW(dlg.sixButton, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    if (dlg.sixButton)
+        dlg.settings->sixButton = SendMessageW(dlg.sixButton, BM_GETCHECK, 0, 0) == BST_CHECKED;
     dlg.settings->debugLogging = SendMessageW(dlg.debugLog, BM_GETCHECK, 0, 0) == BST_CHECKED;
 }
 
@@ -114,11 +362,18 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return FALSE;
     }
+    case WM_TIMER:
+        if (dlg && wp == kCaptureTimer) {
+            pollCapturePads(*dlg);
+            return 0;
+        }
+        break;
     case WM_CREATE: {
         CREATESTRUCTW* cs = reinterpret_cast<CREATESTRUCTW*>(lp);
         dlg = reinterpret_cast<SettingsDialog*>(cs->lpCreateParams);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(dlg));
         dlg->hwnd = hwnd;
+        dlg->hasBindings = dlg->bindings != nullptr;
         logDebug("Settings: WM_CREATE");
         dlg->font = CreateFontW(-15, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
                                 OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
@@ -126,22 +381,49 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         BOOL dark = TRUE;
         DwmSetWindowAttribute(hwnd, 20, &dark, sizeof(dark));
         SetWindowTheme(hwnd, L"DarkMode_Explorer", nullptr);
-        auto text = [&](const wchar_t* t, int x, int y, int cw, int ch) {
-            HWND h = CreateWindowExW(0, L"STATIC", t, WS_CHILD | WS_VISIBLE,
+
+        auto track = [dlg](int page, HWND h) {
+            dlg->pageControls[page].push_back(h);
+            return h;
+        };
+        auto text = [&](int page, const wchar_t* t, int x, int y, int cw, int ch) {
+            HWND h = CreateWindowExW(0, L"STATIC", t, WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS,
                                      x, y, cw, ch, hwnd, nullptr, nullptr, nullptr);
+            SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
+            return track(page, h);
+        };
+        auto combo = [&](int page, int x, int y, int w, int listH, int id = 0) {
+            HWND h = CreateWindowExW(WS_EX_CLIENTEDGE, WC_COMBOBOXW, L"",
+                                     WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPSIBLINGS |
+                                         CBS_DROPDOWNLIST | WS_VSCROLL,
+                                     x, y, w, listH, hwnd,
+                                     reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), nullptr,
+                                     nullptr);
+            SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
+            SetWindowTheme(h, L"DarkMode_Explorer", nullptr);
+            return track(page, h);
+        };
+
+        auto pageButton = [&](int x, int w, int id) {
+            HWND h = CreateWindowExW(0, L"BUTTON", L"",
+                                     WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+                                     x, 12, w, 32, hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+                                     nullptr, nullptr);
             SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
             return h;
         };
-        text(L"Resolution", 20, 20, 160, 22);
-        dlg->resolution = CreateWindowExW(WS_EX_CLIENTEDGE, WC_COMBOBOXW, L"",
-                                          WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL,
-                                          180, 18, 180, 200, hwnd, nullptr, nullptr, nullptr);
-        SendMessageW(dlg->resolution, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
-        SetWindowTheme(dlg->resolution, L"DarkMode_Explorer", nullptr);
+        dlg->pageButtons[0] = pageButton(20, 170, 30);
+        if (dlg->hasBindings) dlg->pageButtons[1] = pageButton(198, 120, 31);
+
+        // ---- Video & Audio page ------------------------------------------------
+        text(0, L"Resolution", 24, 60, 170, 22);
+        dlg->resolution = combo(0, 200, 56, 190, 200);
         const wchar_t* modes[] = {L"960x540", L"1024x768", L"1280x720", L"1600x900", L"1920x1080"};
-        for (auto* m : modes) SendMessageW(dlg->resolution, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(m));
+        for (auto* m : modes)
+            SendMessageW(dlg->resolution, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(m));
         char current[32];
-        std::snprintf(current, sizeof current, "%dx%d", dlg->settings->windowWidth, dlg->settings->windowHeight);
+        std::snprintf(current, sizeof current, "%dx%d", dlg->settings->windowWidth,
+                      dlg->settings->windowHeight);
         int sel = -1;
         for (int i = 0; i < 5; ++i) {
             wchar_t buf[32];
@@ -158,48 +440,32 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
         auto volEdit = [&](int y, int value) -> HWND {
             HWND h = CreateWindowExW(WS_EX_CLIENTEDGE, L"EDIT", L"",
-                                     WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_NUMBER, 180, y, 80, 24,
-                                     hwnd, nullptr, nullptr, nullptr);
+                                     WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPSIBLINGS | ES_NUMBER,
+                                     200, y, 80, 24, hwnd, nullptr, nullptr, nullptr);
             SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
             SendMessageW(h, EM_SETBKGNDCOLOR, 0, RGB(12, 14, 19));
             wchar_t buf[16];
             swprintf_s(buf, L"%d", value);
             SetWindowTextW(h, buf);
-            return h;
+            return track(0, h);
         };
-        text(L"Master volume (0-100)", 20, 60, 160, 22);
-        dlg->volume = volEdit(58, static_cast<int>(dlg->settings->volume * 100.0f));
-        text(L"Music volume (0-100)", 20, 94, 160, 22);
-        dlg->musicVolume = volEdit(92, dlg->settings->musicVolume);
-        text(L"Effects volume (0-100)", 20, 128, 160, 22);
-        dlg->sfxVolume = volEdit(126, dlg->settings->sfxVolume);
+        text(0, L"Master volume (0-100)", 24, 94, 170, 22);
+        dlg->volume = volEdit(92, static_cast<int>(dlg->settings->volume * 100.0f));
+        text(0, L"Music volume (0-100)", 24, 126, 170, 22);
+        dlg->musicVolume = volEdit(124, dlg->settings->musicVolume);
+        text(0, L"Effects volume (0-100)", 24, 158, 170, 22);
+        dlg->sfxVolume = volEdit(156, dlg->settings->sfxVolume);
 
-        text(L"Anti-aliasing", 20, 162, 160, 22);
-        dlg->antiAliasing = CreateWindowExW(WS_EX_CLIENTEDGE, WC_COMBOBOXW, L"",
-                                            WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL,
-                                            180, 160, 180, 160, hwnd, nullptr, nullptr, nullptr);
-        SendMessageW(dlg->antiAliasing, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
-        SetWindowTheme(dlg->antiAliasing, L"DarkMode_Explorer", nullptr);
+        text(0, L"Anti-aliasing", 24, 194, 170, 22);
+        dlg->antiAliasing = combo(0, 200, 190, 190, 160);
         const wchar_t* aaModes[] = {L"Off (pixel sharp)", L"FXAA", L"Smooth + sharp"};
         for (auto* m : aaModes)
             SendMessageW(dlg->antiAliasing, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(m));
         SendMessageW(dlg->antiAliasing, CB_SETCURSEL,
                      static_cast<WPARAM>(dlg->settings->antiAliasing), 0);
 
-        auto check = [&](const wchar_t* t, int x, int y, int cw, bool v) {
-            HWND h = CreateWindowExW(0, L"BUTTON", t, WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX,
-                                     x, y, cw, 24, hwnd, nullptr, nullptr, nullptr);
-            SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
-            SendMessageW(h, BM_SETCHECK, v ? BST_CHECKED : BST_UNCHECKED, 0);
-            SetWindowTheme(h, L"DarkMode_Explorer", nullptr);
-            return h;
-        };
-        text(L"Window mode", 20, 196, 160, 22);
-        dlg->windowMode = CreateWindowExW(WS_EX_CLIENTEDGE, WC_COMBOBOXW, L"",
-                                          WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST | WS_VSCROLL,
-                                          180, 194, 180, 120, hwnd, nullptr, nullptr, nullptr);
-        SendMessageW(dlg->windowMode, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
-        SetWindowTheme(dlg->windowMode, L"DarkMode_Explorer", nullptr);
+        text(0, L"Window mode", 24, 228, 170, 22);
+        dlg->windowMode = combo(0, 200, 224, 190, 120);
         const wchar_t* windowModes[] = {L"Borderless", L"Fullscreen", L"Window"};
         for (auto* m : windowModes)
             SendMessageW(dlg->windowMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(m));
@@ -210,31 +476,121 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (modeOrder[i] == dlg->settings->windowMode) { modeSel = i; break; }
         }
         SendMessageW(dlg->windowMode, CB_SETCURSEL, modeSel, 0);
-        dlg->vsync = check(L"VSync", 20, 224, 260, dlg->settings->vsync);
-        dlg->integerScale = check(L"Integer scaling", 20, 252, 260, dlg->settings->integerScale);
-        dlg->wideScreen = check(L"Wide screen (16:9)", 20, 280, 260, dlg->settings->wideScreen);
-        dlg->fillWindow = check(L"Fill window (stretch)", 20, 308, 260, dlg->settings->fillWindow);
-        dlg->fps = check(L"Show FPS counter", 20, 336, 260, dlg->settings->showFps);
-        dlg->audio = check(L"Enable audio", 20, 364, 260, dlg->settings->audioEnabled);
-        dlg->sixButton = check(L"Six-button controller", 20, 392, 260, dlg->settings->sixButton);
-        dlg->debugLog = check(L"Debug logging", 20, 420, 260, dlg->settings->debugLogging);
 
-        HWND okBtn = CreateWindowExW(0, L"BUTTON", L"OK", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
-                                     150, 460, 100, 30, hwnd, reinterpret_cast<HMENU>(1), nullptr, nullptr);
-        HWND cancelBtn = CreateWindowExW(0, L"BUTTON", L"Cancel", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
-                                         260, 460, 100, 30, hwnd, reinterpret_cast<HMENU>(2), nullptr, nullptr);
+        const ControllerPlatform platform =
+            dlg->bindings ? dlg->bindings->platform : ControllerPlatform::MegaDrive;
+        std::wstring platformText = L"Platform: ";
+        platformText += platform == ControllerPlatform::Snes ? L"Super Nintendo (SNES)"
+                                                             : L"Sega Mega Drive";
+        text(0, platformText.c_str(), 24, 264, 370, 22);
+
+        auto check = [&](int x, int y, int cw, const wchar_t* t, bool v) {
+            HWND h = CreateWindowExW(0, L"BUTTON", t,
+                                     WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPSIBLINGS |
+                                         BS_AUTOCHECKBOX,
+                                     x, y, cw, 24, hwnd, nullptr, nullptr, nullptr);
+            SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
+            SendMessageW(h, BM_SETCHECK, v ? BST_CHECKED : BST_UNCHECKED, 0);
+            SetWindowTheme(h, L"DarkMode_Explorer", nullptr);
+            return track(0, h);
+        };
+        dlg->vsync = check(460, 56, 360, L"VSync", dlg->settings->vsync);
+        dlg->integerScale = check(460, 84, 360, L"Integer scaling", dlg->settings->integerScale);
+        dlg->wideScreen = check(460, 112, 360, L"Wide screen (16:9)", dlg->settings->wideScreen);
+        dlg->fillWindow = check(460, 140, 360, L"Fill window (stretch)", dlg->settings->fillWindow);
+        dlg->fps = check(460, 168, 360, L"Show FPS counter", dlg->settings->showFps);
+        dlg->audio = check(460, 196, 360, L"Enable audio", dlg->settings->audioEnabled);
+        const bool showSixButton = controllerPlatformShowsSixButton(platform);
+        if (showSixButton)
+            dlg->sixButton = check(460, 224, 360, L"Six-button controller",
+                                   dlg->settings->sixButton);
+        dlg->debugLog = check(460, showSixButton ? 252 : 224, 360, L"Debug logging",
+                              dlg->settings->debugLogging);
+
+        // ---- Controls page ------------------------------------------------------
+        if (dlg->hasBindings) {
+            dlg->platformNote = text(1, platformDescription(platform).c_str(), 24, 52, 560, 22);
+            text(1, L"Player", 610, 52, 70, 22);
+            dlg->playerCombo = combo(1, 685, 46, 150, 100, kPlayerComboId);
+            SendMessageW(dlg->playerCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Player 1"));
+            SendMessageW(dlg->playerCombo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Player 2"));
+            SendMessageW(dlg->playerCombo, CB_SETCURSEL, 0, 0);
+
+            text(1, L"ACTION", 24, 82, 160, 22);
+            text(1, L"KEYBOARD", 195, 82, 170, 22);
+            text(1, L"XBOX CONTROLLER", 375, 82, 210, 22);
+            text(1, L"PLAYSTATION CONTROLLER", 600, 82, 245, 22);
+            const wchar_t* const* labels = controllerActionLabels(platform);
+            const int rowX[kControllerDeviceCount] = {195, 375, 600};
+            const int rowW[kControllerDeviceCount] = {170, 210, 245};
+            for (int action = 0; action < kControllerActionCapacity; ++action) {
+                const int y = 106 + action * 32;
+                dlg->actionLabels[action] = text(1, labels[action], 24, y + 3, 160, 22);
+                for (int device = 0; device < kControllerDeviceCount; ++device) {
+                    if (!controllerDeviceShown(static_cast<ControllerDevice>(device))) continue;
+                    const int id = kBindingButtonBase + action * kControllerDeviceCount + device;
+                    HWND button = CreateWindowExW(
+                        0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPSIBLINGS |
+                                             BS_OWNERDRAW,
+                        rowX[device], y, rowW[device], 27, hwnd,
+                        reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), nullptr, nullptr);
+                    SendMessageW(button, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
+                    SetWindowTheme(button, L"DarkMode_Explorer", nullptr);
+                    dlg->bindButtons[action][device] = track(1, button);
+                }
+            }
+            text(1,
+                 L"Click a binding and press a key or controller button. Esc cancels; "
+                 L"Backspace/Delete clears a keyboard binding.\n"
+                 L"Xbox and PlayStation controllers are always listed; the action names follow "
+                 L"the game platform.",
+                 24, 500, 820, 40);
+        }
+
+        HWND okBtn = CreateWindowExW(0, L"BUTTON", L"OK",
+                                     WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+                                     650, 562, 100, 30, hwnd, reinterpret_cast<HMENU>(1), nullptr,
+                                     nullptr);
+        HWND cancelBtn = CreateWindowExW(0, L"BUTTON", L"Cancel",
+                                         WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW,
+                                         760, 562, 100, 30, hwnd, reinterpret_cast<HMENU>(2),
+                                         nullptr, nullptr);
         SendMessageW(okBtn, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
         SendMessageW(cancelBtn, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
+
+        updateBindingButtons(*dlg);
+        showPage(*dlg, 0);
         return 0;
     }
     case WM_COMMAND:
+        if (dlg && dlg->captureAction >= 0) finishCapture(*dlg);
         if (LOWORD(wp) == 1) {
             if (dlg) readSettingsControls(*dlg);
             if (dlg) dlg->ok = true;
             DestroyWindow(hwnd);
         } else if (LOWORD(wp) == 2) {
             DestroyWindow(hwnd);
+        } else if (dlg && LOWORD(wp) == 30) {
+            showPage(*dlg, 0);
+        } else if (dlg && LOWORD(wp) == 31) {
+            showPage(*dlg, 1);
+        } else if (dlg && LOWORD(wp) == kPlayerComboId && HIWORD(wp) == CBN_SELCHANGE) {
+            const int selPlayer = static_cast<int>(
+                SendMessageW(dlg->playerCombo, CB_GETCURSEL, 0, 0));
+            dlg->currentPlayer = std::clamp(selPlayer, 0, 1);
+            updateBindingButtons(*dlg);
+        } else if (dlg && dlg->bindings && HIWORD(wp) == BN_CLICKED) {
+            const int id = LOWORD(wp) - kBindingButtonBase;
+            const int total = kControllerActionCapacity * kControllerDeviceCount;
+            if (id >= 0 && id < total) {
+                const int action = id / kControllerDeviceCount;
+                const int device = id % kControllerDeviceCount;
+                startCapture(*dlg, static_cast<ControllerDevice>(device), action);
+            }
         }
+        return 0;
+    case WM_DESTROY:
+        if (dlg) KillTimer(hwnd, kCaptureTimer);
         return 0;
     case WM_CLOSE:
         DestroyWindow(hwnd);
@@ -242,6 +598,7 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     default:
         return DefWindowProcW(hwnd, msg, wp, lp);
     }
+    return 0;
 }
 
 } // namespace
@@ -309,7 +666,8 @@ void drawDarkButton(const DRAWITEMSTRUCT* dis) {
     if (oldFont) SelectObject(dis->hDC, oldFont);
 }
 
-bool showSettings(HINSTANCE instance, HWND owner, PresentationSettings& settings, const wchar_t* title) {
+bool showSettings(HINSTANCE instance, HWND owner, PresentationSettings& settings,
+                  const wchar_t* title, EditableControllerBindings* bindings) {
     logDebug("Settings: opening");
     if (!g_settingsBackground) g_settingsBackground = CreateSolidBrush(RGB(24, 27, 36));
     if (!g_settingsEditBackground) g_settingsEditBackground = CreateSolidBrush(RGB(12, 14, 19));
@@ -324,12 +682,13 @@ bool showSettings(HINSTANCE instance, HWND owner, PresentationSettings& settings
 
     SettingsDialog dlg;
     dlg.settings = &settings;
-    RECT r{0, 0, 400, 514};
+    dlg.bindings = bindings;
+    RECT r{0, 0, 880, 600};
     AdjustWindowRect(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, FALSE);
-    HWND hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, L"MDLauncherSettings", title,
-                                WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
-                                CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top,
-                                owner, nullptr, instance, &dlg);
+    HWND hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, L"MDLauncherSettings",
+                                title, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, CW_USEDEFAULT,
+                                CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, owner, nullptr,
+                                instance, &dlg);
     if (!hwnd) return false;
     logDebug("Settings: window created hwnd=%p", hwnd);
     EnableWindow(owner, FALSE);
@@ -339,6 +698,13 @@ bool showSettings(HINSTANCE instance, HWND owner, PresentationSettings& settings
     MSG msg;
     while (IsWindow(hwnd) && GetMessageW(&msg, nullptr, 0, 0)) {
         if (msg.message == WM_QUIT) break;
+        // While capturing a binding, keys belong to the capture (including
+        // Escape to cancel and F2 as an assignable key if not intercepted).
+        if (dlg.captureAction >= 0 &&
+            (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN)) {
+            handleCaptureKey(dlg, static_cast<UINT>(msg.wParam));
+            continue;
+        }
         // F2 acts as OK: apply/save and close without requiring a mouse click.
         if ((msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN) &&
             msg.wParam == VK_F2) {

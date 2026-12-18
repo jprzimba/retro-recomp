@@ -1,7 +1,9 @@
 #include "test_framework.h"
 #include "launcher/settings.h"
+#include "common/controller_bindings.h"
 #include "common/sony_pad.h"
 #include <windows.h>
+#include <cwchar>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -171,4 +173,39 @@ TEST(settings_snes_bindings_are_separate_from_megadrive) {
     EXPECT_TRUE(loaded.snesPlayerBindings[0] == snes::defaultSnesInputBindings());
     EXPECT_EQ(loaded.playerBindings[0].keyboardVk[PA_A], static_cast<int>('J'));
     std::filesystem::remove(path, ec);
+}
+
+TEST(controller_bindings_editor_is_platform_aware_and_keeps_both_pads) {
+    EXPECT_EQ(controllerActionCount(), kControllerActionCapacity);
+    for (const ControllerPlatform platform : {ControllerPlatform::MegaDrive, ControllerPlatform::Snes}) {
+        // Keyboard, Xbox and PlayStation bindings are always shown for both
+        // platforms; only the guest action labels differ.
+        EXPECT_TRUE(controllerDeviceShown(ControllerDevice::Keyboard));
+        EXPECT_TRUE(controllerDeviceShown(ControllerDevice::Xbox));
+        EXPECT_TRUE(controllerDeviceShown(ControllerDevice::PlayStation));
+        const wchar_t* const* labels = controllerActionLabels(platform);
+        EXPECT_TRUE(labels != nullptr);
+        EXPECT_TRUE(labels[0] != nullptr);
+    }
+    const wchar_t* const* md = controllerActionLabels(ControllerPlatform::MegaDrive);
+    const wchar_t* const* snes = controllerActionLabels(ControllerPlatform::Snes);
+    EXPECT_TRUE(std::wcscmp(md[4], L"B") == 0);
+    EXPECT_TRUE(std::wcscmp(md[5], L"C") == 0);
+    EXPECT_TRUE(std::wcscmp(md[11], L"Mode") == 0);
+    EXPECT_TRUE(std::wcscmp(snes[4], L"A") == 0);
+    EXPECT_TRUE(std::wcscmp(snes[8], L"L") == 0);
+    EXPECT_TRUE(std::wcscmp(snes[9], L"R") == 0);
+    EXPECT_TRUE(std::wcscmp(snes[10], L"Start") == 0);
+    EXPECT_TRUE(std::wcscmp(snes[11], L"Select") == 0);
+    // Mega Drive-only actions must never leak into the SNES list and
+    // SNES-only L/R/Select must never leak into the Mega Drive list.
+    for (int i = 0; i < kControllerActionCapacity; ++i) {
+        EXPECT_TRUE(std::wcscmp(snes[i], L"C") != 0);
+        EXPECT_TRUE(std::wcscmp(snes[i], L"Mode") != 0);
+        EXPECT_TRUE(std::wcscmp(md[i], L"L") != 0);
+        EXPECT_TRUE(std::wcscmp(md[i], L"R") != 0);
+        EXPECT_TRUE(std::wcscmp(md[i], L"Select") != 0);
+    }
+    EXPECT_TRUE(controllerPlatformShowsSixButton(ControllerPlatform::MegaDrive));
+    EXPECT_TRUE(!controllerPlatformShowsSixButton(ControllerPlatform::Snes));
 }
