@@ -2,7 +2,7 @@
 #include <windows.h>
 #include <filesystem>
 
-namespace md {
+namespace RetroRecomp {
 std::string executableDirectory() {
     wchar_t buf[MAX_PATH * 2]{};
     DWORD n = GetModuleFileNameW(nullptr, buf, static_cast<DWORD>(std::size(buf)));
@@ -111,4 +111,4 @@ std::string toUtf8(const std::wstring& s) {
     if (n) WideCharToMultiByte(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), n, nullptr, nullptr);
     return out;
 }
-} // namespace md
+} // namespace RetroRecomp

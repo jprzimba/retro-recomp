@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <ctime>
 
-namespace md {
+namespace RetroRecomp {
 namespace {
 std::string format(const char* fmt, va_list args) {
     va_list copy;
@@ -84,4 +84,4 @@ void logError(const char* fmt, ...) {
     Log::instance().write(LogLevel::Error, format(fmt, a));
     va_end(a);
 }
-} // namespace md
+} // namespace RetroRecomp

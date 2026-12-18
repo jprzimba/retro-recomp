@@ -1,14 +1,14 @@
 #include "test_framework.h"
 #include "test_util.h"
 #include "common/paths.h"
-#include "common/game_id.h"
-#include "recompiler/m68k/analysis.h"
-#include "runtime/machine.h"
+#include "megadrive/game_id.h"
+#include "megadrive/recompiler/m68k/analysis.h"
+#include "megadrive/runtime/machine.h"
 #include <filesystem>
 #include <fstream>
 #include <cctype>
 
-using namespace md;
+using namespace RetroRecomp;
 
 TEST(rom_validation_synthetic) {
     std::vector<u8> data(0x400, 0);
@@ -17,9 +17,9 @@ TEST(rom_validation_synthetic) {
     RomHeader header;
     std::string err;
     // Reset vector points into the image and stack pointer is in RAM.
-    md::writeBE32(data.data() + 0, 0x00FF0000);
-    md::writeBE32(data.data() + 4, 0x00000200);
-    md::writeBE16(data.data() + 0x18E, computeRomChecksum(data));
+    RetroRecomp::writeBE32(data.data() + 0, 0x00FF0000);
+    RetroRecomp::writeBE32(data.data() + 4, 0x00000200);
+    RetroRecomp::writeBE16(data.data() + 0x18E, computeRomChecksum(data));
     EXPECT_TRUE(validateRom(data, header, err));
     EXPECT_TRUE(header.valid);
     EXPECT_EQ(header.checksum, computeRomChecksum(data));
@@ -35,23 +35,23 @@ TEST(rom_validation_headerless_image) {
     // sane vectors must validate (with the fields left blank), while
     // a bogus reset vector still rejects.
     std::vector<u8> data(0x1000, 0x4E);
-    md::writeBE32(data.data() + 0, 0x00FF0000);
-    md::writeBE32(data.data() + 4, 0x00000200);
+    RetroRecomp::writeBE32(data.data() + 0, 0x00FF0000);
+    RetroRecomp::writeBE32(data.data() + 4, 0x00000200);
     RomHeader header;
     std::string err;
     EXPECT_TRUE(validateRom(data, header, err));
     EXPECT_TRUE(header.valid);
     EXPECT_TRUE(header.systemName.empty());
 
-    md::writeBE32(data.data() + 4, 0x00000999); // odd + beyond code area
+    RetroRecomp::writeBE32(data.data() + 4, 0x00000999); // odd + beyond code area
     data.resize(0x400);
     EXPECT_FALSE(validateRom(data, header, err));
 
     // Headerless C&E dumps (Aq Renkan Awa) put their reset/init stub at
     // $100; the vector table ends at $0FF and hardware starts there.
     std::vector<u8> ce(0x1000, 0x4E);
-    md::writeBE32(ce.data() + 0, 0x00FFFFFE);
-    md::writeBE32(ce.data() + 4, 0x00000100);
+    RetroRecomp::writeBE32(ce.data() + 0, 0x00FFFFFE);
+    RetroRecomp::writeBE32(ce.data() + 4, 0x00000100);
     ce[0x100] = 0x70; ce[0x101] = 0x01; // MOVEQ #1,D0
     ce[0x102] = 0x4E; ce[0x103] = 0x75; // RTS
     EXPECT_TRUE(validateRom(ce, header, err));
@@ -74,11 +74,11 @@ TEST(console_version_reports_export_pal_for_europe_header) {
     auto makeRom = [](const char* region) {
         std::vector<u8> data(0x400, 0x00);
         std::memcpy(data.data() + 0x100, "SEGA MEGA DRIVE ", 16);
-        md::writeBE32(data.data() + 0, 0x00FFFF00);
-        md::writeBE32(data.data() + 4, 0x00000200);
+        RetroRecomp::writeBE32(data.data() + 0, 0x00FFFF00);
+        RetroRecomp::writeBE32(data.data() + 4, 0x00000200);
         std::memset(data.data() + 0x200, 0x4E, 4); // NOPs
         std::memcpy(data.data() + 0x1F0, region, std::strlen(region));
-        md::writeBE16(data.data() + 0x18E, computeRomChecksum(data));
+        RetroRecomp::writeBE16(data.data() + 0x18E, computeRomChecksum(data));
         return data;
     };
     auto versionFor = [&](const char* region) {
@@ -106,10 +106,10 @@ TEST(rom_smd_image_converts_to_raw) {
     // as the raw image, so hashing/GameId match the .bin/.md dump.
     std::vector<u8> raw(0x4000, 0);
     for (size_t i = 0; i < raw.size(); ++i) raw[i] = static_cast<u8>(i * 31 + 7);
-    md::writeBE32(raw.data() + 0, 0x00FF0000);
-    md::writeBE32(raw.data() + 4, 0x00000200);
+    RetroRecomp::writeBE32(raw.data() + 0, 0x00FF0000);
+    RetroRecomp::writeBE32(raw.data() + 4, 0x00000200);
     std::memcpy(raw.data() + 0x100, "SEGA MEGA DRIVE ", 16);
-    md::writeBE16(raw.data() + 0x18E, computeRomChecksum(raw));
+    RetroRecomp::writeBE16(raw.data() + 0x18E, computeRomChecksum(raw));
 
     auto toSmd = [&raw](bool signature) {
         std::vector<u8> smd(512, 0);
@@ -139,6 +139,31 @@ TEST(rom_smd_image_converts_to_raw) {
     Rom plain;
     EXPECT_TRUE(plain.loadFromMemory(raw, "game.bin"));
     EXPECT_TRUE(bySignature.sha256 == plain.sha256);
+}
+
+TEST(rom_snes_copier_image_with_smd_marker_is_not_deinterleaved) {
+    // Super Mario World's .smc copier header starts with the SMD $AABB
+    // marker at offset 8, which used to make Rom::load deinterleave the whole
+    // SNES image into garbage (and then crash the launcher when the SNES
+    // container rejected it). An image with a valid SNES internal header is
+    // never an interleaved Mega Drive dump, so it must load byte-for-byte.
+    std::vector<u8> file(512 + 0x8000, 0);
+    file[8] = 0xAA;
+    file[9] = 0xBB;
+    const size_t h = 512 + 0x7FC0;
+    std::memcpy(file.data() + h, "SFC COPIER TEST", 15);
+    file[h + 0x15] = 0x20; // LoROM map byte (bit5 set, low nibble 0)
+    file[h + 0x1C] = 0x34; // complement $1234 (little-endian)
+    file[h + 0x1D] = 0x12;
+    file[h + 0x1E] = 0xCB; // checksum $EDCB -> pair XORs to $FFFF
+    file[h + 0x1F] = 0xED;
+    file[h + 0x3C] = 0x00; // emulation reset vector $0100 (aligned, in range)
+    file[h + 0x3D] = 0x01;
+
+    Rom rom;
+    EXPECT_TRUE(rom.loadFromMemory(file, "smw.smc"));
+    EXPECT_TRUE(rom.data == file);
+    EXPECT_EQ(rom.data[512 + 0x7FD5], 0x20);
 }
 
 TEST(header_name_shift_jis_decodes) {

@@ -1,9 +1,9 @@
 #include "test_framework.h"
 #include "test_util.h"
-#include "hardware/vdp/vdp.h"
+#include "megadrive/hardware/vdp/vdp.h"
 #include <cstring>
 
-using namespace md;
+using namespace RetroRecomp;
 
 namespace {
 void writeReg(Vdp& v, u8 reg, u8 value) {

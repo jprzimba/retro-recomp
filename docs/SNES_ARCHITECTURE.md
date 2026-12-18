@@ -1,0 +1,149 @@
+# SNES core architecture (experimental pipeline, implemented baseline)
+
+This document describes how the Super Nintendo core is structured. It covers
+the SNES core only; the Mega Drive core's architecture is
+`docs/ARCHITECTURE.md`.
+
+**Status:** the pipeline runs end to end in the launcher — ROM container → static
+analysis → SNES IR → native x64 JIT → persistent `.snc` cache → SNES machine
+(65C816 + baseline PPU + SPC700/S-DSP audio + DMA + MMIO) → `snesgame` host with
+the ROM embedded in `ReleaseSNES/<ROM>.exe`. It is **experimental**: the
+SPC700/S-DSP audio baseline works (music/SFX and host audio options) but is
+not yet Snes9x-audio-validated, the PPU has an experimental window/colour-math/
+HDMA-window model but lacks general HDMA destinations, modes 2-6, mosaic and
+exact mid-frame timing, and no SNES game has completed the compatibility
+evidence standard yet (`docs/SNES.md`, `docs/SNES_GAMES.md`).
+
+## Core separation
+
+The SNES core is a **separate library from the Mega Drive core** so the two
+platforms can be maintained independently and a Mega Drive change can never
+alter SNES behaviour (or vice versa):
+
+| Target | Kind | Contents |
+|---|---|---|
+| `snescore` | static library (`src/snes/`) | whole SNES core: ROM container, cache identity, embed/release helpers, 65C816 frontend, recompiler/JIT, bus/PPU/APU/machine |
+| `snesretrotool` | console tool (`tools/snesretrotool.cpp`) | `info`/`validate`/`analyze`/`disasm`/`frames`/`run` diagnostics |
+| `snesgame` | Win32 game host (`src/snesgame/main.cpp` + `renderer/d3d11_renderer.cpp`, icon `resources/snesgame.rc`) | reads the embedded `SNESROM1` ROM + `.snc` cache, loads `settings.ini`, runs the machine, presents the framebuffer |
+| `snestests` | test runner (`tests/test_snes_*.cpp`) | container, 65C816, PPU, JIT/cache/machine, embed/release/cache-key tests |
+
+`retrocore`, `retrotool`, `retrotests` and `retrogame` keep their Mega Drive
+behaviour, caches, `MDROM1` trailer and `Release/` folder untouched;
+`retrolauncher` links both `retrocore` and `snescore` and routes SNES ROMs to
+the SNES pipeline. Each platform core has its own directory: Mega Drive in
+`src/megadrive/`, SNES in `src/snes/`. Shared code is limited to genuinely
+generic helpers (`common/sha256.*`, `common/crc32.*`, `common/paths.*`,
+`common/types.h`, `common/log.*`, `common/x64/emitter.*`, the shared
+presentation settings in `common/game_settings.h`, and the platform-neutral
+PlayStation HID report parser in `common/sony_pad.*`), compiled into both
+libraries/hosts where needed. SNES controller bindings and SNES game identity
+live in `src/snes/input.h` and `src/snes/game_id.*`, never in the Mega Drive
+`input.*` or `game_id.*` tables.
+
+Conventions: namespace `RetroRecomp`; the SNES core lives in
+`RetroRecomp::snes` under `src/snes/`, separate from the Mega Drive core under
+`src/megadrive/`.
+
+## File layout
+
+```
+src/snes/rom.h|.cpp              SNES ROM container (SMC strip, header, checksum)
+src/snes/cache.h|.cpp            SNES cache keying/version (.snc)
+src/snes/embedded_rom.h|.cpp     SNESROM1 trailer reader/writer
+src/snes/release.h|.cpp          ReleaseSNES packaging (embed + cache)
+src/snes/bus.h|.cpp              LoROM/HiROM/WRAM/SRAM map + SnesIo hook
+src/snes/cpu/state.h             SnesCpuState + flags (ABI field order)
+src/snes/cpu/decoder.h|.cpp      65C816 decoder (all 256 opcodes)
+src/snes/cpu/disasm.h|.cpp       65C816 disassembler
+src/snes/cpu/interp.h|.cpp       reference interpreter + interrupt delivery
+src/snes/cpu/analysis.h|.cpp     recursive-descent static analysis
+src/snes/recompiler/ir.h|.cpp    SNES block IR (resolved encodings/widths)
+src/snes/recompiler/jit.h|.cpp   native x64 block compiler + .snc cache I/O
+src/snes/recompiler/recompiler.h|.cpp  validate -> analyze -> compile -> cache
+src/snes/ppu.h|.cpp              PPU registers, VRAM/CGRAM/OAM, renderer
+src/snes/apu.h|.cpp              APU mailbox, IPL protocol, timers, ARAM, audio resampling
+src/snes/apu/spc700.h|.cpp       SPC700 CPU interpreter
+src/snes/apu/dsp.h|.cpp          8-voice S-DSP (BRR, ADSR/GAIN, noise, echo/FIR)
+src/snes/input.h                 SNES actions/bindings (separate from Mega Drive)
+src/snes/settings.h              SNES host settings (common presentation + SNES bindings)
+src/snes/game_id.h|.cpp          separate SNES game identity table
+src/snes/machine.h|.cpp          CPU+JIT+PPU+APU+DMA+timing, frame loop (2 pads)
+src/snesgame/main.cpp            standalone game host (embedded ROM + .snc + settings.ini)
+resources/snesgame.rc            generic game icon (id 2) for snesgame
+tools/snesretrotool.cpp          diagnostics (info/validate/analyze/disasm/frames/run)
+tests/test_snes_rom.cpp          container tests (incl. the real SMW dump)
+tests/test_snes_cpu.cpp          65C816 decoder/interpreter/analysis tests
+tests/test_snes_ppu.cpp          PPU windows, colour math, hidden scanline 0, OBJ palette rule
+tests/test_snes_jit.cpp          JIT differential, cache round-trip, SMW boot/audio
+tests/test_snes_audio.cpp        synthetic SPC700/IPL/DSP audio tests
+tests/test_snes_platform.cpp     embed + release + cache-key + game-id + SNES settings tests
+docs/SNES*.md                    platform documentation (this set)
+docs/SNES_GAMES.md               game list / validation status
+```
+
+## Execution pipeline (Phase 9 step 3)
+
+The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
+
+1. **ROM validation** (done): `RetroRecomp::snes::SnesRom`.
+2. **Guest decoder/disassembler/analysis** (done): 65C816 under
+   `src/snes/cpu/`, single source of truth for encodings; recursive static
+   analysis with a coverage/issue report.
+3. **IR lowering** (done, baseline): `src/snes/recompiler/ir.*` resolves
+   encodings, addressing modes and M/X widths at compile time; blocks end at
+   control-flow/width-changing instructions so each block has a fixed E/M/X
+   variant.
+4. **Reference interpreter** (done): `snes/cpu/interp.*` executes the full
+   65C816 instruction set through `SnesBus`; it is the differential oracle and
+   can drive the machine (`SnesMachine::setUseJit(false)`).
+5. **Differential tests** (done baseline): synthetic JIT/interpreter state
+   equality, cache round-trip/validation, and 400 frames of Super Mario World
+   with pixel-identical framebuffers, identical WRAM and active audio.
+6. **Native backend** (done, baseline): x64 blocks
+   `void block(SnesCpuState*)` (RCX = state in R15, same ABI pattern as Mega
+   Drive) with native PC updates and native branch conditions; non-branch
+   operations call a semantic helper through `SnesCpuState::execHelper`
+   (relocatable cached code). Blocks are keyed by 24-bit address + width bits
+   and saved to `.snc` (runtime-discovered and WRAM blocks are recompiled;
+   ROM blocks persist). Inlining hot operations natively is planned.
+7. **Hardware model** (done baseline): `bus.*` (ROM/WRAM/SRAM/MMIO),
+   `ppu.*` (registers, VRAM/CGRAM/OAM, modes 0/1/3/7, 16x16 BG tiles, 4bpp
+   sprites, VMAIN remap/increment, windows, colour math, hidden scanline 0,
+   HDMA per-line WH0-WH3 window updates, software renderer), `apu.*`,
+   `apu/spc700.*`, `apu/dsp.*` (SPC700 CPU, IPL upload/re-entry, timers,
+   mailbox, 8-voice S-DSP BRR/ADSR/noise/echo audio, 32 kHz->44.1 kHz
+   resampling and host audio options), `machine.*` (frame timing, VBlank/NMI,
+   multiply/divide, 8 DMA channels, WRAM ports, joypad, HDMA window transfer).
+   Planned: Snes9x audio comparison/accuracy, general HDMA destinations,
+   mosaic, modes 2-6, exact mid-frame timing, SRAM persistence.
+8. **Host integration** (done): `snesgame` executable reads the embedded
+   `SNESROM1` ROM and `.snc` cache, logs the separate `SnesGameId`, loads
+   `settings.ini` (window mode/size, vsync, integer scale, wide screen, fill
+   window, anti-aliasing, Show FPS, SNES controller bindings), centres the
+   window, handles resize, maps keyboard/Xbox/PlayStation pads (Sony Raw
+   Input plus a DirectInput fallback for generic/parallel PS-style HID pads)
+   through the
+   SNES bindings, opens the F2 Extras modal settings dialog (live presentation
+   changes plus the platform-aware Controls page for in-game Keyboard/Xbox/
+   PlayStation remapping, saved back to settings.ini; the dialog is navigable
+   with D-pad/left stick, face buttons and shoulders without the keyboard), and presents the
+   framebuffer via
+   D3D11 with the generic game icon; the launcher converts SNES ROMs to
+   `ReleaseSNES/<ROM>.exe`, switches Settings > Controls to SNES remapping when
+   a SNES ROM is loaded, writes/updates `settings.ini`, and launches them.
+9. **Compatibility evidence** (in progress): Super Mario World converts, boots
+   to its title screen and overworld map and passes the JIT/interpreter
+   differential check; the stable title frame is pixel-identical to a Snes9x
+   1.63 capture and an intro iris frame matches 99.85% (mid-frame CPU/HDMA
+   write timing). Full evidence (audio, formal controls, gameplay and broader
+   PPU comparisons) is pending in `docs/SNES_GAMES.md`.
+
+## Cache identity
+
+`src/snes/cache.h`: `kSnesCacheVersion` (currently 2), `kSnesCacheDirName` =
+`snes_cache`, `kSnesCacheExtension` = `.snc`, and
+`snesCacheKey(sha, guestStateLayout, hostBackend)` =
+`snes-<layout>-<backend>-v<version>-<sha>`. Cache files (`jit.cpp`
+`loadSnesCache`/`saveSnesCache`) are validated by magic (`SNRC`), version,
+`sizeof(SnesCpuState)`, ROM size, ROM SHA-256, per-entry CRC-32 and trailing
+`RET` (0xC3). Any mismatch rejects the cache instead of executing it.

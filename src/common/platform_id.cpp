@@ -1,0 +1,116 @@
+#include "common/platform_id.h"
+#include <cstring>
+
+namespace RetroRecomp {
+namespace {
+
+std::string lowerExtension(const std::string& fileName) {
+    const size_t slash = fileName.find_last_of("\\/");
+    const size_t start = (slash == std::string::npos) ? 0 : slash + 1;
+    const size_t dot = fileName.find_last_of('.');
+    if (dot == std::string::npos || dot < start) return {};
+    std::string ext = fileName.substr(dot);
+    for (char& c : ext) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return ext;
+}
+
+// LoROM/HiROM header probe. Returns true and (optionally) fills detail when
+// the image carries a plausible SNES internal header. A 512-byte copier
+// header shifts every offset, so it is skipped virtually (never mutating the
+// data).
+bool snesHeaderProbe(const std::vector<u8>& data, std::string* detail) {
+    const size_t base = (data.size() % 1024 == 512) ? 512 : 0;
+    if (data.size() < base + 0x8000) return false;
+    const size_t usable = data.size() - base;
+
+    auto le16 = [&](size_t off) -> u16 {
+        return static_cast<u16>(data[base + off] | (data[base + off + 1] << 8));
+    };
+
+    struct Candidate {
+        size_t offset; // header offset within the header-stripped image
+        u8 layoutNibble;
+        const char* name;
+    };
+    const Candidate candidates[] = {
+        {0x7FC0, 0x0, "LoROM"},
+        {0xFFC0, 0x1, "HiROM"},
+    };
+
+    for (const Candidate& c : candidates) {
+        if (usable <= c.offset + 0x3D) continue;
+        const u8 mapByte = data[base + c.offset + 0x15];
+        // Bit5 marks a valid SNES map-mode value (0x20..0x3F); the low nibble
+        // selects Lo(0)/Hi(1)/ExLo(2)/ExHi(3). Requiring bit5 keeps a zeroed
+        // byte from aliasing as LoROM.
+        if ((mapByte & 0x20) == 0 || (mapByte & 0x0F) != c.layoutNibble) continue;
+        // The checksum/complement pair must XOR to $FFFF; a random image hits
+        // this only once in 65536 tries, which keeps the probe from claiming a
+        // Mega Drive image as SNES.
+        if ((le16(c.offset + 0x1E) ^ le16(c.offset + 0x1C)) != 0xFFFF) continue;
+        const u16 reset = le16(c.offset + 0x3C);
+        if ((reset & 1u) != 0 || reset >= usable) continue;
+        if (detail)
+            *detail = std::string(c.name) + " internal header at $" +
+                      (c.offset == 0x7FC0 ? "007FC0" : "00FFC0");
+        return true;
+    }
+    return false;
+}
+
+bool isSnesExtension(const std::string& ext) {
+    return ext == ".smc" || ext == ".sfc" || ext == ".swc" || ext == ".fig";
+}
+
+bool isMegaDriveExtension(const std::string& ext) {
+    return ext == ".bin" || ext == ".md" || ext == ".gen" || ext == ".smd";
+}
+
+} // namespace
+
+RomPlatformInfo identifyRomPlatform(const std::vector<u8>& data, const std::string& fileName) {
+    RomPlatformInfo out;
+    const std::string ext = lowerExtension(fileName);
+
+    std::string detail;
+    if (snesHeaderProbe(data, &detail)) {
+        out.platform = RomPlatform::Snes;
+        out.consoleName = "Super Nintendo (SNES)";
+        out.detail = detail;
+        return out;
+    }
+
+    if (data.size() >= 0x104 && std::memcmp(data.data() + 0x100, "SEGA", 4) == 0) {
+        out.platform = RomPlatform::MegaDrive;
+        out.consoleName = "Sega Mega Drive";
+        out.detail = "SEGA console-name signature at $100";
+        return out;
+    }
+
+    // Headerless dumps: fall back to the file extension.
+    if (isSnesExtension(ext)) {
+        out.platform = RomPlatform::Snes;
+        out.consoleName = "Super Nintendo (SNES)";
+        out.detail = "file extension " + ext + " (internal header not recognised)";
+        return out;
+    }
+    if (isMegaDriveExtension(ext)) {
+        out.platform = RomPlatform::MegaDrive;
+        out.consoleName = "Sega Mega Drive";
+        out.detail = "file extension " + ext + " (no SEGA header signature)";
+        return out;
+    }
+
+    out.platform = RomPlatform::Unknown;
+    out.consoleName = "Unknown console";
+    out.detail = "no recognised internal header, signature or ROM extension";
+    return out;
+}
+
+bool hasSnesInternalHeader(const std::vector<u8>& data) {
+    return snesHeaderProbe(data, nullptr);
+}
+
+} // namespace RetroRecomp

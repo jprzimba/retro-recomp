@@ -1,0 +1,153 @@
+#include "common/platform_id.h"
+#include "common/paths.h"
+#include "test_framework.h"
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+
+using RetroRecomp::findProjectRoot;
+using RetroRecomp::identifyRomPlatform;
+using RetroRecomp::joinPath;
+using RetroRecomp::RomPlatform;
+using RetroRecomp::toWide;
+using RetroRecomp::u8;
+
+namespace {
+
+// Synthetic LoROM image: 32 KiB with a plausible internal header (map byte
+// $20, a checksum/complement pair XORing to $FFFF and an aligned reset vector
+// below the image size).
+std::vector<u8> makeSnesLoRom(size_t headerBase = 0) {
+    std::vector<u8> raw(headerBase + 0x8000, 0);
+    const size_t h = headerBase + 0x7FC0;
+    std::memcpy(raw.data() + h, "TEST SFC", 8);
+    raw[h + 0x15] = 0x20;             // map mode: LoROM, SlowROM
+    raw[h + 0x17] = 0x09;             // ROM size code: 512 KiB declared
+    raw[h + 0x19] = 0x01;             // region: USA
+    raw[h + 0x1C] = 0x34;             // complement (little-endian)
+    raw[h + 0x1D] = 0x12;
+    raw[h + 0x1E] = 0xCB;             // checksum: 0xEDCB ^ 0x1234 == 0xFFFF
+    raw[h + 0x1F] = 0xED;
+    raw[h + 0x3C] = 0x00;             // emulation reset vector: $0100
+    raw[h + 0x3D] = 0x01;
+    return raw;
+}
+
+std::vector<u8> makeMegaDriveImage() {
+    std::vector<u8> raw(0x200, 0);
+    std::memcpy(raw.data() + 0x100, "SEGA MEGA DRIVE", 15);
+    return raw;
+}
+
+} // namespace
+
+TEST(platform_id_detects_mega_drive_signature) {
+    const auto info = identifyRomPlatform(makeMegaDriveImage(), "game.bin");
+    EXPECT_EQ(static_cast<int>(info.platform), static_cast<int>(RomPlatform::MegaDrive));
+    EXPECT_TRUE(info.consoleName.find("Mega Drive") != std::string::npos);
+    EXPECT_TRUE(info.detail.find("$100") != std::string::npos);
+}
+
+TEST(platform_id_detects_snes_lorom_header) {
+    const auto info = identifyRomPlatform(makeSnesLoRom(), "game.sfc");
+    EXPECT_EQ(static_cast<int>(info.platform), static_cast<int>(RomPlatform::Snes));
+    EXPECT_TRUE(info.consoleName.find("SNES") != std::string::npos);
+    EXPECT_TRUE(info.detail.find("LoROM") != std::string::npos);
+}
+
+TEST(platform_id_snes_header_wins_over_bin_extension) {
+    // A SNES image renamed to .bin must still be identified as SNES: the
+    // header probe runs before the extension fallback.
+    const auto info = identifyRomPlatform(makeSnesLoRom(), "mystery.bin");
+    EXPECT_EQ(static_cast<int>(info.platform), static_cast<int>(RomPlatform::Snes));
+}
+
+TEST(platform_id_probe_accounts_for_smc_copier_header) {
+    // A 512-byte copier header shifts every offset; the probe must skip it
+    // virtually (size % 1024 == 512).
+    const auto info = identifyRomPlatform(makeSnesLoRom(512), "copier.smc");
+    EXPECT_EQ(static_cast<int>(info.platform), static_cast<int>(RomPlatform::Snes));
+    EXPECT_TRUE(info.detail.find("LoROM") != std::string::npos);
+}
+
+TEST(platform_id_falls_back_to_extension_for_headerless_dumps) {
+    const std::vector<u8> zeros(0x1000, 0);
+    const auto snes = identifyRomPlatform(zeros, "headerless.smc");
+    EXPECT_EQ(static_cast<int>(snes.platform), static_cast<int>(RomPlatform::Snes));
+    EXPECT_TRUE(snes.detail.find(".smc") != std::string::npos);
+
+    const auto md = identifyRomPlatform(zeros, "headerless.bin");
+    EXPECT_EQ(static_cast<int>(md.platform), static_cast<int>(RomPlatform::MegaDrive));
+    EXPECT_TRUE(md.detail.find(".bin") != std::string::npos);
+}
+
+TEST(platform_id_unknown_for_non_rom_files) {
+    const std::vector<u8> zeros(0x1000, 0);
+    const auto info = identifyRomPlatform(zeros, "notes.txt");
+    EXPECT_EQ(static_cast<int>(info.platform), static_cast<int>(RomPlatform::Unknown));
+    EXPECT_TRUE(info.consoleName.find("Unknown") != std::string::npos);
+}
+
+TEST(platform_id_snes_header_probe_is_content_only) {
+    // hasSnesInternalHeader ignores the file extension: it is the pure
+    // content evidence the Mega Drive loader uses to avoid deinterleaving an
+    // SNES copier image whose header starts with the SMD $AABB marker.
+    EXPECT_TRUE(RetroRecomp::hasSnesInternalHeader(makeSnesLoRom()));
+    EXPECT_TRUE(RetroRecomp::hasSnesInternalHeader(makeSnesLoRom(512)));
+    EXPECT_FALSE(RetroRecomp::hasSnesInternalHeader(makeMegaDriveImage()));
+    EXPECT_FALSE(RetroRecomp::hasSnesInternalHeader(std::vector<u8>(0x8000, 0)));
+}
+
+TEST(platform_id_does_not_claim_snes_for_mega_drive_images) {
+    // Random game data must not satisfy the SNES probe: a Mega Drive image
+    // keeps its own identity even when its bytes sit at the LoROM header
+    // offsets.
+    std::vector<u8> raw = makeMegaDriveImage();
+    raw.resize(0x10000, 0x5A);
+    // Even a map byte + reset vector at the header offset is not enough
+    // without the checksum/complement pair.
+    raw[0x7FD5] = 0x20;
+    raw[0x7FFC] = 0x00;
+    raw[0x7FFD] = 0x01;
+    const auto info = identifyRomPlatform(raw, "game.md");
+    EXPECT_EQ(static_cast<int>(info.platform), static_cast<int>(RomPlatform::MegaDrive));
+}
+
+TEST(platform_id_identifies_real_roms_when_present) {
+    // Real dumps are user data and may be absent; the synthetic tests above
+    // are the always-on coverage.
+    {
+        const std::string path =
+            joinPath(findProjectRoot(), "roms\\Super Mario World (U) [!].smc");
+        if (!std::filesystem::exists(toWide(path))) {
+            std::printf("  (Super Mario World ROM not present; SNES test skipped)\n");
+        } else {
+            std::ifstream f(toWide(path), std::ios::binary | std::ios::ate);
+            EXPECT_TRUE(static_cast<bool>(f));
+            const auto size = f.tellg();
+            f.seekg(0);
+            std::vector<u8> bytes(static_cast<size_t>(size));
+            EXPECT_TRUE(static_cast<bool>(f.read(reinterpret_cast<char*>(bytes.data()), size)));
+            const auto info = identifyRomPlatform(bytes, "Super Mario World (U) [!].smc");
+            EXPECT_EQ(static_cast<int>(info.platform), static_cast<int>(RomPlatform::Snes));
+            EXPECT_TRUE(info.detail.find("LoROM") != std::string::npos);
+        }
+    }
+    {
+        const std::string path = joinPath(findProjectRoot(), "Shinobi III.bin");
+        if (!std::filesystem::exists(toWide(path))) {
+            std::printf("  (Shinobi III.bin not present; Mega Drive test skipped)\n");
+        } else {
+            std::ifstream f(toWide(path), std::ios::binary | std::ios::ate);
+            EXPECT_TRUE(static_cast<bool>(f));
+            const auto size = f.tellg();
+            f.seekg(0);
+            std::vector<u8> bytes(static_cast<size_t>(size));
+            EXPECT_TRUE(static_cast<bool>(f.read(reinterpret_cast<char*>(bytes.data()), size)));
+            const auto info = identifyRomPlatform(bytes, "Shinobi III.bin");
+            EXPECT_EQ(static_cast<int>(info.platform), static_cast<int>(RomPlatform::MegaDrive));
+            EXPECT_TRUE(info.detail.find("$100") != std::string::npos);
+        }
+    }
+}

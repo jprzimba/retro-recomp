@@ -1,23 +1,23 @@
 // Headless command line utility for ROM analysis and (later) boot diagnostics.
-#include "common/rom.h"
-#include "common/game_id.h"
+#include "megadrive/rom.h"
+#include "megadrive/game_id.h"
 #include "common/paths.h"
 #include "common/log.h"
-#include "recompiler/m68k/analysis.h"
-#include "recompiler/m68k/disasm.h"
-#include "recompiler/ir/ir_builder.h"
-#include "recompiler/ir/optimizer.h"
-#include "recompiler/ir/ir_interp.h"
-#include "recompiler/x64/codegen.h"
-#include "recompiler/jit.h"
-#include "recompiler/recompiler.h"
-#include "recompiler/m68k/state.h"
-#include "hardware/memory/bus.h"
-#include "hardware/audio/ym2612.h"
-#include "hardware/audio/psg.h"
-#include "hardware/z80/z80.h"
-#include "runtime/machine.h"
-#include "runtime/game_mods.h"
+#include "megadrive/recompiler/m68k/analysis.h"
+#include "megadrive/recompiler/m68k/disasm.h"
+#include "megadrive/recompiler/ir/ir_builder.h"
+#include "megadrive/recompiler/ir/optimizer.h"
+#include "megadrive/recompiler/ir/ir_interp.h"
+#include "megadrive/recompiler/x64/codegen.h"
+#include "megadrive/recompiler/jit.h"
+#include "megadrive/recompiler/recompiler.h"
+#include "megadrive/recompiler/m68k/state.h"
+#include "megadrive/hardware/memory/bus.h"
+#include "megadrive/hardware/audio/ym2612.h"
+#include "megadrive/hardware/audio/psg.h"
+#include "megadrive/hardware/z80/z80.h"
+#include "megadrive/runtime/machine.h"
+#include "megadrive/runtime/game_mods.h"
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -32,7 +32,7 @@
 #include <unordered_map>
 #include <algorithm>
 
-using namespace md;
+using namespace RetroRecomp;
 
 static void printStateDiff(const char* name, const M68KState& a, const M68KState& b) {
     std::printf("%s: pc %06X/%06X sr %04X/%04X flags N%u/%u Z%u/%u V%u/%u C%u/%u X%u/%u\n",

@@ -3,10 +3,10 @@
 #include "renderer/d3d11_renderer.h"
 #include "renderer/wasapi_audio.h"
 #include "renderer/input_device.h"
-#include "runtime/machine.h"
-#include "runtime/game_mods.h"
-#include "common/game_id.h"
-#include "recompiler/cache.h"
+#include "megadrive/runtime/machine.h"
+#include "megadrive/runtime/game_mods.h"
+#include "megadrive/game_id.h"
+#include "megadrive/recompiler/cache.h"
 #include "common/log.h"
 #include "common/paths.h"
 #include "common/resource_ids.h"
@@ -16,7 +16,7 @@
 #include <ctime>
 #include <fstream>
 
-namespace md {
+namespace RetroRecomp {
 namespace {
 struct HostState {
     D3D11Renderer renderer;
@@ -146,8 +146,25 @@ void openExtras(HINSTANCE instance, Machine& machine, WasapiAudio& audio, HostSt
     if (host.settings.audioEnabled) audio.stop();
 
     Settings edited = host.settings;
-    const bool accepted = showSettings(instance, host.hwnd, edited, L"Extras");
+    static_assert(PA_Count == kControllerActionCapacity);
+    EditableControllerBindings controls;
+    controls.platform = ControllerPlatform::MegaDrive;
+    for (int p = 0; p < kControllerPlayerCount; ++p) {
+        for (int a = 0; a < PA_Count; ++a) {
+            controls.keyboardVk[p][a] = edited.playerBindings[p].keyboardVk[a];
+            controls.xinputMask[p][a] = edited.playerBindings[p].xinputMask[a];
+            controls.sonyMask[p][a] = edited.playerBindings[p].sonyMask[a];
+        }
+    }
+    const bool accepted = showSettings(instance, host.hwnd, edited, L"Extras", &controls);
     if (accepted) {
+        for (int p = 0; p < kControllerPlayerCount; ++p) {
+            for (int a = 0; a < PA_Count; ++a) {
+                edited.playerBindings[p].keyboardVk[a] = controls.keyboardVk[p][a];
+                edited.playerBindings[p].xinputMask[a] = controls.xinputMask[p][a];
+                edited.playerBindings[p].sonyMask[a] = controls.sonyMask[p][a];
+            }
+        }
         host.settings = edited;
         if (host.windowMode == WindowMode::Window &&
             (edited.windowWidth != before.windowWidth ||
@@ -624,5 +641,5 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
     return error.empty();
 }
 
-} // namespace md
+} // namespace RetroRecomp
 

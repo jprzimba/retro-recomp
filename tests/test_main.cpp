@@ -30,6 +30,9 @@ void expectEq(long long a, long long b, const char* exprA, const char* exprB, co
 } // namespace test
 
 int main() {
+    // Unbuffered stdout so a crash inside a test still leaves the trace of
+    // the test that faulted visible in redirected logs.
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::printf("Running %zu tests\n", test::registry().size());
     for (auto& c : test::registry()) {
         int before = test::failures();

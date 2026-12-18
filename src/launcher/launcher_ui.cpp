@@ -1,13 +1,16 @@
 #include "launcher/launcher_ui.h"
 #include "launcher/settings_dialog.h"
+#include "snes/game_id.h"
 #include "renderer/input_device.h"
-#include "runtime/sony_pad.h"
+#include "common/sony_pad.h"
 #include <xinput.h>
 #include "common/log.h"
 #include "common/paths.h"
-#include "common/game_release.h"
+#include "megadrive/game_release.h"
 #include "common/resource_ids.h"
-#include "recompiler/cache.h"
+#include "megadrive/recompiler/cache.h"
+#include "snes/cache.h"
+#include "snes/release.h"
 #include <commdlg.h>
 #include <commctrl.h>
 #include <shellapi.h>
@@ -25,7 +28,7 @@
 #include <algorithm>
 #include <process.h>
 
-namespace md {
+namespace RetroRecomp {
 namespace {
 constexpr int ID_ROM_EDIT = 1001;
 constexpr int ID_BROWSE = 1002;
@@ -200,7 +203,7 @@ bool LauncherWindow::create(HINSTANCE instance, int showCommand) {
     }
     if (!defaultRom.empty()) loadRom(defaultRom);
     else {
-        SetWindowTextW(romEdit_, L"Select a Sega Mega Drive ROM (.bin, .md, .gen, .smd)");
+        SetWindowTextW(romEdit_, L"Select a ROM (.bin, .md, .gen, .smd, .smc, .sfc, .swc, .fig)");
         setStatus("No ROM selected. Place Shinobi III.bin in the project root or browse for a ROM.");
     }
     appendLog("[Launcher] Ready.");
@@ -213,7 +216,7 @@ void LauncherWindow::createControls() {
                                0, 0, 10, 10, hwnd_, nullptr, instance_, nullptr);
     };
     title_ = text(L"RETRO RECOMP", SS_LEFT);
-    subtitle_ = text(L"Retro platforms \x2192 native PC code \x2022 Mega Drive: 68000 \x2192 x86-64", SS_LEFT);
+    subtitle_ = text(L"Retro platforms \x2192 native PC code \x2022 Mega Drive: 68000 \x2192 x86-64 \x2022 SNES: 65C816 \x2192 x86-64", SS_LEFT);
     SendMessageW(title_, WM_SETFONT, reinterpret_cast<WPARAM>(titleFont_), TRUE);
     SendMessageW(subtitle_, WM_SETFONT, reinterpret_cast<WPARAM>(subtitleFont_), TRUE);
 
@@ -407,7 +410,7 @@ void LauncherWindow::paintChrome(HDC dc) {
         oldFont = SelectObject(dc, subtitleFont_);
         SetTextColor(dc, RGB(170, 182, 205));
         RECT subRect{28, 52, rc.right - 28, 74};
-        DrawTextW(dc, L"Retro platforms \x2192 native PC code \x2022 Mega Drive: 68000 \x2192 x86-64", -1, &subRect,
+        DrawTextW(dc, L"Retro platforms \x2192 native PC code \x2022 Mega Drive: 68000 \x2192 x86-64 \x2022 SNES: 65C816 \x2192 x86-64", -1, &subRect,
                   DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         SelectObject(dc, oldFont);
         oldFont = SelectObject(dc, subtitleFont_);
@@ -485,13 +488,18 @@ struct SettingsRowDef {
     RowKind kind;
     int param;        // ToggleField / PercentField / PadAction, by kind
     int player = 0;   // binding rows only: 0 = Player 1, 1 = Player 2
+    bool snes = false; // binding rows: true = SNES SnesPadAction bindings
 };
 
 const wchar_t* const kActionLabels[PA_Count] = {
     L"D-Pad Up", L"D-Pad Down", L"D-Pad Left", L"D-Pad Right",
     L"B", L"C", L"A", L"Start", L"Z", L"Y", L"X", L"Mode"};
 
-const std::vector<SettingsRowDef>& settingsRowsForCategory(int category) {
+const wchar_t* const kSnesActionLabels[snes::kSnesActionCount] = {
+    L"D-Pad Up", L"D-Pad Down", L"D-Pad Left", L"D-Pad Right",
+    L"A", L"B", L"X", L"Y", L"L", L"R", L"Start", L"Select"};
+
+const std::vector<SettingsRowDef>& settingsRowsForCategory(int category, bool snesControls) {
     static const std::vector<SettingsRowDef> kVideo = {
         {L"Window Mode", L"Window: resizable window. Borderless: borderless window at the selected resolution. Fullscreen: exclusive full screen.", RowKind::WindowMode, 0},
         {L"Resolution", L"Game window resolution (Window and Borderless modes).", RowKind::Resolution, 0},
@@ -506,9 +514,9 @@ const std::vector<SettingsRowDef>& settingsRowsForCategory(int category) {
     static const std::vector<SettingsRowDef> kAudio = {
         {L"Enable Audio", L"Master switch for game audio output.", RowKind::Toggle, static_cast<int>(ToggleField::AudioEnabled)},
         {L"Master Volume", L"Overall output volume.", RowKind::Percent, static_cast<int>(PercentField::Master)},
-        {L"Music Volume", L"FM music channels volume.", RowKind::Percent, static_cast<int>(PercentField::Music)},
-        {L"SFX Volume", L"Effects channels volume (FM effects, DAC and PSG).", RowKind::Percent, static_cast<int>(PercentField::Sfx)},
-        {L"High Quality Audio", L"2x oversampled FM rendering with anti-alias decimation.", RowKind::Toggle, static_cast<int>(ToggleField::HighQualityAudio)},
+        {L"Music Volume", L"Music channels/voices volume.", RowKind::Percent, static_cast<int>(PercentField::Music)},
+        {L"SFX Volume", L"Effects/sound-effect voices volume.", RowKind::Percent, static_cast<int>(PercentField::Sfx)},
+        {L"High Quality Audio", L"Higher-quality audio rendering (2x oversampled FM on Mega Drive; cubic resampling on SNES).", RowKind::Toggle, static_cast<int>(ToggleField::HighQualityAudio)},
         {L"Bass Boost", L"A +12 dB low shelf below ~160 Hz on the final mix.", RowKind::Toggle, static_cast<int>(ToggleField::BassBoost)},
     };
     static const std::vector<SettingsRowDef> kControls = [] {
@@ -540,8 +548,33 @@ const std::vector<SettingsRowDef>& settingsRowsForCategory(int category) {
         }
         return rows;
     }();
+    static const std::vector<SettingsRowDef> kControlsSnes = [] {
+        std::vector<SettingsRowDef> rows;
+        // SNES controls use the separate SnesPadAction set (A/B/X/Y/L/R and
+        // Start/Select) and snes* keys, independent from the Mega Drive pad.
+        static constexpr const wchar_t* kPlayerHeaders[2][3] = {
+            {L"PLAYER 1 - KEYBOARD", L"PLAYER 1 - XBOX CONTROLLER",
+             L"PLAYER 1 - PLAYSTATION (DUALSHOCK 4 / DUALSENSE)"},
+            {L"PLAYER 2 - KEYBOARD", L"PLAYER 2 - XBOX CONTROLLER",
+             L"PLAYER 2 - PLAYSTATION (DUALSHOCK 4 / DUALSENSE)"}};
+        for (int player = 0; player < 2; ++player) {
+            rows.push_back({kPlayerHeaders[player][0], L"", RowKind::Header, 0});
+            for (int i = 0; i < snes::kSnesActionCount; ++i)
+                rows.push_back({kSnesActionLabels[i], L"Click (or press Enter) and press a key. Esc cancels; Backspace/Delete unbinds.",
+                                RowKind::BindKeyboard, i, player, true});
+            rows.push_back({kPlayerHeaders[player][1], L"", RowKind::Header, 0});
+            for (int i = 0; i < snes::kSnesActionCount; ++i)
+                rows.push_back({kSnesActionLabels[i], L"Click (or press Enter) and press a button on this player's controller (Player 1: first connected pad, Player 2: second). Esc cancels.",
+                                RowKind::BindXbox, i, player, true});
+            rows.push_back({kPlayerHeaders[player][2], L"", RowKind::Header, 0});
+            for (int i = 0; i < snes::kSnesActionCount; ++i)
+                rows.push_back({kSnesActionLabels[i], L"Click (or press Enter) and press a button on this player's PlayStation controller (Player 1: first pad seen, Player 2: second). Esc cancels.",
+                                RowKind::BindSony, i, player, true});
+        }
+        return rows;
+    }();
     if (category == 1) return kAudio;
-    if (category == 2) return kControls;
+    if (category == 2) return snesControls ? kControlsSnes : kControls;
     return kVideo;
 }
 
@@ -684,7 +717,7 @@ void LauncherWindow::paintSettings(HDC dc) {
         drawAngledTab(dc, cr, i == settingsCategory_, kCategories[i], tabFont_);
     }
 
-    const auto& rows = settingsRowsForCategory(settingsCategory_);
+    const auto& rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes);
     const RECT list = settingsListRect(rc);
     const int visible = std::max(1, static_cast<int>(list.bottom - list.top) / kRowSlotH);
     // Draw the visible window of rows.
@@ -882,7 +915,7 @@ void LauncherWindow::switchTab(Tab tab) {
 }
 
 std::wstring LauncherWindow::rowValueText(int rowIndex) const {
-    const SettingsRowDef& row = settingsRowsForCategory(settingsCategory_)[rowIndex];
+    const SettingsRowDef& row = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes)[rowIndex];
     switch (row.kind) {
     case RowKind::WindowMode: {
         static constexpr const wchar_t* kNames[] = {L"Window", L"Borderless", L"Fullscreen"};
@@ -923,10 +956,16 @@ std::wstring LauncherWindow::rowValueText(int rowIndex) const {
         return std::to_wstring(std::clamp(pct, 0, 100)) + L"%";
     }
     case RowKind::BindKeyboard:
+        if (row.snes)
+            return keyName(settings_.snesPlayerBindings[row.player].keyboardVk[row.param]);
         return keyName(settings_.playerBindings[row.player].keyboardVk[row.param]);
     case RowKind::BindXbox:
+        if (row.snes)
+            return xboxMaskName(settings_.snesPlayerBindings[row.player].xinputMask[row.param]);
         return xboxMaskName(settings_.playerBindings[row.player].xinputMask[row.param]);
     case RowKind::BindSony:
+        if (row.snes)
+            return sonyMaskName(settings_.snesPlayerBindings[row.player].sonyMask[row.param]);
         return sonyMaskName(settings_.playerBindings[row.player].sonyMask[row.param]);
     case RowKind::Header:
         return L"";
@@ -935,7 +974,7 @@ std::wstring LauncherWindow::rowValueText(int rowIndex) const {
 }
 
 void LauncherWindow::settingsAdjustSelected(int delta) {
-    const auto& rows = settingsRowsForCategory(settingsCategory_);
+    const auto& rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes);
     if (settingsRow_ < 0 || settingsRow_ >= static_cast<int>(rows.size())) return;
     const SettingsRowDef& row = rows[settingsRow_];
     const int step = delta > 0 ? 1 : -1;
@@ -1017,7 +1056,7 @@ void LauncherWindow::settingsAdjustSelected(int delta) {
 }
 
 void LauncherWindow::settingsSelectRelative(int delta) {
-    const auto& rows = settingsRowsForCategory(settingsCategory_);
+    const auto& rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes);
     if (rows.empty()) return;
     const int n = static_cast<int>(rows.size());
     int idx = std::clamp(settingsRow_, 0, n - 1);
@@ -1063,11 +1102,12 @@ bool assignedXboxState(int player, XINPUT_STATE& out) {
 } // namespace
 
 void LauncherWindow::startCapture(CaptureKind kind) {
-    const auto& rows = settingsRowsForCategory(settingsCategory_);
+    const auto& rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes);
     if (settingsRow_ < 0 || settingsRow_ >= static_cast<int>(rows.size())) return;
     captureKind_ = kind;
     captureAction_ = rows[settingsRow_].param;
     capturePlayer_ = rows[settingsRow_].player;
+    captureSnes_ = rows[settingsRow_].snes;
     if (kind == CaptureKind::Xbox) {
         XINPUT_STATE xi{};
         captureBaselineX_ = assignedXboxState(capturePlayer_, xi) ? xi.Gamepad.wButtons : 0;
@@ -1084,6 +1124,7 @@ void LauncherWindow::finishCapture(bool cancelled) {
     captureKind_ = CaptureKind::None;
     captureAction_ = -1;
     capturePlayer_ = 0;
+    captureSnes_ = false;
     KillTimer(hwnd_, ID_CAPTURE_TIMER);
     InvalidateRect(hwnd_, nullptr, TRUE);
 }
@@ -1094,14 +1135,20 @@ void LauncherWindow::pollCapturePads() {
         if (!assignedXboxState(capturePlayer_, xi)) return;
         const u16 diff = static_cast<u16>(xi.Gamepad.wButtons & ~captureBaselineX_);
         if (diff) {
-            settings_.playerBindings[capturePlayer_].xinputMask[captureAction_] = diff;
+            if (captureSnes_)
+                settings_.snesPlayerBindings[capturePlayer_].xinputMask[captureAction_] = diff;
+            else
+                settings_.playerBindings[capturePlayer_].xinputMask[captureAction_] = diff;
             commitSettings();
             finishCapture(false);
         }
     } else if (captureKind_ == CaptureKind::Sony && captureAction_ >= 0) {
         const u32 diff = pollSonyAbstract(capturePlayer_) & ~captureBaselineSony_;
         if (diff) {
-            settings_.playerBindings[capturePlayer_].sonyMask[captureAction_] = diff;
+            if (captureSnes_)
+                settings_.snesPlayerBindings[capturePlayer_].sonyMask[captureAction_] = diff;
+            else
+                settings_.playerBindings[capturePlayer_].sonyMask[captureAction_] = diff;
             commitSettings();
             finishCapture(false);
         }
@@ -1113,12 +1160,18 @@ void LauncherWindow::settingsKeyInput(WPARAM vk) {
         if (vk == VK_ESCAPE) {
             finishCapture(true);
         } else if (vk == VK_BACK || vk == VK_DELETE) {
-            settings_.playerBindings[capturePlayer_].keyboardVk[captureAction_] = 0;
+            if (captureSnes_)
+                settings_.snesPlayerBindings[capturePlayer_].keyboardVk[captureAction_] = 0;
+            else
+                settings_.playerBindings[capturePlayer_].keyboardVk[captureAction_] = 0;
             commitSettings();
             finishCapture(false);
         } else if (vk != VK_SHIFT && vk != VK_CONTROL && vk != VK_MENU &&
                    vk != VK_LWIN && vk != VK_RWIN) {
-            settings_.playerBindings[capturePlayer_].keyboardVk[captureAction_] = static_cast<int>(vk);
+            if (captureSnes_)
+                settings_.snesPlayerBindings[capturePlayer_].keyboardVk[captureAction_] = static_cast<int>(vk);
+            else
+                settings_.playerBindings[capturePlayer_].keyboardVk[captureAction_] = static_cast<int>(vk);
             commitSettings();
             finishCapture(false);
         }
@@ -1177,6 +1230,46 @@ void LauncherWindow::loadRom(const std::string& path) {
         updateButtons();
         return;
     }
+    platformInfo_ = identifyRomPlatform(rom.data, rom.fileName);
+
+    if (platformInfo_.platform == RomPlatform::Snes) {
+        const bool containerOk = snesRom_.loadFromMemory(rom.data, rom.fileName);
+        rom_ = std::move(rom);
+        romLoaded_ = true;
+        report_ = {};
+        snesReport_ = {};
+        SetWindowTextW(romEdit_, w(rom_.path).c_str());
+        writeLastRomPath(rom_.path);
+        updateRomInfo();
+        const std::string releaseDir = joinPath(findProjectRoot(), "ReleaseSNES");
+        compiled_ = containerOk && RetroRecomp::snes::snesReleaseBuildMatches(releaseDir, rom_.path, snesRom_.sha256);
+        updateButtons();
+        appendLog("[ROM] Loaded " + rom_.fileName + " (" + std::to_string(rom_.size()) + " bytes)");
+        appendLog("[ROM] Console identified: " + platformInfo_.consoleName + " - " +
+                  platformInfo_.detail);
+        if (containerOk) {
+            appendLog("[ROM] SNES container valid: " + snesRom_.info.title + " (" +
+                      RetroRecomp::snes::snesMapModeName(snesRom_.info.mapMode) + ", region " +
+                      snesRom_.info.regionName + ")");
+            appendLog(std::string("[ROM] SNES game id: ") +
+                      RetroRecomp::snes::snesGameIdName(
+                          RetroRecomp::snes::identifySnesGame(snesRom_.sha256)));
+        } else {
+            appendLog("[ROM] SNES container invalid: " + snesRom_.info.validationMessage);
+            setStatus("ROM loaded, but the SNES container is invalid.");
+            return;
+        }
+        if (compiled_) {
+            appendLog("[Release] Existing SNES build ready: " +
+                      RetroRecomp::snes::snesReleaseExePath(rom_.path, releaseDir));
+            setStatus("Ready to play. Start Game is enabled.");
+        } else {
+            setStatus("SNES ROM loaded. Recompile ROM to create the ReleaseSNES build.");
+        }
+        return;
+    }
+
+    snesRom_ = RetroRecomp::snes::SnesRom{};
     rom_ = std::move(rom);
     romLoaded_ = true;
     compiled_ = false;
@@ -1188,6 +1281,12 @@ void LauncherWindow::loadRom(const std::string& path) {
     compiled_ = releaseBuildMatches(releaseDir, rom_.path, rom_.sha256);
     updateButtons();
     appendLog("[ROM] Loaded " + rom_.fileName + " (" + std::to_string(rom_.size()) + " bytes)");
+    if (platformInfo_.platform == RomPlatform::MegaDrive)
+        appendLog("[ROM] Console identified: " + platformInfo_.consoleName + " - " +
+                  platformInfo_.detail);
+    else
+        appendLog("[ROM] Console not identified (" + platformInfo_.detail +
+                  "); treating the image as Mega Drive.");
     if (!rom_.header.valid)
         appendLog("[ROM] Validation: " + rom_.header.validationMessage);
     else
@@ -1204,6 +1303,24 @@ void LauncherWindow::loadRom(const std::string& path) {
 void LauncherWindow::updateRomInfo() {
     std::ostringstream os;
     if (!romLoaded_) { infoText_.clear(); return; }
+    if (platformInfo_.platform == RomPlatform::Snes) {
+        const RetroRecomp::snes::SnesRomInfo& info = snesRom_.info;
+        os << (info.title.empty() ? std::string("SNES ROM") : info.title) << "\r\n";
+        os << "System: Super Nintendo (SNES)   Map: " << RetroRecomp::snes::snesMapModeName(info.mapMode)
+           << "   Size: " << rom_.size() << " bytes\r\n";
+        os << "Region: " << info.regionName << "   SRAM: " << info.sramSize << " bytes\r\n";
+        os << "SHA-256: " << (snesRom_.sha256.empty() ? rom_.sha256 : snesRom_.sha256) << "\r\n";
+        char checksum[128];
+        std::snprintf(checksum, sizeof checksum,
+                      "Checksum: stored %04X   computed %04X   reset entry: $%04X",
+                      info.checksum, info.checksumComputed, info.emulationResetVector);
+        os << checksum;
+        if (!info.validationMessage.empty())
+            os << "\r\nNote: " << info.validationMessage;
+        infoText_ = os.str();
+        if (hwnd_) InvalidateRect(hwnd_, nullptr, TRUE);
+        return;
+    }
     os << toUtf8(headerNameToWide(rom_.header.internationalName)) << "\r\n";
     os << "System: " << rom_.header.systemName << "   Region: " << rom_.header.region
        << "   Size: " << rom_.size() << " bytes\r\n";
@@ -1266,7 +1383,12 @@ void LauncherWindow::browseRom() {
     OPENFILENAMEW ofn{};
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = hwnd_;
-    ofn.lpstrFilter = L"Mega Drive ROMs (*.bin;*.md;*.gen;*.smd)\0*.bin;*.md;*.gen;*.smd\0All files (*.*)\0*.*\0";
+    ofn.lpstrFilter =
+        L"Retro ROMs (*.bin;*.md;*.gen;*.smd;*.smc;*.sfc;*.swc;*.fig)\0"
+        L"*.bin;*.md;*.gen;*.smd;*.smc;*.sfc;*.swc;*.fig\0"
+        L"Mega Drive ROMs (*.bin;*.md;*.gen;*.smd)\0*.bin;*.md;*.gen;*.smd\0"
+        L"SNES ROMs (*.smc;*.sfc;*.swc;*.fig)\0*.smc;*.sfc;*.swc;*.fig\0"
+        L"All files (*.*)\0*.*\0";
     ofn.lpstrFile = buffer.data();
     ofn.nMaxFile = static_cast<DWORD>(buffer.size());
     const std::wstring romsDir = toWide(joinPath(findProjectRoot(), "roms"));
@@ -1332,6 +1454,22 @@ void LauncherWindow::beginConvertCurrent() {
         appendLog("[Recompile] Starting for " + rom_.fileName);
         setStatus("Recompiling...");
     }
+    if (platformInfo_.platform == RomPlatform::Snes) {
+        const RetroRecomp::snes::SnesRom romCopy = snesRom_;
+        const std::string cacheDir = joinPath(findProjectRoot(), RetroRecomp::snes::kSnesCacheDirName);
+        worker_ = std::thread([this, romCopy, cacheDir]() mutable {
+            RetroRecomp::snes::SnesRecompileReport report =
+                RetroRecomp::snes::snesRecompileRom(romCopy, cacheDir,
+                    [this](const std::string& stage, int pct, const std::string& detail) {
+                        auto* msg = new std::string(stage + ": " + detail);
+                        PostMessageW(hwnd_, WM_APP_PROGRESS, static_cast<WPARAM>(pct),
+                                     reinterpret_cast<LPARAM>(msg));
+                    });
+            auto* result = new RetroRecomp::snes::SnesRecompileReport(std::move(report));
+            PostMessageW(hwnd_, WM_APP_RECOMPILE_DONE, 1, reinterpret_cast<LPARAM>(result));
+        });
+        return;
+    }
     Rom romCopy = rom_;
     std::string cacheDir = joinPath(findProjectRoot(), "cache");
     worker_ = std::thread([this, romCopy, cacheDir]() mutable {
@@ -1388,8 +1526,16 @@ void LauncherWindow::startRecompile() {
 void LauncherWindow::startGame() {
     if (!compiled_ || gameRunning_) return;
     const std::string root = findProjectRoot();
-    const std::string releaseDir = joinPath(root, "Release");
-    if (!releaseBuildMatches(releaseDir, rom_.path, rom_.sha256)) {
+    const bool snes = platformInfo_.platform == RomPlatform::Snes;
+    const std::string releaseDir = joinPath(root, snes ? "ReleaseSNES" : "Release");
+    if (snes) {
+        if (!RetroRecomp::snes::snesReleaseBuildMatches(releaseDir, rom_.path, snesRom_.sha256)) {
+            compiled_ = false;
+            updateButtons();
+            setStatus("Recompile ROM to create the ReleaseSNES build.");
+            return;
+        }
+    } else if (!releaseBuildMatches(releaseDir, rom_.path, rom_.sha256)) {
         compiled_ = false;
         updateButtons();
         setStatus("Recompile ROM to create the Release build.");
@@ -1399,10 +1545,18 @@ void LauncherWindow::startGame() {
     // Apply the current launcher options without requiring a recompilation.
     // The packaged game embeds its ROM; settings.ini is owned by the release
     // build and can be edited from the in-game Extras panel.
-    std::error_code legacyEc;
-    std::filesystem::remove(toWide(joinPath(releaseDir, "game.ini")), legacyEc);
+    if (!snes) {
+        std::error_code legacyEc;
+        std::filesystem::remove(toWide(joinPath(releaseDir, "game.ini")), legacyEc);
+    } else {
+        // Persist the current launcher options (including all audio fields)
+        // for the standalone SNES host before launching; the in-game F2
+        // Extras panel can also edit and save them afterwards.
+        settings_.save(joinPath(releaseDir, "settings.ini"));
+    }
 
-    const std::string exe = releaseExePath(rom_.path, releaseDir);
+    const std::string exe = snes ? RetroRecomp::snes::snesReleaseExePath(rom_.path, releaseDir)
+                                 : releaseExePath(rom_.path, releaseDir);
     working_ = true;
     gameRunning_ = true;
     updateButtons();
@@ -1422,21 +1576,25 @@ void LauncherWindow::startGame() {
 }
 
 void LauncherWindow::clearCache() {
-    std::string cacheDir = joinPath(findProjectRoot(), "cache");
+    const bool snes = platformInfo_.platform == RomPlatform::Snes;
+    const std::string cacheDir = joinPath(findProjectRoot(), snes ? "snes_cache" : "cache");
+    const std::string ext = snes ? ".snc" : ".mdc";
     int removed = 0;
     std::error_code ec;
-    if (std::filesystem::exists(cacheDir)) {
-        for (auto& entry : std::filesystem::directory_iterator(cacheDir, ec)) {
-            if (entry.path().extension() == ".mdc") {
+    if (std::filesystem::exists(toWide(cacheDir))) {
+        for (auto& entry : std::filesystem::directory_iterator(toWide(cacheDir), ec)) {
+            if (entry.path().extension() == toWide(ext)) {
                 std::filesystem::remove(entry.path(), ec);
                 ++removed;
             }
         }
     }
-    const std::string releaseDir = joinPath(findProjectRoot(), "Release");
+    const std::string releaseDir = joinPath(findProjectRoot(), snes ? "ReleaseSNES" : "Release");
     appendLog("[Cache] Removed " + std::to_string(removed) + " cache file(s).");
-    compiled_ = releaseBuildMatches(releaseDir, rom_.path, rom_.sha256);
+    compiled_ = snes ? RetroRecomp::snes::snesReleaseBuildMatches(releaseDir, rom_.path, snesRom_.sha256)
+                     : releaseBuildMatches(releaseDir, rom_.path, rom_.sha256);
     report_ = {};
+    snesReport_ = {};
     updateButtons();
     setStatus(compiled_ ? "Cache cleared. Release build is still ready."
                         : "Recompilation cache cleared.");
@@ -1547,13 +1705,16 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
                 settings_.bassBoost = def.bassBoost;
             } else {
                 settings_.sixButton = def.sixButton;
-                settings_.resetBindings();
+                if (platformInfo_.platform == RomPlatform::Snes)
+                    settings_.resetSnesBindings();
+                else
+                    settings_.resetBindings();
             }
             commitSettings();
             InvalidateRect(hwnd_, nullptr, TRUE);
             return 0;
         }
-        const auto& rows = settingsRowsForCategory(settingsCategory_);
+        const auto& rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes);
         const RECT list = settingsListRect(rc);
         const int visible = std::max(1, static_cast<int>(list.bottom - list.top) / kRowSlotH);
         for (int v = 0; v < visible; ++v) {
@@ -1587,7 +1748,7 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_LBUTTONDBLCLK: {
         if (activeTab_ != Tab::Settings) return DefWindowProcW(hwnd_, msg, wp, lp);
-        const auto& rows = settingsRowsForCategory(settingsCategory_);
+        const auto& rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes);
         if (settingsRow_ < 0 || settingsRow_ >= static_cast<int>(rows.size())) return 0;
         const SettingsRowDef& row = rows[settingsRow_];
         if (row.kind == RowKind::BindKeyboard) startCapture(CaptureKind::Keyboard);
@@ -1602,7 +1763,7 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         RECT rc{};
         GetClientRect(hwnd_, &rc);
         POINT pt{x, y};
-        const auto& rows = settingsRowsForCategory(settingsCategory_);
+        const auto& rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes);
         const RECT list = settingsListRect(rc);
         const int visible = std::max(1, static_cast<int>(list.bottom - list.top) / kRowSlotH);
         int hover = -1;
@@ -1631,7 +1792,7 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MOUSEWHEEL: {
         if (activeTab_ != Tab::Settings) return DefWindowProcW(hwnd_, msg, wp, lp);
         const int delta = static_cast<short>(HIWORD(wp));
-        const auto& rows = settingsRowsForCategory(settingsCategory_);
+        const auto& rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes);
         RECT rc{};
         GetClientRect(hwnd_, &rc);
         const RECT list = settingsListRect(rc);
@@ -1723,6 +1884,96 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_APP_RECOMPILE_DONE: {
+        auto finishQueueItem = [&]() {
+            if (convertingIndex_ >= 0 && convertingIndex_ < static_cast<int>(queue_.size())) {
+                const bool okItem = compiled_;
+                const std::string finishedName = queue_[convertingIndex_].fileName;
+                const int finishedPos = convertingIndex_ + 1;
+                const int totalAtFinish = static_cast<int>(queue_.size());
+                if (okItem) {
+                    // Converted successfully: the item leaves the queue.
+                    ++queueDoneCount_;
+                    appendLog("[Queue] (" + std::to_string(finishedPos) + "/" +
+                              std::to_string(totalAtFinish) + ") " + finishedName +
+                              ": Done (removed from queue).");
+                    queue_.erase(queue_.begin() + convertingIndex_);
+                } else {
+                    // Failures stay listed so they can be inspected,
+                    // removed manually, or retried with Recompile.
+                    ++queueFailedCount_;
+                    queue_[convertingIndex_].status = "Failed";
+                    appendLog("[Queue] (" + std::to_string(finishedPos) + "/" +
+                              std::to_string(totalAtFinish) + ") " + finishedName +
+                              ": Failed (kept in queue).");
+                }
+                convertingIndex_ = -1;
+                refreshQueueList();
+                if (!closing_.load() && startNextInQueue()) return;
+                appendLog("[Queue] Complete: " + std::to_string(queueDoneCount_) +
+                          " converted, " + std::to_string(queueFailedCount_) + " failed.");
+                setStatus("Queue complete: " + std::to_string(queueDoneCount_) +
+                          " converted, " + std::to_string(queueFailedCount_) + " failed.");
+                queueDoneCount_ = 0;
+                queueFailedCount_ = 0;
+                refreshQueueList();
+                updateButtons();
+            }
+        };
+
+        if (wp == 1) {
+            std::unique_ptr<RetroRecomp::snes::SnesRecompileReport> report(
+                reinterpret_cast<RetroRecomp::snes::SnesRecompileReport*>(lp));
+            if (worker_.joinable()) worker_.join();
+            working_ = false;
+            if (report) {
+                snesReport_ = *report;
+                compiled_ = report->ok;
+                if (compiled_) {
+                    appendLog("[Recompile] Complete: " + std::to_string(report->blocksPrecompiled) +
+                              " blocks generated, " + std::to_string(report->blocksFromCache) +
+                              " cache hits, " + std::to_string(report->nativeCodeBytes) + " bytes of x64 code.");
+                    appendLog("[Recompile] Cache: " + report->cachePath);
+
+                    // Package a self-contained playable folder at <root>/ReleaseSNES.
+                    const std::string releaseDir = joinPath(findProjectRoot(), "ReleaseSNES");
+                    const std::string gameExe = joinPath(executableDirectory(), "snesgame.exe");
+                    std::string buildError;
+                    const bool packaged = RetroRecomp::snes::writeSnesReleaseBuild(
+                        gameExe, releaseDir, rom_.path, snesRom_.sha256, snesRom_.data,
+                        report->cachePath, buildError);
+                    if (packaged) {
+                        const std::string releaseSettings = joinPath(releaseDir, "settings.ini");
+                        if (!std::filesystem::exists(toWide(releaseSettings))) {
+                            settings_.save(releaseSettings);
+                            appendLog("[Recompile] Created initial ReleaseSNES settings: " +
+                                      releaseSettings);
+                        } else {
+                            appendLog("[Recompile] Preserved existing ReleaseSNES settings: " +
+                                      releaseSettings);
+                        }
+                        appendLog("[Recompile] Release build: " +
+                                  RetroRecomp::snes::snesReleaseExePath(rom_.path, releaseDir));
+                    } else {
+                        appendLog("[Recompile] Release build failed: " + buildError);
+                    }
+                    compiled_ = RetroRecomp::snes::snesReleaseBuildMatches(
+                        releaseDir, rom_.path, snesRom_.sha256);
+                    if (compiled_)
+                        setStatus("SNES release build ready. Start Game is enabled.");
+                    else
+                        setStatus("Recompiled, but the SNES release build is not ready: " + buildError);
+                    SendMessageW(progress_, PBM_SETPOS, 100, 0);
+                } else {
+                    appendLog("[Recompile] FAILED: " + report->error);
+                    setStatus("Recompilation failed: " + report->error);
+                    SendMessageW(progress_, PBM_SETPOS, 0, 0);
+                }
+                updateButtons();
+                finishQueueItem();
+            }
+            return 0;
+        }
+
         std::unique_ptr<RecompileReport> report(reinterpret_cast<RecompileReport*>(lp));
         if (worker_.joinable()) worker_.join();
         working_ = false;
@@ -1771,39 +2022,7 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
                 SendMessageW(progress_, PBM_SETPOS, 0, 0);
             }
             updateButtons();
-            if (convertingIndex_ >= 0 && convertingIndex_ < static_cast<int>(queue_.size())) {
-                const bool okItem = compiled_;
-                const std::string finishedName = queue_[convertingIndex_].fileName;
-                const int finishedPos = convertingIndex_ + 1;
-                const int totalAtFinish = static_cast<int>(queue_.size());
-                if (okItem) {
-                    // Converted successfully: the item leaves the queue.
-                    ++queueDoneCount_;
-                    appendLog("[Queue] (" + std::to_string(finishedPos) + "/" +
-                              std::to_string(totalAtFinish) + ") " + finishedName +
-                              ": Done (removed from queue).");
-                    queue_.erase(queue_.begin() + convertingIndex_);
-                } else {
-                    // Failures stay listed so they can be inspected,
-                    // removed manually, or retried with Recompile.
-                    ++queueFailedCount_;
-                    queue_[convertingIndex_].status = "Failed";
-                    appendLog("[Queue] (" + std::to_string(finishedPos) + "/" +
-                              std::to_string(totalAtFinish) + ") " + finishedName +
-                              ": Failed (kept in queue).");
-                }
-                convertingIndex_ = -1;
-                refreshQueueList();
-                if (!closing_.load() && startNextInQueue()) return 0;
-                appendLog("[Queue] Complete: " + std::to_string(queueDoneCount_) +
-                          " converted, " + std::to_string(queueFailedCount_) + " failed.");
-                setStatus("Queue complete: " + std::to_string(queueDoneCount_) +
-                          " converted, " + std::to_string(queueFailedCount_) + " failed.");
-                queueDoneCount_ = 0;
-                queueFailedCount_ = 0;
-                refreshQueueList();
-                updateButtons();
-            }
+            finishQueueItem();
         }
         return 0;
     }
@@ -1845,7 +2064,7 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
     }
 }
 
-} // namespace md
+} // namespace RetroRecomp
 
 
 

@@ -36,7 +36,8 @@ are documented as supported (see `docs/ROADMAP.md`).
 
 | Platform | Status in Retro Recomp | Pipeline today |
 |---|---|---|
-| Sega Mega Drive / Genesis | **Implemented — the first platform** | 68000 decoder/disassembler and static analysis → architecture-independent IR → reference IR interpreter (differential testing) → x86-64 JIT with persistent cache, running on the Mega Drive hardware model; 243 games validated to first gameplay (see [GAMES.md](GAMES.md)) |
+| Sega Mega Drive / Genesis | **Implemented - the first platform** | 68000 decoder/disassembler and static analysis → architecture-independent IR → reference IR interpreter (differential testing) → x86-64 JIT with persistent cache, running on the Mega Drive hardware model; 243 games validated to first gameplay (see [GAMES.md](GAMES.md)) |
+| Super Nintendo / SNES | **Experimental - separate `snescore` pipeline (not validated)** | Full 65C816 frontend + baseline native x64 JIT, `.snc` persistent cache, SNES machine (LoROM/HiROM/WRAM/SRAM, experimental PPU renderer with modes 0/1/3/7, 16x16 BG tiles, windows, colour math and per-line HDMA WH0-WH3 window updates, SPC700 CPU + S-DSP audio (full SPC700 opcode interpreter, timers/mailbox/IPL upload including re-entry, 8-voice BRR/ADSR/GAIN/noise/echo DSP, 32 kHz->44.1 kHz resampling, WASAPI output and working audio settings), DMA, VBlank/NMI, two joypads, separate SNES game IDs), `snesretrotool`/`snestests` (48 tests), `snesgame` host (settings.ini, centered/resizable window, F2 Extras settings panel with in-game Keyboard/Xbox/PlayStation remapping for SNES actions, SNES-only control remapping, game icon) and `ReleaseSNES/` packaging. The launcher converts SNES ROMs to self-contained `ReleaseSNES/<ROM>.exe`; Super Mario World boots to its title screen, overworld map and Yoshi's Island 1 (large OBJ second-pattern-table tiles fixed), JIT/interpreter frames are pixel-identical over 400 frames, title rendering matches Snes9x 1.63 (stable frame pixel-identical), and Super Mario World produces active stereo music/SFX with all host audio options applied. Still unvalidated: S-DSP audio accuracy/echo/interpolation is experimental and not yet compared against Snes9x audio, general HDMA destinations/modes 2-6/mosaic are missing, no formal controls/gameplay evidence yet (see [SNES games](docs/SNES_GAMES.md)) |
 | Additional retro platforms | **Planned, not yet implemented** | Each new platform will need its own ROM format/handling, guest CPU decoder and state, IR lowering, reference interpreter and differential tests, native backend/JIT integration, hardware model, and compatibility evidence. Nothing beyond the Mega Drive is supported today, and no other platform is claimed here. |
 | SEGA 32X | **Not supported by the current pipeline** | A genuine 32X ROM (e.g. RBI Baseball '95) fails its `MARS` mailbox check under the Genesis pipeline and is rejected; see `docs/COMPATIBILITY.md`. 32X support, if ever added, would be a separate platform effort. |
 
@@ -98,7 +99,12 @@ Current Mega Drive implementation:
 
 - Native Win32 launcher with:
   - automatic detection of `Shinobi III.bin` in the project root
-  - ROM browsing (`.bin`, `.md`, `.gen`, `.smd`), including multi-select
+  - ROM browsing (`.bin`, `.md`, `.gen`, `.smd`, `.smc`, `.sfc`, `.swc`,
+    `.fig`), including multi-select, with automatic console identification
+    on load (SNES internal header, Mega Drive `SEGA` signature, then
+    extension) - SNES ROMs show their header but keep Recompile/Start
+    disabled until the SNES pipeline exists (see
+    [SNES games](docs/SNES_GAMES.md))
   - multi-ROM conversion queue: Browse accepts several ROMs at once
     (Ctrl+click); they queue with per-item status, **Recompile ROM**
     converts them sequentially, each converted ROM leaves the queue
@@ -112,8 +118,9 @@ Current Mega Drive implementation:
   - persistent settings (resolution, window mode, VSync, integer scaling,
     anti-aliasing, master/music/effects volume, FPS counter, six-button
     controller, debug logging); the game window cannot be resized below 960x540
-  - in-game Extras panel (F2, Back+Start or the window menu) with all launcher
-    settings, applied live and saved to `Release\settings.ini`
+  - in-game Extras panel (F2, Back+Start, Share+Options, L3+R3 or the window menu) with all launcher
+    settings plus a Controls page for remapping keyboard, Xbox and PlayStation
+    bindings in-game, applied live and saved to `Release\settings.ini`
   - automatic input recording (`Release\input_movie.bin`) and a hang watchdog in
     `Release\game.log`, so a misbehaving session can be replayed headlessly
   - cache clearing
@@ -126,7 +133,9 @@ Current Mega Drive implementation:
 - Mega Drive bus, VDP, DMA, controllers, interrupts, Z80 and audio model
 - Direct3D 11 renderer with nearest-neighbour scaling and optional FXAA
 - WASAPI shared-mode audio output
-- Keyboard, XInput and PlayStation (DualShock 4 / DualSense) controller input
+- Keyboard, XInput and PlayStation controller input (DualShock 4 / DualSense
+  via Raw Input, plus generic/parallel PlayStation-style HID pads via a
+  DirectInput fallback mapped into the same PlayStation binding column)
 - Headless developer tool (`retrotool`) and automated tests (`retrotests`)
 
 ---
@@ -169,15 +178,19 @@ ctest --test-dir build -C Release --output-on-failure
 
 Outputs:
 
-- `build/Release/retrolauncher.exe` — launcher and game host
-- `build/Release/retrogame.exe` — standalone game host used in the generated `Release/` folder
-- `build/Release/retrotool.exe` — analysis / diagnostics
-- `build/Release/retrotests.exe` — automated tests
+- `build/Release/retrolauncher.exe` - launcher and game host
+- `build/Release/retrogame.exe` - standalone Mega Drive game host used in the generated `Release/` folder
+- `build/Release/retrotool.exe` - Mega Drive analysis / diagnostics
+- `build/Release/retrotests.exe` - Mega Drive automated tests
+- `build/Release/snesretrotool.exe` - SNES container/CPU/frame diagnostics
+- `build/Release/snestests.exe` - SNES automated tests
+- `build/Release/snesgame.exe` - standalone SNES game host used in the generated `ReleaseSNES/` folder
 
 There are exactly two icons, in `resources/icons`: `launcher.ico` (the
 launcher window/Explorer icon) and `game.ico` (a generic retro gamepad used
-for every game window and for the standalone game executable; there is no
-per-game artwork). Run `python tools/make_icons.py` to regenerate them.
+for every game window and for the standalone Mega Drive and SNES game
+executables; there is no per-game artwork). Run `python tools/make_icons.py`
+to regenerate them.
 
 ---
 
@@ -211,13 +224,28 @@ later recompiles, so in-game changes are not overwritten. It can be edited from
 the in-game **Extras** panel. The launcher remembers the last ROM separately in
 `last_rom.txt` (gitignored); `settings.ini` contains only game options.
 
-Press **F2** (or **Back+Start** on an Xbox controller, **Share+Options** on a
-PlayStation controller, or the window system menu's
-**Extras...** item) while playing to open the in-game settings panel. It contains
-all launcher options. **Tab**/**Shift+Tab** move between controls; **F2** applies,
+Press **F2** (or **Back+Start** / **L3+R3** on an Xbox controller,
+**Share+Options** / **L3+R3** on a PlayStation controller, or the window system
+menu's **Extras...** item) while playing to open the in-game settings panel.
+It contains all launcher options. **Tab**/**Shift+Tab** move between controls; **F2** applies,
 saves and closes; **Cancel** discards. Emulation pauses while the panel is open.
 The game's title menu itself is 68000 ROM code; Extras is a host panel, so the
-ROM is never patched.
+ROM is never patched. The standalone SNES host (`snesgame`) has the same F2 /
+Back+Start / Share+Options / L3+R3 Extras panel and saves its own `settings.ini`;
+SNES controller bindings (`snesKey*`, `snesPad*`) are remapped from the
+launcher's Settings > Controls tab when a SNES ROM is loaded and from the
+in-game F2 Extras Controls page, and stay separate from the Mega Drive
+bindings. The in-game Controls page follows the loaded game platform (Mega
+Drive actions for Mega Drive games, SNES actions for SNES games) while always
+listing keyboard, Xbox and PlayStation remapping; the Mega Drive six-button
+switch is not shown for SNES games.
+
+Inside the **F2 Extras** dialog, a controller can navigate without the keyboard:
+the D-pad or left stick moves focus between tabs and items, A/Cross or Circle
+activates or cycles the focused control, Y/Triangle or Square cycles
+backward/decrements, LB/RB or L1/R1 switch between Video & Audio and Controls,
+Start/Options applies and closes, and Back/Share (or Xbox B) cancels. Keyboard
+navigation (Tab/arrows, F2 apply and Esc cancel) remains unchanged.
 
 The launcher itself remains in `build\Release`. D3D11, DXGI, WASAPI and XInput
 are Windows system components, the MSVC runtime is linked statically, and
@@ -239,7 +267,7 @@ Cache locations: `cache/<sha256>.mdc` for conversion and
 
 ### Game controls
 
-| Mega Drive | Keyboard | Xbox controller | PlayStation controller (DS4/DS5) |
+| Mega Drive | Keyboard | Xbox controller | PlayStation controller (DS4/DS5 or generic PS-style) |
 |---|---|---|---|
 | D-pad | Arrow keys | D-pad or left stick | D-pad or left stick |
 | A | Z | A | Cross (✕) |
@@ -252,10 +280,18 @@ Cache locations: `cache/<sha256>.mdc` for conversion and
 | Window mode cycle | F11 | — | — |
 | Screenshot (BMP) | F12 | — | — |
 | Reset machine | F5 | — | — |
-| Extras / in-game settings | F2 | Back + Start | Share + Options |
+| Extras / in-game settings | F2 | Back + Start or L3 + R3 | Share + Options or L3 + R3 |
 
-PlayStation controllers connect over USB or Bluetooth (Raw Input). The
-PS button and touchpad click are not mapped; right-stick input is ignored.
+PlayStation controllers connect over USB or Bluetooth (Raw Input for
+DualShock 4 / DualSense). Generic/parallel PlayStation-style HID pads (for
+example PS3-style clones that do not use a Sony DS4/DualSense VID/PID) are
+detected through a DirectInput fallback and feed the same PlayStation binding
+column, including their POV hat and left stick. Generic pad button order
+matches SDL/DirectInput, with a device-specific quirk for the Zeroplus
+"Wired Gamepad" (`VID 0C12 / PID 0E16`) whose Cross and Circle faces are
+swapped relative to a real PlayStation pad; real DualShock/DualSense mapping
+stays unchanged. The
+PS button and touchpad click are not mapped by default; right-stick input is ignored.
 
 Two players are supported. Every device has independent bindings for
 Player 1 and Player 2 in the launcher's **Settings > Controls** tab
@@ -265,8 +301,8 @@ for A/B/C and Space for Start, so both players can share one keyboard.
 Gamepads are assigned by connection order — the first connected Xbox
 or PlayStation pad drives Player 1 and the second drives Player 2
 (when capturing a Player 2 pad binding, press the button on the second
-pad). The in-game Extras chord (Back+Start / Share+Options) works from
-either player's pad.
+pad). The in-game Extras chords (Back+Start / Share+Options or L3+R3 on any
+controller) work from either player's pad, and keyboard F2 always remains active.
 
 All bindings are remappable in the launcher's **Settings > Controls** tab
 (click a binding and press a key/button; Esc cancels, Backspace/Delete
@@ -275,7 +311,8 @@ the original `key*`/`padXbox*`/`padSony*` names; Player 2 uses the
 `p2` prefix). The launcher's
 Settings view is a tab inside the launcher window (Video/Audio/Controls,
 with per-setting descriptions); the separate in-game Extras dialog
-(F2) is unchanged.
+(F2) also has Video & Audio and Controls pages, with in-game Keyboard, Xbox
+and PlayStation remapping for the loaded platform's action labels.
 
 Screenshots are written to `screenshots/`.
 
@@ -315,30 +352,48 @@ See `docs/ARCHITECTURE.md` for the detailed design.
 CMakeLists.txt             Build configuration
 compile.bat                One-step Windows build
 src/
-  common/                  ROM, hashing, paths, logging (Mega Drive ROM format today)
-  recompiler/m68k/         68000 decoder, disassembler, analysis, CPU state
-  recompiler/ir/           IR, builder, interpreter, optimizer
-  recompiler/x64/          x86-64 emitter and backend
-  recompiler/              JIT, cache, recompilation workflow
-  hardware/memory/         Mega Drive bus
-  hardware/vdp/            Mega Drive VDP and rendering
-  hardware/dma/            DMA component boundary
-  hardware/controllers/    Mega Drive controller protocol
-  hardware/audio/          YM2612, PSG, mixer
-  hardware/z80/            Z80 core (Mega Drive sound subsystem)
-  runtime/                 Machine loop, framebuffer, input
+  common/                  Platform-neutral helpers: types, logging, paths, SHA-256,
+                           CRC-32, AudioMixer ring, Sony HID parser, controller bindings,
+                           ROM console identification
+  megadrive/               Mega Drive core (first, only implemented platform)
+    rom.*, embedded_rom.*, game_release.*, game_id.*
+    recompiler/m68k/       68000 decoder, disassembler, analysis, CPU state
+    recompiler/ir/         IR, builder, interpreter, optimizer
+    recompiler/x64/        x86-64 emitter and backend
+    recompiler/            JIT, cache, recompilation workflow
+    hardware/memory/       Mega Drive bus
+    hardware/vdp/          Mega Drive VDP and rendering
+    hardware/dma/          DMA component boundary
+    hardware/controllers/  Mega Drive controller protocol
+    hardware/audio/        YM2612, PSG
+    hardware/z80/          Z80 core (Mega Drive sound subsystem)
+    runtime/               Machine loop, framebuffer, input
+  snes/                    SNES core (separate `snescore` library, experimental)
+    rom.*, cache.*         ROM container, .snc cache keying
+    game_id.*              separate SNES game identity (never Mega Drive GameId)
+    input.h, settings.h    SNES controller actions/bindings and host settings
+    embedded_rom.*         SNESROM1 trailer
+    release.*              ReleaseSNES packaging
+    bus.*, ppu.*, apu.*, machine.*   SNES hardware baseline
+    apu/spc700.*, apu/dsp.*          SPC700 CPU and S-DSP audio core
+    cpu/                   65C816 decoder, disassembler, state, analysis, interpreter
+    recompiler/            SNES IR, native x64 JIT, .snc cache, conversion workflow
+  snesgame/                Standalone SNES game host (embedded ROM + .snc)
   renderer/                Direct3D 11, WASAPI, input device
   launcher/                Win32 launcher and game host
-tests/                     Automated tests
-
-The layout above is the Mega Drive implementation as it exists today. Future
-platforms are expected to follow the same shape — a guest CPU frontend under
-`recompiler/`, shared IR/JIT infrastructure, and a per-platform hardware model
-— but that generalisation has not been made yet; no other platform's code
-exists in the tree.
-tools/retrotool.cpp           Headless analysis / differential diagnostics
+  game/                    Standalone game executable entry point
+tools/                     retrotool (Mega Drive diagnostics), snesretrotool (SNES),
+                           analysis scripts
+tests/                     Automated tests (retrotests, snestests)
 docs/                      Technical documentation
 ```
+
+Each platform core lives under `src/<platform>/`; `src/common/` holds only
+platform-neutral code, so Mega Drive and SNES never share platform files. The
+Mega Drive is the only platform validated end to end; the SNES directory holds
+an experimental end-to-end pipeline (container, 65C816 + JIT, experimental
+PPU/APU/machine with HDMA window lines, `snesgame` host) that the launcher can
+convert to `ReleaseSNES/<ROM>.exe` (`docs/SNES_ARCHITECTURE.md`).
 
 ---
 
@@ -384,21 +439,28 @@ Set `MD_MOVIE=Release\input_movie.bin` to replay a recorded session, and see
 ## Documentation
 
 Project-wide documents describe Retro Recomp as a whole; platform documents
-describe the Mega Drive implementation that exists today. A future platform
-gets its own hardware/CPU/compatibility documents rather than inheriting the
-Mega Drive ones.
+describe one platform each (the Mega Drive implementation that exists today,
+and the SNES core that is under development). A future platform gets its own
+hardware/CPU/compatibility documents rather than inheriting the Mega Drive
+ones.
 
-- [Supported games — Mega Drive](GAMES.md)
+- [Supported games - Mega Drive](GAMES.md)
+- [SNES games - validation list](docs/SNES_GAMES.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Recompiler pipeline](docs/RECOMPILER.md)
-- [68000 core — Mega Drive guest CPU](docs/M68K.md)
-- [Z80 core — Mega Drive sound subsystem](docs/Z80.md)
+- [68000 core - Mega Drive guest CPU](docs/M68K.md)
+- [Z80 core - Mega Drive sound subsystem](docs/Z80.md)
 - [Mega Drive hardware](docs/MEGA_DRIVE_HARDWARE.md)
-- [VDP — Mega Drive](docs/VDP.md)
-- [Audio — Mega Drive (YM2612/PSG)](docs/AUDIO.md)
-- [Native code generation — Windows x86-64 backend](docs/NATIVE_CODE_GENERATION.md)
-- [Performance — Mega Drive measurements](docs/PERFORMANCE.md)
+- [VDP - Mega Drive](docs/VDP.md)
+- [Audio - Mega Drive (YM2612/PSG)](docs/AUDIO.md)
+- [SNES platform - Super Nintendo (experimental)](docs/SNES.md)
+- [SNES core architecture - Super Nintendo (experimental)](docs/SNES_ARCHITECTURE.md)
+- [SNES CPU - 65C816 + JIT](docs/SNES_CPU.md)
+- [SNES PPU (baseline)](docs/SNES_PPU.md)
+- [SNES APU - SPC700/S-DSP (experimental working audio)](docs/SNES_AUDIO.md)
+- [Native code generation - Windows x86-64 backend](docs/NATIVE_CODE_GENERATION.md)
+- [Performance - Mega Drive measurements](docs/PERFORMANCE.md)
 - [Testing](docs/TESTING.md)
-- [Compatibility report — Mega Drive evidence](docs/COMPATIBILITY.md)
+- [Compatibility report - Mega Drive evidence](docs/COMPATIBILITY.md)
 - [Build guide](docs/BUILD.md)
-- [Roadmap — including the multi-platform expansion](docs/ROADMAP.md)
+- [Roadmap - including the multi-platform expansion](docs/ROADMAP.md)

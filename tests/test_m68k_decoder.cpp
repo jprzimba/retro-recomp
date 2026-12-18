@@ -1,9 +1,9 @@
 #include "test_framework.h"
 #include "test_util.h"
-#include "recompiler/m68k/decoder.h"
-#include "recompiler/m68k/disasm.h"
+#include "megadrive/recompiler/m68k/decoder.h"
+#include "megadrive/recompiler/m68k/disasm.h"
 
-using namespace md;
+using namespace RetroRecomp;
 
 TEST(decoder_basic_opcodes) {
     Rom rom;

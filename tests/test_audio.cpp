@@ -1,61 +1,61 @@
 #include "test_framework.h"
-#include "hardware/audio/ym2612.h"
-#include "hardware/audio/psg.h"
-#include "runtime/machine.h"
+#include "megadrive/hardware/audio/ym2612.h"
+#include "megadrive/hardware/audio/psg.h"
+#include "megadrive/runtime/machine.h"
 #include <algorithm>
 #include <cstdlib>
 #include <vector>
 
 namespace {
 
-int peakOf(const std::vector<md::s16>& samples) {
+int peakOf(const std::vector<RetroRecomp::s16>& samples) {
     int peak = 0;
-    for (md::s16 v : samples) peak = std::max(peak, std::abs(static_cast<int>(v)));
+    for (RetroRecomp::s16 v : samples) peak = std::max(peak, std::abs(static_cast<int>(v)));
     return peak;
 }
 
 // Configure one channel (0-5) with all four operators audible and key it on.
-void setupYmChannel(md::Ym2612& ym, int channel, md::u16 fnum, md::u8 block, bool bank1,
-                    md::u8 tl) {
-    const md::u32 portAddr = bank1 ? 2 : 0;
-    const md::u32 portData = bank1 ? 3 : 1;
-    const md::u32 chInBank = channel % 3;
-    for (md::u32 op = 0; op < 4; ++op) {
+void setupYmChannel(RetroRecomp::Ym2612& ym, int channel, RetroRecomp::u16 fnum, RetroRecomp::u8 block, bool bank1,
+                    RetroRecomp::u8 tl) {
+    const RetroRecomp::u32 portAddr = bank1 ? 2 : 0;
+    const RetroRecomp::u32 portData = bank1 ? 3 : 1;
+    const RetroRecomp::u32 chInBank = channel % 3;
+    for (RetroRecomp::u32 op = 0; op < 4; ++op) {
         // Register order is S1, S3, S2, S4: offsets 0, 8, 4, 12.
-        const md::u8 off = static_cast<md::u8>(((op & 1u) << 3) | ((op >> 1) << 2));
-        auto wr = [&](md::u8 reg, md::u8 val) {
+        const RetroRecomp::u8 off = static_cast<RetroRecomp::u8>(((op & 1u) << 3) | ((op >> 1) << 2));
+        auto wr = [&](RetroRecomp::u8 reg, RetroRecomp::u8 val) {
             ym.write(portAddr, reg);
             ym.write(portData, val);
         };
-        wr(static_cast<md::u8>(0x30 + off), 0x01); // MUL = 1
-        wr(static_cast<md::u8>(0x40 + off), tl);   // TL
-        wr(static_cast<md::u8>(0x50 + off), 0x1F); // AR = fast
-        wr(static_cast<md::u8>(0x60 + off), 0x00); // DR
-        wr(static_cast<md::u8>(0x70 + off), 0x00); // SR
-        wr(static_cast<md::u8>(0x80 + off), 0x00); // SL = 0, RR = 0
+        wr(static_cast<RetroRecomp::u8>(0x30 + off), 0x01); // MUL = 1
+        wr(static_cast<RetroRecomp::u8>(0x40 + off), tl);   // TL
+        wr(static_cast<RetroRecomp::u8>(0x50 + off), 0x1F); // AR = fast
+        wr(static_cast<RetroRecomp::u8>(0x60 + off), 0x00); // DR
+        wr(static_cast<RetroRecomp::u8>(0x70 + off), 0x00); // SR
+        wr(static_cast<RetroRecomp::u8>(0x80 + off), 0x00); // SL = 0, RR = 0
     }
-    auto wrGlobal = [&](md::u8 reg, md::u8 val) {
+    auto wrGlobal = [&](RetroRecomp::u8 reg, RetroRecomp::u8 val) {
         ym.write(portAddr, reg);
         ym.write(portData, val);
     };
-    const md::u8 lowReg = static_cast<md::u8>(0xA0 + chInBank);
-    const md::u8 highReg = static_cast<md::u8>(0xA4 + chInBank);
-    const md::u8 algReg = static_cast<md::u8>(0xB0 + chInBank);
-    const md::u8 panReg = static_cast<md::u8>(0xB4 + chInBank);
-    wrGlobal(lowReg, static_cast<md::u8>(fnum & 0xFF));
-    wrGlobal(highReg, static_cast<md::u8>(((fnum >> 8) & 0x07) | ((block & 0x07) << 3)));
+    const RetroRecomp::u8 lowReg = static_cast<RetroRecomp::u8>(0xA0 + chInBank);
+    const RetroRecomp::u8 highReg = static_cast<RetroRecomp::u8>(0xA4 + chInBank);
+    const RetroRecomp::u8 algReg = static_cast<RetroRecomp::u8>(0xB0 + chInBank);
+    const RetroRecomp::u8 panReg = static_cast<RetroRecomp::u8>(0xB4 + chInBank);
+    wrGlobal(lowReg, static_cast<RetroRecomp::u8>(fnum & 0xFF));
+    wrGlobal(highReg, static_cast<RetroRecomp::u8>(((fnum >> 8) & 0x07) | ((block & 0x07) << 3)));
     wrGlobal(algReg, 0x07); // algorithm 7, no feedback
     wrGlobal(panReg, 0xC0); // both speakers, no LFO
     // Key-on channel field: 0,1,2 for channels 1-3 and 4,5,6 for channels 4-6.
-    const md::u8 keyCode = static_cast<md::u8>(channel < 3 ? channel : channel + 1);
+    const RetroRecomp::u8 keyCode = static_cast<RetroRecomp::u8>(channel < 3 ? channel : channel + 1);
     ym.write(0, 0x28);
-    ym.write(1, static_cast<md::u8>(0xF0 | keyCode));
+    ym.write(1, static_cast<RetroRecomp::u8>(0xF0 | keyCode));
 }
 
 } // namespace
 
 TEST(ym2612_percussive_envelope_decays_at_rate) {
-    md::Ym2612 ym;
+    RetroRecomp::Ym2612 ym;
     ym.init();
     ym.setSampleRate(48000);
     // Percussive patch: sustain level 15 (decay to silence) and decay rate 8.
@@ -82,24 +82,24 @@ TEST(ym2612_percussive_envelope_decays_at_rate) {
     ym.write(0, 0x28);
     ym.write(1, 0xF0);
 
-    std::vector<md::s16> early(1024 * 2);
+    std::vector<RetroRecomp::s16> early(1024 * 2);
     ym.generate(early.data(), 1024);
     // Skip past the attack (~127 samples) and measure the decay tail.
-    std::vector<md::s16> tail(2048 * 2);
+    std::vector<RetroRecomp::s16> tail(2048 * 2);
     ym.generate(tail.data(), 2048);
     EXPECT_TRUE(peakOf(tail) > 0);
 }
 
 TEST(ym2612_keyon_channel_encoding) {
-    md::Ym2612 ym;
+    RetroRecomp::Ym2612 ym;
     ym.init();
     // The $28 channel field is 0,1,2 for channels 1-3 and 4,5,6 for channels
     // 4-6; 3 and 7 are not channel selectors. A linear decode shifts every
     // upper channel and drops channel 6, which silences real parts.
-    const md::u8 codes[6] = {0, 1, 2, 4, 5, 6};
+    const RetroRecomp::u8 codes[6] = {0, 1, 2, 4, 5, 6};
     for (int ch = 0; ch < 6; ++ch) {
         ym.write(0, 0x28);
-        ym.write(1, static_cast<md::u8>(0xF0 | codes[ch]));
+        ym.write(1, static_cast<RetroRecomp::u8>(0xF0 | codes[ch]));
     }
     for (int ch = 0; ch < 6; ++ch) EXPECT_EQ(ym.keyOnChannel(ch), 1ull);
     // Code 3 is not a channel and must not key anything.
@@ -113,20 +113,20 @@ TEST(ym2612_keyon_channel_encoding) {
 }
 
 TEST(ym2612_bank0_operator_registers_produce_audio) {
-    md::Ym2612 ym;
+    RetroRecomp::Ym2612 ym;
     ym.init();
     ym.setSampleRate(48000);
     // Bank 1 (channels 4-6) is silent so only channel 1 can sound.
     setupYmChannel(ym, 0, 0x21D, 4, false, 0x00);
     setupYmChannel(ym, 3, 0x21D, 4, true, 0x7F);
 
-    std::vector<md::s16> out(512 * 2);
+    std::vector<RetroRecomp::s16> out(512 * 2);
     ym.generate(out.data(), 512);
     EXPECT_TRUE(peakOf(out) > 0);
 }
 
 TEST(ym2612_bank1_operator_registers_produce_audio) {
-    md::Ym2612 ym;
+    RetroRecomp::Ym2612 ym;
     ym.init();
     ym.setSampleRate(48000);
     // Bank 0 (channels 1-3) is silent so only channel 4 can sound. If the
@@ -135,7 +135,7 @@ TEST(ym2612_bank1_operator_registers_produce_audio) {
     setupYmChannel(ym, 0, 0x21D, 4, false, 0x7F);
     setupYmChannel(ym, 3, 0x21D, 4, true, 0x00);
 
-    std::vector<md::s16> out(512 * 2);
+    std::vector<RetroRecomp::s16> out(512 * 2);
     ym.generate(out.data(), 512);
     EXPECT_TRUE(peakOf(out) > 0);
 }
@@ -146,28 +146,28 @@ TEST(ym2612_algorithm4_topology) {
     // setup_connection case 4. O1 and O3 are modulators only. The previous
     // table both routed O3 into O4 and summed O3 as a carrier, inflating
     // algorithm-4 voices with a spurious third carrier.
-    auto renderAlg4 = [](md::u8 loudOffset) {
-        md::Ym2612 ym;
+    auto renderAlg4 = [](RetroRecomp::u8 loudOffset) {
+        RetroRecomp::Ym2612 ym;
         ym.init();
         ym.setSampleRate(48000);
         setupYmChannel(ym, 0, 0x21D, 4, false, 0x7F); // start silent
-        auto wr = [&](md::u8 reg, md::u8 val) {
+        auto wr = [&](RetroRecomp::u8 reg, RetroRecomp::u8 val) {
             ym.write(0, reg);
             ym.write(1, val);
         };
         // Register blocks: O1=0x00, O3=0x04, O2=0x08, O4=0x0C.
-        const md::u8 offsets[4] = {0x00, 0x04, 0x08, 0x0C};
-        for (md::u8 off : offsets) {
-            wr(static_cast<md::u8>(0x40 + off),
-               static_cast<md::u8>(off == loudOffset ? 0x00 : 0x7F));
-            wr(static_cast<md::u8>(0x50 + off), 0x1F); // fast attack
-            wr(static_cast<md::u8>(0x60 + off), 0x00); // no decay
-            wr(static_cast<md::u8>(0x70 + off), 0x00);
-            wr(static_cast<md::u8>(0x80 + off), 0x00); // SL = 0
+        const RetroRecomp::u8 offsets[4] = {0x00, 0x04, 0x08, 0x0C};
+        for (RetroRecomp::u8 off : offsets) {
+            wr(static_cast<RetroRecomp::u8>(0x40 + off),
+               static_cast<RetroRecomp::u8>(off == loudOffset ? 0x00 : 0x7F));
+            wr(static_cast<RetroRecomp::u8>(0x50 + off), 0x1F); // fast attack
+            wr(static_cast<RetroRecomp::u8>(0x60 + off), 0x00); // no decay
+            wr(static_cast<RetroRecomp::u8>(0x70 + off), 0x00);
+            wr(static_cast<RetroRecomp::u8>(0x80 + off), 0x00); // SL = 0
         }
         wr(0xB0, 0x04); // algorithm 4
         wr(0x28, 0xF0); // key on all operators
-        std::vector<md::s16> out(2048 * 2);
+        std::vector<RetroRecomp::s16> out(2048 * 2);
         ym.generate(out.data(), 2048);
         return peakOf(out);
     };
@@ -181,12 +181,12 @@ TEST(ym2612_algorithm6_operator1_only_modulates_operator2) {
     // Algorithm 6 is (O1->O2)+O3+O4 with carriers O2, O3 and O4. O1 must not
     // reach O3 (the previous table routed O1 to both O2 and O3). With O2 and
     // O4 silenced, changing O1's level must not alter the O3 carrier at all.
-    auto render = [](md::u8 o1tl) {
-        md::Ym2612 ym;
+    auto render = [](RetroRecomp::u8 o1tl) {
+        RetroRecomp::Ym2612 ym;
         ym.init();
         ym.setSampleRate(48000);
         setupYmChannel(ym, 0, 0x21D, 4, false, 0x7F); // all silent
-        auto wr = [&](md::u8 reg, md::u8 val) {
+        auto wr = [&](RetroRecomp::u8 reg, RetroRecomp::u8 val) {
             ym.write(0, reg);
             ym.write(1, val);
         };
@@ -194,20 +194,20 @@ TEST(ym2612_algorithm6_operator1_only_modulates_operator2) {
         wr(0x40 + 0x04, 0x00); // O3 (register block 0x04) is the carrier
         wr(0x40 + 0x08, 0x7F); // O2 silent
         wr(0x40 + 0x0C, 0x7F); // O4 silent
-        for (md::u8 off : {md::u8(0x00), md::u8(0x04), md::u8(0x08), md::u8(0x0C)}) {
-            wr(static_cast<md::u8>(0x50 + off), 0x1F);
-            wr(static_cast<md::u8>(0x60 + off), 0x00);
-            wr(static_cast<md::u8>(0x70 + off), 0x00);
-            wr(static_cast<md::u8>(0x80 + off), 0x00);
+        for (RetroRecomp::u8 off : {RetroRecomp::u8(0x00), RetroRecomp::u8(0x04), RetroRecomp::u8(0x08), RetroRecomp::u8(0x0C)}) {
+            wr(static_cast<RetroRecomp::u8>(0x50 + off), 0x1F);
+            wr(static_cast<RetroRecomp::u8>(0x60 + off), 0x00);
+            wr(static_cast<RetroRecomp::u8>(0x70 + off), 0x00);
+            wr(static_cast<RetroRecomp::u8>(0x80 + off), 0x00);
         }
         wr(0xB0, 0x06); // algorithm 6
         wr(0x28, 0xF0);
-        std::vector<md::s16> out(1024 * 2);
+        std::vector<RetroRecomp::s16> out(1024 * 2);
         ym.generate(out.data(), 1024);
         return out;
     };
-    const std::vector<md::s16> loud = render(0x00);
-    const std::vector<md::s16> silent = render(0x7F);
+    const std::vector<RetroRecomp::s16> loud = render(0x00);
+    const std::vector<RetroRecomp::s16> silent = render(0x7F);
     EXPECT_TRUE(peakOf(loud) > 4000);
     // Silent operators leave a +/-1 truncation residue, so compare with a small
     // tolerance while still rejecting the old O1->O3 modulation path.
@@ -220,11 +220,11 @@ TEST(ym2612_algorithm6_operator1_only_modulates_operator2) {
 }
 
 TEST(ym2612_slow_decay_keeps_note_body_loud) {
-    md::Ym2612 ym;
+    RetroRecomp::Ym2612 ym;
     ym.init();
     ym.setSampleRate(48000);
     setupYmChannel(ym, 0, 0x21D, 4, false, 0x7F); // all silent
-    auto wr = [&](md::u8 reg, md::u8 val) {
+    auto wr = [&](RetroRecomp::u8 reg, RetroRecomp::u8 val) {
         ym.write(0, reg);
         ym.write(1, val);
     };
@@ -241,7 +241,7 @@ TEST(ym2612_slow_decay_keeps_note_body_loud) {
     wr(0x80 + 0x0C, 0xB6); // SL = 11, RR = 6
     wr(0xB0, 0x07);        // algorithm 7
     wr(0x28, 0xF0);        // key on all operators
-    std::vector<md::s16> out(2048 * 2);
+    std::vector<RetroRecomp::s16> out(2048 * 2);
     ym.generate(out.data(), 2048);
     // A full-scale operator is ~8191; after 2048 output samples the slow decay
     // has advanced only ~1 dB, so the peak must remain a large fraction of it.
@@ -249,7 +249,7 @@ TEST(ym2612_slow_decay_keeps_note_body_loud) {
 }
 
 TEST(ym2612_tone_frequency_is_correct_at_48k) {
-    md::Ym2612 ym;
+    RetroRecomp::Ym2612 ym;
     ym.init();
     ym.setSampleRate(48000);
     // fnum 0x21D, block 4 => ~220 Hz on the YM2612 clock (7.67 MHz). This is the
@@ -258,12 +258,12 @@ TEST(ym2612_tone_frequency_is_correct_at_48k) {
     // above the hardware.
     setupYmChannel(ym, 0, 0x21D, 4, false, 0x00);
 
-    std::vector<md::s16> out(48000 * 2);
+    std::vector<RetroRecomp::s16> out(48000 * 2);
     ym.generate(out.data(), 48000);
     int crossings = 0;
     for (int i = 24000; i < 48000; ++i) {
-        const md::s16 a = out[(i - 1) * 2];
-        const md::s16 b = out[i * 2];
+        const RetroRecomp::s16 a = out[(i - 1) * 2];
+        const RetroRecomp::s16 b = out[i * 2];
         if ((a < 0 && b >= 0) || (a >= 0 && b < 0)) ++crossings;
     }
     // Half a second of a 220 Hz tone has ~220 zero crossings (110 cycles).
@@ -271,7 +271,7 @@ TEST(ym2612_tone_frequency_is_correct_at_48k) {
 }
 
 TEST(ym2612_a4_frequency_matches_hardware) {
-    md::Ym2612 ym;
+    RetroRecomp::Ym2612 ym;
     ym.init();
     ym.setSampleRate(48000);
     // A4 = 440 Hz on the YM2612 is fnum 0x43B, block 4:
@@ -279,12 +279,12 @@ TEST(ym2612_a4_frequency_matches_hardware) {
     // to the datasheet instead of to the phase-increment implementation.
     setupYmChannel(ym, 0, 0x43B, 4, false, 0x00);
 
-    std::vector<md::s16> out(48000 * 2);
+    std::vector<RetroRecomp::s16> out(48000 * 2);
     ym.generate(out.data(), 48000);
     int crossings = 0;
     for (int i = 24000; i < 48000; ++i) {
-        const md::s16 a = out[(i - 1) * 2];
-        const md::s16 b = out[i * 2];
+        const RetroRecomp::s16 a = out[(i - 1) * 2];
+        const RetroRecomp::s16 b = out[i * 2];
         if ((a < 0 && b >= 0) || (a >= 0 && b < 0)) ++crossings;
     }
     // Half a second of a 440 Hz tone has ~440 zero crossings (220 cycles).
@@ -298,22 +298,22 @@ TEST(ym2612_dt1_detune_changes_pitch) {
     // A render that ignores DT1 returns identical crossing counts for all three
     // cases. Block 7 / fnum 100 selects keycode 28, where FD 3 gives the
     // maximum 22 detune units (~1.1 Hz).
-    auto crossingCount = [](md::u8 dt1reg) {
-        md::Ym2612 ym;
+    auto crossingCount = [](RetroRecomp::u8 dt1reg) {
+        RetroRecomp::Ym2612 ym;
         ym.init();
         ym.setSampleRate(48000);
         setupYmChannel(ym, 0, 100, 7, false, 0x20);
-        for (md::u32 op = 0; op < 4; ++op) {
-            const md::u8 off = static_cast<md::u8>(((op & 1u) << 3) | ((op >> 1) << 2));
-            ym.write(0, static_cast<md::u8>(0x30 + off));
+        for (RetroRecomp::u32 op = 0; op < 4; ++op) {
+            const RetroRecomp::u8 off = static_cast<RetroRecomp::u8>(((op & 1u) << 3) | ((op >> 1) << 2));
+            ym.write(0, static_cast<RetroRecomp::u8>(0x30 + off));
             ym.write(1, dt1reg); // MUL = 1 plus the DT1 depth/sign
         }
-        std::vector<md::s16> out(48000 * 4 * 2);
+        std::vector<RetroRecomp::s16> out(48000 * 4 * 2);
         ym.generate(out.data(), 48000 * 4);
         int crossings = 0;
         for (int i = 12000; i < 48000 * 4; ++i) {
-            const md::s16 a = out[(i - 1) * 2];
-            const md::s16 b = out[i * 2];
+            const RetroRecomp::s16 a = out[(i - 1) * 2];
+            const RetroRecomp::s16 b = out[i * 2];
             if ((a < 0 && b >= 0) || (a >= 0 && b < 0)) ++crossings;
         }
         return crossings;
@@ -326,13 +326,13 @@ TEST(ym2612_dt1_detune_changes_pitch) {
 }
 
 TEST(ym2612_and_psg_volume_groups) {
-    md::Ym2612 ym;
+    RetroRecomp::Ym2612 ym;
     ym.init();
     ym.setSampleRate(48000);
     setupYmChannel(ym, 0, 0x21D, 4, false, 0x00); // music group (channel 1)
     setupYmChannel(ym, 4, 0x21D, 4, true, 0x00);  // effects group (channel 5)
 
-    std::vector<md::s16> out(1024 * 2);
+    std::vector<RetroRecomp::s16> out(1024 * 2);
     ym.setVolumes(0, 0);
     ym.generate(out.data(), 1024);
     EXPECT_TRUE(peakOf(out) == 0);
@@ -340,7 +340,7 @@ TEST(ym2612_and_psg_volume_groups) {
     ym.generate(out.data(), 1024);
     EXPECT_TRUE(peakOf(out) > 0);
 
-    md::Psg psg;
+    RetroRecomp::Psg psg;
     psg.init();
     psg.setSampleRate(48000);
     psg.write(0x90);
@@ -356,7 +356,7 @@ TEST(ym2612_and_psg_volume_groups) {
 }
 
 TEST(psg_tone_period_and_volume_produce_audio) {
-    md::Psg psg;
+    RetroRecomp::Psg psg;
     psg.init();
     psg.setSampleRate(48000);
     // SN76489 latch byte: 1 R2 R1 R0 D3..D0. Register 000 (bit4=0) is
@@ -368,7 +368,7 @@ TEST(psg_tone_period_and_volume_produce_audio) {
     psg.write(0x9F);
     psg.write(0x00);
 
-    std::vector<md::s16> out(512 * 2);
+    std::vector<RetroRecomp::s16> out(512 * 2);
     psg.generate(out.data(), 512);
     EXPECT_TRUE(peakOf(out) > 0);
 
@@ -385,13 +385,13 @@ TEST(psg_period_zero_is_lowest_tone_1024) {
     // the highest. Clamping period < 2 to 2 turned After Burner II's PSG
     // period-0 write into a constant 22 kHz near-Nyquist buzz. 48,000
     // samples is one second, so the ~109 Hz square has ~218 transitions.
-    md::Psg psg;
+    RetroRecomp::Psg psg;
     psg.init();
     psg.setSampleRate(48000);
     psg.write(0x80); // tone 0 frequency latch, low nibble 0
     psg.write(0x00); // high nibble 0 -> period 0
     psg.write(0x90); // tone 0 volume = 0 (max)
-    std::vector<md::s16> out(48000 * 2);
+    std::vector<RetroRecomp::s16> out(48000 * 2);
     psg.generate(out.data(), 48000);
     EXPECT_TRUE(peakOf(out) > 0);
     int transitions = 0;
@@ -408,7 +408,7 @@ TEST(psg_volume15_latch_is_silent_not_period) {
     // period=15 writes and a later tone-3 frequency write (C0) into
     // volume=0, producing a constant 7457 Hz tone under Sonic 2's
     // title music.
-    md::Psg psg;
+    RetroRecomp::Psg psg;
     psg.init();
     psg.setSampleRate(48000);
     psg.write(0x9F); // tone 0 volume 15
@@ -418,7 +418,7 @@ TEST(psg_volume15_latch_is_silent_not_period) {
     // Tone 2 frequency = 0 (latch C0 + data 00): still silent at vol 15.
     psg.write(0xC0);
     psg.write(0x00);
-    std::vector<md::s16> out(512 * 2);
+    std::vector<RetroRecomp::s16> out(512 * 2);
     psg.generate(out.data(), 512);
     EXPECT_EQ(peakOf(out), 0);
 }
@@ -428,14 +428,14 @@ TEST(ym2612_timer_a_runs_at_chip_sample_rate) {
     // samples. TA = 0 gives a reload of 1024 chip samples (~19.2 ms), so the
     // status flag must stay clear for 600 output samples (~13.6 ms) and appear
     // after 1000 (~22.7 ms).
-    md::Ym2612 ym;
+    RetroRecomp::Ym2612 ym;
     ym.init();
     ym.setSampleRate(44100);
     ym.write(0, 0x24); ym.write(1, 0x00); // TA high = 0
     ym.write(0, 0x25); ym.write(1, 0x00); // TA low  = 0 -> reload 1024
     ym.write(0, 0x27); ym.write(1, 0x05); // load A + enable A flag
 
-    std::vector<md::s16> out(1000 * 2);
+    std::vector<RetroRecomp::s16> out(1000 * 2);
     ym.generate(out.data(), 600);
     EXPECT_TRUE((ym.read(0) & 0x01) == 0);
     ym.generate(out.data(), 400);
@@ -451,12 +451,12 @@ TEST(ym2612_status_read_keeps_timer_flag_until_reset_bit) {
     // is written, and that reset bit self-clears while the timer keeps
     // running. Ambition of Caesar's sound driver relies on this: it polls
     // status bit 1 after briefly stopping/restarting timer B.
-    md::Ym2612 ym;
+    RetroRecomp::Ym2612 ym;
     ym.init();
     ym.setSampleRate(44100);
     ym.write(0, 0x26); ym.write(1, 0xFF); // timer B reload = 16 chip samples
     ym.write(0, 0x27); ym.write(1, 0x0A); // load B + enable B flag
-    std::vector<md::s16> out(64 * 2);
+    std::vector<RetroRecomp::s16> out(64 * 2);
     ym.generate(out.data(), 64);
     EXPECT_TRUE((ym.read(0) & 0x02) != 0);
     EXPECT_TRUE((ym.read(0) & 0x02) != 0); // second read still latched
@@ -469,13 +469,13 @@ TEST(ym2612_status_read_keeps_timer_flag_until_reset_bit) {
 TEST(ym2612_timer_flag_requires_irq_enable) {
     // The overflow flag is only latched when the matching IRQ-enable bit is set;
     // the counter still runs, so enabling it later latches on the next overflow.
-    md::Ym2612 ym;
+    RetroRecomp::Ym2612 ym;
     ym.init();
     ym.setSampleRate(44100);
     ym.write(0, 0x24); ym.write(1, 0xFF);
     ym.write(0, 0x25); ym.write(1, 0x03); // TA = 1023 -> reload 1 chip sample
     ym.write(0, 0x27); ym.write(1, 0x01); // load A, IRQ disabled
-    std::vector<md::s16> out(64 * 2);
+    std::vector<RetroRecomp::s16> out(64 * 2);
     ym.generate(out.data(), 64);
     EXPECT_TRUE((ym.read(0) & 0x01) == 0);
     // Keep the load bit set and additionally enable the flag: no reload occurs
@@ -491,17 +491,17 @@ TEST(ym2612_feedback_uses_hardware_shift) {
     // accumulator. A too-weak scale produces a nearly feedback-free, duller
     // carrier. This checks that FB = 7 measurably changes the carrier waveform
     // while FB = 0 leaves the pure sine intact.
-    auto render = [](md::u8 fb, std::vector<md::s16>& out) {
-        md::Ym2612 ym;
+    auto render = [](RetroRecomp::u8 fb, std::vector<RetroRecomp::s16>& out) {
+        RetroRecomp::Ym2612 ym;
         ym.init();
         ym.setSampleRate(44100);
         setupYmChannel(ym, 0, 0x21D, 4, false, 0x00);
         // Algorithm 7, feedback in bits 5-3.
         ym.write(0, 0xB0);
-        ym.write(1, static_cast<md::u8>(0x07 | (fb << 3)));
+        ym.write(1, static_cast<RetroRecomp::u8>(0x07 | (fb << 3)));
         ym.generate(out.data(), 2048);
     };
-    std::vector<md::s16> clean(2048 * 2), fed(2048 * 2), mild(2048 * 2);
+    std::vector<RetroRecomp::s16> clean(2048 * 2), fed(2048 * 2), mild(2048 * 2);
     render(0, clean);
     render(7, fed);
     render(1, mild);
@@ -526,17 +526,17 @@ TEST(audio_bass_boost_lifts_low_frequencies) {
     // the low band must be lifted by roughly the programmed 12 dB while the
     // high band stays essentially untouched.
     auto measureGain = [](double hz) {
-        md::AudioBiquad filter;
+        RetroRecomp::AudioBiquad filter;
         filter.setLowShelf(44100.0, 160.0, 12.0, 0.707);
-        md::AudioBiquad reference; // unity (default coefficients)
+        RetroRecomp::AudioBiquad reference; // unity (default coefficients)
         double inSq = 0.0, outSq = 0.0, refSq = 0.0;
         const int n = 44100;
         for (int i = 0; i < n; ++i) {
             const double t = static_cast<double>(i) / 44100.0;
             const double x = 6000.0 * std::sin(2.0 * 3.14159265358979323846 * hz * t);
-            const md::s16 in = static_cast<md::s16>(x);
-            const md::s16 out = filter.process(in);
-            const md::s16 ref = reference.process(in);
+            const RetroRecomp::s16 in = static_cast<RetroRecomp::s16>(x);
+            const RetroRecomp::s16 out = filter.process(in);
+            const RetroRecomp::s16 ref = reference.process(in);
             if (i > 4410) { // skip the transient
                 inSq += static_cast<double>(in) * in;
                 outSq += static_cast<double>(out) * out;
@@ -559,8 +559,8 @@ TEST(ym2612_high_quality_reduces_aliasing) {
     // Rendering at 44.1 kHz folds them back into the audible band; the 2x
     // oversampled high-quality path filters them before decimation. Compare
     // the energy in the 17-22 kHz region (dominated by folded harmonics).
-    auto render = [](bool hq, std::vector<md::s16>& out) {
-        md::Ym2612 ym;
+    auto render = [](bool hq, std::vector<RetroRecomp::s16>& out) {
+        RetroRecomp::Ym2612 ym;
         ym.init();
         ym.setSampleRate(44100);
         ym.setHighQuality(hq);
@@ -569,11 +569,11 @@ TEST(ym2612_high_quality_reduces_aliasing) {
         ym.write(1, 0x3F); // feedback 7, algorithm 7
         ym.generate(out.data(), 8192);
     };
-    std::vector<md::s16> plain(8192 * 2), hq(8192 * 2);
+    std::vector<RetroRecomp::s16> plain(8192 * 2), hq(8192 * 2);
     render(false, plain);
     render(true, hq);
 
-    auto hfRatio = [](const std::vector<md::s16>& buf) {
+    auto hfRatio = [](const std::vector<RetroRecomp::s16>& buf) {
         double tot = 0.0, hf = 0.0;
         const int n = 4096;
         std::vector<double> re(n), im(n);
@@ -615,7 +615,7 @@ TEST(ym2612_dac_plays_without_keyon_or_pan) {
     // only the $2B DAC-enable bit set: no CH6 key-on and no pan bits in
     // $B6. On hardware the DAC is audible (centred) in that state, so the
     // DAC path must not be gated on key-on or pan.
-    md::Ym2612 ym;
+    RetroRecomp::Ym2612 ym;
     ym.init();
     ym.setSampleRate(48000);
     ym.write(0, 0x2B);
@@ -624,7 +624,7 @@ TEST(ym2612_dac_plays_without_keyon_or_pan) {
     ym.write(1, 0xFF);
     ym.write(0, 0x2A);
     ym.write(1, 0x00);
-    std::vector<md::s16> out(4800 * 2, 0);
+    std::vector<RetroRecomp::s16> out(4800 * 2, 0);
     ym.generate(out.data(), 4800);
     EXPECT_TRUE(ym.dacSamples() > 0);
     EXPECT_TRUE(peakOf(out) > 1000);

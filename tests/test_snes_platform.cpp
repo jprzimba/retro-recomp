@@ -1,0 +1,226 @@
+#include "test_framework.h"
+#include "common/controller_bindings.h"
+#include "snes/embedded_rom.h"
+#include "common/paths.h"
+#include "snes/release.h"
+#include "common/sha256.h"
+#include "snes/cache.h"
+#include "snes/game_id.h"
+#include "snes/settings.h"
+#include <cstring>
+#include <cwchar>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+using namespace RetroRecomp;
+using namespace RetroRecomp::snes;
+using RetroRecomp::snes::kSnesCacheDirName;
+using RetroRecomp::snes::kSnesCacheExtension;
+using RetroRecomp::snes::kSnesCacheVersion;
+using RetroRecomp::snes::snesCacheKey;
+
+namespace {
+void writeFile(const std::filesystem::path& path, const std::string& contents) {
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream f(path, std::ios::binary | std::ios::trunc);
+    f.write(contents.data(), static_cast<std::streamsize>(contents.size()));
+}
+} // namespace
+
+TEST(snes_embedded_rom_trailer_roundtrip_is_distinct_from_mega_drive) {
+    const auto dir = std::filesystem::temp_directory_path() / "snestests_embedded_rom";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir, ec);
+
+    const auto host = dir / "snesgame.exe";
+    const auto dest = dir / "Game.exe";
+    std::vector<u8> hostBytes(4096);
+    for (size_t i = 0; i < hostBytes.size(); ++i) hostBytes[i] = static_cast<u8>((i * 31) & 0xFF);
+    std::vector<u8> romData(2048);
+    for (size_t i = 0; i < romData.size(); ++i) romData[i] = static_cast<u8>((i * 11) & 0xFF);
+    writeFile(host, std::string(hostBytes.begin(), hostBytes.end()));
+
+    const std::string sha(64, 'b');
+    std::string error;
+    EXPECT_TRUE(appendEmbeddedSnesRom(host.string(), dest.string(), romData, sha, error));
+    EXPECT_EQ(std::filesystem::file_size(dest), hostBytes.size() + romData.size() + 80u);
+    EXPECT_TRUE(readEmbeddedSnesRomHash(dest.string()) == sha);
+
+    const SnesEmbeddedRom rom = readEmbeddedSnesRom(dest.string());
+    EXPECT_TRUE(rom.present);
+    EXPECT_TRUE(rom.data == romData);
+    EXPECT_TRUE(rom.sha256 == sha);
+
+    std::vector<u8> copied(hostBytes.size());
+    {
+        std::ifstream f(dest, std::ios::binary);
+        f.read(reinterpret_cast<char*>(copied.data()), static_cast<std::streamsize>(copied.size()));
+    }
+    EXPECT_TRUE(copied == hostBytes);
+
+    EXPECT_FALSE(appendEmbeddedSnesRom(host.string(), dest.string(), {}, sha, error));
+
+    // A file carrying the Mega Drive MDROM1 trailer must NOT read as a SNES
+    // release: the two magics are distinct, so the pipelines can never
+    // cross-read each other's executables.
+    const auto mdStyle = dir / "md_style.exe";
+    {
+        std::ofstream f(mdStyle, std::ios::binary | std::ios::trunc);
+        f.write(reinterpret_cast<const char*>(hostBytes.data()),
+                static_cast<std::streamsize>(hostBytes.size()));
+        f.write(reinterpret_cast<const char*>(romData.data()),
+                static_cast<std::streamsize>(romData.size()));
+        const u64 size = romData.size();
+        f.write(reinterpret_cast<const char*>(&size), sizeof(size));
+        f.write(sha.data(), 64);
+        const char mdMagic[8] = {'M', 'D', 'R', 'O', 'M', '1', '\0', '\0'};
+        f.write(mdMagic, 8);
+    }
+    EXPECT_FALSE(readEmbeddedSnesRom(mdStyle.string()).present);
+    EXPECT_TRUE(readEmbeddedSnesRomHash(mdStyle.string()).empty());
+
+    std::filesystem::remove_all(dir, ec);
+}
+
+TEST(snes_release_build_uses_its_own_folder_and_cache) {
+    const auto dir = std::filesystem::temp_directory_path() / "snestests_release";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir, ec);
+
+    const std::string sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const std::string romPath = "C:\\roms\\Super Mario World (U) [!].smc";
+    const auto sourceExe = dir / "snesgame.exe";
+    const auto cacheSource = dir / "snes_cache" / (sha + ".snc");
+    writeFile(sourceExe, std::string(2048, 'E'));
+    writeFile(cacheSource, std::string(512, 'C'));
+    const std::vector<u8> romData(1024, 0x5A);
+
+    const auto releaseDir = dir / "ReleaseSNES";
+    writeFile(releaseDir / "snes_game.ini", "romPath=legacy\n"); // must be removed
+    std::string error;
+    EXPECT_TRUE(writeSnesReleaseBuild(sourceExe.string(), releaseDir.string(), romPath, sha,
+                                      romData, cacheSource.string(), error));
+
+    const auto exe = std::filesystem::path(toWide(snesReleaseExePath(romPath, releaseDir.string())));
+    EXPECT_TRUE(std::filesystem::exists(exe));
+    EXPECT_EQ(std::filesystem::file_size(exe), 2048u + 1024u + 80u);
+    EXPECT_TRUE(readEmbeddedSnesRomHash(exe.string()) == sha);
+    const SnesEmbeddedRom embedded = readEmbeddedSnesRom(exe.string());
+    EXPECT_TRUE(embedded.present);
+    EXPECT_TRUE(embedded.data == romData);
+    EXPECT_FALSE(std::filesystem::exists(releaseDir / "snes_game.ini"));
+    EXPECT_TRUE(std::filesystem::exists(releaseDir / "snes_cache" / (sha + ".snc")));
+    EXPECT_TRUE(snesReleaseBuildMatches(releaseDir.string(), romPath, sha));
+    EXPECT_FALSE(snesReleaseBuildMatches(releaseDir.string(), romPath, std::string(64, 'f')));
+
+    std::filesystem::remove_all(dir, ec);
+}
+
+TEST(snes_cache_key_carries_platform_guest_and_backend) {
+    const std::string sha(64, 'a');
+    const std::string key = snesCacheKey(sha, "cpu65c816-v1", "x64");
+    EXPECT_TRUE(key.find("snes-") == 0);
+    EXPECT_TRUE(key.find("cpu65c816-v1") != std::string::npos);
+    EXPECT_TRUE(key.find("x64") != std::string::npos);
+    EXPECT_TRUE(key.find("v1") != std::string::npos);
+    EXPECT_TRUE(key.find(sha) != std::string::npos);
+    EXPECT_TRUE(key != sha); // never ROM-hash-only, unlike the Mega Drive cache
+
+    // Different guest state or host backend must produce a different key.
+    EXPECT_TRUE(snesCacheKey(sha, "cpu65c816-v2", "x64") != key);
+    EXPECT_TRUE(snesCacheKey(sha, "cpu65c816-v1", "arm64") != key);
+    EXPECT_TRUE(snesCacheKey(sha, "cpu65c816-v1", "x64") ==
+                snesCacheKey(sha, "cpu65c816-v1", "x64"));
+    EXPECT_TRUE(kSnesCacheVersion == 2u);
+    EXPECT_TRUE(std::string(kSnesCacheExtension) == ".snc");
+    EXPECT_TRUE(std::string(kSnesCacheDirName) == "snes_cache");
+}
+
+
+TEST(snes_game_id_is_separate_and_identifies_smw) {
+    const std::string smw = "0838e531fe22c077528febe14cb3ff7c492f1f5fa8de354192bdff7137c27f5b";
+    EXPECT_TRUE(identifySnesGame(smw) == SnesGameId::SuperMarioWorld);
+    EXPECT_TRUE(std::string(snesGameIdName(SnesGameId::SuperMarioWorld)) == "Super Mario World");
+    EXPECT_TRUE(identifySnesGame(std::string(64, 'a')) == SnesGameId::Unknown);
+    EXPECT_TRUE(std::string(snesGameIdName(SnesGameId::Unknown)) == "Unknown");
+}
+
+TEST(snes_settings_roundtrip_bindings_and_defaults) {
+    const auto path = std::filesystem::temp_directory_path() / "snestests_settings.ini";
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+
+    SnesSettings saved;
+    saved.windowWidth = 1600;
+    saved.windowHeight = 900;
+    saved.windowMode = WindowMode::Borderless;
+    saved.wideScreen = true;
+    saved.antiAliasing = AntiAliasing::SmoothSharp;
+    saved.audioEnabled = false;
+    saved.volume = 0.35f;
+    saved.musicVolume = 40;
+    saved.sfxVolume = 65;
+    saved.highQualityAudio = true;
+    saved.bassBoost = true;
+    saved.playerBindings[0].keyboardVk[SnesPA_A] = 'J';
+    saved.playerBindings[0].xinputMask[SnesPA_B] = 0x8000;
+    saved.playerBindings[1].keyboardVk[SnesPA_Start] = 'P';
+    saved.playerBindings[1].sonyMask[SnesPA_Select] = SonyPs;
+    EXPECT_TRUE(saved.save(path.string()));
+
+    SnesSettings loaded;
+    EXPECT_TRUE(loaded.load(path.string()));
+    EXPECT_EQ(loaded.windowWidth, 1600);
+    EXPECT_EQ(loaded.windowHeight, 900);
+    EXPECT_EQ(static_cast<int>(loaded.windowMode), static_cast<int>(WindowMode::Borderless));
+    EXPECT_TRUE(loaded.wideScreen);
+    EXPECT_EQ(static_cast<int>(loaded.antiAliasing), static_cast<int>(AntiAliasing::SmoothSharp));
+    EXPECT_TRUE(!loaded.audioEnabled);
+    EXPECT_TRUE(loaded.volume > 0.34f && loaded.volume < 0.36f);
+    EXPECT_EQ(loaded.musicVolume, 40);
+    EXPECT_EQ(loaded.sfxVolume, 65);
+    EXPECT_TRUE(loaded.highQualityAudio);
+    EXPECT_TRUE(loaded.bassBoost);
+    EXPECT_EQ(loaded.playerBindings[0].keyboardVk[SnesPA_A], static_cast<int>('J'));
+    EXPECT_EQ(loaded.playerBindings[0].xinputMask[SnesPA_B], static_cast<u16>(0x8000));
+    EXPECT_EQ(loaded.playerBindings[1].keyboardVk[SnesPA_Start], static_cast<int>('P'));
+    EXPECT_EQ(loaded.playerBindings[1].sonyMask[SnesPA_Select], static_cast<u32>(SonyPs));
+    // Unset actions keep SNES factory defaults, independent from Mega Drive.
+    EXPECT_EQ(loaded.playerBindings[0].keyboardVk[SnesPA_Up], static_cast<int>(VK_UP));
+    EXPECT_EQ(loaded.playerBindings[0].keyboardVk[SnesPA_B], static_cast<int>('Z'));
+    EXPECT_EQ(loaded.playerBindings[1].keyboardVk[SnesPA_Down], static_cast<int>('S'));
+
+    loaded.resetBindings();
+    EXPECT_TRUE(loaded.playerBindings[0] == defaultSnesInputBindings());
+    EXPECT_TRUE(loaded.playerBindings[1] == defaultSnesPlayer2InputBindings());
+    EXPECT_EQ(snesPadMaskFromActions(1u << SnesPA_A), static_cast<u16>(0x0080));
+    EXPECT_EQ(snesPadMaskFromActions(1u << SnesPA_B), static_cast<u16>(0x8000));
+    EXPECT_EQ(snesPadMaskFromActions(1u << SnesPA_Start), static_cast<u16>(0x1000));
+    EXPECT_EQ(snesPadMaskFromActions(1u << SnesPA_Select), static_cast<u16>(0x2000));
+    std::filesystem::remove(path, ec);
+}
+
+TEST(snes_extras_controller_profile_uses_snes_actions_and_both_pads) {
+    EXPECT_TRUE(!controllerPlatformShowsSixButton(ControllerPlatform::Snes));
+    EXPECT_TRUE(controllerPlatformShowsSixButton(ControllerPlatform::MegaDrive));
+    EXPECT_TRUE(controllerDeviceShown(ControllerDevice::Keyboard));
+    EXPECT_TRUE(controllerDeviceShown(ControllerDevice::Xbox));
+    EXPECT_TRUE(controllerDeviceShown(ControllerDevice::PlayStation));
+    const wchar_t* const* labels = controllerActionLabels(ControllerPlatform::Snes);
+    EXPECT_TRUE(std::wcscmp(labels[4], L"A") == 0);
+    EXPECT_TRUE(std::wcscmp(labels[5], L"B") == 0);
+    EXPECT_TRUE(std::wcscmp(labels[6], L"X") == 0);
+    EXPECT_TRUE(std::wcscmp(labels[7], L"Y") == 0);
+    EXPECT_TRUE(std::wcscmp(labels[8], L"L") == 0);
+    EXPECT_TRUE(std::wcscmp(labels[9], L"R") == 0);
+    EXPECT_TRUE(std::wcscmp(labels[10], L"Start") == 0);
+    EXPECT_TRUE(std::wcscmp(labels[11], L"Select") == 0);
+    for (int i = 0; i < kControllerActionCapacity; ++i) {
+        EXPECT_TRUE(std::wcscmp(labels[i], L"C") != 0);
+        EXPECT_TRUE(std::wcscmp(labels[i], L"Mode") != 0);
+    }
+}

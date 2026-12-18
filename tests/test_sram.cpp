@@ -1,10 +1,10 @@
 #include "test_framework.h"
-#include "common/rom.h"
-#include "hardware/memory/bus.h"
+#include "megadrive/rom.h"
+#include "megadrive/hardware/memory/bus.h"
 #include <filesystem>
 #include <fstream>
 
-using namespace md;
+using namespace RetroRecomp;
 
 namespace {
 // Synthetic ROM image (0x400 bytes of 0xAB filler) with an SRAM header

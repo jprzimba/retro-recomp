@@ -1,7 +1,7 @@
 #pragma once
 #include "common/types.h"
 
-namespace md {
+namespace RetroRecomp {
 // Directory containing the running executable (no trailing separator).
 std::string executableDirectory();
 // Working directory.
@@ -22,4 +22,4 @@ std::string toUtf8(const std::wstring& s);
 // on Japanese ones. ASCII goes through toWide; anything else is decoded
 // as strict Shift-JIS (CP932). Returns empty when the bytes are neither.
 std::wstring headerNameToWide(const std::string& name);
-} // namespace md
+} // namespace RetroRecomp

@@ -1,7 +1,10 @@
 #pragma once
 #include "launcher/settings.h"
-#include "common/rom.h"
-#include "recompiler/recompiler.h"
+#include "common/platform_id.h"
+#include "megadrive/rom.h"
+#include "megadrive/recompiler/recompiler.h"
+#include "snes/recompiler/recompiler.h"
+#include "snes/rom.h"
 #include <windows.h>
 #include <atomic>
 #include <memory>
@@ -9,7 +12,7 @@
 #include <thread>
 #include <vector>
 
-namespace md {
+namespace RetroRecomp {
 
 class LauncherWindow {
 public:
@@ -65,11 +68,16 @@ private:
     HWND hwnd_ = nullptr;
     Settings settings_;
     Rom rom_;
+    // Console of the loaded ROM (see common/platform_id.h). SNES images use
+    // the separate SNES pipeline, cache (snes_cache/*.snc) and ReleaseSNES/.
+    RomPlatformInfo platformInfo_;
+    RetroRecomp::snes::SnesRom snesRom_;
     bool romLoaded_ = false;
     bool compiled_ = false;
     bool working_ = false;
     bool gameRunning_ = false;
     RecompileReport report_;
+    RetroRecomp::snes::SnesRecompileReport snesReport_;
     std::thread worker_;
     std::atomic<bool> closing_{false};
     HANDLE gameThread_ = nullptr;
@@ -82,6 +90,7 @@ private:
     CaptureKind captureKind_ = CaptureKind::None;
     int captureAction_ = -1; // PadAction being captured
     int capturePlayer_ = 0;  // player (0/1) the captured binding belongs to
+    bool captureSnes_ = false; // captured binding is an SNES binding
     u16 captureBaselineX_ = 0;
     u32 captureBaselineSony_ = 0;
 
@@ -120,4 +129,4 @@ private:
     std::string infoText_; // ROM info lines, drawn owner-side in paintChrome
 };
 
-} // namespace md
+} // namespace RetroRecomp

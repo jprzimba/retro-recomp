@@ -1,10 +1,12 @@
 #include "test_framework.h"
-#include "hardware/controllers/controllers.h"
-#include "runtime/input.h"
-#include "runtime/sony_pad.h"
+#include "megadrive/hardware/controllers/controllers.h"
+#include "megadrive/runtime/input.h"
+#include "common/sony_pad.h"
+#include "common/generic_pad.h"
+#include "snes/input.h"
 #include <vector>
 
-using namespace md;
+using namespace RetroRecomp;
 
 namespace {
 // Build a HID report (including the report ID byte) with centred sticks
@@ -99,6 +101,16 @@ TEST(sony_settings_chord_and_stick_deadzone) {
     auto chord = makeReport(0x01, 64, 1, 5, 0x08, 0x10 | 0x20);
     st = parseSonyReport(SonyPadType::DualShock4, chord.data(), chord.size());
     EXPECT_TRUE(sonySettingsChord(st.abstract));
+    // L3+R3 (both stick clicks) is a second Extras gesture for all pads.
+    auto l3 = makeReport(0x01, 64, 1, 5, 0x08, 0x40);
+    st = parseSonyReport(SonyPadType::DualShock4, l3.data(), l3.size());
+    EXPECT_TRUE(!sonySettingsChord(st.abstract));
+    auto r3 = makeReport(0x01, 64, 1, 5, 0x08, 0x80);
+    st = parseSonyReport(SonyPadType::DualShock4, r3.data(), r3.size());
+    EXPECT_TRUE(!sonySettingsChord(st.abstract));
+    auto bothSticks = makeReport(0x01, 64, 1, 5, 0x08, 0x40 | 0x80);
+    st = parseSonyReport(SonyPadType::DualShock4, bothSticks.data(), bothSticks.size());
+    EXPECT_TRUE(sonySettingsChord(st.abstract));
 
     // Left stick: centre and deadzone edge produce nothing, beyond it
     // produces d-pad directions (Y axis: 0 is up).
@@ -133,4 +145,77 @@ TEST(sony_unknown_reports_are_invalid) {
     auto truncated = makeReport(0x01, 6, 1, 5, 0x08, 0);
     EXPECT_FALSE(parseSonyReport(SonyPadType::DualShock4, truncated.data(), truncated.size()).valid);
     EXPECT_FALSE(parseSonyReport(SonyPadType::DualSense, nullptr, 0).valid);
+}
+
+TEST(generic_directinput_pad_maps_buttons_pov_and_stick) {
+    // Generic/parallel PlayStation-style pads expose buttons in DirectInput
+    // order and a POV hat rather than a Sony HID report; the fallback maps
+    // them into the same abstract button bits used by the PlayStation column.
+    GenericGamepadState s;
+    s.buttons = 1u << 0; // first button -> Square
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), SonySquare);
+    s.buttons = 1u << 1; // Cross
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), SonyCross);
+    EXPECT_EQ(applySonyBindings(genericGamepadToSonyAbstract(s), defaultInputBindings()),
+              Controllers::A);
+    s.buttons = 1u << 2; // Circle
+    EXPECT_EQ(applySonyBindings(genericGamepadToSonyAbstract(s), defaultInputBindings()),
+              Controllers::B);
+    s.buttons = 1u << 7; // R2 -> Mode on the Mega Drive default layout
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), SonyR2);
+    s.buttons = (1u << 8) | (1u << 9); // Share/Select + Options/Start
+    EXPECT_TRUE(sonySettingsChord(genericGamepadToSonyAbstract(s)));
+    s.buttons = 0;
+    // POV hat cardinal and diagonal directions.
+    s.pov = 0;
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), SonyDpadUp);
+    s.pov = 9000;
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), SonyDpadRight);
+    s.pov = 18000;
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), SonyDpadDown);
+    s.pov = 27000;
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), SonyDpadLeft);
+    s.pov = 4500;
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), SonyDpadUp | SonyDpadRight);
+    s.pov = 22500;
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), SonyDpadDown | SonyDpadLeft);
+    s.pov = -1;
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), 0u);
+    // Left stick as d-pad with deadzone; negative Y is up.
+    s.lx = -900;
+    s.ly = -900;
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), SonyDpadLeft | SonyDpadUp);
+    s.lx = 250;
+    s.ly = -250;
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), 0u);
+}
+
+TEST(generic_wired_gamepad_swaps_cross_and_circle_only_for_that_device) {
+    // The generic Zeroplus "Wired Gamepad" (VID 0C12 / PID 0E16) has Cross
+    // and Circle inverted relative to a real PlayStation pad. Real
+    // DualShock/DualSense (Sony Raw Input) and other generic pads keep the
+    // standard layout.
+    EXPECT_TRUE(genericPadSwapsCrossCircle(0x0C12, 0x0E16));
+    EXPECT_TRUE(!genericPadSwapsCrossCircle(0x054C, 0x05C4));
+    EXPECT_TRUE(!genericPadSwapsCrossCircle(0x054C, 0x0CE6));
+    EXPECT_TRUE(!genericPadSwapsCrossCircle(0x1234, 0x5678));
+
+    GenericGamepadState s;
+    s.buttons = 1u << 1; // first face button in DirectInput order
+    EXPECT_EQ(genericGamepadToSonyAbstract(s, false), SonyCross);
+    EXPECT_EQ(genericGamepadToSonyAbstract(s, true), SonyCircle);
+    s.buttons = 1u << 2;
+    EXPECT_EQ(genericGamepadToSonyAbstract(s, false), SonyCircle);
+    EXPECT_EQ(genericGamepadToSonyAbstract(s, true), SonyCross);
+
+    // With the SNES defaults, after the device quirk the generic pad's X
+    // (DirectInput button 1) produces Circle -> SNES B (normal jump), while
+    // Circle (button 2) produces Cross -> SNES A (spin jump). A real PS pad
+    // keeps its standard Raw Input mapping unchanged.
+    const snes::SnesInputBindings snesBindings = snes::defaultSnesInputBindings();
+    EXPECT_EQ(snesBindings.sonyMask[snes::SnesPA_A], static_cast<u32>(SonyCross));
+    EXPECT_EQ(snesBindings.sonyMask[snes::SnesPA_B], static_cast<u32>(SonyCircle));
+    const u32 genericX = genericGamepadToSonyAbstract(GenericGamepadState{1u << 1, -1, 0, 0}, true);
+    EXPECT_TRUE((genericX & snesBindings.sonyMask[snes::SnesPA_B]) != 0);
+    EXPECT_TRUE((genericX & snesBindings.sonyMask[snes::SnesPA_A]) == 0);
 }

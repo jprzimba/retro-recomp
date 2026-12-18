@@ -1,12 +1,12 @@
 #include "test_framework.h"
 #include "test_util.h"
-#include "recompiler/jit.h"
-#include "recompiler/cache.h"
+#include "megadrive/recompiler/jit.h"
+#include "megadrive/recompiler/cache.h"
 #include "common/paths.h"
 #include <filesystem>
 #include <fstream>
 
-using namespace md;
+using namespace RetroRecomp;
 
 TEST(cache_save_load_and_corruption) {
     Rom rom;

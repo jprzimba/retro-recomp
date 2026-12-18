@@ -22,45 +22,46 @@ endif()
 # Core: recompiler, hardware model, runtime.
 # ---------------------------------------------------------------------------
 add_library(retrocore STATIC
+    src/common/audio_mixer.cpp
     src/common/crc32.cpp
     src/common/log.cpp
     src/common/paths.cpp
-    src/common/embedded_rom.cpp
-    src/common/game_release.cpp
-    src/common/game_id.cpp
-    src/common/rom.cpp
+    src/megadrive/embedded_rom.cpp
+    src/megadrive/game_release.cpp
+    src/megadrive/game_id.cpp
+    src/common/platform_id.cpp
+    src/megadrive/rom.cpp
     src/common/sha256.cpp
 
-    src/recompiler/m68k/decoder.cpp
-    src/recompiler/m68k/disasm.cpp
-    src/recompiler/m68k/analysis.cpp
-    src/recompiler/m68k/state.cpp
+    src/megadrive/recompiler/m68k/decoder.cpp
+    src/megadrive/recompiler/m68k/disasm.cpp
+    src/megadrive/recompiler/m68k/analysis.cpp
+    src/megadrive/recompiler/m68k/state.cpp
 
-    src/recompiler/ir/ir.cpp
-    src/recompiler/ir/ir_builder.cpp
-    src/recompiler/ir/ir_interp.cpp
-    src/recompiler/ir/optimizer.cpp
+    src/megadrive/recompiler/ir/ir.cpp
+    src/megadrive/recompiler/ir/ir_builder.cpp
+    src/megadrive/recompiler/ir/ir_interp.cpp
+    src/megadrive/recompiler/ir/optimizer.cpp
 
-    src/recompiler/x64/emitter.cpp
-    src/recompiler/x64/codegen.cpp
-    src/recompiler/jit.cpp
-    src/recompiler/cache.cpp
-    src/recompiler/recompiler.cpp
+    src/common/x64/emitter.cpp
+    src/megadrive/recompiler/x64/codegen.cpp
+    src/megadrive/recompiler/jit.cpp
+    src/megadrive/recompiler/cache.cpp
+    src/megadrive/recompiler/recompiler.cpp
 
-    src/hardware/memory/bus.cpp
-    src/hardware/vdp/vdp.cpp
-    src/hardware/dma/dma.cpp
-    src/hardware/controllers/controllers.cpp
-    src/hardware/audio/ym2612.cpp
-    src/hardware/audio/psg.cpp
-    src/hardware/audio/audio_mixer.cpp
-    src/hardware/z80/z80.cpp
+    src/megadrive/hardware/memory/bus.cpp
+    src/megadrive/hardware/vdp/vdp.cpp
+    src/megadrive/hardware/dma/dma.cpp
+    src/megadrive/hardware/controllers/controllers.cpp
+    src/megadrive/hardware/audio/ym2612.cpp
+    src/megadrive/hardware/audio/psg.cpp
+    src/megadrive/hardware/z80/z80.cpp
 
-    src/runtime/machine.cpp
-    src/runtime/framebuffer.cpp
-    src/runtime/input.cpp
-    src/runtime/sony_pad.cpp
-    src/runtime/game_mods.cpp
+    src/megadrive/runtime/machine.cpp
+    src/megadrive/runtime/framebuffer.cpp
+    src/megadrive/runtime/input.cpp
+    src/common/sony_pad.cpp
+    src/megadrive/runtime/game_mods.cpp
 )
 target_include_directories(retrocore PUBLIC src)
 target_link_libraries(retrocore PUBLIC bcrypt)
@@ -96,12 +97,76 @@ add_executable(retrotests
     tests/test_cache.cpp
     tests/test_audio.cpp
     tests/test_rom.cpp
+    tests/test_platform_id.cpp
 )
 target_link_libraries(retrotests PRIVATE retrocore)
 target_compile_definitions(retrotests PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
 
 enable_testing()
 add_test(NAME retrotests COMMAND retrotests)
+
+# ---------------------------------------------------------------------------
+# SNES core (separate from the Mega Drive retrocore; additive only).
+# ---------------------------------------------------------------------------
+# The SNES platform keeps its own ROM container, embedded-ROM trailer
+# (SNESROM1), cache keying (.snc) and tooling so the Mega Drive core, caches
+# and Release folder are untouched (AGENTS.md §5, §8).
+add_library(snescore STATIC
+    src/common/audio_mixer.cpp
+    src/common/crc32.cpp
+    src/common/paths.cpp
+    src/common/sha256.cpp
+    src/common/x64/emitter.cpp
+    src/snes/apu.cpp
+    src/snes/apu/spc700.cpp
+    src/snes/apu/dsp.cpp
+    src/snes/bus.cpp
+    src/snes/cpu/analysis.cpp
+    src/snes/cpu/decoder.cpp
+    src/snes/cpu/disasm.cpp
+    src/snes/cpu/interp.cpp
+    src/snes/embedded_rom.cpp
+    src/snes/machine.cpp
+    src/snes/ppu.cpp
+    src/snes/recompiler/ir.cpp
+    src/snes/recompiler/jit.cpp
+    src/snes/recompiler/recompiler.cpp
+    src/snes/release.cpp
+    src/snes/rom.cpp
+    src/snes/cache.cpp
+    src/snes/game_id.cpp
+)
+target_include_directories(snescore PUBLIC src)
+
+add_executable(snesretrotool tools/snesretrotool.cpp)
+target_link_libraries(snesretrotool PRIVATE snescore)
+
+add_executable(snesgame WIN32
+    src/snesgame/main.cpp
+    src/common/log.cpp
+    src/common/sony_pad.cpp
+    src/launcher/settings_dialog.cpp
+    src/renderer/d3d11_renderer.cpp
+    src/renderer/wasapi_audio.cpp
+    src/renderer/input_device.cpp
+    resources/snesgame.rc
+)
+target_link_libraries(snesgame PRIVATE snescore d3d11 dxgi d3dcompiler xinput dinput8 dxguid
+    ole32 uuid comctl32 uxtheme dwmapi winmm)
+target_compile_definitions(snesgame PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
+
+add_executable(snestests
+    tests/test_main.cpp
+    tests/test_snes_rom.cpp
+    tests/test_snes_cpu.cpp
+    tests/test_snes_ppu.cpp
+    tests/test_snes_jit.cpp
+    tests/test_snes_audio.cpp
+    tests/test_snes_platform.cpp
+)
+target_link_libraries(snestests PRIVATE snescore)
+
+add_test(NAME snestests COMMAND snestests)
 
 # ---------------------------------------------------------------------------
 # Windows launcher, D3D11 renderer and WASAPI audio.
@@ -116,8 +181,11 @@ add_executable(retrolauncher WIN32
     src/renderer/input_device.cpp
     resources/retrolauncher.rc
 )
-target_link_libraries(retrolauncher PRIVATE retrocore d3d11 dxgi d3dcompiler
-    xinput ole32 uuid comctl32 comdlg32 shell32 uxtheme dwmapi)
+# The launcher identifies the console of the selected ROM, so it links the
+# SNES core as well to display the SNES container header. Recompilation stays
+# Mega Drive-only until the SNES pipeline exists (docs/ROADMAP.md Phase 9).
+target_link_libraries(retrolauncher PRIVATE retrocore snescore d3d11 dxgi d3dcompiler
+    xinput dinput8 dxguid ole32 uuid comctl32 comdlg32 shell32 uxtheme dwmapi)
 target_compile_definitions(retrolauncher PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
 
 # Standalone game executable copied into the per-ROM Release folder. It has no
@@ -131,8 +199,8 @@ add_executable(retrogame WIN32
     src/renderer/input_device.cpp
     resources/retrogame.rc
 )
-target_link_libraries(retrogame PRIVATE retrocore d3d11 dxgi d3dcompiler xinput ole32 uuid
-    comctl32 uxtheme dwmapi)
+target_link_libraries(retrogame PRIVATE retrocore d3d11 dxgi d3dcompiler xinput dinput8 dxguid
+    ole32 uuid comctl32 uxtheme dwmapi)
 target_compile_definitions(retrogame PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
 
 set_property(TARGET retrolauncher PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -140,4 +208,8 @@ set_property(TARGET retrogame PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CO
 set_property(TARGET retrotool PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set_property(TARGET retrotests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set_property(TARGET retrocore PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set_property(TARGET snescore PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set_property(TARGET snesgame PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set_property(TARGET snesretrotool PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set_property(TARGET snestests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 

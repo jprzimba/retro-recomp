@@ -9,10 +9,12 @@ for it is claimed; see `AGENTS.md` §1 and §5.
 ## Test runner
 
 ```bat
-build\Release\retrotests.exe
+build\Release\retrotests.exe   # Mega Drive suite
+build\Release\snestests.exe    # SNES core suite (container, 65C816, PPU, JIT/cache/machine, embed, release)
 ```
 
-The runner prints the number of registered tests at startup. A non-zero exit
+`ctest --test-dir build -C Release` runs both suites. The runner prints the
+number of registered tests at startup. A non-zero exit
 status indicates failures. Tests are self-contained and use a small in-repo
 framework (`tests/test_framework.h`).
 
@@ -20,16 +22,23 @@ framework (`tests/test_framework.h`).
 
 | File | Contents |
 |---|---|
-| `test_rom.cpp` | Synthetic header validation; headerless entry at `$100` acceptance and analysis; console version register (E->`$C0` export PAL, U/J) and VDP PAL flag; actual Shinobi III header/hash/checksum/entry |
+| `test_rom.cpp` | Synthetic header validation; headerless entry at `$100` acceptance and analysis; console version register (E->`$C0` export PAL, U/J) and VDP PAL flag; actual Shinobi III header/hash/checksum/entry; SMD deinterleave by signature/extension; SNES copier image carrying the SMD `$AABB` marker is never deinterleaved |
 | `test_m68k_decoder.cpp` | Instruction encodings, branch targets, EXG, MOVE to SR, MOVEM direction and extension-word order, ADDA/SUBA/CMPA vs ADDX/SUBX/CMPM, register-indexed bit ops, Line-A/Line-F exceptions, no 68020 index scaling on the 68000 |
 | `test_m68k_interp.cpp` | Arithmetic and flags, branch, DBcc loop, shifts/bit operations, MOVEM (predecrement, absolute-long, postincrement with the stack pointer inside the mask), ADDA.L, ORI to SR/CCR |
 | `test_m68k_jit.cpp` | JIT vs. interpreter for arithmetic, shifts, memory, branches, stack, and `MOVEM.L (A7)+,#$FFFF` with A7 in the mask |
 | `test_ir.cpp` | IR builder/optimizer, flag suppression and constant folding (shifts must invalidate tracked registers) |
 | `test_x64.cpp` | Emitter byte encodings and label fixups |
 | `test_vdp.cpp` | VRAM auto-increment, CRAM packing (including palette 2/3 entries), VInt/VBlank status, plane render, sprite column-major order and Y offset, sprite palette/priority/flip flags in the tile word, shadow/highlight operator sense (3Eh highlights, 3Fh shadows), palette-3 `3Eh`/`3Fh` drawn as normal colours when S/TE is clear, VSRAM A/B interleaving, DMA from RAM |
-| `test_settings.cpp` | Settings save/load round-trip, anti-aliasing persistence, minimum window clamping, and ensuring `settings.ini` never contains a ROM path |
+| `test_settings.cpp` | Settings save/load round-trip, anti-aliasing persistence, minimum window clamping, separate SNES vs Mega Drive binding round-trip, and ensuring `settings.ini` never contains a ROM path |
 | `test_game_release.cpp` | Release folder packaging with embedded ROM, legacy `game.ini` removal, cache copy and hash-based release validation without metadata |
-| `test_embedded_rom.cpp` | Embedded ROM trailer round-trip, hash reader, host bytes preserved, and too-small trailer rejection |
+| `test_embedded_rom.cpp` | Embedded ROM trailer round-trip, hash reader, host bytes preserved, too-small trailer rejection, and Mega Drive reader ignoring a SNES `SNESROM1` trailer |
+| `test_snes_rom.cpp` | SNES container: SMC copier-header strip, LoROM/HiROM header parse, little-endian checksum/complement, reset-vector rejection, unsupported ExHiROM reporting, and the real Super Mario World dump when present |
+| `test_snes_platform.cpp` | SNES embed trailer round-trip (and rejection of an `MDROM1` trailer), `ReleaseSNES` packaging with `.snc` cache, cache key carrying platform/guest/backend, separate SNES game id, and SNES settings/bindings round-trip |
+| `test_snes_ppu.cpp` | SNES PPU: colour-math window gating, W12SEL/TMW layer window masking, hidden scanline-0 vertical sampling, and OBJ palette 0-3 colour-math bypass |
+| `test_snes_cpu.cpp` | 65C816 frontend: decoder (known opcodes, all 256 across M/X widths), disassembler formatting, reset/load/store, addressing modes, binary and BCD ALU flags, branches, JSR/RTS, JSL/RTL, XCE/REP/SEP, MVN/MVP, NMI/IRQ/BRK/COP stack frames + RTI, WAI/STP, synthetic analysis, and the real Super Mario World boot slice + static analysis when the dump is present |
+| `test_snes_jit.cpp` | SNES JIT/cache/machine: synthetic JIT-vs-interpreter state/WRAM equality, block RET check, `.snc` cache round-trip and wrong-hash/corruption rejection, and a 400-frame Super Mario World JIT-vs-interpreter run with pixel-identical framebuffers, identical WRAM, 11,974 IPL bytes and active SPC700/S-DSP audio |
+| `test_snes_audio.cpp` | SNES audio: synthetic S-DSP BRR voice with independent music/effects bus gains, and an SPC700 program uploaded through the IPL port handshake and executed with port-output verification |
+| `test_platform_id.cpp` | Console identification (`common/platform_id.*`): SNES internal-header probe including the 512-byte copier-header offset and content-only mode, Mega Drive `SEGA` signature, extension fallback, unknown files, and the real Super Mario World / Shinobi III dumps when present |
 | `test_controllers.cpp` | Active-low pad protocol (idle, pressed directions/buttons) |
 | `test_z80.cpp` | Z80 arithmetic, flags, LDIR, CALL/RET/HALT, 68k-to-Z80 bank window |
 | `test_cache.cpp` | Cache save/load, entry validation, corruption rejection |
@@ -73,6 +82,16 @@ header otherwise triggers Fusion's PAL warning screen), and frames are captured
 with its native screenshot command (menu id 40238, `Shift+F12`). The intro story,
 title and attract gameplay frames match our renderer. `tools/tga2png.py` converts
 Fusion's TGA captures for comparison.
+
+For the SNES core the reference emulator is **Snes9x**
+(`C:\Games\Emuladores\snes9x`). Title-screen captures were compared
+pixel-for-pixel during development: Super Mario World's stable title frame
+is identical to Snes9x 1.63 (57,344/57,344 pixels) and an intro iris-opening
+frame matches 99.85% (the remaining 88 edge pixels are a mid-frame CPU/HDMA
+write-timing race, `docs/SNES_PPU.md`). General HDMA destinations, modes 2-6,
+mosaic and gameplay/control comparisons remain pending (`docs/SNES_GAMES.md`).
+`snesretrotool frames` runs the machine headlessly with the JIT or the reference
+interpreter (`--interp`) and writes PPM screenshots (`--shot`).
 
 ## Decompressor cross-checks
 
@@ -216,10 +235,17 @@ exists per converted ROM. Selecting a converted ROM in the list (or
 re-browsing it) enables **Start Game** for that build.
 
 In-game Extras smoke test: launch `Release\Shinobi III.exe`, press **F2** (or
-Back+Start on a controller), confirm the **Extras** dialog opens, use
+Back+Start / L3+R3 on a controller), confirm the **Extras** dialog opens, use
 **Tab/Shift+Tab** to move between controls, toggle an option, press **F2** again
 to apply/save/close, and verify the new value is written to
-`Release\settings.ini` and the game resumes. Cancelling must close the panel
+`Release\settings.ini` and the game resumes. Open the **Controls** page and
+verify it lists Mega Drive actions with Keyboard, Xbox and PlayStation
+columns, then click a binding and press a key to verify in-game remapping.
+With a controller, verify D-pad/left stick moves focus, shoulders switch
+Video & Audio / Controls pages, A/Cross/Circle activates controls and
+Start/Options applies while Back/Share cancels; keyboard Tab/F2/Esc must keep
+working.
+Cancelling must close the panel
 without changing the settings. Pressing **Esc** or closing the window must show a
 Yes/No confirmation; **No** keeps the game running and **Yes** exits.
 

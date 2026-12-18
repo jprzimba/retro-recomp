@@ -1,6 +1,6 @@
 #include "common/crc32.h"
 
-namespace md {
+namespace RetroRecomp {
 namespace {
 struct Table {
     u32 v[256]{};
@@ -21,4 +21,4 @@ u32 crc32(const void* data, size_t size, u32 seed) {
     for (size_t i = 0; i < size; ++i) c = g_table.v[(c ^ p[i]) & 0xFF] ^ (c >> 8);
     return ~c;
 }
-} // namespace md
+} // namespace RetroRecomp

@@ -6,6 +6,9 @@ platform, the first and currently only implemented one — plus the target
 platform model that additional retro platforms are expected to fit. The
 target model is a design goal, not implemented generality: see "Platform
 model" below for what is shared today and what is still Mega Drive-specific.
+A separate **SNES core** (`snescore`) is under development with its own ROM
+container, embed/cache identity and documentation, but it has no execution
+pipeline yet; see `docs/SNES_ARCHITECTURE.md`.
 
 ## Goals
 
@@ -31,9 +34,9 @@ still shaped by the (only) Mega Drive implementation:
 |---|---|---|
 | Host / presentation | Launcher UI, game window, D3D11/WASAPI output, keyboard/gamepad input | Implemented for Windows x86-64; built around the Mega Drive framebuffer (320×224), pad protocol, and 59.92 Hz pacing |
 | Native host backend | Lowers IR to host machine code, JIT dispatcher, persistent cache | x86-64 emitter/codegen and cache exist, bound to the `M68KState` ABI and Windows x64 calling convention |
-| IR + reference interpreter | Architecture-independent operations, optimizer, C++ interpreter used for differential testing | IR is architecture-neutral by design; the builder/interpreter are 68000-oriented (`recompiler/m68k`, `recompiler/ir`) |
-| Guest CPU frontend (per platform) | Decoder, disassembler, static analysis, architectural state | Only the 68000 frontend exists (`recompiler/m68k`) |
-| Platform hardware (per platform) | ROM format/identification, bus, video, audio, input, timing, battery persistence | Only the Mega Drive model exists (`hardware/`, `common/rom`, `runtime/machine`); the SEGA 32X is not part of it and stays unsupported |
+| IR + reference interpreter | Architecture-independent operations, optimizer, C++ interpreter used for differential testing | IR is architecture-neutral by design; the builder/interpreter are 68000-oriented (`megadrive/recompiler/m68k`, `megadrive/recompiler/ir`) |
+| Guest CPU frontend (per platform) | Decoder, disassembler, static analysis, architectural state | Only the 68000 frontend exists (`megadrive/recompiler/m68k`); the SNES 65C816 frontend is planned in the separate `snescore` (`src/snes/cpu/`) |
+| Platform hardware (per platform) | ROM format/identification, bus, video, audio, input, timing, battery persistence | The Mega Drive model is validated (`src/megadrive/hardware/`, `megadrive/rom`, `megadrive/runtime/machine`); the SNES core has an experimental bus/PPU/APU/machine (`src/snes/`, windows/colour math/HDMA window lines and an experimental SPC700/S-DSP audio baseline) that stays unvalidated; the SEGA 32X is not part of it and stays unsupported |
 
 Generalising the platform boundary — a per-platform composition of guest
 frontend + state + cache keying + hardware, selected by ROM identification in
@@ -41,6 +44,36 @@ the launcher — is future work (`docs/ROADMAP.md`). Until it lands, adding a
 platform means adding its frontend and hardware alongside the Mega Drive
 ones and wiring selection explicitly; no platform abstraction is claimed by
 this document.
+
+## SNES core (separate, experimental)
+
+The Super Nintendo core is deliberately a **separate library** so Mega Drive
+maintenance never touches it (and vice versa):
+
+- Targets: `snescore` (static library), `snesretrotool` (diagnostics),
+  `snesgame` (standalone game host) and `snestests` (its own test runner).
+  `retrocore`, `retrotool`, `retrotests` and `retrogame` are unchanged;
+  `retrolauncher` links both `retrocore` and `snescore`, identifies the
+  console of the selected ROM and routes SNES images through the SNES
+  conversion pipeline (`snes_cache/`, `ReleaseSNES/<ROM>.exe`).
+- Sources: `src/snes/` — ROM container `rom.*`, cache identity `cache.*`,
+  `embedded_rom.*` (SNESROM1 trailer), `release.*` (`ReleaseSNES/` packaging),
+  `bus.*`, `ppu.*`, `apu.*`, `machine.*`, `cpu/` (65C816 decoder,
+  disassembler, analysis, interpreter) and `recompiler/` (SNES IR, native x64
+  JIT, `.snc` cache, conversion workflow). The whole SNES core lives in
+  `src/snes/` next to the Mega Drive core in `src/megadrive/`;
+  `src/common/` holds only platform-neutral helpers. Console identification
+  lives in the neutral `src/common/platform_id.*` (compiled into `retrocore`):
+  the SNES internal-header probe runs first, then the Mega Drive `SEGA`
+  signature, then the file extension.
+- Namespace `RetroRecomp::snes`; shared code is limited to generic helpers
+  (`common/sha256`, `common/crc32`, `common/paths`, `common/types`,
+  `common/log`, `common/x64/emitter`).
+- The pipeline (65C816 → SNES IR → reference interpreter → native x64 JIT →
+  experimental PPU/APU/DMA machine → `snesgame` host) is implemented as an
+  experimental baseline; SPC700/S-DSP audio is functional but not yet Snes9x-audio-validated, general HDMA destinations, modes
+  2-6, mosaic, exact mid-frame timing and gameplay/control validation remain
+  planned (`docs/SNES_ARCHITECTURE.md`, `docs/SNES.md`).
 
 ## High-level components
 
@@ -85,38 +118,47 @@ Current Mega Drive system:
 
 ## Modules
 
-As implemented today (the Mega Drive platform):
+Directory layout: each platform core lives under `src/<platform>/`; the Mega
+Drive core is `src/megadrive/` and the SNES core is `src/snes/`; `src/common/`
+holds only platform-neutral helpers.
 
-### common
-ROM loading and validation (Mega Drive header/checksum format), SHA-256,
-CRC-32, path helpers, logging, and the known-game registry (`game_id`:
-per-game behaviour is keyed on the ROM hash).
+As implemented today (the Mega Drive platform, `src/megadrive/`):
 
-### recompiler/m68k
+### common (platform-neutral)
+SHA-256, CRC-32, path helpers, logging, console identification
+(`platform_id`) and shared types.
+
+### megadrive (ROM and game identity)
+ROM loading and validation (Mega Drive header/checksum format),
+`embedded_rom` (`MDROM1` trailer), `game_release` (`Release/` packaging) and
+the known-game registry (`game_id`: Mega Drive per-game behaviour is keyed on the ROM
+hash).
+
+### megadrive/recompiler/m68k
 - `decoder`: encodes the 68000 instruction set into a structured `Insn`.
 - `analysis`: recursive-descent discovery from reset and exception vectors.
 - `disasm`: human-readable listing used by reports and diagnostics.
 - `state`: architectural state, flags, stack helpers, exception delivery and
   complex instruction helpers shared by the JIT and interpreter.
 
-### recompiler/ir
+### megadrive/recompiler/ir
 - Architecture-independent operations with explicit sizes and memory effects.
 - `ir_builder`: 68000 instruction → IR basic block.
 - `optimizer`: NOP removal, dead flag suppression, adjacent move elimination and
   constant folding.
 - `ir_interp`: reference execution and fallback; used for differential testing.
 
-### recompiler/x64
+### megadrive/recompiler/x64
 - `emitter`: hand-written x86-64 encoder for the required instruction forms.
 - `codegen`: lowers IR to machine code using the Windows x64 ABI, with the state
   pointer in R15 and helpers for memory/complex operations.
 
-### recompiler
+### megadrive/recompiler
 - `jit`: block cache, compilation, on-demand execution and statistics.
 - `cache`: persistent native-code cache, keyed by SHA-256 and validated per entry.
 - `recompiler`: launcher-facing analysis/precompile/save workflow.
 
-### hardware
+### megadrive/hardware
 - `memory/bus`: 68k and Z80 address maps, IO ports, DMA source access, and
   header-described battery SRAM (word/byte-even/byte-odd lanes, `.srm` file
   persistence; see defect 39 in `docs/COMPATIBILITY.md`).
@@ -125,7 +167,7 @@ per-game behaviour is keyed on the ROM hash).
 - `audio`: YM2612 (simplified FM), SN76489 PSG, stereo mixer.
 - `controllers`: 3/6-button protocol and TH handling.
 
-### runtime
+### megadrive/runtime
 - `machine`: hardware ownership, reset, frame/scanline loop, audio scheduling.
 - `framebuffer`: 320×224 ARGB, PPM/BMP screenshots.
 - `input`: launcher-independent input state.
@@ -178,7 +220,7 @@ per-game behaviour is keyed on the ROM hash).
   and any metadata file are not required to play. The embedded image is
   user-supplied data and must not be redistributed; `Release/` is gitignored.
 - The launcher and `retrogame` share the same native Settings dialog. In-game,
-  **F2** (or controller Back+Start, or the window system menu's **Extras...**)
+  **F2** (or controller Back+Start / L3+R3, or the window system menu's **Extras...**)
   opens it as an Extras panel. The frame loop is blocked while the modal dialog
   runs (emulation paused), audio is stopped and restarted, and accepted changes
   are applied live and saved to the build's `settings.ini`.
@@ -214,10 +256,12 @@ Audio output is decoupled only through the ring buffer.
 
 ## Limitations
 
-- Only one platform is implemented: the code layout (`recompiler/m68k`,
-  `hardware/`, the Mega Drive-shaped `Machine`/`Bus`/`Rom`) reflects that.
-  The platform model above is the target shape for additional retro
-  platforms, not a description of existing generality.
+- Only one platform is implemented: the Mega Drive core in `src/megadrive/`
+  (`recompiler/m68k/`, `hardware/`, the Mega Drive-shaped `Machine`/`Bus`/`Rom`)
+  reflects that. The SNES core in `src/snes/` currently has only its container,
+  embed/cache identity and release packaging (no execution pipeline). The
+  platform model above is the target shape for additional retro platforms,
+  not a description of existing generality.
 - Static analysis sees 298 blocks; runtime discovery is required for gameplay.
 - VDP timing is line-granular; FIFO and exact DMA stalls are not modeled.
 - YM2612/PSG are simplified and not yet validated against the soundtrack.
