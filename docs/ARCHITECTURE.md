@@ -6,6 +6,9 @@ platform, the first and currently only implemented one — plus the target
 platform model that additional retro platforms are expected to fit. The
 target model is a design goal, not implemented generality: see "Platform
 model" below for what is shared today and what is still Mega Drive-specific.
+A separate **SNES core** (`snescore`) is under development with its own ROM
+container, embed/cache identity and documentation, but it has no execution
+pipeline yet; see `docs/SNES_ARCHITECTURE.md`.
 
 ## Goals
 
@@ -32,8 +35,8 @@ still shaped by the (only) Mega Drive implementation:
 | Host / presentation | Launcher UI, game window, D3D11/WASAPI output, keyboard/gamepad input | Implemented for Windows x86-64; built around the Mega Drive framebuffer (320×224), pad protocol, and 59.92 Hz pacing |
 | Native host backend | Lowers IR to host machine code, JIT dispatcher, persistent cache | x86-64 emitter/codegen and cache exist, bound to the `M68KState` ABI and Windows x64 calling convention |
 | IR + reference interpreter | Architecture-independent operations, optimizer, C++ interpreter used for differential testing | IR is architecture-neutral by design; the builder/interpreter are 68000-oriented (`recompiler/m68k`, `recompiler/ir`) |
-| Guest CPU frontend (per platform) | Decoder, disassembler, static analysis, architectural state | Only the 68000 frontend exists (`recompiler/m68k`) |
-| Platform hardware (per platform) | ROM format/identification, bus, video, audio, input, timing, battery persistence | Only the Mega Drive model exists (`hardware/`, `common/rom`, `runtime/machine`); the SEGA 32X is not part of it and stays unsupported |
+| Guest CPU frontend (per platform) | Decoder, disassembler, static analysis, architectural state | Only the 68000 frontend exists (`recompiler/m68k`); the SNES 65C816 frontend is planned in the separate `snescore` (`src/snes/cpu/`) |
+| Platform hardware (per platform) | ROM format/identification, bus, video, audio, input, timing, battery persistence | Only the Mega Drive model exists (`hardware/`, `common/rom`, `runtime/machine`); the SNES ROM container exists (`snes/rom`) but the SNES bus/PPU/APU are planned; the SEGA 32X is not part of it and stays unsupported |
 
 Generalising the platform boundary — a per-platform composition of guest
 frontend + state + cache keying + hardware, selected by ROM identification in
@@ -41,6 +44,30 @@ the launcher — is future work (`docs/ROADMAP.md`). Until it lands, adding a
 platform means adding its frontend and hardware alongside the Mega Drive
 ones and wiring selection explicitly; no platform abstraction is claimed by
 this document.
+
+## SNES core (separate, in development)
+
+The Super Nintendo core is deliberately a **separate library** so Mega Drive
+maintenance never touches it (and vice versa):
+
+- Targets: `snescore` (static library), `snesretrotool` (container
+  diagnostics), `snestests` (its own test runner). `retrocore`, `retrotool`,
+  `retrotests` and `retrogame` are unchanged; `retrolauncher` additionally
+  links `snescore` so it can identify the console of the selected ROM and
+  display the SNES container header (Recompile/Start stay disabled for SNES
+  images - no SNES pipeline exists yet).
+- Sources: `src/snes/` (ROM container `rom.*`, cache identity `cache.*`) plus
+  SNES-specific common files `src/common/embedded_rom_snes.*` (SNESROM1
+  trailer) and `src/common/snes_release.*` (`ReleaseSNES/` packaging).
+  Console identification lives in the neutral
+  `src/common/platform_id.*` (compiled into `retrocore`): the SNES
+  internal-header probe runs first, then the Mega Drive `SEGA` signature,
+  then the file extension.
+- Namespace `md::snes`; shared code is limited to generic helpers
+  (`common/sha256`, `common/paths`).
+- The execution pipeline (65C816 → IR → interpreter → x64 JIT →
+  PPU/APU hardware model → `snesgame` host) is planned and must follow
+  `docs/ROADMAP.md` Phase 9 in order; see `docs/SNES_ARCHITECTURE.md`.
 
 ## High-level components
 

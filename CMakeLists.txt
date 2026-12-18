@@ -28,6 +28,7 @@ add_library(retrocore STATIC
     src/common/embedded_rom.cpp
     src/common/game_release.cpp
     src/common/game_id.cpp
+    src/common/platform_id.cpp
     src/common/rom.cpp
     src/common/sha256.cpp
 
@@ -96,12 +97,41 @@ add_executable(retrotests
     tests/test_cache.cpp
     tests/test_audio.cpp
     tests/test_rom.cpp
+    tests/test_platform_id.cpp
 )
 target_link_libraries(retrotests PRIVATE retrocore)
 target_compile_definitions(retrotests PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
 
 enable_testing()
 add_test(NAME retrotests COMMAND retrotests)
+
+# ---------------------------------------------------------------------------
+# SNES core (separate from the Mega Drive retrocore; additive only).
+# ---------------------------------------------------------------------------
+# The SNES platform keeps its own ROM container, embedded-ROM trailer
+# (SNESROM1), cache keying (.snc) and tooling so the Mega Drive core, caches
+# and Release folder are untouched (AGENTS.md §5, §8).
+add_library(snescore STATIC
+    src/common/paths.cpp
+    src/common/sha256.cpp
+    src/common/embedded_rom_snes.cpp
+    src/common/snes_release.cpp
+    src/snes/rom.cpp
+    src/snes/cache.cpp
+)
+target_include_directories(snescore PUBLIC src)
+
+add_executable(snesretrotool tools/snesretrotool.cpp)
+target_link_libraries(snesretrotool PRIVATE snescore)
+
+add_executable(snestests
+    tests/test_main.cpp
+    tests/test_snes_rom.cpp
+    tests/test_snes_platform.cpp
+)
+target_link_libraries(snestests PRIVATE snescore)
+
+add_test(NAME snestests COMMAND snestests)
 
 # ---------------------------------------------------------------------------
 # Windows launcher, D3D11 renderer and WASAPI audio.
@@ -116,7 +146,10 @@ add_executable(retrolauncher WIN32
     src/renderer/input_device.cpp
     resources/retrolauncher.rc
 )
-target_link_libraries(retrolauncher PRIVATE retrocore d3d11 dxgi d3dcompiler
+# The launcher identifies the console of the selected ROM, so it links the
+# SNES core as well to display the SNES container header. Recompilation stays
+# Mega Drive-only until the SNES pipeline exists (docs/ROADMAP.md Phase 9).
+target_link_libraries(retrolauncher PRIVATE retrocore snescore d3d11 dxgi d3dcompiler
     xinput ole32 uuid comctl32 comdlg32 shell32 uxtheme dwmapi)
 target_compile_definitions(retrolauncher PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
 
@@ -140,4 +173,7 @@ set_property(TARGET retrogame PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CO
 set_property(TARGET retrotool PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set_property(TARGET retrotests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set_property(TARGET retrocore PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set_property(TARGET snescore PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set_property(TARGET snesretrotool PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set_property(TARGET snestests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 

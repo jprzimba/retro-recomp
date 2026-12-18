@@ -141,6 +141,31 @@ TEST(rom_smd_image_converts_to_raw) {
     EXPECT_TRUE(bySignature.sha256 == plain.sha256);
 }
 
+TEST(rom_snes_copier_image_with_smd_marker_is_not_deinterleaved) {
+    // Super Mario World's .smc copier header starts with the SMD $AABB
+    // marker at offset 8, which used to make Rom::load deinterleave the whole
+    // SNES image into garbage (and then crash the launcher when the SNES
+    // container rejected it). An image with a valid SNES internal header is
+    // never an interleaved Mega Drive dump, so it must load byte-for-byte.
+    std::vector<u8> file(512 + 0x8000, 0);
+    file[8] = 0xAA;
+    file[9] = 0xBB;
+    const size_t h = 512 + 0x7FC0;
+    std::memcpy(file.data() + h, "SFC COPIER TEST", 15);
+    file[h + 0x15] = 0x20; // LoROM map byte (bit5 set, low nibble 0)
+    file[h + 0x1C] = 0x34; // complement $1234 (little-endian)
+    file[h + 0x1D] = 0x12;
+    file[h + 0x1E] = 0xCB; // checksum $EDCB -> pair XORs to $FFFF
+    file[h + 0x1F] = 0xED;
+    file[h + 0x3C] = 0x00; // emulation reset vector $0100 (aligned, in range)
+    file[h + 0x3D] = 0x01;
+
+    Rom rom;
+    EXPECT_TRUE(rom.loadFromMemory(file, "smw.smc"));
+    EXPECT_TRUE(rom.data == file);
+    EXPECT_EQ(rom.data[512 + 0x7FD5], 0x20);
+}
+
 TEST(header_name_shift_jis_decodes) {
     // Japanese dumps carry Shift-JIS names in the header; decoding them
     // as UTF-8 mojibakes the window title.

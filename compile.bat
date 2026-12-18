@@ -82,6 +82,7 @@ echo Build succeeded:
 echo   Launcher : %BUILD_DIR%\%CONFIG%\retrolauncher.exe
 echo   Tools    : %BUILD_DIR%\%CONFIG%\retrotool.exe
 echo   Tests    : %BUILD_DIR%\%CONFIG%\retrotests.exe
+echo   SNES     : %BUILD_DIR%\%CONFIG%\snescore.lib %BUILD_DIR%\%CONFIG%\snesretrotool.exe %BUILD_DIR%\%CONFIG%\snestests.exe
 echo.
 echo Place a legally obtained Sega Mega Drive ROM (for example "Shinobi III.bin")
 echo in the project root or select one in the launcher. ROMs are not distributed.
@@ -90,7 +91,12 @@ if "%RUN_TESTS%"=="1" (
     echo [4/4] Running tests...
     "%BUILD_DIR%\%CONFIG%\retrotests.exe"
     if errorlevel 1 (
-        echo Tests failed.
+        echo Mega Drive tests failed.
+        exit /b 1
+    )
+    "%BUILD_DIR%\%CONFIG%\snestests.exe"
+    if errorlevel 1 (
+        echo SNES tests failed.
         exit /b 1
     )
 ) else (

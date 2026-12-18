@@ -1,7 +1,9 @@
 #pragma once
 #include "launcher/settings.h"
+#include "common/platform_id.h"
 #include "common/rom.h"
 #include "recompiler/recompiler.h"
+#include "snes/rom.h"
 #include <windows.h>
 #include <atomic>
 #include <memory>
@@ -28,7 +30,7 @@ private:
     struct QueueItem {
         std::string path;
         std::string fileName;
-        std::string status; // Queued / Converting / Done / Failed
+        std::string status; // Queued / Converting / Done / Failed / SNES planned
     };
 
     void createControls();
@@ -65,6 +67,11 @@ private:
     HWND hwnd_ = nullptr;
     Settings settings_;
     Rom rom_;
+    // Console of the loaded ROM (identification only; see common/platform_id.h).
+    // SNES images load and display here, but Recompile stays disabled until the
+    // SNES pipeline exists (docs/ROADMAP.md Phase 9).
+    RomPlatformInfo platformInfo_;
+    md::snes::SnesRom snesRom_;
     bool romLoaded_ = false;
     bool compiled_ = false;
     bool working_ = false;

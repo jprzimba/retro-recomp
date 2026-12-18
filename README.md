@@ -36,7 +36,8 @@ are documented as supported (see `docs/ROADMAP.md`).
 
 | Platform | Status in Retro Recomp | Pipeline today |
 |---|---|---|
-| Sega Mega Drive / Genesis | **Implemented — the first platform** | 68000 decoder/disassembler and static analysis → architecture-independent IR → reference IR interpreter (differential testing) → x86-64 JIT with persistent cache, running on the Mega Drive hardware model; 243 games validated to first gameplay (see [GAMES.md](GAMES.md)) |
+| Sega Mega Drive / Genesis | **Implemented - the first platform** | 68000 decoder/disassembler and static analysis → architecture-independent IR → reference IR interpreter (differential testing) → x86-64 JIT with persistent cache, running on the Mega Drive hardware model; 243 games validated to first gameplay (see [GAMES.md](GAMES.md)) |
+| Super Nintendo / SNES | **Planned - separate `snescore` core in development** | ROM container (SMC copier-header strip, LoROM/HiROM header, checksum/reset validation), `SNESROM1` embed identity, `.snc` cache keying, `snesretrotool`/`snestests` and `docs/SNES*.md` exist; the launcher identifies SNES images on load and displays their header (Recompile stays disabled); no 65C816/PPU/APU/JIT path and no validated games yet (see [SNES games](docs/SNES_GAMES.md)) |
 | Additional retro platforms | **Planned, not yet implemented** | Each new platform will need its own ROM format/handling, guest CPU decoder and state, IR lowering, reference interpreter and differential tests, native backend/JIT integration, hardware model, and compatibility evidence. Nothing beyond the Mega Drive is supported today, and no other platform is claimed here. |
 | SEGA 32X | **Not supported by the current pipeline** | A genuine 32X ROM (e.g. RBI Baseball '95) fails its `MARS` mailbox check under the Genesis pipeline and is rejected; see `docs/COMPATIBILITY.md`. 32X support, if ever added, would be a separate platform effort. |
 
@@ -98,7 +99,12 @@ Current Mega Drive implementation:
 
 - Native Win32 launcher with:
   - automatic detection of `Shinobi III.bin` in the project root
-  - ROM browsing (`.bin`, `.md`, `.gen`, `.smd`), including multi-select
+  - ROM browsing (`.bin`, `.md`, `.gen`, `.smd`, `.smc`, `.sfc`, `.swc`,
+    `.fig`), including multi-select, with automatic console identification
+    on load (SNES internal header, Mega Drive `SEGA` signature, then
+    extension) - SNES ROMs show their header but keep Recompile/Start
+    disabled until the SNES pipeline exists (see
+    [SNES games](docs/SNES_GAMES.md))
   - multi-ROM conversion queue: Browse accepts several ROMs at once
     (Ctrl+click); they queue with per-item status, **Recompile ROM**
     converts them sequentially, each converted ROM leaves the queue
@@ -384,21 +390,28 @@ Set `MD_MOVIE=Release\input_movie.bin` to replay a recorded session, and see
 ## Documentation
 
 Project-wide documents describe Retro Recomp as a whole; platform documents
-describe the Mega Drive implementation that exists today. A future platform
-gets its own hardware/CPU/compatibility documents rather than inheriting the
-Mega Drive ones.
+describe one platform each (the Mega Drive implementation that exists today,
+and the SNES core that is under development). A future platform gets its own
+hardware/CPU/compatibility documents rather than inheriting the Mega Drive
+ones.
 
-- [Supported games — Mega Drive](GAMES.md)
+- [Supported games - Mega Drive](GAMES.md)
+- [SNES games - validation list](docs/SNES_GAMES.md)
 - [Architecture](docs/ARCHITECTURE.md)
 - [Recompiler pipeline](docs/RECOMPILER.md)
-- [68000 core — Mega Drive guest CPU](docs/M68K.md)
-- [Z80 core — Mega Drive sound subsystem](docs/Z80.md)
+- [68000 core - Mega Drive guest CPU](docs/M68K.md)
+- [Z80 core - Mega Drive sound subsystem](docs/Z80.md)
 - [Mega Drive hardware](docs/MEGA_DRIVE_HARDWARE.md)
-- [VDP — Mega Drive](docs/VDP.md)
-- [Audio — Mega Drive (YM2612/PSG)](docs/AUDIO.md)
-- [Native code generation — Windows x86-64 backend](docs/NATIVE_CODE_GENERATION.md)
-- [Performance — Mega Drive measurements](docs/PERFORMANCE.md)
+- [VDP - Mega Drive](docs/VDP.md)
+- [Audio - Mega Drive (YM2612/PSG)](docs/AUDIO.md)
+- [SNES platform - Super Nintendo (planned)](docs/SNES.md)
+- [SNES core architecture - Super Nintendo (planned)](docs/SNES_ARCHITECTURE.md)
+- [SNES CPU - 65C816 (planned)](docs/SNES_CPU.md)
+- [SNES PPU (planned)](docs/SNES_PPU.md)
+- [SNES APU - SPC700/S-DSP (planned)](docs/SNES_AUDIO.md)
+- [Native code generation - Windows x86-64 backend](docs/NATIVE_CODE_GENERATION.md)
+- [Performance - Mega Drive measurements](docs/PERFORMANCE.md)
 - [Testing](docs/TESTING.md)
-- [Compatibility report — Mega Drive evidence](docs/COMPATIBILITY.md)
+- [Compatibility report - Mega Drive evidence](docs/COMPATIBILITY.md)
 - [Build guide](docs/BUILD.md)
-- [Roadmap — including the multi-platform expansion](docs/ROADMAP.md)
+- [Roadmap - including the multi-platform expansion](docs/ROADMAP.md)

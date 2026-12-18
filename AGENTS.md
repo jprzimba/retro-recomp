@@ -21,7 +21,12 @@ Expanding to a new platform does not relax any rule in this document. A
 platform, guest CPU, host backend, or hardware feature is only *supported*
 when it is implemented and validated (test, trace, or measured output; see
 §8); until then it must be described as planned or unsupported, in code
-comments, documentation, and reports alike. The executables/library were
+comments, documentation, and reports alike. The Super Nintendo core is being
+built as a **separate `snescore` library** (`src/snes/`, `src/common/*_snes*`,
+its own `SNESROM1` trailer and `.snc` cache) so Mega Drive behaviour, caches
+and Release packaging are untouched; it stays described as planned until its
+pipeline runs on real ROMs (`docs/SNES.md`, `docs/SNES_GAMES.md`). The
+executables/library were
 renamed from their legacy `md*` names to `retrocore`, `retrolauncher`,
 `retrogame`, `retrotool`, and `retrotests` together with the Retro Recomp
 rename. Deliberately kept for compatibility: the `.mdc` cache extension,
@@ -61,7 +66,8 @@ must never be modified, moved into the repository, or committed.
 ## 4. C++ conventions
 
 - Standard: C++20. No compiler-specific extensions except Win32 APIs.
-- Namespace `md`; submodules `md::m68k`, `md::ir`, `md::x64`.
+- Namespace `md`; submodules `md::m68k`, `md::ir`, `md::x64` (Mega Drive) and
+  `md::snes` (Super Nintendo core).
 - Types: `u8/u16/u32/u64/s8/...` from `common/types.h`.
 - Classes: `PascalCase`; functions/variables: `camelCase`; members end with `_`.
 - Prefer `const`, `constexpr`, and `[[nodiscard]]` where meaningful.
@@ -78,10 +84,11 @@ every future guest CPU / host backend pair; the concrete 68000/x64 details
 below bind the current backend until a second one exists.
 
 - Each guest CPU gets its own decoder, disassembler, analysis, architectural
-  state, and IR lowering under `src/recompiler/` (today: `m68k/`). Do not
-  encode a second guest architecture into the 68000 modules, and do not
-  document a guest CPU as supported before its decoder, reference
-  interpreter, and JIT-versus-interpreter differential tests exist.
+  state, and IR lowering. Mega Drive: `src/recompiler/m68k/` (today's only
+  implemented CPU). SNES (planned, separate core): `src/snes/cpu/` for the
+  65C816 — it must not be encoded into the 68000 modules, and no guest CPU
+  may be documented as supported before its decoder, reference interpreter,
+  and JIT-versus-interpreter differential tests exist.
 - A new platform's native path follows the Mega Drive pattern: ROM
   validation → static analysis → IR → reference interpreter → native backend
   → persistent cache → hardware model → compatibility evidence
@@ -160,7 +167,10 @@ Mega Drive addresses, timings, or device models.
 - Update `docs/COMPATIBILITY.md` whenever an instruction, hardware feature, or
   known limitation changes. `COMPATIBILITY.md` and `GAMES.md` are the Mega
   Drive platform's evidence today; a new platform's evidence goes in its own
-  clearly labelled section/document, with the same evidence standard.
+  clearly labelled section/document, with the same evidence standard. The
+  SNES core's documents are `docs/SNES.md`, `SNES_ARCHITECTURE.md`,
+  `SNES_CPU.md`, `SNES_PPU.md`, `SNES_AUDIO.md` and its game list is
+  `docs/SNES_GAMES.md`; they describe only the SNES platform.
 - Do not claim support without implementation and evidence (test, trace, or
   measured output). This applies to whole platforms as much as to single
   instructions: "planned" is the correct word until the pipeline in §5 runs
@@ -184,7 +194,14 @@ Mega Drive addresses, timings, or device models.
 This section is the evidence record for Retro Recomp's first platform, the
 Sega Mega Drive — still the only retro platform implemented. The multi-platform
 goal (§1) is documented intent, not additional support: no second platform has
-a decoder, JIT path, or hardware model in the tree yet.
+a decoder, JIT path, or hardware model in the tree yet. The **Super Nintendo**
+core is under development as a separate `snescore` library (ROM container,
+`SNESROM1` embed identity, `.snc` cache keying, `snesretrotool`/`snestests`
+and `docs/SNES*.md`); it has no CPU, PPU, APU or JIT path and no validated
+games, so it is planned/unsupported (`docs/SNES.md`, `docs/SNES_GAMES.md`).
+The launcher identifies the console of the selected ROM
+(`src/common/platform_id.*`) and displays SNES container headers, but keeps
+Recompile/Start disabled for SNES images - loading one claims no support.
 
 Shinobi III boots, initializes the VDP and Z80, loads assets, renders its intro
 story screens, the title screen and attract-mode gameplay, and runs for 40,000+

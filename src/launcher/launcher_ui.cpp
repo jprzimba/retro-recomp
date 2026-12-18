@@ -200,7 +200,7 @@ bool LauncherWindow::create(HINSTANCE instance, int showCommand) {
     }
     if (!defaultRom.empty()) loadRom(defaultRom);
     else {
-        SetWindowTextW(romEdit_, L"Select a Sega Mega Drive ROM (.bin, .md, .gen, .smd)");
+        SetWindowTextW(romEdit_, L"Select a ROM (.bin, .md, .gen, .smd, .smc, .sfc, .swc, .fig)");
         setStatus("No ROM selected. Place Shinobi III.bin in the project root or browse for a ROM.");
     }
     appendLog("[Launcher] Ready.");
@@ -213,7 +213,7 @@ void LauncherWindow::createControls() {
                                0, 0, 10, 10, hwnd_, nullptr, instance_, nullptr);
     };
     title_ = text(L"RETRO RECOMP", SS_LEFT);
-    subtitle_ = text(L"Retro platforms \x2192 native PC code \x2022 Mega Drive: 68000 \x2192 x86-64", SS_LEFT);
+    subtitle_ = text(L"Retro platforms \x2192 native PC code \x2022 Mega Drive: 68000 \x2192 x86-64 \x2022 SNES: planned", SS_LEFT);
     SendMessageW(title_, WM_SETFONT, reinterpret_cast<WPARAM>(titleFont_), TRUE);
     SendMessageW(subtitle_, WM_SETFONT, reinterpret_cast<WPARAM>(subtitleFont_), TRUE);
 
@@ -407,7 +407,7 @@ void LauncherWindow::paintChrome(HDC dc) {
         oldFont = SelectObject(dc, subtitleFont_);
         SetTextColor(dc, RGB(170, 182, 205));
         RECT subRect{28, 52, rc.right - 28, 74};
-        DrawTextW(dc, L"Retro platforms \x2192 native PC code \x2022 Mega Drive: 68000 \x2192 x86-64", -1, &subRect,
+        DrawTextW(dc, L"Retro platforms \x2192 native PC code \x2022 Mega Drive: 68000 \x2192 x86-64 \x2022 SNES: planned", -1, &subRect,
                   DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         SelectObject(dc, oldFont);
         oldFont = SelectObject(dc, subtitleFont_);
@@ -1142,7 +1142,12 @@ void LauncherWindow::settingsKeyInput(WPARAM vk) {
 
 void LauncherWindow::updateButtons() {
     const bool hasQueued = firstQueuedIndex() >= 0;
-    EnableWindow(recompile_, (romLoaded_ || hasQueued) && !working_ && !gameRunning_);
+    // SNES ROMs can be loaded and inspected, but not recompiled: the SNES
+    // pipeline is planned (docs/ROADMAP.md Phase 9). A queue with Mega Drive
+    // items still converts.
+    const bool canRecompile =
+        hasQueued || (romLoaded_ && platformInfo_.platform != RomPlatform::Snes);
+    EnableWindow(recompile_, canRecompile && !working_ && !gameRunning_);
     EnableWindow(start_, compiled_ && !working_ && !gameRunning_);
     EnableWindow(browse_, !working_ && !gameRunning_);
     EnableWindow(settingsButton_, !working_ && !gameRunning_);
@@ -1177,6 +1182,39 @@ void LauncherWindow::loadRom(const std::string& path) {
         updateButtons();
         return;
     }
+    platformInfo_ = identifyRomPlatform(rom.data, rom.fileName);
+
+    if (platformInfo_.platform == RomPlatform::Snes) {
+        // SNES images load for identification and display only: the SNES
+        // recompilation pipeline does not exist yet, so the Release checks
+        // and the Recompile/Start buttons stay off for them
+        // (docs/ROADMAP.md Phase 9, docs/SNES.md).
+        const bool containerOk = snesRom_.loadFromMemory(rom.data, rom.fileName);
+        rom_ = std::move(rom);
+        romLoaded_ = true;
+        compiled_ = false;
+        report_ = {};
+        SetWindowTextW(romEdit_, w(rom_.path).c_str());
+        writeLastRomPath(rom_.path);
+        updateRomInfo();
+        updateButtons();
+        appendLog("[ROM] Loaded " + rom_.fileName + " (" + std::to_string(rom_.size()) + " bytes)");
+        appendLog("[ROM] Console identified: " + platformInfo_.consoleName + " - " +
+                  platformInfo_.detail);
+        if (containerOk)
+            appendLog("[ROM] SNES container valid: " + snesRom_.info.title + " (" +
+                      md::snes::snesMapModeName(snesRom_.info.mapMode) + ", region " +
+                      snesRom_.info.regionName + ")");
+        else
+            appendLog("[ROM] SNES container invalid: " + snesRom_.info.validationMessage);
+        appendLog("[Recompile] SNES pipeline not implemented; Recompile is disabled for "
+                  "this ROM (docs/ROADMAP.md).");
+        setStatus("SNES ROM loaded. The SNES recompilation pipeline is planned; "
+                  "Recompile is disabled for this ROM.");
+        return;
+    }
+
+    snesRom_ = md::snes::SnesRom{};
     rom_ = std::move(rom);
     romLoaded_ = true;
     compiled_ = false;
@@ -1188,6 +1226,12 @@ void LauncherWindow::loadRom(const std::string& path) {
     compiled_ = releaseBuildMatches(releaseDir, rom_.path, rom_.sha256);
     updateButtons();
     appendLog("[ROM] Loaded " + rom_.fileName + " (" + std::to_string(rom_.size()) + " bytes)");
+    if (platformInfo_.platform == RomPlatform::MegaDrive)
+        appendLog("[ROM] Console identified: " + platformInfo_.consoleName + " - " +
+                  platformInfo_.detail);
+    else
+        appendLog("[ROM] Console not identified (" + platformInfo_.detail +
+                  "); treating the image as Mega Drive.");
     if (!rom_.header.valid)
         appendLog("[ROM] Validation: " + rom_.header.validationMessage);
     else
@@ -1204,6 +1248,25 @@ void LauncherWindow::loadRom(const std::string& path) {
 void LauncherWindow::updateRomInfo() {
     std::ostringstream os;
     if (!romLoaded_) { infoText_.clear(); return; }
+    if (platformInfo_.platform == RomPlatform::Snes) {
+        const md::snes::SnesRomInfo& info = snesRom_.info;
+        os << (info.title.empty() ? std::string("SNES ROM") : info.title) << "\r\n";
+        os << "System: Super Nintendo (SNES)   Map: " << md::snes::snesMapModeName(info.mapMode)
+           << "   Size: " << rom_.size() << " bytes\r\n";
+        os << "Region: " << info.regionName << "   SRAM: " << info.sramSize << " bytes\r\n";
+        os << "SHA-256: " << (snesRom_.sha256.empty() ? rom_.sha256 : snesRom_.sha256) << "\r\n";
+        char checksum[128];
+        std::snprintf(checksum, sizeof checksum,
+                      "Checksum: stored %04X   computed %04X   reset entry: $%04X",
+                      info.checksum, info.checksumComputed, info.emulationResetVector);
+        os << checksum;
+        if (!info.validationMessage.empty())
+            os << "\r\nNote: " << info.validationMessage;
+        os << "\r\nSNES recompilation: planned, not implemented (docs/ROADMAP.md).";
+        infoText_ = os.str();
+        if (hwnd_) InvalidateRect(hwnd_, nullptr, TRUE);
+        return;
+    }
     os << toUtf8(headerNameToWide(rom_.header.internationalName)) << "\r\n";
     os << "System: " << rom_.header.systemName << "   Region: " << rom_.header.region
        << "   Size: " << rom_.size() << " bytes\r\n";
@@ -1266,7 +1329,12 @@ void LauncherWindow::browseRom() {
     OPENFILENAMEW ofn{};
     ofn.lStructSize = sizeof(ofn);
     ofn.hwndOwner = hwnd_;
-    ofn.lpstrFilter = L"Mega Drive ROMs (*.bin;*.md;*.gen;*.smd)\0*.bin;*.md;*.gen;*.smd\0All files (*.*)\0*.*\0";
+    ofn.lpstrFilter =
+        L"Retro ROMs (*.bin;*.md;*.gen;*.smd;*.smc;*.sfc;*.swc;*.fig)\0"
+        L"*.bin;*.md;*.gen;*.smd;*.smc;*.sfc;*.swc;*.fig\0"
+        L"Mega Drive ROMs (*.bin;*.md;*.gen;*.smd)\0*.bin;*.md;*.gen;*.smd\0"
+        L"SNES ROMs (*.smc;*.sfc;*.swc;*.fig)\0*.smc;*.sfc;*.swc;*.fig\0"
+        L"All files (*.*)\0*.*\0";
     ofn.lpstrFile = buffer.data();
     ofn.nMaxFile = static_cast<DWORD>(buffer.size());
     const std::wstring romsDir = toWide(joinPath(findProjectRoot(), "roms"));
@@ -1359,6 +1427,16 @@ bool LauncherWindow::startNextInQueue() {
             refreshQueueList();
             continue;
         }
+        if (platformInfo_.platform == RomPlatform::Snes) {
+            // The SNES pipeline does not exist yet, so the item is parked with
+            // a terminal status instead of being converted or counted failed.
+            queue_[idx].status = "SNES planned";
+            convertingIndex_ = -1;
+            appendLog("[Queue] " + queue_[idx].fileName + " is an SNES ROM; the SNES "
+                      "recompilation pipeline is planned (docs/ROADMAP.md). Skipping.");
+            refreshQueueList();
+            continue;
+        }
         beginConvertCurrent();
         return true;
     }
@@ -1369,6 +1447,13 @@ void LauncherWindow::startRecompile() {
     if (queue_.empty()) {
         if (!romLoaded_) { browseRom(); if (!romLoaded_ && queue_.empty()) return; }
         if (queue_.empty() && romLoaded_) {
+            if (platformInfo_.platform == RomPlatform::Snes) {
+                appendLog("[Recompile] " + rom_.fileName + " is an SNES ROM; the SNES "
+                          "recompilation pipeline is planned (docs/ROADMAP.md).");
+                setStatus("SNES ROMs cannot be recompiled yet: the SNES pipeline is "
+                          "planned (docs/ROADMAP.md).");
+                return;
+            }
             queue_.push_back(QueueItem{rom_.path, rom_.fileName, "Queued"});
             refreshQueueList();
         }

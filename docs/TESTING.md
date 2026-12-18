@@ -9,10 +9,12 @@ for it is claimed; see `AGENTS.md` §1 and §5.
 ## Test runner
 
 ```bat
-build\Release\retrotests.exe
+build\Release\retrotests.exe   # Mega Drive suite
+build\Release\snestests.exe    # SNES core suite (container/embed/cache key)
 ```
 
-The runner prints the number of registered tests at startup. A non-zero exit
+`ctest --test-dir build -C Release` runs both suites. The runner prints the
+number of registered tests at startup. A non-zero exit
 status indicates failures. Tests are self-contained and use a small in-repo
 framework (`tests/test_framework.h`).
 
@@ -20,7 +22,7 @@ framework (`tests/test_framework.h`).
 
 | File | Contents |
 |---|---|
-| `test_rom.cpp` | Synthetic header validation; headerless entry at `$100` acceptance and analysis; console version register (E->`$C0` export PAL, U/J) and VDP PAL flag; actual Shinobi III header/hash/checksum/entry |
+| `test_rom.cpp` | Synthetic header validation; headerless entry at `$100` acceptance and analysis; console version register (E->`$C0` export PAL, U/J) and VDP PAL flag; actual Shinobi III header/hash/checksum/entry; SMD deinterleave by signature/extension; SNES copier image carrying the SMD `$AABB` marker is never deinterleaved |
 | `test_m68k_decoder.cpp` | Instruction encodings, branch targets, EXG, MOVE to SR, MOVEM direction and extension-word order, ADDA/SUBA/CMPA vs ADDX/SUBX/CMPM, register-indexed bit ops, Line-A/Line-F exceptions, no 68020 index scaling on the 68000 |
 | `test_m68k_interp.cpp` | Arithmetic and flags, branch, DBcc loop, shifts/bit operations, MOVEM (predecrement, absolute-long, postincrement with the stack pointer inside the mask), ADDA.L, ORI to SR/CCR |
 | `test_m68k_jit.cpp` | JIT vs. interpreter for arithmetic, shifts, memory, branches, stack, and `MOVEM.L (A7)+,#$FFFF` with A7 in the mask |
@@ -29,7 +31,10 @@ framework (`tests/test_framework.h`).
 | `test_vdp.cpp` | VRAM auto-increment, CRAM packing (including palette 2/3 entries), VInt/VBlank status, plane render, sprite column-major order and Y offset, sprite palette/priority/flip flags in the tile word, shadow/highlight operator sense (3Eh highlights, 3Fh shadows), palette-3 `3Eh`/`3Fh` drawn as normal colours when S/TE is clear, VSRAM A/B interleaving, DMA from RAM |
 | `test_settings.cpp` | Settings save/load round-trip, anti-aliasing persistence, minimum window clamping, and ensuring `settings.ini` never contains a ROM path |
 | `test_game_release.cpp` | Release folder packaging with embedded ROM, legacy `game.ini` removal, cache copy and hash-based release validation without metadata |
-| `test_embedded_rom.cpp` | Embedded ROM trailer round-trip, hash reader, host bytes preserved, and too-small trailer rejection |
+| `test_embedded_rom.cpp` | Embedded ROM trailer round-trip, hash reader, host bytes preserved, too-small trailer rejection, and Mega Drive reader ignoring a SNES `SNESROM1` trailer |
+| `test_snes_rom.cpp` | SNES container: SMC copier-header strip, LoROM/HiROM header parse, little-endian checksum/complement, reset-vector rejection, unsupported ExHiROM reporting, and the real Super Mario World dump when present |
+| `test_snes_platform.cpp` | SNES embed trailer round-trip (and rejection of an `MDROM1` trailer), `ReleaseSNES` packaging with `.snc` cache, and cache key carrying platform/guest/backend |
+| `test_platform_id.cpp` | Console identification (`common/platform_id.*`): SNES internal-header probe including the 512-byte copier-header offset and content-only mode, Mega Drive `SEGA` signature, extension fallback, unknown files, and the real Super Mario World / Shinobi III dumps when present |
 | `test_controllers.cpp` | Active-low pad protocol (idle, pressed directions/buttons) |
 | `test_z80.cpp` | Z80 arithmetic, flags, LDIR, CALL/RET/HALT, 68k-to-Z80 bank window |
 | `test_cache.cpp` | Cache save/load, entry validation, corruption rejection |
@@ -73,6 +78,10 @@ header otherwise triggers Fusion's PAL warning screen), and frames are captured
 with its native screenshot command (menu id 40238, `Shift+F12`). The intro story,
 title and attract gameplay frames match our renderer. `tools/tga2png.py` converts
 Fusion's TGA captures for comparison.
+
+For the SNES core the reference emulator will be **Snes9x**
+(`C:\Games\Emuladores\snes9x`); no SNES comparison has been recorded yet
+because no SNES build exists to compare (`docs/SNES_GAMES.md`).
 
 ## Decompressor cross-checks
 

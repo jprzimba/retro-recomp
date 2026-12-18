@@ -1,9 +1,10 @@
 # Build Guide
 
 **Scope.** Retro Recomp builds the Sega Mega Drive pipeline today — the first
-and currently only implemented retro platform. Additional platforms will
-extend this guide when they are implemented; they are not buildable from
-this tree yet.
+and currently only implemented retro platform — plus the separate SNES core's
+container layer (`snescore`, `snesretrotool`, `snestests`). Additional
+platform execution pipelines will extend this guide when they are
+implemented; they are not runnable from this tree yet.
 
 The Retro Recomp rename renamed the CMake targets and outputs that used to
 be `mdcore`, `mdlauncher`, `mdgame`, `mdtool`, and `mdtests`: they are now
@@ -15,6 +16,11 @@ diagnostic scripts: the `<sha256>.mdc` cache extension, the `MDROM1`
 embedded-ROM trailer, and the `MD_*` environment variables (`MD_MOVIE=`,
 `MD_DEBUG=`, …). Renaming any of those must be treated as a format/interface
 change, not a cosmetic one.
+
+The SNES core uses its own identifiers so the two platforms can never mix:
+the `SNESROM1` embedded-ROM trailer, the `.snc` cache extension, the
+`snes_cache/` cache directory, the `ReleaseSNES/` release folder and the
+`snesretrotool`/`snestests` binaries (`docs/SNES.md`).
 
 ## Prerequisites
 
@@ -56,11 +62,14 @@ ctest --test-dir build -C Release --output-on-failure
 
 | Target | Description |
 |---|---|
-| `retrocore` | Recompiler, hardware, runtime |
+| `retrocore` | Recompiler, hardware, runtime (Mega Drive) |
 | `retrolauncher` | Win32 launcher + game host (D3D11/WASAPI/XInput) |
 | `retrogame` | Standalone game host copied into the generated `Release/` folder |
-| `retrotool` | Headless analysis and diagnostics |
-| `retrotests` | Automated tests |
+| `retrotool` | Headless analysis and diagnostics (Mega Drive) |
+| `retrotests` | Automated tests (Mega Drive) |
+| `snescore` | SNES platform library: ROM container, embed/cache identity (`src/snes/`) |
+| `snesretrotool` | SNES headless container diagnostics (`info` / `validate`) |
+| `snestests` | SNES automated tests (container, embed, release, cache key) |
 
 Windows resource scripts in `resources/` embed `launcher.ico` into
 `retrolauncher` (icon id 1) and the generic retro-gamepad `game.ico` into
@@ -70,7 +79,9 @@ no per-game artwork. Regenerate them with `python tools/make_icons.py`.
 
 ## Linking
 
-`retrolauncher` links only Windows system libraries:
+`retrolauncher` links the project's `retrocore` and `snescore` libraries
+(`snescore` only for identifying and displaying SNES ROM headers) plus these
+Windows system libraries:
 
 `d3d11 dxgi d3dcompiler xinput ole32 uuid comctl32 comdlg32 shell32 uxtheme dwmapi bcrypt`
 
@@ -85,12 +96,20 @@ into the release folder.
 No DLLs need to be copied. The launcher uses the static MSVC runtime
 (`MultiThreaded`), so the VC++ redistributable is not required.
 
+The SNES core (`snescore`) links no extra libraries; `snesretrotool` and
+`snestests` are console targets with the same static runtime. Their release
+packaging (`common/snes_release.*`) writes `ReleaseSNES/<ROM>.exe` with the
+`SNESROM1` trailer and `snes_cache/<key>.snc`; the `snesgame` host that will
+read it is future work (`docs/SNES_ARCHITECTURE.md`).
+
 ## Runtime paths
 
 - Default ROM: `<project root>/Shinobi III.bin`
 - Settings: `<project root>/settings.ini`
 - Launcher ROM state: `<project root>/last_rom.txt` (gitignored; never contains ROM data)
 - Cache: `<project root>/cache/<sha256>.mdc`
+- SNES cache: `<project root>/snes_cache/` (future `.snc` entries; gitignored)
+- SNES release: `<project root>/ReleaseSNES/` (future `snesgame` builds; gitignored)
 - Launcher log: `<project root>/build/launcher.log`
 - Developer log: `<project root>/build/retrotool.log`
 - Screenshots: `<project root>/screenshots/`

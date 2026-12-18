@@ -1,0 +1,100 @@
+# SNES core architecture (planned pipeline, container layer implemented)
+
+This document describes how the Super Nintendo core is structured and where it
+is going. It covers the SNES core only; the Mega Drive core's architecture is
+`docs/ARCHITECTURE.md`.
+
+**Status:** the container layer, embedded-ROM/cache identity, diagnostics tool
+and tests are implemented and building. The execution pipeline (CPU → IR →
+JIT → hardware) is planned and must follow the Mega Drive pattern
+(`AGENTS.md` §5) before any SNES support is claimed.
+
+## Core separation
+
+The SNES core is a **separate library from the Mega Drive core** so the two
+platforms can be maintained independently and a Mega Drive change can never
+alter SNES behaviour (or vice versa):
+
+| Target | Kind | Contents |
+|---|---|---|
+| `snescore` | static library (`src/snes/`) | SNES ROM container (`rom.*`), cache identity (`cache.*`), plus SNES-specific common files (`embedded_rom_snes.*`, `snes_release.*`) |
+| `snesretrotool` | console tool (`tools/snesretrotool.cpp`) | `info` / `validate` commands over the SNES container |
+| `snestests` | test runner (`tests/test_snes_*.cpp`) | container, embed-trailer, release-packaging and cache-key tests |
+
+`retrocore`, `retrotool`, `retrotests`, `retrolauncher` and `retrogame` are
+untouched: the Mega Drive build, caches, `MDROM1` trailer and `Release/`
+folder behave exactly as before. Shared code is limited to genuinely generic
+helpers (`common/sha256.*`, `common/paths.*`), which are compiled into both
+libraries.
+
+Conventions: namespace `md::snes` for SNES-specific types (`SnesRom`,
+`SnesRomInfo`, `SnesMapMode`, `snesCacheKey`); generic release/embed helpers
+stay in `md` next to their Mega Drive counterparts but in their own `*_snes`
+files.
+
+## File layout
+
+```
+src/snes/rom.h|.cpp          SNES ROM container (SMC strip, header, checksum)
+src/snes/cache.h|.cpp        SNES cache keying/version (.snc)
+src/common/embedded_rom_snes.h|.cpp   SNESROM1 trailer reader/writer
+src/common/snes_release.h|.cpp        ReleaseSNES packaging (embed + cache)
+tools/snesretrotool.cpp      info / validate
+tests/test_snes_rom.cpp      container tests (incl. the real SMW dump)
+tests/test_snes_platform.cpp embed + release + cache-key tests
+docs/SNES*.md                platform documentation (this set)
+docs/SNES_GAMES.md           game list / validation status
+```
+
+## Planned execution pipeline (Phase 9 step 3)
+
+The SNES pipeline must mirror the Mega Drive order; skipping the interpreter
+or differential tests is not allowed (`AGENTS.md` §5):
+
+1. **ROM validation** (done): `md::snes::SnesRom` — SMC strip, header,
+   checksum, reset vectors.
+2. **Guest decoder/disassembler/analysis** (planned): 65C816 under
+   `src/snes/cpu/` — single source of truth for encodings, recursive static
+   analysis with an unsupported/coverage report; no second guest CPU may be
+   encoded into the Mega Drive's `m68k` modules.
+3. **IR lowering** (planned): architecture-independent IR (the existing
+   `md::ir` is reusable as a library, but the SNES lowering lives in the SNES
+   core).
+4. **Reference interpreter** (planned): the test oracle for the JIT.
+5. **Differential tests** (planned): JIT vs interpreter on real ROM frames.
+6. **Native backend** (planned): x64 codegen with an SNES-specific ABI/state
+   (`SnesCpuState`), persistent cache in `.snc` files.
+7. **Hardware model** (planned): 65C816 bus + WRAM/registers, PPU, APU
+   (SPC700 + S-DSP), DMA channels, controllers, timing and SRAM persistence.
+8. **Host integration** (planned): `snesgame` executable, launcher ROM
+   platform selection, `ReleaseSNES/` packaging via `snes_release.*`.
+9. **Compatibility evidence** (planned): headless frames, control diffs,
+   audio/JIT checks and Snes9x captures per game in `docs/SNES_GAMES.md`.
+
+## Cache identity (Phase 9 step 1, implemented)
+
+`src/snes/cache.h` defines the SNES cache contract ahead of the JIT:
+
+- `kSnesCacheVersion` (currently 1) — bumped whenever the SNES state layout,
+  helper ABI or code generation changes (the Mega Drive's
+  `kRecompilerCacheVersion` is independent).
+- `kSnesCacheDirName` = `snes_cache`, `kSnesCacheExtension` = `.snc`.
+- `snesCacheKey(romSha256, guestStateLayout, hostBackend)` returns
+  `snes-<guestStateLayout>-<hostBackend>-v<version>-<romSha256>`, so an entry
+  can never be served to another platform, another guest CPU state layout or
+  another host backend — the rule from `AGENTS.md` §5/§6, satisfied before the
+  first SNES block is generated.
+
+## Embedded ROM and release packaging (implemented)
+
+- `common/embedded_rom_snes.*`: same trailer shape as Mega Drive
+  (`[ROM][u64 size][64-byte sha256 hex][8-byte magic]`) with the distinct
+  `SNESROM1` magic; `readEmbeddedSnesRom`/`readEmbeddedSnesRomHash` never
+  accept an `MDROM1` trailer and the Mega Drive reader never accepts
+  `SNESROM1` (tests in both directions).
+- `common/snes_release.*`: packages `<projectRoot>/ReleaseSNES/<ROM>.exe`
+  (host + embedded SNES ROM) with the native cache under
+  `ReleaseSNES/snes_cache/`, writes the release README and removes legacy
+  `snes_game.ini` metadata. The future `snesgame` host links the SNES core;
+  until it exists, packaging is exercised by `snestests` with a synthetic
+  host binary.

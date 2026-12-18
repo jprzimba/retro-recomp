@@ -1,0 +1,136 @@
+#include "test_framework.h"
+#include "common/embedded_rom_snes.h"
+#include "common/paths.h"
+#include "common/snes_release.h"
+#include "common/sha256.h"
+#include "snes/cache.h"
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+using namespace md;
+using md::snes::kSnesCacheDirName;
+using md::snes::kSnesCacheExtension;
+using md::snes::kSnesCacheVersion;
+using md::snes::snesCacheKey;
+
+namespace {
+void writeFile(const std::filesystem::path& path, const std::string& contents) {
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream f(path, std::ios::binary | std::ios::trunc);
+    f.write(contents.data(), static_cast<std::streamsize>(contents.size()));
+}
+} // namespace
+
+TEST(snes_embedded_rom_trailer_roundtrip_is_distinct_from_mega_drive) {
+    const auto dir = std::filesystem::temp_directory_path() / "snestests_embedded_rom";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir, ec);
+
+    const auto host = dir / "snesgame.exe";
+    const auto dest = dir / "Game.exe";
+    std::vector<u8> hostBytes(4096);
+    for (size_t i = 0; i < hostBytes.size(); ++i) hostBytes[i] = static_cast<u8>((i * 31) & 0xFF);
+    std::vector<u8> romData(2048);
+    for (size_t i = 0; i < romData.size(); ++i) romData[i] = static_cast<u8>((i * 11) & 0xFF);
+    writeFile(host, std::string(hostBytes.begin(), hostBytes.end()));
+
+    const std::string sha(64, 'b');
+    std::string error;
+    EXPECT_TRUE(appendEmbeddedSnesRom(host.string(), dest.string(), romData, sha, error));
+    EXPECT_EQ(std::filesystem::file_size(dest), hostBytes.size() + romData.size() + 80u);
+    EXPECT_TRUE(readEmbeddedSnesRomHash(dest.string()) == sha);
+
+    const SnesEmbeddedRom rom = readEmbeddedSnesRom(dest.string());
+    EXPECT_TRUE(rom.present);
+    EXPECT_TRUE(rom.data == romData);
+    EXPECT_TRUE(rom.sha256 == sha);
+
+    std::vector<u8> copied(hostBytes.size());
+    {
+        std::ifstream f(dest, std::ios::binary);
+        f.read(reinterpret_cast<char*>(copied.data()), static_cast<std::streamsize>(copied.size()));
+    }
+    EXPECT_TRUE(copied == hostBytes);
+
+    EXPECT_FALSE(appendEmbeddedSnesRom(host.string(), dest.string(), {}, sha, error));
+
+    // A file carrying the Mega Drive MDROM1 trailer must NOT read as a SNES
+    // release: the two magics are distinct, so the pipelines can never
+    // cross-read each other's executables.
+    const auto mdStyle = dir / "md_style.exe";
+    {
+        std::ofstream f(mdStyle, std::ios::binary | std::ios::trunc);
+        f.write(reinterpret_cast<const char*>(hostBytes.data()),
+                static_cast<std::streamsize>(hostBytes.size()));
+        f.write(reinterpret_cast<const char*>(romData.data()),
+                static_cast<std::streamsize>(romData.size()));
+        const u64 size = romData.size();
+        f.write(reinterpret_cast<const char*>(&size), sizeof(size));
+        f.write(sha.data(), 64);
+        const char mdMagic[8] = {'M', 'D', 'R', 'O', 'M', '1', '\0', '\0'};
+        f.write(mdMagic, 8);
+    }
+    EXPECT_FALSE(readEmbeddedSnesRom(mdStyle.string()).present);
+    EXPECT_TRUE(readEmbeddedSnesRomHash(mdStyle.string()).empty());
+
+    std::filesystem::remove_all(dir, ec);
+}
+
+TEST(snes_release_build_uses_its_own_folder_and_cache) {
+    const auto dir = std::filesystem::temp_directory_path() / "snestests_release";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir, ec);
+
+    const std::string sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const std::string romPath = "C:\\roms\\Super Mario World (U) [!].smc";
+    const auto sourceExe = dir / "snesgame.exe";
+    const auto cacheSource = dir / "snes_cache" / (sha + ".snc");
+    writeFile(sourceExe, std::string(2048, 'E'));
+    writeFile(cacheSource, std::string(512, 'C'));
+    const std::vector<u8> romData(1024, 0x5A);
+
+    const auto releaseDir = dir / "ReleaseSNES";
+    writeFile(releaseDir / "snes_game.ini", "romPath=legacy\n"); // must be removed
+    std::string error;
+    EXPECT_TRUE(writeSnesReleaseBuild(sourceExe.string(), releaseDir.string(), romPath, sha,
+                                      romData, cacheSource.string(), error));
+
+    const auto exe = std::filesystem::path(toWide(snesReleaseExePath(romPath, releaseDir.string())));
+    EXPECT_TRUE(std::filesystem::exists(exe));
+    EXPECT_EQ(std::filesystem::file_size(exe), 2048u + 1024u + 80u);
+    EXPECT_TRUE(readEmbeddedSnesRomHash(exe.string()) == sha);
+    const SnesEmbeddedRom embedded = readEmbeddedSnesRom(exe.string());
+    EXPECT_TRUE(embedded.present);
+    EXPECT_TRUE(embedded.data == romData);
+    EXPECT_FALSE(std::filesystem::exists(releaseDir / "snes_game.ini"));
+    EXPECT_TRUE(std::filesystem::exists(releaseDir / "snes_cache" / (sha + ".snc")));
+    EXPECT_TRUE(snesReleaseBuildMatches(releaseDir.string(), romPath, sha));
+    EXPECT_FALSE(snesReleaseBuildMatches(releaseDir.string(), romPath, std::string(64, 'f')));
+
+    std::filesystem::remove_all(dir, ec);
+}
+
+TEST(snes_cache_key_carries_platform_guest_and_backend) {
+    const std::string sha(64, 'a');
+    const std::string key = snesCacheKey(sha, "cpu65c816-v1", "x64");
+    EXPECT_TRUE(key.find("snes-") == 0);
+    EXPECT_TRUE(key.find("cpu65c816-v1") != std::string::npos);
+    EXPECT_TRUE(key.find("x64") != std::string::npos);
+    EXPECT_TRUE(key.find("v1") != std::string::npos);
+    EXPECT_TRUE(key.find(sha) != std::string::npos);
+    EXPECT_TRUE(key != sha); // never ROM-hash-only, unlike the Mega Drive cache
+
+    // Different guest state or host backend must produce a different key.
+    EXPECT_TRUE(snesCacheKey(sha, "cpu65c816-v2", "x64") != key);
+    EXPECT_TRUE(snesCacheKey(sha, "cpu65c816-v1", "arm64") != key);
+    EXPECT_TRUE(snesCacheKey(sha, "cpu65c816-v1", "x64") ==
+                snesCacheKey(sha, "cpu65c816-v1", "x64"));
+    EXPECT_TRUE(kSnesCacheVersion == 1u);
+    EXPECT_TRUE(std::string(kSnesCacheExtension) == ".snc");
+    EXPECT_TRUE(std::string(kSnesCacheDirName) == "snes_cache");
+}

@@ -1,0 +1,175 @@
+#include "test_framework.h"
+#include "common/paths.h"
+#include "common/sha256.h"
+#include "snes/rom.h"
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+using namespace md;
+using md::snes::SnesMapMode;
+using md::snes::SnesRom;
+using md::snes::SnesRomInfo;
+
+namespace {
+
+// Builds a self-consistent synthetic SNES image: the stored checksum is chosen
+// so the byte sum over the whole image equals it (the four checksum bytes
+// always contribute 0x1FE regardless of their value, because a byte and its
+// one's complement sum to 0xFF).
+std::vector<u8> makeSnesImage(u32 size, u8 mapByte, const char* title, u16 resetVector) {
+    std::vector<u8> d(size, 0);
+    const u32 hdr = ((mapByte & 0x0F) == 0x1) ? 0xFFC0u : 0x7FC0u;
+    for (size_t i = 0; i < 21 && title[i] != '\0'; ++i) d[hdr + i] = static_cast<u8>(title[i]);
+    d[hdr + 0x15] = mapByte;
+    d[hdr + 0x16] = 0x02; // ROM + RAM
+    u32 code = 0;
+    while ((1u << (code + 10)) < size) ++code;
+    d[hdr + 0x17] = static_cast<u8>(code);
+    d[hdr + 0x18] = 0; // no SRAM
+    d[hdr + 0x19] = 0x01; // USA
+    d[hdr + 0x1A] = 0x01;
+    d[hdr + 0x1B] = 0x00;
+    // Native reset vector ($FFF0 header slot) left unused ($FFFF).
+    // Emulation reset vector at header + $3C.
+    d[hdr + 0x3C] = static_cast<u8>(resetVector & 0xFF);
+    d[hdr + 0x3D] = static_cast<u8>(resetVector >> 8);
+
+    u16 s0 = 0;
+    for (u8 b : d) s0 = static_cast<u16>(s0 + b);
+    const u16 stored = static_cast<u16>(s0 + 0x1FE); // checksum fields add 0x1FE
+    const u16 comp = static_cast<u16>(stored ^ 0xFFFF);
+    d[hdr + 0x1C] = static_cast<u8>(comp & 0xFF);
+    d[hdr + 0x1D] = static_cast<u8>(comp >> 8);
+    d[hdr + 0x1E] = static_cast<u8>(stored & 0xFF);
+    d[hdr + 0x1F] = static_cast<u8>(stored >> 8);
+    return d;
+}
+
+} // namespace
+
+TEST(snes_smc_copier_header_is_stripped_and_lorom_parses) {
+    const std::vector<u8> raw = makeSnesImage(0x8000, 0x20, "TEST GAME", 0x4000);
+    std::vector<u8> smc(512, 0xCD);
+    smc.insert(smc.end(), raw.begin(), raw.end());
+
+    SnesRom rom;
+    EXPECT_TRUE(rom.loadFromMemory(smc, "test.smc"));
+    EXPECT_TRUE(rom.hadCopierHeader);
+    EXPECT_TRUE(rom.data == raw);
+    EXPECT_EQ(rom.size(), 0x8000u);
+    EXPECT_TRUE(rom.sha256 == sha256Hex(raw.data(), raw.size()));
+
+    const SnesRomInfo& i = rom.info;
+    EXPECT_TRUE(i.valid);
+    EXPECT_TRUE(i.mapMode == SnesMapMode::LoRom);
+    EXPECT_FALSE(i.fastRom);
+    EXPECT_EQ(i.headerOffset, 0x7FC0u);
+    EXPECT_TRUE(i.title == "TEST GAME");
+    EXPECT_EQ(i.romSize, 0x8000u);
+    EXPECT_EQ(i.sramSize, 0u);
+    EXPECT_EQ(i.region, 0x01u);
+    EXPECT_TRUE(i.regionName == "USA");
+    EXPECT_TRUE(i.checksumPairValid);
+    EXPECT_TRUE(i.checksumMatches);
+    EXPECT_EQ(i.emulationResetVector, 0x4000u);
+
+    // Without the copier header the same image loads with no strip.
+    SnesRom plain;
+    EXPECT_TRUE(plain.loadFromMemory(raw, "test.sfc"));
+    EXPECT_FALSE(plain.hadCopierHeader);
+    EXPECT_TRUE(plain.data == raw);
+}
+
+TEST(snes_hirom_header_parses) {
+    const std::vector<u8> raw = makeSnesImage(0x10000, 0x21, "HIROM TEST", 0x8000);
+    SnesRom rom;
+    EXPECT_TRUE(rom.loadFromMemory(raw, "hi.sfc"));
+    EXPECT_TRUE(rom.info.valid);
+    EXPECT_TRUE(rom.info.mapMode == SnesMapMode::HiRom);
+    EXPECT_EQ(rom.info.headerOffset, 0xFFC0u);
+    EXPECT_TRUE(rom.info.title == "HIROM TEST");
+    EXPECT_EQ(rom.info.emulationResetVector, 0x8000u);
+    EXPECT_TRUE(rom.info.checksumMatches);
+}
+
+TEST(snes_checksum_mismatch_is_warning_not_rejection) {
+    std::vector<u8> raw = makeSnesImage(0x8000, 0x20, "BAD CHECKSUM", 0x4000);
+    raw[0x7FDC] = 0x00; // corrupt complement/checksum pair
+    raw[0x7FDD] = 0x00;
+    raw[0x7FDE] = 0x00;
+    raw[0x7FDF] = 0x00;
+    SnesRom rom;
+    EXPECT_TRUE(rom.loadFromMemory(raw, "badck.sfc"));
+    EXPECT_TRUE(rom.info.valid); // structure is fine; checksum is a warning
+    EXPECT_FALSE(rom.info.checksumPairValid);
+    EXPECT_FALSE(rom.info.checksumMatches);
+    EXPECT_TRUE(rom.info.validationMessage.find("checksum") != std::string::npos);
+}
+
+TEST(snes_bad_reset_vector_is_rejected) {
+    std::vector<u8> raw = makeSnesImage(0x8000, 0x20, "BAD RESET", 0x4001); // odd
+    SnesRom rom;
+    EXPECT_FALSE(rom.loadFromMemory(raw, "badreset.sfc"));
+    EXPECT_FALSE(rom.info.valid);
+    EXPECT_TRUE(rom.info.validationMessage.find("reset vector") != std::string::npos);
+}
+
+TEST(snes_unsupported_exhirom_map_reports_planned) {
+    // ExHiROM keeps its header past the 4 MiB window ($0040FFC0), so the test
+    // image must be large enough to hold it.
+    std::vector<u8> raw(0x420000, 0);
+    const u32 hdr = 0x40FFC0;
+    std::memcpy(raw.data() + hdr, "EXHIROM GAME      ", 17);
+    raw[hdr + 0x15] = 0x23; // ExHiROM map mode
+    raw[hdr + 0x3C] = 0x00;
+    raw[hdr + 0x3D] = 0x80;
+    SnesRom rom;
+    EXPECT_FALSE(rom.loadFromMemory(raw, "exhi.sfc"));
+    EXPECT_FALSE(rom.info.valid);
+    EXPECT_TRUE(rom.info.mapMode == SnesMapMode::ExHiRom);
+    EXPECT_TRUE(rom.info.validationMessage.find("unsupported map mode") != std::string::npos);
+}
+
+TEST(snes_super_mario_world_header_if_present) {
+    // The user-supplied SMW dump (512-byte copier header + 512 KiB LoROM)
+    // exercises the container against a real commercial image; skip when the
+    // ROM is not present so the suite stays self-contained.
+    const std::string path = joinPath(findProjectRoot(),
+                                      "roms\\Super Mario World (U) [!].smc");
+    if (!std::filesystem::exists(toWide(path))) {
+        std::printf("  (Super Mario World (U) [!].smc not present; SNES test skipped)\n");
+        return;
+    }
+    SnesRom rom;
+    EXPECT_TRUE(rom.load(path));
+    EXPECT_TRUE(rom.hadCopierHeader);
+    EXPECT_EQ(rom.size(), 0x80000u);
+    EXPECT_TRUE(rom.info.valid);
+    EXPECT_TRUE(rom.info.mapMode == SnesMapMode::LoRom);
+    EXPECT_TRUE(rom.info.title == "SUPER MARIOWORLD");
+    EXPECT_EQ(rom.info.romSize, 0x80000u);
+    EXPECT_EQ(rom.info.sramSize, 0x800u); // SRAM code 1 -> 2 KiB
+    EXPECT_TRUE(rom.info.regionName == "USA");
+    EXPECT_TRUE(rom.info.checksumPairValid);
+    EXPECT_TRUE(rom.info.checksumMatches);
+    // The stored reset vector is little-endian: bytes 00 80 -> $8000. In
+    // LoROM, $8000 in bank 0 mirrors file offset 0, where the reset stub
+    // (SEI/...) lives.
+    EXPECT_EQ(rom.info.emulationResetVector, 0x8000u);
+}
+
+TEST(snes_image_without_header_reports_missing_header) {
+    // A 512 KiB image with no recognisable header must not fall through to
+    // the ExLoROM/ExHiROM check: that branch reads $0040FFD5, which only
+    // exists past the 4 MiB window (it used to read out of bounds for any
+    // image between 320 KiB and 4 MiB, crashing the launcher on a garbage
+    // SNES image).
+    std::vector<u8> raw(0x80000, 0x5A);
+    SnesRom rom;
+    EXPECT_FALSE(rom.loadFromMemory(raw, "garbage.sfc"));
+    EXPECT_FALSE(rom.info.valid);
+    EXPECT_TRUE(rom.info.validationMessage.find("no SNES internal header") != std::string::npos);
+    EXPECT_TRUE(rom.info.mapMode == SnesMapMode::Unknown);
+}

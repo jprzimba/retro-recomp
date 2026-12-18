@@ -1,4 +1,5 @@
 #include "common/rom.h"
+#include "common/platform_id.h"
 #include "common/sha256.h"
 #include "common/paths.h"
 #include <fstream>
@@ -45,6 +46,12 @@ bool deinterleaveSmd(const std::vector<u8>& smd, std::vector<u8>& raw) {
 void normalizeRomImage(std::vector<u8>& data, const std::string& name, const std::string& path) {
     const bool signature = data.size() > kSmdHeaderSize && data[8] == 0xAA && data[9] == 0xBB;
     if (!signature && !hasSmdExtension(name) && !hasSmdExtension(path)) return;
+    // Copier headers of SNES dumps can themselves start with the SMD $AABB
+    // marker (Super Mario World's .smc does), but an image with a valid SNES
+    // internal header is never an interleaved Mega Drive dump: deinterleaving
+    // it would destroy the ROM. Content evidence (the header) beats the
+    // signature here; see common/platform_id.h.
+    if (hasSnesInternalHeader(data)) return;
     std::vector<u8> raw;
     if (!deinterleaveSmd(data, raw)) return;
     if (signature) {

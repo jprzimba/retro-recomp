@@ -8,13 +8,17 @@ retro platforms over time.
 
 **Where that stands today.** Exactly one platform is implemented: the Sega
 Mega Drive (68000 → IR → Windows x86-64), built and validated game by game
-(see `COMPATIBILITY.md` and `GAMES.md`). Phases 1–8 below are that first
+(see `COMPATIBILITY.md` and `GAMES.md`). Phases 1-8 below are that first
 platform's history and remaining Mega Drive work. No other retro platform
 has a decoder, JIT path, or hardware model yet; Phase 9 is the
 platform-expansion programme, and nothing in it is supported until its own
-evidence exists.
+evidence exists. The **Super Nintendo (SNES)** is the chosen first expansion
+and is under development as a separate core (`snescore`): its ROM container,
+embed/cache identity, tooling and documentation exist, but it has no CPU/PPU/
+JIT path and no validated games (see the SNES section of Phase 9 below and
+`docs/SNES.md`).
 
-## Phase 9 — Additional retro platforms (planned, not started)
+## Phase 9 - Additional retro platforms (SNES in development)
 
 This is the project's forward goal, recorded here as intent — not as
 support. A platform enters the "supported" column only after completing
@@ -35,8 +39,10 @@ Drive pipeline was held to (`AGENTS.md` §1, §5, §8).
    reference emulator/captures for comparison; deterministic testability
    (decoder tests, interpreter, differential JIT testing); and a hardware
    model scope that fits the existing host services (D3D11/WASAPI/input/
-   launcher). Until a platform is chosen and started, this roadmap names
-   none as upcoming.
+   launcher). **Chosen: the Super Nintendo (SNES)** — the 65C816/PPU/SPC700
+   are documented, Snes9x (`C:\Games\Emuladores\snes9x`) is the reference
+   emulator, and the pipeline is testable under the same rules. The decision
+   and current progress are recorded in the SNES section below.
 3. **Bring the platform through the Mega Drive pattern, in order:**
    ROM validation → guest decoder/disassembler → static analysis → IR
    lowering → reference interpreter → differential tests → native backend
@@ -51,7 +57,47 @@ Drive pipeline was held to (`AGENTS.md` §1, §5, §8).
    Windows x86-64) follow the same rule: a new backend is planned until it
    passes the differential tests on real ROMs.
 
-## Mega Drive platform (first platform) — Phases 1–8
+### SNES core - in development (Phase 9 steps 1-2 done)
+
+Implemented so far (additive only; Mega Drive behaviour, caches and Release
+folder untouched):
+
+- **Separate core target** `snescore` with its own files under `src/snes/`
+  and `src/common/*_snes*`, plus `snesretrotool` and `snestests`
+  (`docs/SNES_ARCHITECTURE.md`).
+- **ROM container** (`md::snes::SnesRom`): SMC copier-header strip, LoROM/
+  HiROM header parse, little-endian checksum/complement validation, reset
+  vectors (`docs/SNES.md`).
+- **Embedded-ROM identity:** `SNESROM1` trailer in its own files; Mega Drive
+  `MDROM1` and SNES `SNESROM1` readers reject each other's trailers.
+- **Cache identity ahead of the JIT:** `snes_cache` / `.snc` with
+  `snesCacheKey(sha, guestStateLayout, hostBackend)` (platform + guest state
+  + host backend + version, never ROM hash alone).
+- **Release packaging:** `ReleaseSNES/` via `snes_release.*`, kept out of the
+  Mega Drive `Release/` folder.
+- **Documentation:** `docs/SNES.md`, `SNES_ARCHITECTURE.md`, `SNES_CPU.md`,
+  `SNES_PPU.md`, `SNES_AUDIO.md` and the game list `SNES_GAMES.md`.
+- **Launcher ROM identification:** `retrolauncher` links `snescore` and uses
+  `common/platform_id.*` to identify the console of the selected ROM
+  (SNES header probe first, then the `SEGA` signature, then the extension).
+  SNES images load, display their container header and are accepted by the
+  file dialog, while Recompile/Start stay disabled and queued SNES items are
+  parked as `SNES planned`. Two defects found on the way are fixed and tested:
+  the SMD `$AABB` copier-header marker no longer deinterleaves SNES images,
+  and the SNES container's ExLoROM/ExHiROM check no longer reads past the end
+  of images smaller than 4 MiB.
+- **Tests:** `snestests` (9 tests: container/checksum/vectors, embed round
+  trip, release packaging, cache key) plus a Mega Drive-side test that the
+  `MDROM1` reader ignores `SNESROM1` trailers.
+
+Still planned (Phase 9 step 3, in order): 65C816 decoder/disassembler/
+analysis → IR lowering → reference interpreter → differential tests → x64
+backend with the `.snc` cache → PPU/APU/DMA/input/timing hardware model →
+`snesgame` host + launcher selection → compatibility evidence in
+`docs/SNES_GAMES.md` (headless frames, control metrics, audio/JIT checks and
+Snes9x captures) before any SNES support claim.
+
+## Mega Drive platform (first platform) - Phases 1-8
 
 The phases below describe the Sega Mega Drive implementation only.
 
@@ -145,9 +191,12 @@ Multi-platform expansion (Phase 9):
 6. Define and implement the per-platform boundary (ROM identification,
    guest-frontend and cache-keying interfaces, machine composition,
    launcher platform selection) with the Mega Drive pipeline as the first
-   instance — no behaviour change for existing Mega Drive games/caches
+   instance - no behaviour change for existing Mega Drive games/caches
    beyond what a deliberate cache-version bump documents.
-7. Select the next platform against the Phase 9 criteria and record the
-   decision (and rejected alternatives) in this roadmap.
+7. **SNES (chosen next platform, started):** the container layer, `SNESROM1`
+   embed identity, `.snc` cache keying, `ReleaseSNES` packaging, `snescore`
+   targets and `docs/SNES*.md` documentation are in place. Next: implement
+   the 65C816 decoder/interpreter/JIT, then the PPU/APU hardware model.
 8. Implement that platform end to end per Phase 9 step 3, with its own
-   documents and compatibility evidence, before claiming any support.
+   documents and compatibility evidence (`docs/SNES_GAMES.md`), before
+   claiming any support.

@@ -32,9 +32,12 @@ cmake_install.cmake
 
 # Runtime output: generated recompilation caches, screenshots, diagnostics
 /cache/
+/snes_cache/
 /screenshots/
 /Release/
+/ReleaseSNES/
 *.mdc
+*.snc
 *.ppm
 *.wav
 *.dbg.txt
@@ -51,8 +54,16 @@ tests/artifacts/
 /*.smd
 /*.32x
 /*.iso
+/*.smc
+/*.sfc
+/*.swc
+/*.fig
 /roms/
 *.bin
+*.smc
+*.sfc
+*.swc
+*.fig
 
 /settings.ini
 /last_rom.txt
