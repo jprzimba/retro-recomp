@@ -4360,7 +4360,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   limits (20/16 sprites, 320/256 pixels) are enforced.
 - `game.ini` metadata is not generated. The game's own title menu is ROM code;
   an extra literal menu item would require patching the ROM. Instead, **F2**
-  (Back+Start on a controller, or the window system menu's **Extras...** entry)
+  (Back+Start / Share+Options / L3+R3 on a controller, or the window system menu's **Extras...** entry)
   opens a host-side Extras panel with all launcher settings (including the
   in-game Controls page for keyboard/Xbox/PlayStation remapping with Mega
   Drive action labels). It pauses emulation, applies changes live and saves

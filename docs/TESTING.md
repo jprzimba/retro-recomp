@@ -234,7 +234,7 @@ exists per converted ROM. Selecting a converted ROM in the list (or
 re-browsing it) enables **Start Game** for that build.
 
 In-game Extras smoke test: launch `Release\Shinobi III.exe`, press **F2** (or
-Back+Start on a controller), confirm the **Extras** dialog opens, use
+Back+Start / L3+R3 on a controller), confirm the **Extras** dialog opens, use
 **Tab/Shift+Tab** to move between controls, toggle an option, press **F2** again
 to apply/save/close, and verify the new value is written to
 `Release\settings.ini` and the game resumes. Open the **Controls** page and

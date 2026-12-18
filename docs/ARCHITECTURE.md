@@ -220,7 +220,7 @@ hash).
   and any metadata file are not required to play. The embedded image is
   user-supplied data and must not be redistributed; `Release/` is gitignored.
 - The launcher and `retrogame` share the same native Settings dialog. In-game,
-  **F2** (or controller Back+Start, or the window system menu's **Extras...**)
+  **F2** (or controller Back+Start / L3+R3, or the window system menu's **Extras...**)
   opens it as an Extras panel. The frame loop is blocked while the modal dialog
   runs (emulation paused), audio is stopped and restarted, and accepted changes
   are applied live and saved to the build's `settings.ini`.

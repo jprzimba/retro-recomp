@@ -543,8 +543,9 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                  L"Click a binding and press a key or controller button. Esc cancels; "
                  L"Backspace/Delete clears a keyboard binding.\n"
                  L"Xbox and PlayStation controllers are always listed; the action names follow "
-                 L"the game platform.",
-                 24, 500, 820, 40);
+                 L"the game platform.\n"
+                 L"Open Extras without the keyboard: Back+Start, Share+Options or L3+R3 (F2 always works).",
+                 24, 484, 820, 68);
         }
 
         HWND okBtn = CreateWindowExW(0, L"BUTTON", L"OK",

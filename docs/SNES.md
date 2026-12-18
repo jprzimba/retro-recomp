@@ -138,7 +138,8 @@ per-console filters in the Browse dialog), identifies the console on load
   DualShock 4/DualSense, and a DirectInput fallback for generic/parallel
   PlayStation-style HID pads mapped into the same abstract button bits) and
     passes both auto-joypad masks to `SnesMachine::runFrame`;
-  - **F2 Extras panel**: F2, Xbox Back+Start, PlayStation Share+Options or the
+  - **F2 Extras panel**: F2, Xbox Back+Start / L3+R3, PlayStation Share+Options /
+    L3+R3 or the
     window system menu's **Extras...** entry opens the modal settings dialog
     (`launcher/settings_dialog.cpp` over shared `PresentationSettings`),
     pauses emulation, applies presentation options live (resolution, window

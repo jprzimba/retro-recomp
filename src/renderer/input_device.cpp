@@ -254,10 +254,15 @@ std::array<u16, 2> pollActionMasks(bool windowActive,
         if (xi.Gamepad.sThumbLX > XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) b |= (1u << 3);  // Right
         if (xi.Gamepad.sThumbLY < -XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) b |= (1u << 1); // Down
         if (xi.Gamepad.sThumbLY > XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) b |= (1u << 0);  // Up
-        // Back+Start opens the in-game Extras panel; do not also send Start to
-        // the emulated pad on that frame.
-        if ((xi.Gamepad.wButtons & (XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_START)) ==
-            (XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_START)) {
+        // Back+Start or L3+R3 opens the in-game Extras panel; do not also send
+        // Start to the emulated pad on that frame.
+        constexpr u16 kXiL3 = 0x0040;
+        constexpr u16 kXiR3 = 0x0080;
+        const bool backStart =
+            (xi.Gamepad.wButtons & (XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_START)) ==
+            (XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_START);
+        const bool stickChord = (xi.Gamepad.wButtons & (kXiL3 | kXiR3)) == (kXiL3 | kXiR3);
+        if (backStart || stickChord) {
             settings = true;
             b = 0;
         }
@@ -271,7 +276,8 @@ std::array<u16, 2> pollActionMasks(bool windowActive,
         const u32 abstract = (g_sonyConnected[p] ? g_sony[p].abstract : 0) |
                              (genericConnected ? g_generic[p].abstract : 0);
         if (sonySettingsChord(abstract)) {
-            // Share+Options: the Extras gesture, like Xbox Back+Start.
+            // Share+Options or L3+R3: the Extras gesture, like Xbox
+            // Back+Start / L3+R3.
             settings = true;
             masks[p] = 0;
         } else {

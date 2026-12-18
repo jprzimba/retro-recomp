@@ -60,9 +60,12 @@ struct SonyPadState {
 
 [[nodiscard]] SonyPadState parseSonyReport(SonyPadType type, const u8* data, size_t size);
 
-// The Extras gesture: Share and Options together (like Xbox Back+Start).
+// The Extras gesture: Share+Options together (like Xbox Back+Start), or
+// clicking both sticks together (L3+R3), which is free because L3/R3 have no
+// default game action.
 [[nodiscard]] constexpr bool sonySettingsChord(u32 abstract) {
-    return (abstract & (SonyShare | SonyOptions)) == (SonyShare | SonyOptions);
+    return (abstract & (SonyShare | SonyOptions)) == (SonyShare | SonyOptions) ||
+           (abstract & (SonyL3 | SonyR3)) == (SonyL3 | SonyR3);
 }
 
 } // namespace RetroRecomp

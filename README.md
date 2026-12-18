@@ -118,7 +118,7 @@ Current Mega Drive implementation:
   - persistent settings (resolution, window mode, VSync, integer scaling,
     anti-aliasing, master/music/effects volume, FPS counter, six-button
     controller, debug logging); the game window cannot be resized below 960x540
-  - in-game Extras panel (F2, Back+Start or the window menu) with all launcher
+  - in-game Extras panel (F2, Back+Start, Share+Options, L3+R3 or the window menu) with all launcher
     settings plus a Controls page for remapping keyboard, Xbox and PlayStation
     bindings in-game, applied live and saved to `Release\settings.ini`
   - automatic input recording (`Release\input_movie.bin`) and a hang watchdog in
@@ -224,14 +224,14 @@ later recompiles, so in-game changes are not overwritten. It can be edited from
 the in-game **Extras** panel. The launcher remembers the last ROM separately in
 `last_rom.txt` (gitignored); `settings.ini` contains only game options.
 
-Press **F2** (or **Back+Start** on an Xbox controller, **Share+Options** on a
-PlayStation controller, or the window system menu's
-**Extras...** item) while playing to open the in-game settings panel. It contains
-all launcher options. **Tab**/**Shift+Tab** move between controls; **F2** applies,
+Press **F2** (or **Back+Start** / **L3+R3** on an Xbox controller,
+**Share+Options** / **L3+R3** on a PlayStation controller, or the window system
+menu's **Extras...** item) while playing to open the in-game settings panel.
+It contains all launcher options. **Tab**/**Shift+Tab** move between controls; **F2** applies,
 saves and closes; **Cancel** discards. Emulation pauses while the panel is open.
 The game's title menu itself is 68000 ROM code; Extras is a host panel, so the
 ROM is never patched. The standalone SNES host (`snesgame`) has the same F2 /
-Back+Start / Share+Options Extras panel and saves its own `settings.ini`;
+Back+Start / Share+Options / L3+R3 Extras panel and saves its own `settings.ini`;
 SNES controller bindings (`snesKey*`, `snesPad*`) are remapped from the
 launcher's Settings > Controls tab when a SNES ROM is loaded and from the
 in-game F2 Extras Controls page, and stay separate from the Mega Drive
@@ -273,7 +273,7 @@ Cache locations: `cache/<sha256>.mdc` for conversion and
 | Window mode cycle | F11 | — | — |
 | Screenshot (BMP) | F12 | — | — |
 | Reset machine | F5 | — | — |
-| Extras / in-game settings | F2 | Back + Start | Share + Options |
+| Extras / in-game settings | F2 | Back + Start or L3 + R3 | Share + Options or L3 + R3 |
 
 PlayStation controllers connect over USB or Bluetooth (Raw Input for
 DualShock 4 / DualSense). Generic/parallel PlayStation-style HID pads (for
@@ -294,8 +294,8 @@ for A/B/C and Space for Start, so both players can share one keyboard.
 Gamepads are assigned by connection order — the first connected Xbox
 or PlayStation pad drives Player 1 and the second drives Player 2
 (when capturing a Player 2 pad binding, press the button on the second
-pad). The in-game Extras chord (Back+Start / Share+Options) works from
-either player's pad.
+pad). The in-game Extras chords (Back+Start / Share+Options or L3+R3 on any
+controller) work from either player's pad, and keyboard F2 always remains active.
 
 All bindings are remappable in the launcher's **Settings > Controls** tab
 (click a binding and press a key/button; Esc cancels, Backspace/Delete

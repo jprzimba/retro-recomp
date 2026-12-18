@@ -114,7 +114,7 @@ folder untouched):
   integer scale, wide screen, fill window, anti-aliasing, Show FPS, SNES
   controller bindings), centres its window, resizes with the window,
   presents 256x224 through D3D11 with the generic game icon, provides the F2
-  Extras modal settings panel (Back+Start / Share+Options / window menu)
+  Extras modal settings panel (Back+Start / Share+Options / L3+R3 / window menu)
   with live presentation changes, F11 window-mode cycling, SNES
   keyboard/Xbox/PlayStation control remapping shared with the launcher
   Controls tab, and a separate SNES game identity (`snes/game_id.*`). It

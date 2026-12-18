@@ -101,6 +101,16 @@ TEST(sony_settings_chord_and_stick_deadzone) {
     auto chord = makeReport(0x01, 64, 1, 5, 0x08, 0x10 | 0x20);
     st = parseSonyReport(SonyPadType::DualShock4, chord.data(), chord.size());
     EXPECT_TRUE(sonySettingsChord(st.abstract));
+    // L3+R3 (both stick clicks) is a second Extras gesture for all pads.
+    auto l3 = makeReport(0x01, 64, 1, 5, 0x08, 0x40);
+    st = parseSonyReport(SonyPadType::DualShock4, l3.data(), l3.size());
+    EXPECT_TRUE(!sonySettingsChord(st.abstract));
+    auto r3 = makeReport(0x01, 64, 1, 5, 0x08, 0x80);
+    st = parseSonyReport(SonyPadType::DualShock4, r3.data(), r3.size());
+    EXPECT_TRUE(!sonySettingsChord(st.abstract));
+    auto bothSticks = makeReport(0x01, 64, 1, 5, 0x08, 0x40 | 0x80);
+    st = parseSonyReport(SonyPadType::DualShock4, bothSticks.data(), bothSticks.size());
+    EXPECT_TRUE(sonySettingsChord(st.abstract));
 
     // Left stick: centre and deadzone edge produce nothing, beyond it
     // produces d-pad directions (Y axis: 0 is up).
