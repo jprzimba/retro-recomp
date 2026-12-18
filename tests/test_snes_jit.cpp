@@ -66,6 +66,57 @@ TEST(snes_jit_matches_interpreter_synthetic) {
     EXPECT_TRUE(jitMachine.jitStats().nativeBytes > 0);
 }
 
+TEST(snes_jit_recompiles_self_modified_wram_block) {
+    // A WRAM trampoline is installed, called, overwritten with a different
+    // routine, then called again (the pattern Chrono Trigger uses for its NMI
+    // jump table at $0500). The stale native block must not be reused.
+    std::vector<u8> raw(0x8000, 0);
+    const u8 program[] = {
+        0x78,                    // SEI
+        0x18,                    // CLC
+        0xFB,                    // XCE (native mode)
+        0xC2, 0x30,              // REP #$30
+        0xA9, 0xEE, 0x00,        // LDA #$00EE
+        0x8D, 0x00, 0x04,        // STA $0400
+        0xA9, 0x03, 0x6B,        // LDA #$6B03
+        0x8D, 0x02, 0x04,        // STA $0402   -> $0400: EE 00 03 6B (INC $0300; RTL)
+        0x22, 0x00, 0x04, 0x00,  // JSL $000400
+        0xA9, 0xEE, 0x00,        // LDA #$00EE
+        0x8D, 0x00, 0x04,        // STA $0400
+        0xA9, 0x03, 0xEE,        // LDA #$EE03
+        0x8D, 0x02, 0x04,        // STA $0402
+        0xA9, 0x00, 0x03,        // LDA #$0300
+        0x8D, 0x04, 0x04,        // STA $0404
+        0xA9, 0x6B, 0x00,        // LDA #$006B
+        0x8D, 0x06, 0x04,        // STA $0406   -> $0400: EE 00 03 EE 00 03 6B
+        0x22, 0x00, 0x04, 0x00,  // JSL $000400
+        0xDB,                    // STP
+    };
+    std::memcpy(raw.data(), program, sizeof program);
+    raw[0x7FFC] = 0x00;
+    raw[0x7FFD] = 0x80;
+
+    SnesMachine interpMachine;
+    SnesMachine jitMachine;
+    EXPECT_TRUE(interpMachine.loadRomData(raw, false, 0));
+    EXPECT_TRUE(jitMachine.loadRomData(raw, false, 0));
+    interpMachine.setUseJit(false);
+    jitMachine.setUseJit(true);
+    interpMachine.runFrame(0);
+    jitMachine.runFrame(0);
+    EXPECT_EQ(interpMachine.cpu().stopped, 1);
+    EXPECT_EQ(jitMachine.cpu().stopped, 1);
+    const u16 interpCount = static_cast<u16>(interpMachine.bus().wram()[0x300] |
+                                             (interpMachine.bus().wram()[0x301] << 8));
+    const u16 jitCount = static_cast<u16>(jitMachine.bus().wram()[0x300] |
+                                          (jitMachine.bus().wram()[0x301] << 8));
+    EXPECT_EQ(interpCount, 3);
+    EXPECT_EQ(jitCount, 3);
+    EXPECT_TRUE(interpMachine.bus().wram() == jitMachine.bus().wram());
+    EXPECT_TRUE(sameCpuState(interpMachine.cpu(), jitMachine.cpu()));
+    EXPECT_EQ(jitMachine.jitStats().compileFailures, 0);
+}
+
 TEST(snes_jit_blocks_end_in_ret) {
     const std::vector<u8> raw = makeSyntheticRom();
     SnesMachine machine;

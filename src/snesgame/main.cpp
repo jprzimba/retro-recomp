@@ -28,7 +28,9 @@
 #include <commctrl.h>
 #include <mmsystem.h>
 #include <objbase.h>
+#include <shellapi.h>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -51,6 +53,25 @@ D3D11Renderer* g_renderer = nullptr;
 bool g_rendererReady = false;
 bool g_settingsRequested = false;
 bool g_windowModeToggle = false;
+
+// Optional headless smoke-test mode: `snesgame.exe --headless <frames>` runs
+// the embedded ROM/cache without creating a window or audio device. Used to
+// verify packaged ReleaseSNES builds on machines where a desktop window must
+// not be opened.
+int headlessFramesFromCommandLine() {
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (!argv) return 0;
+    int frames = 0;
+    for (int i = 1; i + 1 < argc; ++i) {
+        if (wcscmp(argv[i], L"--headless") == 0) {
+            const long parsed = wcstol(argv[i + 1], nullptr, 10);
+            if (parsed > 0) frames = static_cast<int>(parsed);
+        }
+    }
+    LocalFree(argv);
+    return frames;
+}
 
 std::string ownExecutablePath() {
     wchar_t buf[32768]{};
@@ -295,6 +316,22 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             Log::instance().write(LogLevel::Info, "No usable native cache (" + cache.error + "); compiling on demand");
     }
 
+    if (const int headlessFrames = headlessFramesFromCommandLine(); headlessFrames > 0) {
+        applyAudioOptions(machine, settings);
+        for (int frame = 0; frame < headlessFrames; ++frame) machine.runFrame(0);
+        u32 nonBlack = 0;
+        for (u32 px : machine.framebuffer().pixels)
+            if ((px & 0x00FFFFFF) != 0) ++nonBlack;
+        Log::instance().write(
+            LogLevel::Info,
+            "Headless run: frames=" + std::to_string(headlessFrames) +
+                " nonblack=" + std::to_string(nonBlack) +
+                " jit_failures=" + std::to_string(machine.jitStats().compileFailures) +
+                " audio_frames=" + std::to_string(machine.apu().audioFrames()));
+        CoUninitialize();
+        return nonBlack > 0 ? 0 : 1;
+    }
+
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof wc;
     wc.style = CS_HREDRAW | CS_VREDRAW;
@@ -378,10 +415,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     LARGE_INTEGER freq, start, now;
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&start);
-    // 59.92 Hz SNES NTSC frame interval (matches the machine frame budget
-    // and the project presentation target; the previous expression omitted
-    // the 4-master-clock dot factor and paced at ~240 Hz).
-    const double frameSeconds = 1.0 / 59.92;
+    // Native frame interval: 59.92 Hz NTSC or 50 Hz PAL depending on the
+    // cartridge region header reported by the machine.
+    const double frameSeconds = 1.0 / machine.frameRate();
     double nextFrame = 0.0;
     double lastTitleTime = 0.0;
     u32 titleFrames = 0;

@@ -27,6 +27,11 @@ enum class SnesMapMode {
 
 const char* snesMapModeName(SnesMapMode mode);
 const char* snesRegionName(u8 region);
+// True for the PAL/SECAM 50 Hz region codes in the cartridge header (Europe,
+// Scandinavia, France/SECAM, Holland, Spain, Germany, Italy, China, Indonesia,
+// Australia). The PPU STAT78 bit 4 exposes this to games such as Super
+// Metroid (E), which locks out an NTSC console.
+[[nodiscard]] bool snesRegionIsPal(u8 region);
 
 struct SnesRomInfo {
     std::string title; // 21-byte field, trailing spaces trimmed
@@ -39,6 +44,7 @@ struct SnesRomInfo {
     u32 sramSize = 0; // 0 when the code is 0, else 1 << (sramSizeCode + 10)
     u8 region = 0;
     std::string regionName;
+    bool pal = false; // PAL/SECAM 50 Hz region (see snesRegionIsPal)
     u8 developer = 0;
     u8 version = 0;
     u16 checksum = 0;          // stored, little-endian

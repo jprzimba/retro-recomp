@@ -11,14 +11,16 @@ SnesMachine::SnesMachine() { reset(); }
 
 bool SnesMachine::loadRom(const SnesRom& rom) {
     rom_ = rom;
+    pal_ = rom.info.pal;
     if (!bus_.load(rom)) return false;
     bus_.setIo(this);
     reset();
     return true;
 }
 
-bool SnesMachine::loadRomData(std::vector<u8> rawImage, bool hiRom, u32 sramSize) {
+bool SnesMachine::loadRomData(std::vector<u8> rawImage, bool hiRom, u32 sramSize, bool pal) {
     rom_ = SnesRom{};
+    pal_ = pal;
     rom_.data = rawImage;
     rom_.sha256 = "";
     rom_.info.mapMode = hiRom ? SnesMapMode::HiRom : SnesMapMode::LoRom;
@@ -31,6 +33,7 @@ bool SnesMachine::loadRomData(std::vector<u8> rawImage, bool hiRom, u32 sramSize
 
 void SnesMachine::reset() {
     ppu_.reset();
+    ppu_.setPal(pal_);
     audioMixer_.reset();
     apu_.setAudioMixer(&audioMixer_);
     apu_.reset();
@@ -61,8 +64,7 @@ void SnesMachine::reset() {
     serialData_ = 0;
     serialBit_ = 0;
     serialLatch_ = false;
-    hdmaWindowLinesValid_ = false;
-    std::memset(hdmaWindowLines_, 0, sizeof hdmaWindowLines_);
+    for (auto& line : hdmaLineStates_) line = SnesPpuRegSnapshot{};
     frames_ = 0;
     totalCycles_ = 0;
     frameApuMainCycles_ = 0;
@@ -105,27 +107,44 @@ void SnesMachine::runDma(u8 mask) {
     for (int ch = 0; ch < 8; ++ch) {
         if (!(mask & (1u << ch))) continue;
         const u8 ctrl = dmaRegs_[ch][0];
-        const u8 dest = dmaRegs_[ch][1];
-        u32 src = static_cast<u32>(dmaRegs_[ch][2]) | (static_cast<u32>(dmaRegs_[ch][3]) << 8) |
-                  (static_cast<u32>(dmaRegs_[ch][4]) << 16);
+        const u8 bbad = dmaRegs_[ch][1];
+        u32 addr = static_cast<u32>(dmaRegs_[ch][2]) | (static_cast<u32>(dmaRegs_[ch][3]) << 8) |
+                   (static_cast<u32>(dmaRegs_[ch][4]) << 16);
         u32 remaining = static_cast<u32>(dmaRegs_[ch][5]) | (static_cast<u32>(dmaRegs_[ch][6]) << 8);
         if (remaining == 0) remaining = 0x10000;
         const int mode = ctrl & 7;
         const int unit = kUnitBytes[mode];
         const int step = (ctrl >> 3) & 3; // 0 increment, 2 decrement, 1/3 fixed
-        while (remaining > 0) {
-            for (int j = 0; j < unit && remaining > 0; ++j) {
-                const u8 value = bus_.read(src);
-                const u8 bbus = static_cast<u8>((dest + kPattern[mode][j]) & 0xFF);
-                write(0x2100u | bbus, value);
-                if (step == 0) src = (src + 1) & 0xFFFFFF;
-                else if (step == 2) src = (src - 1) & 0xFFFFFF;
-                --remaining;
+        const bool toCpu = (ctrl & 0x80) != 0; // DMAP bit7: B-bus -> CPU memory
+        if (toCpu) {
+            // Reverse DMA (e.g. Chrono Trigger's Dma_ZeroFill reads MPYL at
+            // $2134 and writes the bytes into WRAM): A1T is the CPU memory
+            // destination and BBAD is the B-bus source.
+            while (remaining > 0) {
+                for (int j = 0; j < unit && remaining > 0; ++j) {
+                    const u8 bbus = static_cast<u8>((bbad + kPattern[mode][j]) & 0xFF);
+                    const u8 value = bus_.read(0x2100u | bbus);
+                    bus_.write(addr, value);
+                    if (step == 0) addr = (addr + 1) & 0xFFFFFF;
+                    else if (step == 2) addr = (addr - 1) & 0xFFFFFF;
+                    --remaining;
+                }
+            }
+        } else {
+            while (remaining > 0) {
+                for (int j = 0; j < unit && remaining > 0; ++j) {
+                    const u8 value = bus_.read(addr);
+                    const u8 bbus = static_cast<u8>((bbad + kPattern[mode][j]) & 0xFF);
+                    write(0x2100u | bbus, value);
+                    if (step == 0) addr = (addr + 1) & 0xFFFFFF;
+                    else if (step == 2) addr = (addr - 1) & 0xFFFFFF;
+                    --remaining;
+                }
             }
         }
-        dmaRegs_[ch][2] = static_cast<u8>(src & 0xFF);
-        dmaRegs_[ch][3] = static_cast<u8>((src >> 8) & 0xFF);
-        dmaRegs_[ch][4] = static_cast<u8>((src >> 16) & 0xFF);
+        dmaRegs_[ch][2] = static_cast<u8>(addr & 0xFF);
+        dmaRegs_[ch][3] = static_cast<u8>((addr >> 8) & 0xFF);
+        dmaRegs_[ch][4] = static_cast<u8>((addr >> 16) & 0xFF);
         dmaRegs_[ch][5] = static_cast<u8>(remaining & 0xFF);
         dmaRegs_[ch][6] = static_cast<u8>((remaining >> 8) & 0xFF);
     }
@@ -143,8 +162,8 @@ void SnesMachine::syncApu(u32 mainCpuCycles) {
     // SNES SPC700 CPU cycle is 1.024 MHz (2.048 MHz / 2); the 65C816 core
     // runs at ~3.579545 MHz. 32 SPC cycles produce one 32 kHz DSP sample.
     constexpr double kSpcCpuHz = 1024000.0;
-    constexpr double kMainCpuHz = 3579545.0;
-    apuCycleAccumulator_ += static_cast<double>(delta) * (kSpcCpuHz / kMainCpuHz);
+    const double mainCpuHz = pal_ ? 3546895.0 : 3579545.0;
+    apuCycleAccumulator_ += static_cast<double>(delta) * (kSpcCpuHz / mainCpuHz);
     const u32 spcCycles = static_cast<u32>(apuCycleAccumulator_);
     if (spcCycles == 0) return;
     apuCycleAccumulator_ -= static_cast<double>(spcCycles);
@@ -159,21 +178,23 @@ void SnesMachine::runFrame(u16 joypad, u16 joypad2) {
     // after the previous NMI (HDMA tables, palettes, scrolls) and then idles.
     // Render before VBlank/NMI so the framebuffer reflects the state that the
     // PPU scanned out instead of an in-progress next-frame update.
-    runCpuTo(kSnesVisibleCpuCycles);
+    const u32 visibleCycles = pal_ ? kSnesPalVisibleCpuCycles : kSnesVisibleCpuCycles;
+    const u32 frameCycles = pal_ ? kSnesPalFrameCpuCycles : kSnesFrameCpuCycles;
+    runCpuTo(visibleCycles);
     ppu_.setVBlank(false);
-    runHdmaWindows();
-    ppu_.render(framebuffer_, hdmaWindowLinesValid_ ? hdmaWindowLines_ : nullptr);
+    prepareHdmaLineStates();
+    ppu_.render(framebuffer_, hdmaLineStates_);
 
     // VBlank / NMI for the following frame.
     ppu_.setVBlank(true);
     vblankFlag_ = true;
-    if (cpu_.waiting) cpu_.cycles = kSnesVisibleCpuCycles;
+    if (cpu_.waiting) cpu_.cycles = visibleCycles;
     if (nmitimen_ & 0x80) {
         nmiFlag_ = true;
         if (!cpu_.stopped) snesCpuNmi(cpu_, bus_);
     }
-    runCpuTo(kSnesFrameCpuCycles);
-    const u32 apuTarget = cpu_.cycles > kSnesFrameCpuCycles ? cpu_.cycles : kSnesFrameCpuCycles;
+    runCpuTo(frameCycles);
+    const u32 apuTarget = cpu_.cycles > frameCycles ? cpu_.cycles : frameCycles;
     const u64 framesBefore = apu_.audioFrames();
     syncApu(apuTarget);
     lastAudioSamples_ = static_cast<u32>(apu_.audioFrames() - framesBefore);
@@ -182,79 +203,108 @@ void SnesMachine::runFrame(u16 joypad, u16 joypad2) {
     totalCycles_ += cpu_.cycles;
 }
 
-void SnesMachine::runHdmaWindows() {
-    hdmaWindowLinesValid_ = false;
-    for (int y = 0; y < SnesFramebuffer::kHeight; ++y) {
-        for (int i = 0; i < 4; ++i) hdmaWindowLines_[y][i] = ppu_.wh(i);
-    }
-    if (hdmaen_ == 0) return;
+void SnesMachine::prepareHdmaLineStates() {
+    // HDMA is evaluated per visible scanline. Snapshot the register file once
+    // as the base, replay each enabled channel's transfers for every line into
+    // the real PPU registers (so write-twice scroll latches behave normally),
+    // snapshot the line, then restore the base state. PPU storage ports
+    // (VRAM/CGRAM/OAM data) are excluded because memories are not part of the
+    // per-line register snapshot.
+    SnesPpuRegSnapshot base{};
+    ppu_.saveRegSnapshot(base);
+    struct Channel {
+        bool active = false;
+        bool indirect = false;
+        bool multi = false;
+        bool done = false;
+        int mode = 0;
+        int unit = 1;
+        int remaining = 0;
+        int entryCount = 0;
+        u8 bbad = 0;
+        u8 tableBank = 0;
+        u16 tableAddr = 0;
+        u8 dataBankFixed = 0;
+        u8 dataBank = 0;
+        u16 dataAddr = 0;
+    };
     static const int kUnit[8] = {1, 2, 2, 4, 4, 4, 2, 4};
     static const u8 kPattern[8][4] = {
         {0, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 0, 0}, {0, 0, 1, 1},
         {0, 1, 2, 3}, {0, 1, 0, 1}, {0, 0, 0, 0}, {0, 0, 1, 1},
     };
+    Channel channels[8];
     for (int ch = 0; ch < 8; ++ch) {
         if (!(hdmaen_ & (1u << ch))) continue;
+        Channel& c = channels[ch];
+        c.active = true;
         const u8 ctrl = dmaRegs_[ch][0];
-        const u8 bbad = dmaRegs_[ch][1];
-        const bool indirect = (ctrl & 0x40) != 0;
-        const int mode = ctrl & 7;
-        const int unit = kUnit[mode];
-        const u8 tableBank = dmaRegs_[ch][4];
-        u16 tableAddr = static_cast<u16>(dmaRegs_[ch][2] | (dmaRegs_[ch][3] << 8));
-        const u8 dataBankFixed = dmaRegs_[ch][7];
-        int remaining = 0;
-        int entryCount = 0;
-        bool multi = false;
-        bool done = false;
-        u8 dataBank = dataBankFixed;
-        u16 dataAddr = 0;
-        for (int y = 0; y < SnesFramebuffer::kHeight && !done; ++y) {
-            if (remaining == 0) {
-                const u8 hdr = bus_.read((static_cast<u32>(tableBank) << 16) | tableAddr);
-                ++tableAddr;
-                if (hdr == 0) {
-                    done = true;
-                    break;
-                }
-                // Bit 7 set: transfer a distinct unit on each of the count
-                // lines. Clear: transfer one unit on the first line, then
-                // pause for count-1 lines.
-                multi = (hdr & 0x80) != 0;
-                remaining = hdr & 0x7F;
-                if (remaining == 0) remaining = 128;
-                entryCount = remaining;
-                if (indirect) {
-                    const u8 lo = bus_.read((static_cast<u32>(tableBank) << 16) | tableAddr);
-                    ++tableAddr;
-                    const u8 hi = bus_.read((static_cast<u32>(tableBank) << 16) | tableAddr);
-                    ++tableAddr;
-                    dataAddr = static_cast<u16>(lo | (hi << 8));
-                    dataBank = dataBankFixed;
-                } else {
-                    dataBank = tableBank;
-                    dataAddr = tableAddr;
-                    const u32 advance =
-                        static_cast<u32>(unit) * (multi ? static_cast<u32>(remaining) : 1u);
-                    tableAddr = static_cast<u16>(tableAddr + advance);
-                }
-            }
-            const bool transfer = multi || remaining == entryCount;
-            if (transfer) {
-                for (int j = 0; j < unit; ++j) {
-                    const u8 val = bus_.read((static_cast<u32>(dataBank) << 16) |
-                                             static_cast<u16>(dataAddr + j));
-                    const u8 reg = static_cast<u8>((bbad + kPattern[mode][j]) & 0xFF);
-                    if (reg >= 0x26 && reg <= 0x29) {
-                        hdmaWindowLines_[y][reg - 0x26] = val;
-                        hdmaWindowLinesValid_ = true;
-                    }
-                }
-                dataAddr = static_cast<u16>(dataAddr + unit);
-            }
-            --remaining;
-        }
+        c.bbad = dmaRegs_[ch][1];
+        c.indirect = (ctrl & 0x40) != 0;
+        c.mode = ctrl & 7;
+        c.unit = kUnit[c.mode];
+        c.tableBank = dmaRegs_[ch][4];
+        c.tableAddr = static_cast<u16>(dmaRegs_[ch][2] | (dmaRegs_[ch][3] << 8));
+        c.dataBankFixed = dmaRegs_[ch][7];
+        c.dataBank = c.dataBankFixed;
     }
+    auto isMemoryPort = [](u8 reg) {
+        return reg == 0x04 || reg == 0x18 || reg == 0x19 || reg == 0x22;
+    };
+    for (int y = 0; y < SnesFramebuffer::kHeight; ++y) {
+        for (int ch = 0; ch < 8; ++ch) {
+            Channel& c = channels[ch];
+            if (!c.active || c.done) continue;
+            if (c.remaining == 0) {
+                const u8 hdr = bus_.read((static_cast<u32>(c.tableBank) << 16) | c.tableAddr);
+                ++c.tableAddr;
+                if (hdr == 0) {
+                    c.done = true;
+                    continue;
+                }
+                // HDMA header: 00h terminates; 01h..80h transfers one
+                // unit on the first line then pauses for count-1 lines;
+                // 81h..FFh transfers (hdr-80h) units on as many lines.
+                // 80h is non-repeat 128 (not repeat 128), which is how
+                // Contra III's title keeps BGMODE/TM constant for 128 rows.
+                if (hdr <= 0x80) {
+                    c.multi = false;
+                    c.remaining = hdr; // 1..128
+                } else {
+                    c.multi = true;
+                    c.remaining = hdr - 0x80; // 1..127
+                }
+                c.entryCount = c.remaining;
+                if (c.indirect) {
+                    const u8 lo = bus_.read((static_cast<u32>(c.tableBank) << 16) | c.tableAddr);
+                    ++c.tableAddr;
+                    const u8 hi = bus_.read((static_cast<u32>(c.tableBank) << 16) | c.tableAddr);
+                    ++c.tableAddr;
+                    c.dataAddr = static_cast<u16>(lo | (hi << 8));
+                    c.dataBank = c.dataBankFixed;
+                } else {
+                    c.dataBank = c.tableBank;
+                    c.dataAddr = c.tableAddr;
+                    const u32 advance =
+                        static_cast<u32>(c.unit) * (c.multi ? static_cast<u32>(c.remaining) : 1u);
+                    c.tableAddr = static_cast<u16>(c.tableAddr + advance);
+                }
+            }
+            const bool transfer = c.multi || c.remaining == c.entryCount;
+            if (transfer) {
+                for (int j = 0; j < c.unit; ++j) {
+                    const u8 val = bus_.read((static_cast<u32>(c.dataBank) << 16) |
+                                             static_cast<u16>(c.dataAddr + j));
+                    const u8 reg = static_cast<u8>((c.bbad + kPattern[c.mode][j]) & 0xFF);
+                    if (reg <= 0x3F && !isMemoryPort(reg)) ppu_.writeReg(reg, val);
+                }
+                c.dataAddr = static_cast<u16>(c.dataAddr + c.unit);
+            }
+            --c.remaining;
+        }
+        ppu_.saveRegSnapshot(hdmaLineStates_[y]);
+    }
+    ppu_.restoreRegSnapshot(base);
 }
 
 u8 SnesMachine::read(u32 addr) {
@@ -369,7 +419,7 @@ void SnesMachine::write(u32 addr, u8 value) {
         case 0x4209: vtime_[0] = value; break;
         case 0x420A: vtime_[1] = value; break;
         case 0x420B: runDma(value); break;
-        case 0x420C: hdmaen_ = value; break; // HDMA is planned
+        case 0x420C: hdmaen_ = value; break;
         case 0x420D: memsel_ = value; break;
         default: break;
         }

@@ -21,6 +21,32 @@ struct SnesFramebuffer {
     const u32* data() const { return pixels.data(); }
 };
 
+// Complete PPU register-file state (memories excluded) used to snapshot the
+// post-HDMA state of every visible scanline. HDMA can change any PPU register,
+// and some games switch BG mode / TM / scroll per scanline (for example Contra
+// III's title menu), so the renderer consumes one snapshot per row instead of
+// a single end-of-frame register state.
+struct SnesPpuRegSnapshot {
+    u8 inidisp = 0x80;
+    u8 obsel = 0;
+    u8 bgmode = 0;
+    u8 mosaic = 0;
+    u8 bgsc[4]{};
+    u8 bg12nba = 0, bg34nba = 0;
+    u16 scroll[8]{};
+    u8 ofsPrev1 = 0, ofsPrev2 = 0;
+    u8 m7sel = 0;
+    u16 m7[6]{};
+    u8 m7Prev = 0;
+    u8 w12sel = 0, w34sel = 0, wobjsel = 0;
+    u8 wh[4]{};
+    u8 wbglog = 0, wobjlog = 0;
+    u8 tm = 0, ts = 0, tmw = 0, tsw = 0;
+    u8 cgwsel = 0, cgadsub = 0, coldata = 0;
+    u8 fixedR = 0, fixedG = 0, fixedB = 0;
+    u8 setini = 0;
+};
+
 class SnesPpu {
 public:
     SnesPpu();
@@ -38,13 +64,19 @@ public:
     void writeOam(u8 value);
     u8 readOam();
 
-    // Renders 256x224. `windowLines`, when non-null, provides per-scanline
-    // WH0-WH3 values produced by HDMA (rows 0..223); otherwise the current
-    // window registers are used for every line.
-    void render(SnesFramebuffer& fb, const u8 (*windowLines)[4] = nullptr) const;
+    // Renders 256x224. `lineStates`, when non-null, provides the PPU register
+    // state produced by HDMA for each visible row (0..223); otherwise the
+    // current registers are used for every row.
+    void render(SnesFramebuffer& fb, const SnesPpuRegSnapshot* lineStates = nullptr);
+
+    void saveRegSnapshot(SnesPpuRegSnapshot& out) const;
+    void restoreRegSnapshot(const SnesPpuRegSnapshot& in);
 
     void setVBlank(bool v) { inVBlank_ = v; }
     bool inVBlank() const { return inVBlank_; }
+    // PPU2.Pin30 frame-rate strap: false = NTSC 60 Hz, true = PAL 50 Hz.
+    void setPal(bool v) { pal_ = v; }
+    bool pal() const { return pal_; }
     void setScanline(int line) { scanline_ = line; }
     int scanline() const { return scanline_; }
     u8 stat77() const { return 0x01; } // PPU1 version 1
@@ -132,6 +164,7 @@ private:
     u8 fixedR_ = 0, fixedG_ = 0, fixedB_ = 0;
     u8 setini_ = 0;
     bool inVBlank_ = false;
+    bool pal_ = false;
     int scanline_ = 0;
     u16 hCounter_ = 0, vCounter_ = 0;
     bool counterHigh_ = false;

@@ -10,6 +10,10 @@ namespace RetroRecomp::snes {
 enum class SnesGameId {
     Unknown,
     SuperMarioWorld,
+    ChronoTrigger,
+    ContraIII,
+    SuperCastlevaniaIV,
+    SuperMetroid,
 };
 
 // Returns the known SNES game matching `sha256` (64 lowercase hex chars), or

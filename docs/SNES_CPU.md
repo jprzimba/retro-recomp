@@ -68,9 +68,12 @@ Reset enters **emulation mode** (`E=1`, `PBR=$00`, `DBR=$00`, `D=$0000`,
   width across `PLP`/`RTI`; runtime JIT discovery fills gaps.
 - The JIT is a baseline: control flow/PC are native, instruction semantics are
   executed by a helper call per instruction (no fetch/decode loop at runtime);
-  inlining hot operations natively is planned.
+  inlining hot operations natively is planned. Blocks in RAM are checked
+  against their current WRAM bytes before reuse and recompiled when
+  self-modifying code overwrites them (e.g. Chrono Trigger's NMI trampoline at
+  `$0500`); RAM blocks are not persisted in `.snc` caches.
 
-## Evidence (`snestests`, 48 tests)
+## Evidence (`snestests`, 56 tests)
 
 - `tests/test_snes_ppu.cpp` (4 tests): window layer masking/colour-math
   gating, hidden scanline-0 sampling, OBJ tile high-bit second pattern table
@@ -88,12 +91,14 @@ Reset enters **emulation mode** (`E=1`, `PBR=$00`, `DBR=$00`, `D=$0000`,
   platform-aware in-game controller profile (SNES action labels, both Xbox and
   PlayStation always shown, no Mega Drive-only six-button/C/Mode entries).
 - `tests/test_snes_jit.cpp`: synthetic JIT/interpreter state + WRAM equality,
-  block structural check (ends in RET), `.snc` cache round-trip and rejection
-  of wrong-hash/corrupted caches, and a 400-frame Super Mario World differential
-  run: JIT and reference interpreter produce **pixel-identical framebuffers**,
-  identical WRAM and active SPC700/S-DSP audio (53,641 non-black pixels, 1821
-  JIT blocks / 259,581 native bytes, 11,974 IPL bytes, audio peak 3,981 / RMS
-  429.52, 0 compile failures).
+  self-modifying WRAM block recompilation (a trampoline is installed, called,
+  overwritten and called again; stale native code would give count 2 instead
+  of 3), block structural check (ends in RET), `.snc` cache round-trip and
+  rejection of wrong-hash/corrupted caches, and a 400-frame Super Mario World
+  differential run: JIT and reference interpreter produce **pixel-identical
+  framebuffers**, identical WRAM and active SPC700/S-DSP audio (53,641
+  non-black pixels, 1821 JIT blocks / 259,581 native bytes, 11,974 IPL bytes,
+  audio peak 3,981 / RMS 429.52, 0 compile failures).
 - `tests/test_snes_audio.cpp`: synthetic S-DSP BRR voice with independent
   music/effects bus gains, and an SPC700 program uploaded through the IPL port
   handshake and executed with port output verification.

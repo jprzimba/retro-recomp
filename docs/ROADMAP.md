@@ -96,7 +96,7 @@ folder untouched):
   binary and BCD ALU, all addressing modes, stack, `MVN`/`MVP`, NMI/IRQ/BRK/
   COP frames and `RTI`, `WAI`/`STP`); `src/snes/bus.*` maps LoROM/HiROM ROM,
   128 KiB WRAM and SRAM with placeholder `$2000-$5FFF` registers. Evidence:
-  48 `snestests` tests, including the real Super Mario World dump (analysis:
+  56 `snestests` tests, including the real Super Mario World dump (analysis:
   1369 instructions / 172 block entries / 1 indirect site / 0 issues, plus a
   2000-instruction boot slice executed in the reference interpreter).
   `snesretrotool` gained `analyze` and `disasm` commands (`docs/SNES_CPU.md`).
@@ -105,11 +105,16 @@ folder untouched):
   `snesRecompileRom`, `.snc` cache round-trip/validation),
   `snes/bus.*` (MMIO routing), `snes/ppu.*` (registers, 64 KiB VRAM, CGRAM,
   OAM, modes 0/1/3/7 + 4bpp sprites, windows, colour math, hidden scanline 0,
-  per-line HDMA WH0-WH3 window updates), `snes/apu.*` + `snes/apu/spc700.*` +
+  per-line general HDMA register updates (including Window/scroll/TM/BGMODE/colour-math destinations)), `snes/apu.*` + `snes/apu/spc700.*` +
   `snes/apu/dsp.*` (SPC700 CPU, IPL upload/echo/entry protocol including
   re-entry, hardware timers, 64 KiB ARAM, 8-voice S-DSP BRR/ADSR/noise/echo
   audio, 32 kHz->44.1 kHz resampling and host audio options), `snes/machine.*`
-  (frame loop, VBlank/NMI, multiply/divide, 8 DMA channels, WRAM ports, joypad).
+  (frame loop, VBlank/NMI, multiply/divide, 8 DMA channels including reverse
+  B-bus->CPU DMAP bit7 transfers, WRAM ports, joypad, NTSC/PAL frame timing,
+  APU CONTROL input-latch/timer fixes). The JIT validates RAM-resident blocks
+  against current WRAM bytes before reuse, so self-modifying trampolines such
+  as Chrono Trigger's `$0500` NMI jump table recompile instead of running stale
+  native code; RAM blocks are not persisted in `.snc` caches.
 - **Host and launcher conversion:** `snesgame` reads the embedded `SNESROM1`
   ROM and `.snc` cache, loads `settings.ini` (window mode/size, vsync,
   integer scale, wide screen, fill window, anti-aliasing, Show FPS, SNES
@@ -122,13 +127,22 @@ folder untouched):
   saves runtime blocks back to `.snc`. `retrolauncher` enables
   Recompile/Start for SNES, converts to `ReleaseSNES/<ROM>.exe` (cache hits
   on reconversion), creates/updates `ReleaseSNES/settings.ini` and launches
-  it. Super Mario World reaches its title screen and overworld map at ~60
-  fps; the 65C816 JIT and reference interpreter are pixel-identical over 400
-  frames (53,641 non-black pixels, 11,974 IPL bytes, 0 compile failures,
-  active audio peak 3,981 / RMS 429.52 at the frame cut), and title rendering
-  matches Snes9x 1.63 (stable frame pixel-identical, intro iris frame 99.85%
-  with mid-frame CPU/HDMA timing on 88 edge pixels).
-- **Tests:** `snestests` (48 tests: container/checksum/vectors, 65C816
+  it; `snesretrotool convert` mirrors this path and `snesgame --headless`
+  smoke-tests packaged builds without touching the desktop. Super Mario World
+  reaches its title screen, overworld map and Yoshi's Island 1 at ~60 fps; the
+  65C816 JIT and reference interpreter are pixel-identical over 400 frames
+  (53,641 non-black pixels, 11,974 IPL bytes, 0 compile failures, active audio
+  peak 3,981 / RMS 429.52 at the frame cut), and title rendering matches
+  Snes9x 1.63 (stable frame pixel-identical, intro iris frame 99.85% with
+  mid-frame CPU/HDMA timing on 88 edge pixels). Contra III and Super
+  Castlevania IV reach Stage 1 with the current JIT; Castlevania's menu is
+  pixel-identical to Snes9x and Contra's title differs only in the selected
+  row blink. Chrono Trigger boots through its intro to the controllable
+  opening bedroom (reverse DMA fixed its boot fill and self-modifying-WRAM
+  JIT invalidation fixed its NMI trampoline), and Super Metroid (PAL) boots to
+  controllable Ceres station (PAL region support and STAT78 bit4). Super
+  Metroid's gameplay top-strip rendering defect remains unresolved.
+- **Tests:** `snestests` (56 tests: container/checksum/vectors, 65C816
   decoder/interpreter/analysis, PPU windows/colour math/scanline timing/OBJ
   palette rule, SPC700/IPL/DSP synthetic audio, JIT differential/cache
   round-trip/machine 400-frame differential, embed round trip, release
@@ -137,11 +151,12 @@ folder untouched):
   `SNESROM1` trailers.
 
 Still planned: S-DSP/SPC700 audio accuracy and Snes9x audio comparison
-(working experimental audio baseline exists), general HDMA destinations, PPU
-mosaic/modes 2-6 and exact mid-frame timing, broader Snes9x gameplay/control
-comparisons, SRAM persistence, control-input validation, JIT inlining of hot
-operations, and the full compatibility evidence in `docs/SNES_GAMES.md` before
-any SNES support claim.
+(working experimental audio baseline exists), complete PPU modes 2-6,
+mosaic and exact mid-frame timing, resolution of Super Metroid's gameplay
+top-strip defect, broader Snes9x gameplay/control comparisons, SRAM
+persistence, formal control-input validation, JIT inlining of hot operations,
+and the full compatibility evidence in `docs/SNES_GAMES.md` before any SNES
+support claim.
 
 ## Mega Drive platform (first platform) - Phases 1-8
 

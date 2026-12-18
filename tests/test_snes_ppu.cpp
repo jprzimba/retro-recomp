@@ -1,5 +1,6 @@
 #include "test_framework.h"
 #include "snes/ppu.h"
+#include "snes/machine.h"
 #include <cstring>
 
 using namespace RetroRecomp;
@@ -132,4 +133,111 @@ TEST(snes_ppu_obj_palette_0_3_skips_colour_math) {
     // pixels receive the fixed-colour addition (red? green + blue = cyan).
     EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 10], 0xFFFF0000u);
     EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 20], 0xFF00FFFFu);
+}
+
+TEST(snes_ppu_per_scanline_register_snapshots) {
+    // HDMA can change a PPU register between rows (Contra III switches TM
+    // and BGMODE on its title screen). Rendering consumes one snapshot per
+    // visible row and leaves the live register file unchanged afterwards.
+    SnesPpu ppu;
+    setupSolidBg1(ppu);
+    ppu.writeReg(0x2C, 0x01); // BG1 main screen
+    SnesPpuRegSnapshot lines[SnesFramebuffer::kHeight];
+    SnesPpuRegSnapshot base{};
+    ppu.saveRegSnapshot(base);
+    for (int y = 0; y < SnesFramebuffer::kHeight; ++y) {
+        lines[y] = base;
+        if (y >= 112) lines[y].tm = 0x00; // lower half shows backdrop only
+    }
+    SnesFramebuffer fb;
+    ppu.render(fb, lines);
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth], 0xFF0000FFu);      // BG1 blue
+    EXPECT_EQ(fb.pixels[112 * SnesFramebuffer::kWidth], 0xFFFF0000u);    // backdrop red
+    EXPECT_EQ(ppu.tm(), static_cast<u8>(0x01)); // live state restored
+}
+
+TEST(snes_machine_general_hdma_updates_non_window_register_per_line) {
+    // Synthetic LoROM: CPU enables HDMA channel 0 on TM ($212C) with a table
+    // at $00:9000 (file offset $1000): 80h non-repeat 128 lines with TM=1,
+    // then 01h single line with TM=0, then 00h terminate. The 80h header is
+    // non-repeat 128 (Contra III uses this layout for its title screen), not
+    // repeat 128; a regression here would consume data/graphics bytes.
+    std::vector<u8> rom(0x8000, 0);
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    const u8 table[] = {0x80, 0x01, 0x01, 0x00, 0x00};
+    std::memcpy(rom.data() + 0x1000, table, sizeof table);
+    const u8 code[] = {
+        0x78, 0x18, 0xFB,             // SEI; CLC; XCE (emulation -> native)
+        0xE2, 0x30,                   // SEP #$30 (8-bit A/X/Y)
+        0xA9, 0x00, 0x8D, 0x00, 0x43, // LDA #$00 ; STA $4300 (1-byte direct)
+        0xA9, 0x2C, 0x8D, 0x01, 0x43, // LDA #$2C ; STA $4301 (BBAD = TM)
+        0xA9, 0x00, 0x8D, 0x02, 0x43, // A1TL = $00
+        0xA9, 0x90, 0x8D, 0x03, 0x43, // A1TH = $90
+        0xA9, 0x00, 0x8D, 0x04, 0x43, // A1B = $00
+        0xA9, 0x01, 0x8D, 0x0C, 0x42, // HDMAEN = ch0
+        0x80, 0xFE,                   // BRA $ (idle loop)
+    };
+    std::memcpy(rom.data(), code, sizeof code);
+
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+    SnesPpu& ppu = machine.ppu();
+    // Solid blue BG1 tile 0 / BG1 map at $0800, red backdrop.
+    for (int py = 0; py < 8; ++py) {
+        ppu.vram()[py * 2] = 0xFF;
+        ppu.vram()[py * 2 + 1] = 0x00;
+    }
+    ppu.writeReg(0x00, 0x0F);
+    ppu.writeReg(0x05, 0x00); // mode 0
+    ppu.writeReg(0x07, 0x04); // BG1SC map base $0800
+    ppu.writeReg(0x0B, 0x00);
+    ppu.cgram()[0] = 0x001F; // backdrop red
+    ppu.cgram()[1] = 0x7C00; // BG1 colour 1 blue
+    machine.runFrame(0);
+    const SnesFramebuffer& fb = machine.framebuffer();
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth], 0xFF0000FFu);   // TM=1: BG1 blue
+    EXPECT_EQ(fb.pixels[127 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    EXPECT_EQ(fb.pixels[128 * SnesFramebuffer::kWidth], 0xFFFF0000u); // TM=0: backdrop red
+    EXPECT_EQ(fb.pixels[223 * SnesFramebuffer::kWidth], 0xFFFF0000u);
+}
+
+TEST(snes_ppu_stat78_reports_pal_frame_rate_strap) {
+    SnesPpu ppu;
+    ppu.reset();
+    EXPECT_EQ(ppu.stat78() & 0x10, 0x00);
+    ppu.setPal(true);
+    EXPECT_EQ(ppu.stat78() & 0x10, 0x10);
+    ppu.setPal(false);
+    EXPECT_EQ(ppu.stat78() & 0x10, 0x00);
+}
+
+TEST(snes_machine_reverse_dma_zero_fill_from_mpyl) {
+    // DMAP bit7 selects B-bus -> CPU memory. Chrono Trigger's Dma_ZeroFill
+    // reads MPYL ($2134, zero with M7A=M7B=0) into WRAM to clear state; an
+    // A->B-only implementation left the field work block untouched.
+    std::vector<u8> rom(0x8000, 0);
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+    auto& wram = machine.bus().wram();
+    for (size_t i = 0x2000; i < 0x2010; ++i) wram[i] = 0xAA;
+    // M7A = 0, M7B = 0 -> MPYL = 0.
+    machine.write(0x211B, 0x00);
+    machine.write(0x211B, 0x00);
+    machine.write(0x211C, 0x00);
+    machine.write(0x211C, 0x00);
+    machine.write(0x4370, 0x80); // DMAP7: B->A, mode 0, increment
+    machine.write(0x4371, 0x34); // BBAD7 = MPYL
+    machine.write(0x4372, 0x00); // A1T7 = $7E:2000 (destination)
+    machine.write(0x4373, 0x20);
+    machine.write(0x4374, 0x7E);
+    machine.write(0x4375, 0x10); // DAS7 = 16 bytes
+    machine.write(0x4376, 0x00);
+    machine.write(0x420B, 0x80); // start channel 7
+    for (size_t i = 0x2000; i < 0x2010; ++i) EXPECT_EQ(wram[i], static_cast<u8>(0));
+    // A1T must advance past the transferred bytes.
+    EXPECT_EQ(machine.dmaReg(7, 2), static_cast<u8>(0x10));
+    EXPECT_EQ(machine.dmaReg(7, 3), static_cast<u8>(0x20));
 }

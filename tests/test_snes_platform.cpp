@@ -145,6 +145,14 @@ TEST(snes_game_id_is_separate_and_identifies_smw) {
     const std::string smw = "0838e531fe22c077528febe14cb3ff7c492f1f5fa8de354192bdff7137c27f5b";
     EXPECT_TRUE(identifySnesGame(smw) == SnesGameId::SuperMarioWorld);
     EXPECT_TRUE(std::string(snesGameIdName(SnesGameId::SuperMarioWorld)) == "Super Mario World");
+    EXPECT_TRUE(identifySnesGame("06d1c2b06b716052c5596aaa0c2e5632a027fee1a9a28439e509f813c30829a9") ==
+                SnesGameId::ChronoTrigger);
+    EXPECT_TRUE(identifySnesGame("a93ea87fc835c530b5135c5294433d15eef6dbf656144b387e89ac19cf864996") ==
+                SnesGameId::ContraIII);
+    EXPECT_TRUE(identifySnesGame("0ef6f4cce5a2273fa49fe1ce724e0048a8e39c91da6b00dbb693fe1ba909177d") ==
+                SnesGameId::SuperCastlevaniaIV);
+    EXPECT_TRUE(identifySnesGame("640acb63dae038ad6f0ae65e103416f5a1f84d4a37ddaeeab5046122def774d5") ==
+                SnesGameId::SuperMetroid);
     EXPECT_TRUE(identifySnesGame(std::string(64, 'a')) == SnesGameId::Unknown);
     EXPECT_TRUE(std::string(snesGameIdName(SnesGameId::Unknown)) == "Unknown");
 }

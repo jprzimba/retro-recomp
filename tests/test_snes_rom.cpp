@@ -11,6 +11,7 @@ using namespace RetroRecomp;
 using RetroRecomp::snes::SnesMapMode;
 using RetroRecomp::snes::SnesRom;
 using RetroRecomp::snes::SnesRomInfo;
+using RetroRecomp::snes::snesRegionIsPal;
 
 namespace {
 
@@ -130,6 +131,49 @@ TEST(snes_unsupported_exhirom_map_reports_planned) {
     EXPECT_FALSE(rom.info.valid);
     EXPECT_TRUE(rom.info.mapMode == SnesMapMode::ExHiRom);
     EXPECT_TRUE(rom.info.validationMessage.find("unsupported map mode") != std::string::npos);
+}
+
+TEST(snes_corrupt_map_byte_falls_back_to_matching_checksum) {
+    // Contra III's title field is 22 characters long and overwrites the map
+    // byte at $7FD5 with 'S' = $53. The cart's checksum still matches the
+    // LoROM byte sum, so the container infers LoROM from the header offset.
+    std::vector<u8> raw = makeSnesImage(0x8000, 0x20, "CONTRA3 THE ALIEN WAR", 0x4000);
+    raw[0x7FD5] = 0x53;
+    // Recompute the stored checksum after changing the map byte (old checksum
+    // field bytes must be zeroed before summing).
+    raw[0x7FDC] = raw[0x7FDD] = raw[0x7FDE] = raw[0x7FDF] = 0;
+    u16 sum = 0;
+    for (u8 b : raw) sum = static_cast<u16>(sum + b);
+    const u16 stored = static_cast<u16>(sum + 0x1FE);
+    raw[0x7FDE] = static_cast<u8>(stored & 0xFF);
+    raw[0x7FDF] = static_cast<u8>(stored >> 8);
+    raw[0x7FDC] = static_cast<u8>((stored ^ 0xFFFF) & 0xFF);
+    raw[0x7FDD] = static_cast<u8>(((stored ^ 0xFFFF) >> 8) & 0xFF);
+
+    SnesRom rom;
+    EXPECT_TRUE(rom.loadFromMemory(raw, "contra.smc"));
+    EXPECT_TRUE(rom.info.valid);
+    EXPECT_TRUE(rom.info.mapMode == SnesMapMode::LoRom);
+    EXPECT_EQ(rom.info.headerOffset, 0x7FC0u);
+    EXPECT_TRUE(rom.info.checksumPairValid);
+    EXPECT_TRUE(rom.info.checksumMatches);
+    EXPECT_TRUE(rom.info.validationMessage.find("map-mode") != std::string::npos);
+}
+
+
+TEST(snes_pal_region_header_is_detected) {
+    std::vector<u8> raw = makeSnesImage(0x8000, 0x20, "PAL TEST", 0x4000);
+    raw[0x7FD9] = 0x02; // Europe/PAL
+    SnesRom rom;
+    EXPECT_TRUE(rom.loadFromMemory(raw, "pal.sfc"));
+    EXPECT_TRUE(rom.info.valid);
+    EXPECT_TRUE(rom.info.regionName == "Europe");
+    EXPECT_TRUE(rom.info.pal);
+    EXPECT_TRUE(snesRegionIsPal(0x02));
+    EXPECT_TRUE(snesRegionIsPal(0x11));
+    EXPECT_FALSE(snesRegionIsPal(0x00));
+    EXPECT_FALSE(snesRegionIsPal(0x01));
+    EXPECT_FALSE(snesRegionIsPal(0x10)); // Brazil PAL-M is 60 Hz-like
 }
 
 TEST(snes_super_mario_world_header_if_present) {

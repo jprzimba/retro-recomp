@@ -17,6 +17,10 @@ namespace RetroRecomp::snes {
 // Approximate NTSC frame budget in CPU cycles (~3.58 MHz / 59.92 Hz).
 inline constexpr u32 kSnesFrameCpuCycles = 59736;
 inline constexpr u32 kSnesVisibleCpuCycles = 50000;
+// PAL 50 Hz console: 312 scanlines * 1364 master clocks / 6 = 70,928 CPU
+// cycles per frame; the visible portion scales from the NTSC 224/262 ratio.
+inline constexpr u32 kSnesPalFrameCpuCycles = 70928;
+inline constexpr u32 kSnesPalVisibleCpuCycles = 50922;
 
 // Auto-joypad bit layout as seen in JOY1L/JOY1H ($4218/$4219).
 inline constexpr u16 kSnesPadB = 0x8000;
@@ -37,7 +41,7 @@ public:
     SnesMachine();
 
     bool loadRom(const SnesRom& rom);
-    bool loadRomData(std::vector<u8> rawImage, bool hiRom, u32 sramSize);
+    bool loadRomData(std::vector<u8> rawImage, bool hiRom, u32 sramSize, bool pal = false);
     void reset();
 
     // Advances one frame: visible period, VBlank + NMI, renders the PPU
@@ -50,12 +54,17 @@ public:
 
     void setUseJit(bool v) { useJit_ = v; }
     bool useJit() const { return useJit_; }
+    bool pal() const { return pal_; }
+    double frameRate() const { return pal_ ? 50.0 : 59.92; }
     // Host audio balance/quality options (same controls as the Mega Drive
     // launcher/Extras panel).
     void setSoundVolumes(int musicPercent, int sfxPercent);
     void setHighQualityAudio(bool on) { apu_.setHighQualityAudio(on); }
     void setBassBoost(bool on) { apu_.setBassBoost(on); }
     u8 hdmaEn() const { return hdmaen_; }
+    u8 nmiEn() const { return nmitimen_; }
+    bool vblankFlag() const { return vblankFlag_; }
+    bool nmiFlag() const { return nmiFlag_; }
     u8 dmaReg(int ch, int reg) const { return dmaRegs_[ch & 7][reg & 15]; }
 
     SnesCpuState& cpu() { return cpu_; }
@@ -81,7 +90,7 @@ public:
 private:
     void runCpuTo(u32 targetCycles);
     void runDma(u8 mask);
-    void runHdmaWindows();
+    void prepareHdmaLineStates();
     void loadJoypad(u16 pad, u16 pad2 = 0);
     void syncApu(u32 mainCpuCycles);
 
@@ -97,6 +106,7 @@ private:
     double apuCycleAccumulator_ = 0.0;
     u32 lastAudioSamples_ = 0;
     bool useJit_ = true;
+    bool pal_ = false;
 
     u8 nmitimen_ = 0;
     u8 wrio_ = 0xFF;
@@ -118,9 +128,9 @@ private:
     u16 serialData_ = 0;
     int serialBit_ = 0;
     bool serialLatch_ = false;
-    // Per-scanline window positions produced by HDMA for the current frame.
-    u8 hdmaWindowLines_[SnesFramebuffer::kHeight][4]{};
-    bool hdmaWindowLinesValid_ = false;
+    // Per-scanline PPU register snapshots produced by HDMA for the current
+    // frame. Reused every frame (no per-frame allocation).
+    SnesPpuRegSnapshot hdmaLineStates_[SnesFramebuffer::kHeight]{};
     u64 frames_ = 0;
     u64 totalCycles_ = 0;
 };

@@ -177,8 +177,24 @@ void SnesJit::reset() {
 }
 
 SnesCompiledBlock* SnesJit::find(u32 addr, u8 widthBits) {
-    const auto it = blocks_.find(keyFor(addr, widthBits));
-    return it == blocks_.end() ? nullptr : it->second.get();
+    const u64 key = keyFor(addr, widthBits);
+    auto it = blocks_.find(key);
+    if (it == blocks_.end()) return nullptr;
+    SnesCompiledBlock* blk = it->second.get();
+    if (blk->ramCode) {
+        // Reject cached code whose WRAM bytes changed since compilation.
+        bool matches = bus_ && blk->sourceBytes.size() == blk->guestBytes;
+        for (u32 i = 0; matches && i < blk->guestBytes; ++i) {
+            const u32 a = (addr & 0xFF0000u) | static_cast<u16>((addr & 0xFFFFu) + i);
+            matches = bus_->read(a) == blk->sourceBytes[i];
+        }
+        if (!matches) {
+            freeCode(blk->code);
+            blocks_.erase(it);
+            return nullptr;
+        }
+    }
+    return blk;
 }
 
 SnesCompiledBlock* SnesJit::compile(u32 addr, u8 widthBits, std::string* error) {
@@ -221,6 +237,13 @@ SnesCompiledBlock* SnesJit::compile(u32 addr, u8 widthBits, std::string* error) 
     blk->codeSize = static_cast<u32>(code.size());
     u32 romOffset = 0;
     blk->ramCode = !bus_->romOffset(addr, romOffset);
+    if (blk->ramCode) {
+        blk->sourceBytes.reserve(ir.guestBytes);
+        for (u32 i = 0; i < ir.guestBytes; ++i) {
+            const u32 a = (static_cast<u32>(pbr) << 16) | static_cast<u16>(pc + i);
+            blk->sourceBytes.push_back(bus_->read(a));
+        }
+    }
     blk->codeCopy = std::move(code);
     blk->code = mem;
     SnesCompiledBlock* raw = blk.get();
