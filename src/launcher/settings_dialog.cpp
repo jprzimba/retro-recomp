@@ -45,6 +45,8 @@ struct SettingsDialog {
     HWND fillWindow = nullptr;
     HWND fps = nullptr;
     HWND audio = nullptr;
+    HWND highQualityAudio = nullptr;
+    HWND bassBoost = nullptr;
     HWND sixButton = nullptr;
     HWND debugLog = nullptr;
     HWND playerCombo = nullptr;
@@ -340,6 +342,9 @@ void readSettingsControls(SettingsDialog& dlg) {
     dlg.settings->fillWindow = SendMessageW(dlg.fillWindow, BM_GETCHECK, 0, 0) == BST_CHECKED;
     dlg.settings->showFps = SendMessageW(dlg.fps, BM_GETCHECK, 0, 0) == BST_CHECKED;
     dlg.settings->audioEnabled = SendMessageW(dlg.audio, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    dlg.settings->highQualityAudio =
+        SendMessageW(dlg.highQualityAudio, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    dlg.settings->bassBoost = SendMessageW(dlg.bassBoost, BM_GETCHECK, 0, 0) == BST_CHECKED;
     if (dlg.sixButton)
         dlg.settings->sixButton = SendMessageW(dlg.sixButton, BM_GETCHECK, 0, 0) == BST_CHECKED;
     dlg.settings->debugLogging = SendMessageW(dlg.debugLog, BM_GETCHECK, 0, 0) == BST_CHECKED;
@@ -757,6 +762,11 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                                    dlg->settings->sixButton);
         dlg->debugLog = check(460, showSixButton ? 252 : 224, 360, L"Debug logging",
                               dlg->settings->debugLogging);
+        const int audioOptY = showSixButton ? 280 : 252;
+        dlg->highQualityAudio = check(460, audioOptY, 360, L"High quality audio",
+                                      dlg->settings->highQualityAudio);
+        dlg->bassBoost = check(460, audioOptY + 28, 360, L"Bass boost",
+                               dlg->settings->bassBoost);
 
         // ---- Controls page ------------------------------------------------------
         if (dlg->hasBindings) {

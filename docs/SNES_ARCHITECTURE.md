@@ -6,12 +6,13 @@ the SNES core only; the Mega Drive core's architecture is
 
 **Status:** the pipeline runs end to end in the launcher — ROM container → static
 analysis → SNES IR → native x64 JIT → persistent `.snc` cache → SNES machine
-(65C816 + baseline PPU + APU mailbox/IPL + DMA + MMIO) → `snesgame` host with
-the ROM embedded in `ReleaseSNES/<ROM>.exe`. It is **experimental**: audio is
-silent (no SPC700/S-DSP execution), the PPU has an experimental window/
-colour-math/HDMA-window model but lacks general HDMA destinations, modes 2-6,
-mosaic and exact mid-frame timing, and no SNES game has completed the
-compatibility evidence standard yet (`docs/SNES.md`, `docs/SNES_GAMES.md`).
+(65C816 + baseline PPU + SPC700/S-DSP audio + DMA + MMIO) → `snesgame` host with
+the ROM embedded in `ReleaseSNES/<ROM>.exe`. It is **experimental**: the
+SPC700/S-DSP audio baseline works (music/SFX and host audio options) but is
+not yet Snes9x-audio-validated, the PPU has an experimental window/colour-math/
+HDMA-window model but lacks general HDMA destinations, modes 2-6, mosaic and
+exact mid-frame timing, and no SNES game has completed the compatibility
+evidence standard yet (`docs/SNES.md`, `docs/SNES_GAMES.md`).
 
 ## Core separation
 
@@ -60,7 +61,9 @@ src/snes/recompiler/ir.h|.cpp    SNES block IR (resolved encodings/widths)
 src/snes/recompiler/jit.h|.cpp   native x64 block compiler + .snc cache I/O
 src/snes/recompiler/recompiler.h|.cpp  validate -> analyze -> compile -> cache
 src/snes/ppu.h|.cpp              PPU registers, VRAM/CGRAM/OAM, renderer
-src/snes/apu.h|.cpp              APU mailbox + IPL upload protocol + ARAM
+src/snes/apu.h|.cpp              APU mailbox, IPL protocol, timers, ARAM, audio resampling
+src/snes/apu/spc700.h|.cpp       SPC700 CPU interpreter
+src/snes/apu/dsp.h|.cpp          8-voice S-DSP (BRR, ADSR/GAIN, noise, echo/FIR)
 src/snes/input.h                 SNES actions/bindings (separate from Mega Drive)
 src/snes/settings.h              SNES host settings (common presentation + SNES bindings)
 src/snes/game_id.h|.cpp          separate SNES game identity table
@@ -71,7 +74,8 @@ tools/snesretrotool.cpp          diagnostics (info/validate/analyze/disasm/frame
 tests/test_snes_rom.cpp          container tests (incl. the real SMW dump)
 tests/test_snes_cpu.cpp          65C816 decoder/interpreter/analysis tests
 tests/test_snes_ppu.cpp          PPU windows, colour math, hidden scanline 0, OBJ palette rule
-tests/test_snes_jit.cpp          JIT differential, cache round-trip, SMW boot
+tests/test_snes_jit.cpp          JIT differential, cache round-trip, SMW boot/audio
+tests/test_snes_audio.cpp        synthetic SPC700/IPL/DSP audio tests
 tests/test_snes_platform.cpp     embed + release + cache-key + game-id + SNES settings tests
 docs/SNES*.md                    platform documentation (this set)
 docs/SNES_GAMES.md               game list / validation status
@@ -93,8 +97,8 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    65C816 instruction set through `SnesBus`; it is the differential oracle and
    can drive the machine (`SnesMachine::setUseJit(false)`).
 5. **Differential tests** (done baseline): synthetic JIT/interpreter state
-   equality, cache round-trip/validation, and 300 frames of Super Mario World
-   with pixel-identical framebuffers and identical WRAM/APU upload bytes.
+   equality, cache round-trip/validation, and 400 frames of Super Mario World
+   with pixel-identical framebuffers, identical WRAM and active audio.
 6. **Native backend** (done, baseline): x64 blocks
    `void block(SnesCpuState*)` (RCX = state in R15, same ABI pattern as Mega
    Drive) with native PC updates and native branch conditions; non-branch
@@ -105,10 +109,12 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
 7. **Hardware model** (done baseline): `bus.*` (ROM/WRAM/SRAM/MMIO),
    `ppu.*` (registers, VRAM/CGRAM/OAM, modes 0/1/3/7, 16x16 BG tiles, 4bpp
    sprites, VMAIN remap/increment, windows, colour math, hidden scanline 0,
-   HDMA per-line WH0-WH3 window updates, software renderer), `apu.*` (mailbox +
-   IPL upload/echo/entry protocol + ARAM), `machine.*` (frame timing,
-   VBlank/NMI, multiply/divide, 8 DMA channels, WRAM ports, joypad, HDMA
-   window transfer). Planned: SPC700 + S-DSP audio, general HDMA destinations,
+   HDMA per-line WH0-WH3 window updates, software renderer), `apu.*`,
+   `apu/spc700.*`, `apu/dsp.*` (SPC700 CPU, IPL upload/re-entry, timers,
+   mailbox, 8-voice S-DSP BRR/ADSR/noise/echo audio, 32 kHz->44.1 kHz
+   resampling and host audio options), `machine.*` (frame timing, VBlank/NMI,
+   multiply/divide, 8 DMA channels, WRAM ports, joypad, HDMA window transfer).
+   Planned: Snes9x audio comparison/accuracy, general HDMA destinations,
    mosaic, modes 2-6, exact mid-frame timing, SRAM persistence.
 8. **Host integration** (done): `snesgame` executable reads the embedded
    `SNESROM1` ROM and `.snc` cache, logs the separate `SnesGameId`, loads

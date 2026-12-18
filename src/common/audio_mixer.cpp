@@ -1,4 +1,4 @@
-#include "megadrive/hardware/audio/audio_mixer.h"
+#include "common/audio_mixer.h"
 #include <algorithm>
 
 namespace RetroRecomp {

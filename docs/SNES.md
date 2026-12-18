@@ -4,11 +4,12 @@
 implemented and the launcher can convert a SNES ROM into a self-contained
 `ReleaseSNES/<ROM>.exe` (embedded `SNESROM1` ROM, persistent `.snc` native
 cache, native 65C816 JIT). Super Mario World converts and boots to its title
-screen in the standalone host, but the platform is not "supported" yet:
-audio is silent (SPC700/S-DSP not executed), the PPU model is an experimental
-baseline (windows, colour math and per-line HDMA WH0-WH3 window updates are
-implemented; general HDMA destinations, modes 2-6 and mosaic are missing), and
-there is no gameplay/control/audio evidence. See `docs/SNES_GAMES.md`.
+screen in the standalone host, but the platform is not "supported" yet: the
+SPC700/S-DSP audio baseline is functional (music/SFX and all host audio
+options work, but accuracy/echo/interpolation are not yet Snes9x-validated),
+the PPU model is an experimental baseline (windows, colour math and per-line
+HDMA WH0-WH3 window updates are implemented; general HDMA destinations, modes
+2-6 and mosaic are missing), and there is no formal gameplay/control evidence. See `docs/SNES_GAMES.md`.
 
 This document describes the SNES core only. The Mega Drive platform has its
 own documents (`docs/MEGA_DRIVE_HARDWARE.md`, `docs/M68K.md`, `docs/VDP.md`,
@@ -82,11 +83,14 @@ build\Release\snesretrotool.exe run     "roms\Super Mario World (U) [!].smc" 200
   HDMA updates of the window positions (`docs/SNES_PPU.md`). General HDMA
   destinations, mosaic, modes 2/4/5/6 and exact mid-frame raster timing are
   not implemented yet; PPU output is still described as experimental.
-- `src/snes/apu.*` — mailbox (`$2140-$2143`) and the IPL boot/upload protocol
-  (ready `$AA/$BB`, `$CC` upload blocks, byte echo, entry point) including the
-  two-stage upload used by Super Mario World; uploaded bytes are stored in
-  64 KiB ARAM. The SPC700 CPU and S-DSP are not executed, so audio is silent
-  (`docs/SNES_AUDIO.md`).
+- `src/snes/apu.*`, `src/snes/apu/spc700.*`, `src/snes/apu/dsp.*` - the
+  SPC700 CPU executes uploaded sound drivers from 64 KiB ARAM with hardware
+  timers, the 4-byte mailbox and the IPL boot/upload protocol (ready
+  `$AA/$BB`, `$CC` blocks, byte echo, entry point and re-entry at `$FFC0`). The
+  8-voice S-DSP decodes BRR samples with pitch/PMON, ADSR/GAIN, noise and
+  echo/FIR, producing stereo 32 kHz audio resampled to 44.1 kHz and pushed to
+  the shared `AudioMixer`/WASAPI output. Experimental accuracy notes are in
+  `docs/SNES_AUDIO.md`.
 - `src/snes/machine.*` — owns the CPU, JIT, bus, PPU and APU; runs one NTSC
   frame at a time (visible period, VBlank + NMI), renders the visible frame
   before VBlank/NMI so the completed frame state is shown, simulates HDMA
@@ -154,8 +158,9 @@ per-console filters in the Browse dialog), identifies the console on load
     with a controller: D-pad/left stick moves focus spatially, A/Cross/Circle
     activates or cycles controls, shoulders switch pages, Start/Options applies
     and Back/Share cancels. F11 cycles
-    Window/Borderless/Fullscreen. Audio remains silent even though the shared
-    dialog fields are preserved;
+    Window/Borderless/Fullscreen. All shared audio options work: Enable audio,
+    master/music/effects volumes, High quality audio (cubic resampler) and Bass
+    boost (+12 dB low shelf), applied live and saved to `settings.ini`;
   - handles `WM_SIZE` (`D3D11Renderer::resize`), minimum window size
     960x540, borderless/fullscreen styles, stages the 256x224 image centred in
     the renderer's 320x224 texture with matching side borders so integer
@@ -200,14 +205,16 @@ gameplay/control comparisons remain pending.
 validation status. Super Mario World converts, boots to its title screen with
 the native JIT, reaches the overworld map and enters Yoshi's Island 1 with its
 large Bullet Bill sprite rendered from the correct OBJ pattern table, and
-matches the reference interpreter pixel-for-pixel over 300 frames, but it stays
-**Planned** until audio, PPU accuracy, controls and Snes9x evidence are
-complete.
+matches the reference interpreter pixel-for-pixel over 400 frames, plays
+active stereo music/SFX through the SPC700/S-DSP baseline, but it stays
+**Planned** until audio accuracy, PPU accuracy, controls and Snes9x evidence
+are complete.
 
 ## Remaining work
 
-1. SPC700 CPU + S-DSP audio model (currently only the IPL upload mailbox is
-   modelled; `docs/SNES_AUDIO.md`).
+1. SPC700/S-DSP audio accuracy: Gaussian interpolation, exact DSP pipeline
+   timing, echo/FIR and KON quirks, and Snes9x audio waveform comparison
+   (`docs/SNES_AUDIO.md`).
 2. PPU accuracy: general HDMA destinations, mosaic, modes 2-6, sprite
    limits/status flags and exact mid-frame raster timing; extend Snes9x
    comparisons beyond the title screen (`docs/SNES_PPU.md`).

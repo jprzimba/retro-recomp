@@ -3,6 +3,7 @@
 // mailbox/IPL + DMA + memory map. This is the runtime target the `snesgame`
 // host drives one frame at a time.
 #include "snes/apu.h"
+#include "common/audio_mixer.h"
 #include "snes/bus.h"
 #include "snes/cpu/state.h"
 #include "snes/ppu.h"
@@ -49,6 +50,11 @@ public:
 
     void setUseJit(bool v) { useJit_ = v; }
     bool useJit() const { return useJit_; }
+    // Host audio balance/quality options (same controls as the Mega Drive
+    // launcher/Extras panel).
+    void setSoundVolumes(int musicPercent, int sfxPercent);
+    void setHighQualityAudio(bool on) { apu_.setHighQualityAudio(on); }
+    void setBassBoost(bool on) { apu_.setBassBoost(on); }
     u8 hdmaEn() const { return hdmaen_; }
     u8 dmaReg(int ch, int reg) const { return dmaRegs_[ch & 7][reg & 15]; }
 
@@ -61,6 +67,10 @@ public:
     SnesJit& jit() { return jit_; }
     SnesFramebuffer& framebuffer() { return framebuffer_; }
     const SnesFramebuffer& framebuffer() const { return framebuffer_; }
+    AudioMixer& audioMixer() { return audioMixer_; }
+    const AudioMixer& audioMixer() const { return audioMixer_; }
+    u32 lastAudioSamples() const { return lastAudioSamples_; }
+    u64 droppedAudioSamples() const { return apu_.droppedAudioFrames(); }
     const SnesJitStats& jitStats() const { return jit_.stats(); }
     u64 frameCount() const { return frames_; }
     u64 totalCycles() const { return totalCycles_; }
@@ -73,14 +83,19 @@ private:
     void runDma(u8 mask);
     void runHdmaWindows();
     void loadJoypad(u16 pad, u16 pad2 = 0);
+    void syncApu(u32 mainCpuCycles);
 
     SnesRom rom_;
     SnesBus bus_;
     SnesPpu ppu_;
+    AudioMixer audioMixer_;
     SnesApu apu_;
     SnesCpuState cpu_;
     SnesJit jit_;
     SnesFramebuffer framebuffer_;
+    u32 frameApuMainCycles_ = 0;
+    double apuCycleAccumulator_ = 0.0;
+    u32 lastAudioSamples_ = 0;
     bool useJit_ = true;
 
     u8 nmitimen_ = 0;

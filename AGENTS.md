@@ -211,10 +211,11 @@ baseline native x64 JIT and `.snc` cache, experimental PPU/APU/DMA machine
 (including windows, colour math and per-line HDMA WH0-WH3 window updates),
 `snesgame` host (settings.ini, centered/resizable window, F2 Extras settings
 panel, separate SNES controller bindings and game IDs, icon) and
-`ReleaseSNES/` packaging (tested by 46 `snestests`), but it has no audio
-(SPC700/S-DSP not executed) and lacks general HDMA/modes 2-6/mosaic, gameplay
-and control evidence, so it remains planned/unsupported (`docs/SNES.md`,
-`docs/SNES_GAMES.md`).
+`ReleaseSNES/` packaging (tested by 48 `snestests`), with an experimental
+SPC700/S-DSP audio baseline (Super Mario World music/SFX and all host audio
+options work, but audio accuracy is not yet Snes9x-validated) and lacking
+general HDMA/modes 2-6/mosaic, gameplay and control evidence, so it remains
+planned/unsupported (`docs/SNES.md`, `docs/SNES_GAMES.md`).
 The launcher identifies the console of the selected ROM
 (`src/common/platform_id.*`), displays the SNES container header, and routes
 SNES images through the SNES conversion pipeline (Recompile/Start enabled,
@@ -222,15 +223,17 @@ SNES images through the SNES conversion pipeline (Recompile/Start enabled,
 The SNES pipeline is implemented as an experimental, unvalidated baseline:
 the launcher converts SNES ROMs to `ReleaseSNES/<ROM>.exe` (embedded
 `SNESROM1` ROM + `.snc` native cache) through the 65C816 frontend, baseline
-native x64 JIT, static analysis, PPU renderer, APU mailbox/IPL upload model,
-DMA, VBlank/NMI timing and the `snesgame` host. Super Mario World converts,
-boots to its title screen and matches the reference interpreter pixel-for-pixel
-over 300 frames and title rendering matches Snes9x 1.63 (stable frame
-pixel-identical, intro iris frame 99.85% with mid-frame CPU/HDMA write timing
-on 88 edge pixels), but audio is silent (no SPC700/S-DSP execution), the PPU
-lacks general HDMA destinations/modes 2-6/mosaic, and no gameplay/control
+native x64 JIT, static analysis, PPU renderer, SPC700 CPU/S-DSP audio and the
+`snesgame` host. Super Mario World converts, boots to its title screen and
+matches the reference interpreter pixel-for-pixel over 400 frames, and title
+rendering matches Snes9x 1.63 (stable frame pixel-identical, intro iris frame
+99.85% with mid-frame CPU/HDMA write timing on 88 edge pixels). Its sound
+driver runs on the SPC700 and produces stereo music/SFX, with all shared audio
+options (enable, master/music/effects volumes, high quality resampler, bass
+boost) applied; audio accuracy has not yet been compared against Snes9x. The
+PPU lacks general HDMA destinations/modes 2-6/mosaic, and no gameplay/control
 compatibility evidence exists yet, so the platform remains planned/unsupported
-for support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 46 `snestests`).
+for support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 48 `snestests`).
 
 Shinobi III boots, initializes the VDP and Z80, loads assets, renders its intro
 story screens, the title screen and attract-mode gameplay, and runs for 40,000+

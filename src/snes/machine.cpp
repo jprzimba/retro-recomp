@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <fstream>
+#include <cmath>
 
 namespace RetroRecomp::snes {
 
@@ -30,6 +31,8 @@ bool SnesMachine::loadRomData(std::vector<u8> rawImage, bool hiRom, u32 sramSize
 
 void SnesMachine::reset() {
     ppu_.reset();
+    audioMixer_.reset();
+    apu_.setAudioMixer(&audioMixer_);
     apu_.reset();
     if (!bus_.wram().empty()) std::fill(bus_.wram().begin(), bus_.wram().end(), static_cast<u8>(0));
     if (!bus_.sram().empty()) std::fill(bus_.sram().begin(), bus_.sram().end(), static_cast<u8>(0));
@@ -62,6 +65,9 @@ void SnesMachine::reset() {
     std::memset(hdmaWindowLines_, 0, sizeof hdmaWindowLines_);
     frames_ = 0;
     totalCycles_ = 0;
+    frameApuMainCycles_ = 0;
+    apuCycleAccumulator_ = 0.0;
+    lastAudioSamples_ = 0;
     std::fill(framebuffer_.pixels.begin(), framebuffer_.pixels.end(), 0xFF000000u);
 }
 
@@ -125,9 +131,30 @@ void SnesMachine::runDma(u8 mask) {
     }
 }
 
+void SnesMachine::setSoundVolumes(int musicPercent, int sfxPercent) {
+    apu_.setMusicVolume(musicPercent);
+    apu_.setSfxVolume(sfxPercent);
+}
+
+void SnesMachine::syncApu(u32 mainCpuCycles) {
+    if (mainCpuCycles <= frameApuMainCycles_) return;
+    const u32 delta = mainCpuCycles - frameApuMainCycles_;
+    frameApuMainCycles_ = mainCpuCycles;
+    // SNES SPC700 CPU cycle is 1.024 MHz (2.048 MHz / 2); the 65C816 core
+    // runs at ~3.579545 MHz. 32 SPC cycles produce one 32 kHz DSP sample.
+    constexpr double kSpcCpuHz = 1024000.0;
+    constexpr double kMainCpuHz = 3579545.0;
+    apuCycleAccumulator_ += static_cast<double>(delta) * (kSpcCpuHz / kMainCpuHz);
+    const u32 spcCycles = static_cast<u32>(apuCycleAccumulator_);
+    if (spcCycles == 0) return;
+    apuCycleAccumulator_ -= static_cast<double>(spcCycles);
+    apu_.runSpcCycles(spcCycles);
+}
+
 void SnesMachine::runFrame(u16 joypad, u16 joypad2) {
     loadJoypad(joypad, joypad2);
     cpu_.cycles = 0;
+    frameApuMainCycles_ = 0;
     // Visible display period: the game prepares the current frame right
     // after the previous NMI (HDMA tables, palettes, scrolls) and then idles.
     // Render before VBlank/NMI so the framebuffer reflects the state that the
@@ -146,6 +173,10 @@ void SnesMachine::runFrame(u16 joypad, u16 joypad2) {
         if (!cpu_.stopped) snesCpuNmi(cpu_, bus_);
     }
     runCpuTo(kSnesFrameCpuCycles);
+    const u32 apuTarget = cpu_.cycles > kSnesFrameCpuCycles ? cpu_.cycles : kSnesFrameCpuCycles;
+    const u64 framesBefore = apu_.audioFrames();
+    syncApu(apuTarget);
+    lastAudioSamples_ = static_cast<u32>(apu_.audioFrames() - framesBefore);
     ppu_.setVBlank(false);
     ++frames_;
     totalCycles_ += cpu_.cycles;
@@ -229,7 +260,10 @@ void SnesMachine::runHdmaWindows() {
 u8 SnesMachine::read(u32 addr) {
     const u16 off = static_cast<u16>(addr & 0xFFFF);
     if (off >= 0x2100 && off < 0x2140) return ppu_.readReg(static_cast<u8>(off & 0x3F));
-    if (off >= 0x2140 && off < 0x2180) return apu_.readPort((off - 0x2140) & 3);
+    if (off >= 0x2140 && off < 0x2180) {
+        syncApu(cpu_.cycles);
+        return apu_.readPort((off - 0x2140) & 3);
+    }
     if (off == 0x2180) {
         const u8 v = bus_.wram()[wmAddr_ & 0x1FFFF];
         wmAddr_ = (wmAddr_ + 1) & 0x1FFFF;
@@ -285,6 +319,7 @@ void SnesMachine::write(u32 addr, u8 value) {
         return;
     }
     if (off >= 0x2140 && off < 0x2180) {
+        syncApu(cpu_.cycles);
         apu_.writePort((off - 0x2140) & 3, value);
         return;
     }

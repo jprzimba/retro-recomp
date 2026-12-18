@@ -70,7 +70,7 @@ Reset enters **emulation mode** (`E=1`, `PBR=$00`, `DBR=$00`, `D=$0000`,
   executed by a helper call per instruction (no fetch/decode loop at runtime);
   inlining hot operations natively is planned.
 
-## Evidence (`snestests`, 46 tests)
+## Evidence (`snestests`, 48 tests)
 
 - `tests/test_snes_ppu.cpp` (4 tests): window layer masking/colour-math
   gating, hidden scanline-0 sampling, OBJ tile high-bit second pattern table
@@ -89,10 +89,13 @@ Reset enters **emulation mode** (`E=1`, `PBR=$00`, `DBR=$00`, `D=$0000`,
   PlayStation always shown, no Mega Drive-only six-button/C/Mode entries).
 - `tests/test_snes_jit.cpp`: synthetic JIT/interpreter state + WRAM equality,
   block structural check (ends in RET), `.snc` cache round-trip and rejection
-  of wrong-hash/corrupted caches, and a 300-frame Super Mario World differential
+  of wrong-hash/corrupted caches, and a 400-frame Super Mario World differential
   run: JIT and reference interpreter produce **pixel-identical framebuffers**,
-  identical WRAM and identical APU upload bytes (53,699 non-black pixels, 1557
-  JIT blocks / 226,958 native bytes, 46,163 uploaded APU bytes, 0 compile
-  failures).
+  identical WRAM and active SPC700/S-DSP audio (53,641 non-black pixels, 1821
+  JIT blocks / 259,581 native bytes, 11,974 IPL bytes, audio peak 3,981 / RMS
+  429.52, 0 compile failures).
+- `tests/test_snes_audio.cpp`: synthetic S-DSP BRR voice with independent
+  music/effects bus gains, and an SPC700 program uploaded through the IPL port
+  handshake and executed with port output verification.
 - `snesretrotool frames "roms\Super Mario World (U) [!].smc" 360` runs the
   native JIT to the title screen (~1817 blocks, ~259 KB native code).

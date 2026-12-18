@@ -148,14 +148,22 @@ TEST(snes_machine_smw_interp_vs_jit_if_present) {
     EXPECT_TRUE(jitMachine.loadRom(rom));
     interpMachine.setUseJit(false);
     jitMachine.setUseJit(true);
-    for (int i = 0; i < 300; ++i) {
+    for (int i = 0; i < 400; ++i) {
         interpMachine.runFrame(0);
         jitMachine.runFrame(0);
     }
     EXPECT_TRUE(interpMachine.apu().iplDone());
     EXPECT_TRUE(jitMachine.apu().iplDone());
     EXPECT_EQ(interpMachine.apu().bytesUploaded(), jitMachine.apu().bytesUploaded());
-    EXPECT_TRUE(interpMachine.apu().bytesUploaded() >= 40502);
+    // Stage 1 is uploaded through the IPL ROM protocol (11,974 bytes for
+    // SMW); later sound-data stages are received by the uploaded SPC700
+    // driver itself.
+    EXPECT_TRUE(interpMachine.apu().bytesUploaded() >= 11974);
+    EXPECT_TRUE(interpMachine.apu().dspSamples() > 200000);
+    EXPECT_TRUE(interpMachine.apu().audioPeak() > 0);
+    EXPECT_TRUE(interpMachine.apu().nonZeroAudioFrames() > 10000);
+    EXPECT_TRUE(jitMachine.apu().audioPeak() > 0);
+    EXPECT_TRUE(interpMachine.apu().spc().pc() != 0xFFC0);
     EXPECT_TRUE(interpMachine.framebuffer().pixels == jitMachine.framebuffer().pixels);
     EXPECT_TRUE(interpMachine.bus().wram() == jitMachine.bus().wram());
     // CPU registers at the exact frame cut can sit at different instructions of
@@ -170,9 +178,10 @@ TEST(snes_machine_smw_interp_vs_jit_if_present) {
     EXPECT_TRUE(nonBlack > 1000);
     EXPECT_TRUE(jitMachine.jitStats().blocksCompiled > 100);
     EXPECT_EQ(jitMachine.jitStats().compileFailures, 0);
-    std::printf("  SMW 300 frames: %u non-black pixels, %llu JIT blocks, %llu native bytes, %llu uploaded bytes\n",
+    std::printf("  SMW 400 frames: %u non-black pixels, %llu JIT blocks, %llu native bytes, %llu IPL bytes, audio peak %d rms %.2f\n",
                 nonBlack,
                 static_cast<unsigned long long>(jitMachine.jit().blocks().size()),
                 static_cast<unsigned long long>(jitMachine.jitStats().nativeBytes),
-                static_cast<unsigned long long>(jitMachine.apu().bytesUploaded()));
+                static_cast<unsigned long long>(jitMachine.apu().bytesUploaded()),
+                jitMachine.apu().audioPeak(), jitMachine.apu().audioRms());
 }

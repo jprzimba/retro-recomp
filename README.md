@@ -37,7 +37,7 @@ are documented as supported (see `docs/ROADMAP.md`).
 | Platform | Status in Retro Recomp | Pipeline today |
 |---|---|---|
 | Sega Mega Drive / Genesis | **Implemented - the first platform** | 68000 decoder/disassembler and static analysis → architecture-independent IR → reference IR interpreter (differential testing) → x86-64 JIT with persistent cache, running on the Mega Drive hardware model; 243 games validated to first gameplay (see [GAMES.md](GAMES.md)) |
-| Super Nintendo / SNES | **Experimental - separate `snescore` pipeline (not validated)** | Full 65C816 frontend + baseline native x64 JIT, `.snc` persistent cache, SNES machine (LoROM/HiROM/WRAM/SRAM, experimental PPU renderer with modes 0/1/3/7, 16x16 BG tiles, windows, colour math and per-line HDMA WH0-WH3 window updates, APU mailbox/IPL upload protocol, DMA, VBlank/NMI, two joypads, separate SNES game IDs), `snesretrotool`/`snestests` (46 tests), `snesgame` host (settings.ini, centered/resizable window, F2 Extras settings panel with in-game Keyboard/Xbox/PlayStation remapping for SNES actions, SNES-only control remapping, game icon) and `ReleaseSNES/` packaging. The launcher converts SNES ROMs to self-contained `ReleaseSNES/<ROM>.exe`; Super Mario World boots to its title screen, overworld map and Yoshi's Island 1 (large OBJ second-pattern-table tiles fixed), JIT/interpreter frames are pixel-identical over 300 frames, and title rendering matches Snes9x 1.63 (stable frame pixel-identical). Still unvalidated: audio is silent (SPC700/S-DSP not executed), general HDMA destinations/modes 2-6/mosaic are missing, no formal controls/gameplay evidence yet (see [SNES games](docs/SNES_GAMES.md)) |
+| Super Nintendo / SNES | **Experimental - separate `snescore` pipeline (not validated)** | Full 65C816 frontend + baseline native x64 JIT, `.snc` persistent cache, SNES machine (LoROM/HiROM/WRAM/SRAM, experimental PPU renderer with modes 0/1/3/7, 16x16 BG tiles, windows, colour math and per-line HDMA WH0-WH3 window updates, SPC700 CPU + S-DSP audio (full SPC700 opcode interpreter, timers/mailbox/IPL upload including re-entry, 8-voice BRR/ADSR/GAIN/noise/echo DSP, 32 kHz->44.1 kHz resampling, WASAPI output and working audio settings), DMA, VBlank/NMI, two joypads, separate SNES game IDs), `snesretrotool`/`snestests` (48 tests), `snesgame` host (settings.ini, centered/resizable window, F2 Extras settings panel with in-game Keyboard/Xbox/PlayStation remapping for SNES actions, SNES-only control remapping, game icon) and `ReleaseSNES/` packaging. The launcher converts SNES ROMs to self-contained `ReleaseSNES/<ROM>.exe`; Super Mario World boots to its title screen, overworld map and Yoshi's Island 1 (large OBJ second-pattern-table tiles fixed), JIT/interpreter frames are pixel-identical over 400 frames, title rendering matches Snes9x 1.63 (stable frame pixel-identical), and Super Mario World produces active stereo music/SFX with all host audio options applied. Still unvalidated: S-DSP audio accuracy/echo/interpolation is experimental and not yet compared against Snes9x audio, general HDMA destinations/modes 2-6/mosaic are missing, no formal controls/gameplay evidence yet (see [SNES games](docs/SNES_GAMES.md)) |
 | Additional retro platforms | **Planned, not yet implemented** | Each new platform will need its own ROM format/handling, guest CPU decoder and state, IR lowering, reference interpreter and differential tests, native backend/JIT integration, hardware model, and compatibility evidence. Nothing beyond the Mega Drive is supported today, and no other platform is claimed here. |
 | SEGA 32X | **Not supported by the current pipeline** | A genuine 32X ROM (e.g. RBI Baseball '95) fails its `MARS` mailbox check under the Genesis pipeline and is rejected; see `docs/COMPATIBILITY.md`. 32X support, if ever added, would be a separate platform effort. |
 
@@ -353,7 +353,8 @@ CMakeLists.txt             Build configuration
 compile.bat                One-step Windows build
 src/
   common/                  Platform-neutral helpers: types, logging, paths, SHA-256,
-                           CRC-32, ROM console identification
+                           CRC-32, AudioMixer ring, Sony HID parser, controller bindings,
+                           ROM console identification
   megadrive/               Mega Drive core (first, only implemented platform)
     rom.*, embedded_rom.*, game_release.*, game_id.*
     recompiler/m68k/       68000 decoder, disassembler, analysis, CPU state
@@ -364,7 +365,7 @@ src/
     hardware/vdp/          Mega Drive VDP and rendering
     hardware/dma/          DMA component boundary
     hardware/controllers/  Mega Drive controller protocol
-    hardware/audio/        YM2612, PSG, mixer
+    hardware/audio/        YM2612, PSG
     hardware/z80/          Z80 core (Mega Drive sound subsystem)
     runtime/               Machine loop, framebuffer, input
   snes/                    SNES core (separate `snescore` library, experimental)
@@ -374,6 +375,7 @@ src/
     embedded_rom.*         SNESROM1 trailer
     release.*              ReleaseSNES packaging
     bus.*, ppu.*, apu.*, machine.*   SNES hardware baseline
+    apu/spc700.*, apu/dsp.*          SPC700 CPU and S-DSP audio core
     cpu/                   65C816 decoder, disassembler, state, analysis, interpreter
     recompiler/            SNES IR, native x64 JIT, .snc cache, conversion workflow
   snesgame/                Standalone SNES game host (embedded ROM + .snc)
@@ -455,7 +457,7 @@ ones.
 - [SNES core architecture - Super Nintendo (experimental)](docs/SNES_ARCHITECTURE.md)
 - [SNES CPU - 65C816 + JIT](docs/SNES_CPU.md)
 - [SNES PPU (baseline)](docs/SNES_PPU.md)
-- [SNES APU - SPC700/S-DSP (mailbox/IPL modelled, audio silent)](docs/SNES_AUDIO.md)
+- [SNES APU - SPC700/S-DSP (experimental working audio)](docs/SNES_AUDIO.md)
 - [Native code generation - Windows x86-64 backend](docs/NATIVE_CODE_GENERATION.md)
 - [Performance - Mega Drive measurements](docs/PERFORMANCE.md)
 - [Testing](docs/TESTING.md)

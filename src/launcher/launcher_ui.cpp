@@ -514,9 +514,9 @@ const std::vector<SettingsRowDef>& settingsRowsForCategory(int category, bool sn
     static const std::vector<SettingsRowDef> kAudio = {
         {L"Enable Audio", L"Master switch for game audio output.", RowKind::Toggle, static_cast<int>(ToggleField::AudioEnabled)},
         {L"Master Volume", L"Overall output volume.", RowKind::Percent, static_cast<int>(PercentField::Master)},
-        {L"Music Volume", L"FM music channels volume.", RowKind::Percent, static_cast<int>(PercentField::Music)},
-        {L"SFX Volume", L"Effects channels volume (FM effects, DAC and PSG).", RowKind::Percent, static_cast<int>(PercentField::Sfx)},
-        {L"High Quality Audio", L"2x oversampled FM rendering with anti-alias decimation.", RowKind::Toggle, static_cast<int>(ToggleField::HighQualityAudio)},
+        {L"Music Volume", L"Music channels/voices volume.", RowKind::Percent, static_cast<int>(PercentField::Music)},
+        {L"SFX Volume", L"Effects/sound-effect voices volume.", RowKind::Percent, static_cast<int>(PercentField::Sfx)},
+        {L"High Quality Audio", L"Higher-quality audio rendering (2x oversampled FM on Mega Drive; cubic resampling on SNES).", RowKind::Toggle, static_cast<int>(ToggleField::HighQualityAudio)},
         {L"Bass Boost", L"A +12 dB low shelf below ~160 Hz on the final mix.", RowKind::Toggle, static_cast<int>(ToggleField::BassBoost)},
     };
     static const std::vector<SettingsRowDef> kControls = [] {
@@ -1549,8 +1549,9 @@ void LauncherWindow::startGame() {
         std::error_code legacyEc;
         std::filesystem::remove(toWide(joinPath(releaseDir, "game.ini")), legacyEc);
     } else {
-        // SNES has no in-game Extras panel yet: the launcher is the settings
-        // UI, so persist the current options for snesgame before launching.
+        // Persist the current launcher options (including all audio fields)
+        // for the standalone SNES host before launching; the in-game F2
+        // Extras panel can also edit and save them afterwards.
         settings_.save(joinPath(releaseDir, "settings.ini"));
     }
 

@@ -160,6 +160,12 @@ TEST(snes_settings_roundtrip_bindings_and_defaults) {
     saved.windowMode = WindowMode::Borderless;
     saved.wideScreen = true;
     saved.antiAliasing = AntiAliasing::SmoothSharp;
+    saved.audioEnabled = false;
+    saved.volume = 0.35f;
+    saved.musicVolume = 40;
+    saved.sfxVolume = 65;
+    saved.highQualityAudio = true;
+    saved.bassBoost = true;
     saved.playerBindings[0].keyboardVk[SnesPA_A] = 'J';
     saved.playerBindings[0].xinputMask[SnesPA_B] = 0x8000;
     saved.playerBindings[1].keyboardVk[SnesPA_Start] = 'P';
@@ -173,6 +179,12 @@ TEST(snes_settings_roundtrip_bindings_and_defaults) {
     EXPECT_EQ(static_cast<int>(loaded.windowMode), static_cast<int>(WindowMode::Borderless));
     EXPECT_TRUE(loaded.wideScreen);
     EXPECT_EQ(static_cast<int>(loaded.antiAliasing), static_cast<int>(AntiAliasing::SmoothSharp));
+    EXPECT_TRUE(!loaded.audioEnabled);
+    EXPECT_TRUE(loaded.volume > 0.34f && loaded.volume < 0.36f);
+    EXPECT_EQ(loaded.musicVolume, 40);
+    EXPECT_EQ(loaded.sfxVolume, 65);
+    EXPECT_TRUE(loaded.highQualityAudio);
+    EXPECT_TRUE(loaded.bassBoost);
     EXPECT_EQ(loaded.playerBindings[0].keyboardVk[SnesPA_A], static_cast<int>('J'));
     EXPECT_EQ(loaded.playerBindings[0].xinputMask[SnesPA_B], static_cast<u16>(0x8000));
     EXPECT_EQ(loaded.playerBindings[1].keyboardVk[SnesPA_Start], static_cast<int>('P'));

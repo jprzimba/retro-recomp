@@ -118,6 +118,9 @@ int main(int argc, char** argv) {
         bool useJit = true;
         std::string shotPath;
         std::string inputScript;
+        std::string wavPath;
+        int musicVolume = 100, sfxVolume = 100;
+        bool highQuality = false, bassBoost = false;
         int argi = 3;
         if (argi < argc && argv[argi][0] != '-') frameCount = static_cast<u32>(std::strtoul(argv[argi++], nullptr, 10));
         for (; argi < argc; ++argi) {
@@ -125,6 +128,11 @@ int main(int argc, char** argv) {
             if (a == "--interp") useJit = false;
             else if (a == "--shot" && argi + 1 < argc) shotPath = argv[++argi];
             else if (a == "--input" && argi + 1 < argc) inputScript = argv[++argi];
+            else if (a == "--wav" && argi + 1 < argc) wavPath = argv[++argi];
+            else if (a == "--music" && argi + 1 < argc) musicVolume = std::atoi(argv[++argi]);
+            else if (a == "--sfx" && argi + 1 < argc) sfxVolume = std::atoi(argv[++argi]);
+            else if (a == "--hq") highQuality = true;
+            else if (a == "--bass") bassBoost = true;
         }
         struct InputEvent { u32 start = 0, end = 0; u16 pad = 0; };
         std::vector<InputEvent> inputs;
@@ -149,11 +157,47 @@ int main(int argc, char** argv) {
             return 1;
         }
         machine.setUseJit(useJit);
+        machine.setSoundVolumes(musicVolume, sfxVolume);
+        machine.setHighQualityAudio(highQuality);
+        machine.setBassBoost(bassBoost);
+        std::vector<s16> capturedAudio;
+        s16 audioPull[1024 * 2];
         for (u32 f = 0; f < frameCount; ++f) {
             u16 pad = 0;
             for (const auto& ev : inputs)
                 if (f >= ev.start && f < ev.end) pad |= ev.pad;
             machine.runFrame(pad);
+            if (!wavPath.empty()) {
+                for (;;) {
+                    const u32 got = machine.audioMixer().pull(audioPull, 1024, false);
+                    if (got == 0) break;
+                    capturedAudio.insert(capturedAudio.end(), audioPull, audioPull + got * 2);
+                }
+            }
+        }
+        if (!wavPath.empty()) {
+            std::ofstream w(toWide(wavPath), std::ios::binary);
+            const u32 dataBytes = static_cast<u32>(capturedAudio.size() * sizeof(s16));
+            const u32 riffSize = 36 + dataBytes;
+            const u32 fmtSize = 16;
+            const u16 format = 1, channels = 2, bits = 16;
+            const u16 blockAlign = static_cast<u16>(channels * bits / 8);
+            const u32 byteRate = kAudioSampleRate * blockAlign;
+            w.write("RIFF", 4);
+            w.write(reinterpret_cast<const char*>(&riffSize), 4);
+            w.write("WAVEfmt ", 8);
+            w.write(reinterpret_cast<const char*>(&fmtSize), 4);
+            w.write(reinterpret_cast<const char*>(&format), 2);
+            w.write(reinterpret_cast<const char*>(&channels), 2);
+            w.write(reinterpret_cast<const char*>(&kAudioSampleRate), 4);
+            w.write(reinterpret_cast<const char*>(&byteRate), 4);
+            w.write(reinterpret_cast<const char*>(&blockAlign), 2);
+            w.write(reinterpret_cast<const char*>(&bits), 2);
+            w.write("data", 4);
+            w.write(reinterpret_cast<const char*>(&dataBytes), 4);
+            if (!capturedAudio.empty())
+                w.write(reinterpret_cast<const char*>(capturedAudio.data()), dataBytes);
+            std::printf("WAV:              %s (%zu frames)\n", wavPath.c_str(), capturedAudio.size() / 2);
         }
         const SnesCpuState& cpu = machine.cpu();
         std::printf("Frames:           %u (%s)\n", frameCount, useJit ? "JIT" : "reference interpreter");
@@ -163,6 +207,20 @@ int main(int argc, char** argv) {
                     cpu.a, cpu.x, cpu.y, cpu.waiting, cpu.stopped);
         std::printf("APU:              iplDone=%u entry=$%04X uploaded=%u bytes\n",
                     machine.apu().iplDone() ? 1 : 0, machine.apu().entryPoint(), machine.apu().bytesUploaded());
+        const Spc700& spc = machine.apu().spc();
+        std::printf("SPC:              PC=$%04X A=$%02X X=$%02X Y=$%02X SP=$%02X PSW=$%02X halted=%u\n",
+                    spc.pc(), spc.a(), spc.x(), spc.y(), spc.sp(), spc.psw(), spc.halted() ? 1 : 0);
+        std::printf("APU ports:        host=%02X %02X %02X %02X apu=%02X %02X %02X %02X\n",
+                    machine.apu().hostPorts()[0], machine.apu().hostPorts()[1],
+                    machine.apu().hostPorts()[2], machine.apu().hostPorts()[3],
+                    machine.apu().apuPorts()[0], machine.apu().apuPorts()[1],
+                    machine.apu().apuPorts()[2], machine.apu().apuPorts()[3]);
+        std::printf("Audio:            dspSamples=%llu frames=%llu peak=%d rms=%.2f nonzero=%llu dropped=%llu\n",
+                    static_cast<unsigned long long>(machine.apu().dspSamples()),
+                    static_cast<unsigned long long>(machine.apu().audioFrames()),
+                    machine.apu().audioPeak(), machine.apu().audioRms(),
+                    static_cast<unsigned long long>(machine.apu().nonZeroAudioFrames()),
+                    static_cast<unsigned long long>(machine.apu().droppedAudioFrames()));
         const SnesJitStats& st = machine.jitStats();
         std::printf("JIT:              blocks=%llu compiled=%llu executed=%llu native=%llu bytes failures=%llu\n",
                     static_cast<unsigned long long>(machine.jit().blocks().size()),
@@ -205,6 +263,12 @@ int main(int argc, char** argv) {
             c.write(reinterpret_cast<const char*>(ppu.cgram().data()), static_cast<std::streamsize>(ppu.cgram().size() * 2));
             std::ofstream o(joinPath(findProjectRoot(), "build\\ppu_oam.bin"), std::ios::binary);
             o.write(reinterpret_cast<const char*>(ppu.oam().data()), static_cast<std::streamsize>(ppu.oam().size()));
+            std::ofstream a(joinPath(findProjectRoot(), "build\\snes_aram.bin"), std::ios::binary);
+            a.write(reinterpret_cast<const char*>(machine.apu().aram().data()),
+                    static_cast<std::streamsize>(machine.apu().aram().size()));
+            std::ofstream w(joinPath(findProjectRoot(), "build\\snes_wram.bin"), std::ios::binary);
+            w.write(reinterpret_cast<const char*>(machine.bus().wram().data()),
+                    static_cast<std::streamsize>(machine.bus().wram().size()));
         }
         return 0;
     }

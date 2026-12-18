@@ -1,5 +1,5 @@
 #pragma once
-#include "megadrive/hardware/audio/audio_mixer.h"
+#include "common/audio_mixer.h"
 #include <atomic>
 #include <string>
 #include <thread>

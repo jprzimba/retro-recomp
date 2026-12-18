@@ -1,6 +1,6 @@
 #pragma once
 #include "megadrive/rom.h"
-#include "megadrive/hardware/audio/audio_mixer.h"
+#include "common/audio_mixer.h"
 #include "megadrive/hardware/memory/bus.h"
 #include "megadrive/recompiler/jit.h"
 #include "megadrive/runtime/framebuffer.h"

@@ -15,6 +15,7 @@
 #include "launcher/settings_dialog.h"
 #include "renderer/d3d11_renderer.h"
 #include "renderer/input_device.h"
+#include "renderer/wasapi_audio.h"
 #include "snes/cache.h"
 #include "snes/embedded_rom.h"
 #include "snes/game_id.h"
@@ -108,9 +109,18 @@ void setWindowMode(HWND hwnd, D3D11Renderer& renderer, PresentationSettings& set
     settings.windowMode = mode;
 }
 
-void openExtras(HINSTANCE instance, HWND hwnd, D3D11Renderer& renderer, SnesSettings& settings,
-                WindowMode& currentMode, const std::string& settingsPath) {
+void applyAudioOptions(SnesMachine& machine, const SnesSettings& settings) {
+    machine.setSoundVolumes(settings.musicVolume, settings.sfxVolume);
+    machine.setHighQualityAudio(settings.highQualityAudio);
+    machine.setBassBoost(settings.bassBoost);
+    machine.audioMixer().setVolume(settings.volume);
+}
+
+void openExtras(HINSTANCE instance, HWND hwnd, D3D11Renderer& renderer, SnesMachine& machine,
+                WasapiAudio& audio, SnesSettings& settings, WindowMode& currentMode,
+                const std::string& settingsPath) {
     const PresentationSettings before = settings;
+    if (settings.audioEnabled) audio.stop();
     SnesSettings edited = settings;
     static_assert(kSnesActionCount == kControllerActionCapacity);
     EditableControllerBindings controls;
@@ -144,12 +154,23 @@ void openExtras(HINSTANCE instance, HWND hwnd, D3D11Renderer& renderer, SnesSett
         settings = edited;
         if (settings.windowMode != currentMode)
             setWindowMode(hwnd, renderer, settings, settings.windowMode, currentMode);
+        applyAudioOptions(machine, settings);
         Log::instance().setDebugEnabled(settings.debugLogging);
         if (!settings.save(settingsPath))
             Log::instance().write(LogLevel::Warn,
                                   "Could not save in-game settings to " + settingsPath);
         Log::instance().write(LogLevel::Info, "Extras: settings applied");
     }
+    if (settings.audioEnabled) {
+        if (audio.start(&machine.audioMixer(), true))
+            machine.audioMixer().setVolume(settings.volume);
+        else
+            Log::instance().write(LogLevel::Warn,
+                                  "Audio restart failed: " + audio.error());
+    } else {
+        audio.stop();
+    }
+    applyAudioOptions(machine, settings);
 }
 
 LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -337,6 +358,22 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     // with the background; present() crops the borders when filling the window.
     std::vector<u32> stage(static_cast<size_t>(kStageWidth) * kSourceHeight, 0xFF050508u);
 
+    WasapiAudio audio;
+    applyAudioOptions(machine, settings);
+    if (settings.audioEnabled) {
+        if (audio.start(&machine.audioMixer(), true))
+            Log::instance().write(LogLevel::Info,
+                                  "Audio: WASAPI output started at " + std::to_string(kAudioSampleRate) +
+                                      " Hz (music " + std::to_string(settings.musicVolume) +
+                                      "%, effects " + std::to_string(settings.sfxVolume) + "%)");
+        else
+            Log::instance().write(LogLevel::Warn,
+                                  "Audio initialization failed: " + audio.error());
+        machine.audioMixer().setVolume(settings.volume);
+    } else {
+        Log::instance().write(LogLevel::Info, "Audio: disabled in settings");
+    }
+
     timeBeginPeriod(1);
     LARGE_INTEGER freq, start, now;
     QueryPerformanceFrequency(&freq);
@@ -363,7 +400,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             pollSnesInput(GetForegroundWindow() == hwnd, settings.playerBindings);
         if (input.settings || g_settingsRequested) {
             g_settingsRequested = false;
-            openExtras(instance, hwnd, renderer, settings, currentMode, settingsPath);
+            openExtras(instance, hwnd, renderer, machine, audio, settings, currentMode,
+                       settingsPath);
             QueryPerformanceCounter(&now);
             continue;
         }
@@ -420,6 +458,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (sleepMs > 0.25) Sleep(static_cast<DWORD>(sleepMs > 2.0 ? sleepMs - 1.0 : 1.0));
     }
     timeEndPeriod(1);
+    audio.stop();
     g_rendererReady = false;
     g_renderer = nullptr;
 
@@ -431,7 +470,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                           std::string("Game stats: frames=") + std::to_string(frames) +
                               " jit_blocks=" + std::to_string(machine.jit().blocks().size()) +
                               " cache_saved=" + (saved ? "1" : "0") +
-                              (saved ? "" : (" (" + cacheError + ")")));
+                              (saved ? "" : (" (" + cacheError + ")")) +
+                              " audio_underruns=" + std::to_string(audio.underrunFrames()));
     renderer.shutdown();
     CoUninitialize();
     return 0;

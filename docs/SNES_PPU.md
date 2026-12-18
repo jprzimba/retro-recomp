@@ -83,12 +83,14 @@ the platform is not validated (`docs/SNES.md`, `docs/SNES_GAMES.md`).
   layer window masking, hidden scanline-0 sampling, OBJ tile high-bit second
   pattern table addressing and OBJ palette 0-3 colour-math bypass.
 - Super Mario World reaches its title screen through the native JIT and the
-  reference JIT/interpreter differential is pixel-identical over 300 frames
+  reference JIT/interpreter differential is pixel-identical over 400 frames
   (framebuffer, WRAM and APU upload bytes).
 - Against Snes9x 1.63 (256x224 screenshots captured during development):
-  - Stable title screen (our frame 380) is **pixel-identical** to the Snes9x
-    capture (57,344/57,344 pixels, mean absolute difference 0.0).
-  - Intro iris-opening frame (our frame 279) matches 99.85% of pixels
+  - Stable title screen is **pixel-identical** to the Snes9x capture at the
+    same animation frame (57,344/57,344 pixels, mean absolute difference 0.0;
+    originally captured at our frame 380 before the SPC700 boot upload shifted
+    the title animation frame index).
+  - Intro iris-opening frame matches 99.85% of pixels
     (57,256/57,344); the remaining 88 px are 4-pixel edge strips on rows
     101-113 where Snes9x's raster crossed the in-progress window-table update
     before the final radius was written (mid-frame CPU/HDMA timing, not window
@@ -98,7 +100,7 @@ the platform is not validated (`docs/SNES.md`, `docs/SNES_GAMES.md`).
   (OBJ palette 0-3) render with raw palette colours after the OBJ colour-math
   fix, and Yoshi's Island 1's large Bullet Bill object renders with the
   correct OBJ second-pattern-table tiles after the tile-high-bit fix. Hoisting
-  OAM decode out of the pixel loop brought headless 300-frame title runs to
+  OAM decode out of the pixel loop brought headless 400-frame title runs to
   ~0.7 s (~420 fps). Formal control, gameplay and broader Snes9x comparison
   evidence remains pending.
 - Still approximate/unvalidated overall: general HDMA, modes 2/4/5/6, mosaic,

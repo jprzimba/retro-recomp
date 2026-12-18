@@ -22,6 +22,7 @@ endif()
 # Core: recompiler, hardware model, runtime.
 # ---------------------------------------------------------------------------
 add_library(retrocore STATIC
+    src/common/audio_mixer.cpp
     src/common/crc32.cpp
     src/common/log.cpp
     src/common/paths.cpp
@@ -54,7 +55,6 @@ add_library(retrocore STATIC
     src/megadrive/hardware/controllers/controllers.cpp
     src/megadrive/hardware/audio/ym2612.cpp
     src/megadrive/hardware/audio/psg.cpp
-    src/megadrive/hardware/audio/audio_mixer.cpp
     src/megadrive/hardware/z80/z80.cpp
 
     src/megadrive/runtime/machine.cpp
@@ -112,11 +112,14 @@ add_test(NAME retrotests COMMAND retrotests)
 # (SNESROM1), cache keying (.snc) and tooling so the Mega Drive core, caches
 # and Release folder are untouched (AGENTS.md §5, §8).
 add_library(snescore STATIC
+    src/common/audio_mixer.cpp
     src/common/crc32.cpp
     src/common/paths.cpp
     src/common/sha256.cpp
     src/common/x64/emitter.cpp
     src/snes/apu.cpp
+    src/snes/apu/spc700.cpp
+    src/snes/apu/dsp.cpp
     src/snes/bus.cpp
     src/snes/cpu/analysis.cpp
     src/snes/cpu/decoder.cpp
@@ -144,6 +147,7 @@ add_executable(snesgame WIN32
     src/common/sony_pad.cpp
     src/launcher/settings_dialog.cpp
     src/renderer/d3d11_renderer.cpp
+    src/renderer/wasapi_audio.cpp
     src/renderer/input_device.cpp
     resources/snesgame.rc
 )
@@ -157,6 +161,7 @@ add_executable(snestests
     tests/test_snes_cpu.cpp
     tests/test_snes_ppu.cpp
     tests/test_snes_jit.cpp
+    tests/test_snes_audio.cpp
     tests/test_snes_platform.cpp
 )
 target_link_libraries(snestests PRIVATE snescore)

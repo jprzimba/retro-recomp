@@ -1,5 +1,6 @@
 #pragma once
-// Lock-free stereo sample ring used to feed WASAPI from the emulation thread.
+// Platform-neutral lock-free stereo sample ring feeding the shared WASAPI
+// output thread. Used by both the Mega Drive and SNES hosts.
 #include "common/types.h"
 #include <array>
 #include <atomic>
