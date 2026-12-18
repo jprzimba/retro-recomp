@@ -45,30 +45,35 @@ platform means adding its frontend and hardware alongside the Mega Drive
 ones and wiring selection explicitly; no platform abstraction is claimed by
 this document.
 
-## SNES core (separate, in development)
+## SNES core (separate, experimental)
 
 The Super Nintendo core is deliberately a **separate library** so Mega Drive
 maintenance never touches it (and vice versa):
 
-- Targets: `snescore` (static library), `snesretrotool` (container
-  diagnostics), `snestests` (its own test runner). `retrocore`, `retrotool`,
-  `retrotests` and `retrogame` are unchanged; `retrolauncher` additionally
-  links `snescore` so it can identify the console of the selected ROM and
-  display the SNES container header (Recompile/Start stay disabled for SNES
-  images - no SNES pipeline exists yet).
+- Targets: `snescore` (static library), `snesretrotool` (diagnostics),
+  `snesgame` (standalone game host) and `snestests` (its own test runner).
+  `retrocore`, `retrotool`, `retrotests` and `retrogame` are unchanged;
+  `retrolauncher` links both `retrocore` and `snescore`, identifies the
+  console of the selected ROM and routes SNES images through the SNES
+  conversion pipeline (`snes_cache/`, `ReleaseSNES/<ROM>.exe`).
 - Sources: `src/snes/` — ROM container `rom.*`, cache identity `cache.*`,
-  `embedded_rom.*` (SNESROM1 trailer) and `release.*` (`ReleaseSNES/`
-  packaging). The whole SNES core lives in `src/snes/` next to the Mega
-  Drive core in `src/megadrive/`; `src/common/` holds only platform-neutral
-  helpers. Console identification lives in the neutral
-  `src/common/platform_id.*` (compiled into `retrocore`): the SNES
-  internal-header probe runs first, then the Mega Drive `SEGA` signature,
-  then the file extension.
+  `embedded_rom.*` (SNESROM1 trailer), `release.*` (`ReleaseSNES/` packaging),
+  `bus.*`, `ppu.*`, `apu.*`, `machine.*`, `cpu/` (65C816 decoder,
+  disassembler, analysis, interpreter) and `recompiler/` (SNES IR, native x64
+  JIT, `.snc` cache, conversion workflow). The whole SNES core lives in
+  `src/snes/` next to the Mega Drive core in `src/megadrive/`;
+  `src/common/` holds only platform-neutral helpers. Console identification
+  lives in the neutral `src/common/platform_id.*` (compiled into `retrocore`):
+  the SNES internal-header probe runs first, then the Mega Drive `SEGA`
+  signature, then the file extension.
 - Namespace `RetroRecomp::snes`; shared code is limited to generic helpers
-  (`common/sha256`, `common/paths`, `common/types`, `common/log`).
-- The execution pipeline (65C816 → IR → interpreter → x64 JIT →
-  PPU/APU hardware model → `snesgame` host) is planned and must follow
-  `docs/ROADMAP.md` Phase 9 in order; see `docs/SNES_ARCHITECTURE.md`.
+  (`common/sha256`, `common/crc32`, `common/paths`, `common/types`,
+  `common/log`, `common/x64/emitter`).
+- The pipeline (65C816 → SNES IR → reference interpreter → native x64 JIT →
+  baseline PPU/APU/DMA machine → `snesgame` host) is implemented as an
+  experimental baseline; audio is silent, PPU accuracy (HDMA, windows, colour
+  math, modes 2-6) and Snes9x/control validation remain planned
+  (`docs/SNES_ARCHITECTURE.md`, `docs/SNES.md`).
 
 ## High-level components
 

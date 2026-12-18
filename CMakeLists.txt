@@ -42,7 +42,7 @@ add_library(retrocore STATIC
     src/megadrive/recompiler/ir/ir_interp.cpp
     src/megadrive/recompiler/ir/optimizer.cpp
 
-    src/megadrive/recompiler/x64/emitter.cpp
+    src/common/x64/emitter.cpp
     src/megadrive/recompiler/x64/codegen.cpp
     src/megadrive/recompiler/jit.cpp
     src/megadrive/recompiler/cache.cpp
@@ -112,14 +112,22 @@ add_test(NAME retrotests COMMAND retrotests)
 # (SNESROM1), cache keying (.snc) and tooling so the Mega Drive core, caches
 # and Release folder are untouched (AGENTS.md §5, §8).
 add_library(snescore STATIC
+    src/common/crc32.cpp
     src/common/paths.cpp
     src/common/sha256.cpp
+    src/common/x64/emitter.cpp
+    src/snes/apu.cpp
     src/snes/bus.cpp
     src/snes/cpu/analysis.cpp
     src/snes/cpu/decoder.cpp
     src/snes/cpu/disasm.cpp
     src/snes/cpu/interp.cpp
     src/snes/embedded_rom.cpp
+    src/snes/machine.cpp
+    src/snes/ppu.cpp
+    src/snes/recompiler/ir.cpp
+    src/snes/recompiler/jit.cpp
+    src/snes/recompiler/recompiler.cpp
     src/snes/release.cpp
     src/snes/rom.cpp
     src/snes/cache.cpp
@@ -129,10 +137,19 @@ target_include_directories(snescore PUBLIC src)
 add_executable(snesretrotool tools/snesretrotool.cpp)
 target_link_libraries(snesretrotool PRIVATE snescore)
 
+add_executable(snesgame WIN32
+    src/snesgame/main.cpp
+    src/common/log.cpp
+    src/renderer/d3d11_renderer.cpp
+)
+target_link_libraries(snesgame PRIVATE snescore d3d11 dxgi d3dcompiler ole32 uuid winmm)
+target_compile_definitions(snesgame PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
+
 add_executable(snestests
     tests/test_main.cpp
     tests/test_snes_rom.cpp
     tests/test_snes_cpu.cpp
+    tests/test_snes_jit.cpp
     tests/test_snes_platform.cpp
 )
 target_link_libraries(snestests PRIVATE snescore)
@@ -180,6 +197,7 @@ set_property(TARGET retrotool PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CO
 set_property(TARGET retrotests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set_property(TARGET retrocore PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set_property(TARGET snescore PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set_property(TARGET snesgame PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set_property(TARGET snesretrotool PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set_property(TARGET snestests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 

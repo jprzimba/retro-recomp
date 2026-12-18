@@ -3,6 +3,7 @@
 #include "common/platform_id.h"
 #include "megadrive/rom.h"
 #include "megadrive/recompiler/recompiler.h"
+#include "snes/recompiler/recompiler.h"
 #include "snes/rom.h"
 #include <windows.h>
 #include <atomic>
@@ -30,7 +31,7 @@ private:
     struct QueueItem {
         std::string path;
         std::string fileName;
-        std::string status; // Queued / Converting / Done / Failed / SNES planned
+        std::string status; // Queued / Converting / Done / Failed
     };
 
     void createControls();
@@ -67,9 +68,8 @@ private:
     HWND hwnd_ = nullptr;
     Settings settings_;
     Rom rom_;
-    // Console of the loaded ROM (identification only; see common/platform_id.h).
-    // SNES images load and display here, but Recompile stays disabled until the
-    // SNES pipeline exists (docs/ROADMAP.md Phase 9).
+    // Console of the loaded ROM (see common/platform_id.h). SNES images use
+    // the separate SNES pipeline, cache (snes_cache/*.snc) and ReleaseSNES/.
     RomPlatformInfo platformInfo_;
     RetroRecomp::snes::SnesRom snesRom_;
     bool romLoaded_ = false;
@@ -77,6 +77,7 @@ private:
     bool working_ = false;
     bool gameRunning_ = false;
     RecompileReport report_;
+    RetroRecomp::snes::SnesRecompileReport snesReport_;
     std::thread worker_;
     std::atomic<bool> closing_{false};
     HANDLE gameThread_ = nullptr;

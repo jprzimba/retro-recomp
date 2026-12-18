@@ -1,12 +1,13 @@
 # Super Nintendo (SNES) platform
 
-**Status: planned / in development — not supported.** No SNES game has been
-recompiled, executed through the native pipeline, or gameplay-validated yet.
-What exists today is the SNES platform's *container layer* (ROM loading and
-header validation), its own embedded-ROM and cache identity, its diagnostics
-tool and this documentation set. The 65C816 decoder, IR lowering, reference
-interpreter, JIT, PPU/APU hardware model, host integration and compatibility
-evidence are all future work (`docs/ROADMAP.md` Phase 9).
+**Status: experimental / in development — not validated.** The SNES core is
+implemented and the launcher can convert a SNES ROM into a self-contained
+`ReleaseSNES/<ROM>.exe` (embedded `SNESROM1` ROM, persistent `.snc` native
+cache, native 65C816 JIT). Super Mario World converts and boots to its title
+screen in the standalone host, but the platform is not "supported" yet:
+audio is silent (SPC700/S-DSP not executed), the PPU model is a baseline
+(missing HDMA, windows, colour math, modes 2-6), and there is no
+gameplay/control/audio/Snes9x evidence. See `docs/SNES_GAMES.md`.
 
 This document describes the SNES core only. The Mega Drive platform has its
 own documents (`docs/MEGA_DRIVE_HARDWARE.md`, `docs/M68K.md`, `docs/VDP.md`,
@@ -22,109 +23,100 @@ never re-scoped to SNES.
   ExLoROM/ExHiROM (header past the 4 MiB window) are recognised by the
   container but not yet supported and are reported as planned.
 - Header fields parsed by `RetroRecomp::snes::SnesRom` (`src/snes/rom.h`):
+  title, map mode, cartridge type, ROM/SRAM size codes, region, developer,
+  version, checksum/complement pair, native and emulation reset vectors.
+- Checksum rule: 16-bit byte sum over the image as if it were the declared
+  power-of-two size; the four checksum/complement bytes add `0x1FE`; the pair
+  must XOR to `$FFFF`; a mismatch with the computed sum is a warning, not a
+  rejection.
+- Validation: image >= 32 KiB, LoROM/HiROM map mode, even in-range emulation
+  reset vector. Super Mario World: 512-byte SMC header stripped to 512 KiB
+  LoROM, title `SUPER MARIOWORLD`, USA, 2 KiB SRAM, checksum `A0DA`
+  matching, emulation reset `$8000`.
 
-  | Offset (header-relative) | Field | Notes |
-  |---|---|---|
-  | `$00-$14` | Title | 21 bytes, trailing spaces trimmed, bytes kept verbatim |
-  | `$15` | Map mode | Bit5 marks a valid value; low nibble Lo(0)/Hi(1)/ExLo(2)/ExHi(3); bit4 = FastROM |
-  | `$16` | Cartridge type | e.g. `$02` = ROM + RAM + battery |
-  | `$17` | ROM size code | declared size `1 << (code + 10)` bytes (SMW `$09` = 512 KiB) |
-  | `$18` | SRAM size code | `0` = none, else `1 << (code + 10)` bytes (SMW `$01` = 2 KiB) |
-  | `$19` | Region | `$00` Japan, `$01` USA, `$02` Europe, … |
-  | `$1A` / `$1B` | Developer / version | informational |
-  | `$1C-$1D` | Checksum complement | little-endian; XORs with the checksum to `$FFFF` |
-  | `$1E-$1F` | Checksum | little-endian byte sum (see below) |
-  | `$30-$31` | Native-mode reset vector | little-endian (often `$FFFF` when unused) |
-  | `$3C-$3D` | Emulation-mode reset vector | little-endian; the boot entry point |
-
-- Checksum rule (SNES header spec): the checksum is the 16-bit sum of all
-  bytes of the ROM *as if it were the power-of-two size declared in the
-  header* (smaller images are mirrored; larger images contribute the declared
-  prefix). The four checksum/complement bytes always add `0x1FE` to that byte
-  sum, because a byte and its one's complement sum to `0xFF`. The stored
-  checksum/complement pair must XOR to `$FFFF`; a mismatch with the computed
-  sum is a warning (`validationMessage`), not a rejection — the same policy
-  the Mega Drive container uses for header checksums.
-- Validation rules: image >= 32 KiB, a recognised LoROM/HiROM map mode
-  (bit5 set, low nibble 0/1), and an even emulation reset vector inside
-  bank 0. `RetroRecomp::snes::SnesRom::info.valid` is false otherwise.
-- The reset vector is little-endian: Super Mario World stores bytes `00 80`
-  at `$007FFC`, i.e. PC = `$8000`; in LoROM, `$8000` in bank 0 mirrors file
-  offset `$000000`, where the reset stub (`SEI`, …) lives.
-
-## Diagnostics tool
+## Diagnostics tool (`snesretrotool`)
 
 `snesretrotool` (target `snesretrotool`) is the SNES platform's headless
-diagnostic; it is separate from the Mega Drive `retrotool` and never reuses
-its commands or `MD_*` variables.
+diagnostic; it never reuses the Mega Drive `retrotool` commands or `MD_*`
+variables.
 
 ```bat
 build\Release\snesretrotool.exe info    "roms\Super Mario World (U) [!].smc"
 build\Release\snesretrotool.exe validate "roms\Super Mario World (U) [!].smc"
 build\Release\snesretrotool.exe analyze "roms\Super Mario World (U) [!].smc"
 build\Release\snesretrotool.exe disasm  "roms\Super Mario World (U) [!].smc" 00:8000 40
+build\Release\snesretrotool.exe frames  "roms\Super Mario World (U) [!].smc" 300 --shot build\smw.ppm
+build\Release\snesretrotool.exe run     "roms\Super Mario World (U) [!].smc" 2000
 ```
 
-`info` prints size (and whether a copier header was stripped), SHA-256 of the
-raw image, map mode, title, ROM/SRAM sizes, region, checksum pair/computed
-values, both reset vectors and the validation verdict. `validate` prints
-`VALID`/`INVALID` and exits non-zero on invalid images. `analyze` runs the
-65C816 recursive-descent static analysis (instructions, block entries, code
-bytes, indirect sites, issues, coverage); for Super Mario World it reports
-1368 instructions, 171 block entries, 1 indirect site and 0 issues
-(COMPLETE). `disasm` disassembles from `[bank:pc]` (default: the reset vector)
-for a given instruction count and tracks `REP`/`SEP` widths.
+- `info` / `validate`: container report and VALID/INVALID verdict.
+- `analyze`: recursive-descent static analysis from reset/exception vectors
+  with M/X width tracking (instructions, block entries, code bytes, indirect
+  sites, issues, coverage). Super Mario World: 1368 instructions, 171 block
+  entries, 1 indirect site (`$00:86F7`), 0 issues (COMPLETE).
+- `disasm`: disassembles from `[bank:pc]` (default reset vector), tracking
+  `REP`/`SEP` widths.
+- `frames`: runs the full SNES machine (`SnesMachine`) for N frames with the
+  JIT (default) or the reference interpreter (`--interp`), prints CPU/APU/PPU/
+  JIT/framebuffer diagnostics and optionally writes a PPM screenshot and PPU
+  dumps.
+- `run`: runs the reference 65C816 interpreter for a bounded instruction count
+  with a placeholder MMIO region (useful for CPU diagnostics).
 
-## CPU frontend and memory map (implemented, not yet recompiled)
+## CPU, PPU, APU and machine (implemented baseline)
 
-The 65C816 decoder, disassembler, static analysis and reference interpreter
-live in `src/snes/cpu/`; the LoROM/HiROM/WRAM/SRAM memory map is
-`src/snes/bus.*`. See `docs/SNES_CPU.md` for the covered instruction set,
-documented approximations (approximate base cycles, decimal V, `WDM` as NOP,
-analysis width heuristics), the test inventory (35 tests in `snestests`) and
-the Super Mario World boot-slice/analysis evidence. The PPU/APU/CPU/DMA
-register ranges (`$2000-$5FFF`) are placeholders in the bus today (reads
-return 0, writes ignored); no native code is generated yet, so the launcher
-still keeps **Recompile/Start disabled** for SNES images and the game list
-stays "Planned".
+- `src/snes/cpu/` — full 256-opcode 65C816 decoder, disassembler, state,
+  recursive-descent static analysis and reference interpreter
+  (`docs/SNES_CPU.md`).
+- `src/snes/recompiler/` — SNES IR (`ir.*`), baseline native x64 JIT (`jit.*`:
+  native blocks with native PC/branch code, helper calls for instruction
+  semantics, relocatable via `SnesCpuState::execHelper`, width variants) and
+  the conversion workflow (`recompiler.*`: analysis → compile → persistent
+  `.snc` cache). `snes_cache/<snes-cpu65c816-v1-x64-v2-sha256>.snc`.
+- `src/snes/bus.*` — LoROM/HiROM ROM map with mirroring, 128 KiB WRAM and
+  cartridge SRAM; hardware registers routed through `SnesIo`.
+- `src/snes/ppu.*` — 64 KiB VRAM, CGRAM (256 colours), OAM (544 bytes),
+  register file, DMA-writable ports and a baseline scanline software renderer
+  for modes 0, 1, 3, 7 and 4bpp sprites (`docs/SNES_PPU.md`). Windows, colour
+  math, mosaic and HDMA are not implemented yet; PPU output is approximate.
+- `src/snes/apu.*` — mailbox (`$2140-$2143`) and the IPL boot/upload protocol
+  (ready `$AA/$BB`, `$CC` upload blocks, byte echo, entry point) including the
+  two-stage upload used by Super Mario World; uploaded bytes are stored in
+  64 KiB ARAM. The SPC700 CPU and S-DSP are not executed, so audio is silent
+  (`docs/SNES_AUDIO.md`).
+- `src/snes/machine.*` — owns the CPU, JIT, bus, PPU and APU; runs one NTSC
+  frame at a time (visible period, VBlank + NMI, PPU render), handles CPU
+  hardware registers (`$4200-$421F`: NMI enable, multiply/divide, VBlank/NMI
+  flags, HVBJOY, auto-joypad), 8 DMA channels (`$420B`, modes 0-7, source
+  step fixed/inc/dec), WRAM ports and the serial joypad.
 
-## Launcher integration (identification only)
+## Launcher and game executable (`snesgame`)
 
-`retrolauncher` accepts SNES images alongside Mega Drive ones:
+`retrolauncher` accepts SNES images (`.smc/.sfc/.swc/.fig`, combined or
+per-console filters in the Browse dialog), identifies the console on load
+(`src/common/platform_id.*`: SNES internal-header probe first, then the
+`SEGA` signature, then extension) and displays the SNES container header.
 
-- Browse offers `*.smc`, `*.sfc`, `*.swc` and `*.fig` next to the Mega Drive
-  extensions (a combined "Retro ROMs" filter plus per-console filters), and
-  the dialog starts in the project's `roms/` folder.
-- On load, `RetroRecomp::identifyRomPlatform` (`src/common/platform_id.h`) identifies
-  the console: the SNES internal-header probe runs first (it skips a 512-byte
-  copier header virtually), then the Mega Drive `SEGA` signature at `$100`,
-  then the file extension as a hint. The result is logged, e.g.
-  `[ROM] Console identified: Super Nintendo (SNES) - LoROM internal header at $007FC0`.
-- The info panel then shows the SNES container header parsed by
-  `RetroRecomp::snes::SnesRom`: title, map mode, region, SRAM size, checksum
-  stored/computed and the reset entry.
-- **Recompile ROM and Start Game stay disabled** for SNES images, and queued
-  SNES items are parked with the status `SNES planned`: there is no SNES
-  pipeline to run yet. Loading an SNES ROM claims no support; it only
-  identifies and displays it.
-
-Two integration defects were fixed along the way and are guarded by tests:
-
-1. The Mega Drive loader's SMD deinterleave is triggered by the `$AABB`
-   marker at offset 8, which copier `.smc` headers can also contain (Super
-   Mario World's dump does) - it used to shred the SNES image into garbage.
-   Images with a valid SNES internal header are now never deinterleaved
-   (`hasSnesInternalHeader`, `tests/test_rom.cpp`).
-2. The SNES container's ExLoROM/ExHiROM recognition read `$0040FFD5` for any
-   image >= 320 KiB, even though that offset only exists past the 4 MiB
-   window - an out-of-bounds read that crashed the launcher on a garbage
-   image (`tests/test_snes_rom.cpp`).
+- **Recompile ROM** for a SNES image runs the SNES pipeline on a worker
+  thread: validates the ROM, analyzes it, precompiles 342 blocks for the
+  Super Mario World dump (native/emulation 8-bit entry variants; the persistent
+  cache is loaded when valid so reconversion reports cache hits), writes the
+  `.snc` cache under `snes_cache/`, then packages
+  `ReleaseSNES/<ROM>.exe` by appending the raw ROM image as a `SNESROM1`
+  trailer to `snesgame.exe` and copying the cache to
+  `ReleaseSNES/snes_cache/`. A README is written; no metadata file is needed.
+- **Start Game** launches `ReleaseSNES/<ROM>.exe`. `snesgame.exe`
+  (`src/snesgame/main.cpp`) reads its embedded SNES ROM, loads the matching
+  `.snc` cache, runs the machine at 59.92 Hz, presents the 256x224 framebuffer
+  through D3D11 (integer-scaled 3x) and maps keyboard input (arrows/WASD,
+  X/Space = A, Z = B, C = Y, V = X, Q/E = L/R, Shift = Select, Enter = Start,
+  Esc closes). Runtime-discovered blocks (including bank 1 and WRAM code) are
+  saved back into the `.snc` cache on close.
+- The launcher logs `[ROM] Console identified: Super Nintendo (SNES)`, the
+  SNES release path and the queue result; SNES ROMs are no longer parked or
+  rejected.
 
 ## Embedded ROM and cache identity (kept separate from Mega Drive)
-
-The embedding *system* is the same shape as the Mega Drive one — a trailer
-after the PE image that the Windows loader ignores — but every SNES artefact
-uses its own files and magic so the two pipelines can never cross-read:
 
 | | Mega Drive | SNES |
 |---|---|---|
@@ -136,36 +128,34 @@ uses its own files and magic so the two pipelines can never cross-read:
 | Cache directory | `cache/` | `snes_cache/` |
 | Cache key | ROM SHA-256 | `snes-<guestStateLayout>-<hostBackend>-v<version>-<sha256>` (`snes/cache.h`) |
 
-A Mega Drive release therefore reports "no embedded ROM" when read with the
-SNES reader and vice versa (covered by tests in both directions).
+A Mega Drive release reports "no embedded ROM" when read with the SNES reader
+and vice versa (tests in both directions).
 
 ## Reference emulator
 
-Comparisons use **Snes9x** at `C:\Games\Emuladores\snes9x`, following the
-project convention of validating against an independent reference emulator
-(the Mega Drive pipeline uses Kega Fusion 3.64). No SNES comparison has been
-recorded yet because no SNES build exists to compare.
+Comparisons use **Snes9x** at `C:\Games\Emuladores\snes9x` (the Mega Drive
+pipeline uses Kega Fusion 3.64). A Snes9x title-screen capture has been
+recorded manually during development, but the PPU model is still approximate
+(no HDMA/colour math/windows), so pixel-level reference comparison is pending.
 
 ## Game list
 
 `docs/SNES_GAMES.md` lists every SNES dump known to the project with its
-validation status. Today that is Super Mario World, whose ROM container is
-validated by `snesretrotool` but which is **not** recompiled or
-gameplay-validated — it stays "planned" until the full pipeline runs on it.
+validation status. Super Mario World converts, boots to its title screen with
+the native JIT and matches the reference interpreter pixel-for-pixel over 300
+frames, but it stays **Planned** until audio, PPU accuracy, controls and
+Snes9x evidence are complete.
 
-## Remaining work (in order, per `docs/ROADMAP.md` Phase 9)
+## Remaining work
 
-Done: ROM container; 65C816 decoder, disassembler, architectural state and
-static analysis; reference interpreter; LoROM/HiROM/WRAM/SRAM memory map
-(`docs/SNES_CPU.md`).
-
-1. IR lowering for the 65C816.
-2. x64 backend with the SNES cache (`.snc`, platform+guest+backend keying) and
-   JIT-versus-interpreter differential tests.
-3. Hardware model: PPU/APU/DMA/input/timing/persistence (the bus currently
-   leaves `$2000-$5FFF` as placeholders).
-4. `snesgame` host executable + launcher recompile/start wiring + `ReleaseSNES`
-   packaging wired into the launcher.
-5. Compatibility evidence: `docs/SNES_GAMES.md` entries with headless frames,
-   control metrics, audio/JIT checks and Snes9x captures - required before any
-   SNES game (or the platform itself) is described as supported.
+1. SPC700 CPU + S-DSP audio model (currently only the IPL upload mailbox is
+   modelled; `docs/SNES_AUDIO.md`).
+2. PPU accuracy: HDMA, windows, colour math, mosaic, modes 2-6, sprite tile
+   arrangement/name-select, sprite limits/status flags; compare against Snes9x
+   captures (`docs/SNES_PPU.md`).
+3. JIT optimization: inline hot operations natively (the baseline backend
+   currently calls semantic helpers per instruction from native blocks).
+4. Controls/input validation and SRAM persistence (`ReleaseSNES` `.srm`).
+5. SNES compatibility evidence in `docs/SNES_GAMES.md` (headless frames,
+   control diffs, audio probes, JIT/interpreter checks, Snes9x captures) before
+   any SNES game or the platform is described as supported.

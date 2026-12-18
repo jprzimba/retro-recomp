@@ -6,9 +6,14 @@
 #include "snes/cpu/analysis.h"
 #include "snes/cpu/decoder.h"
 #include "snes/cpu/disasm.h"
+#include "snes/cpu/interp.h"
+#include "common/paths.h"
+#include "snes/machine.h"
 #include "snes/rom.h"
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
+#include <map>
 #include <string>
 
 using namespace RetroRecomp;
@@ -21,7 +26,9 @@ void printUsage() {
                 "  snesretrotool info <rom>\n"
                 "  snesretrotool validate <rom>\n"
                 "  snesretrotool analyze <rom>\n"
-                "  snesretrotool disasm <rom> [bank:pc] [count]\n");
+                "  snesretrotool disasm <rom> [bank:pc] [count]\n"
+                "  snesretrotool run <rom> [instructions]\n"
+                "  snesretrotool frames <rom> [frames] [--interp] [--shot file.ppm]\n");
 }
 
 void printInfo(const SnesRom& rom) {
@@ -103,6 +110,92 @@ int main(int argc, char** argv) {
     if (!bus.load(rom)) {
         std::fprintf(stderr, "snesretrotool: cannot map ROM image (unsupported map mode or invalid container)\n");
         return 1;
+    }
+
+    if (cmd == "frames") {
+        u32 frameCount = 120;
+        bool useJit = true;
+        std::string shotPath;
+        int argi = 3;
+        if (argi < argc && argv[argi][0] != '-') frameCount = static_cast<u32>(std::strtoul(argv[argi++], nullptr, 10));
+        for (; argi < argc; ++argi) {
+            const std::string a = argv[argi];
+            if (a == "--interp") useJit = false;
+            else if (a == "--shot" && argi + 1 < argc) shotPath = argv[++argi];
+        }
+        SnesMachine machine;
+        if (!machine.loadRom(rom)) {
+            std::fprintf(stderr, "snesretrotool: cannot map ROM image\n");
+            return 1;
+        }
+        machine.setUseJit(useJit);
+        for (u32 f = 0; f < frameCount; ++f) machine.runFrame(0);
+        const SnesCpuState& cpu = machine.cpu();
+        std::printf("Frames:           %u (%s)\n", frameCount, useJit ? "JIT" : "reference interpreter");
+        std::printf("CPU:              PBR:PC=$%02X:%04X P=$%02X E=%u S=$%04X D=$%04X DBR=$%02X\n",
+                    cpu.pbr, cpu.pc, cpu.p, cpu.e, cpu.s, cpu.d, cpu.dbr);
+        std::printf("                  A=$%04X X=$%04X Y=$%04X waiting=%u stopped=%u\n",
+                    cpu.a, cpu.x, cpu.y, cpu.waiting, cpu.stopped);
+        std::printf("APU:              iplDone=%u entry=$%04X uploaded=%u bytes\n",
+                    machine.apu().iplDone() ? 1 : 0, machine.apu().entryPoint(), machine.apu().bytesUploaded());
+        const SnesJitStats& st = machine.jitStats();
+        std::printf("JIT:              blocks=%llu compiled=%llu executed=%llu native=%llu bytes failures=%llu\n",
+                    static_cast<unsigned long long>(machine.jit().blocks().size()),
+                    static_cast<unsigned long long>(st.blocksCompiled),
+                    static_cast<unsigned long long>(st.blocksExecuted),
+                    static_cast<unsigned long long>(st.nativeBytes),
+                    static_cast<unsigned long long>(st.compileFailures));
+        u32 nonBlack = 0;
+        for (u32 px : machine.framebuffer().pixels) if ((px & 0x00FFFFFF) != 0) ++nonBlack;
+        std::printf("Framebuffer:      %u non-black pixels of %u\n", nonBlack,
+                    static_cast<u32>(machine.framebuffer().pixels.size()));
+        const SnesPpu& ppu = machine.ppu();
+        std::printf("PPU:              mode=%u inidisp=$%02X tm=$%02X bgsc=$%02X/$%02X/$%02X/$%02X "
+                    "ch12=$%02X ch34=$%02X obsel=$%02X scroll0=$%04X scroll1=$%04X scroll4=$%04X scroll5=$%04X\n",
+                    ppu.bgMode() & 7, ppu.inidisp(), ppu.tm(), ppu.bgsc(0), ppu.bgsc(1),
+                    ppu.bgsc(2), ppu.bgsc(3), ppu.bg12nba(), ppu.bg34nba(), ppu.obsel(),
+                    ppu.scroll(0), ppu.scroll(1), ppu.scroll(4), ppu.scroll(5));
+        if (!shotPath.empty()) {
+            machine.saveScreenshotPpm(shotPath);
+            std::printf("Screenshot:       %s\n", shotPath.c_str());
+            std::ofstream v(joinPath(findProjectRoot(), "build\\ppu_vram.bin"), std::ios::binary);
+            v.write(reinterpret_cast<const char*>(ppu.vram().data()), static_cast<std::streamsize>(ppu.vram().size()));
+            std::ofstream c(joinPath(findProjectRoot(), "build\\ppu_cgram.bin"), std::ios::binary);
+            c.write(reinterpret_cast<const char*>(ppu.cgram().data()), static_cast<std::streamsize>(ppu.cgram().size() * 2));
+            std::ofstream o(joinPath(findProjectRoot(), "build\\ppu_oam.bin"), std::ios::binary);
+            o.write(reinterpret_cast<const char*>(ppu.oam().data()), static_cast<std::streamsize>(ppu.oam().size()));
+        }
+        return 0;
+    }
+
+    if (cmd == "run") {
+        // Reference-interpreter boot slice with the placeholder MMIO region;
+        // useful to see where the guest stalls before the hardware model is
+        // complete.
+        const u32 maxInstructions = argc >= 4 ? static_cast<u32>(std::strtoul(argv[3], nullptr, 10)) : 100000u;
+        std::map<u32, u32> readCounts, writeCounts;
+        bus.ioObserver = [&](u32 addr, u8, bool write) {
+            auto& m = write ? writeCounts : readCounts;
+            m[addr & 0xFFFF]++;
+        };
+        SnesCpuState cpu;
+        snesCpuReset(cpu, bus);
+        const SnesStepResult r = snesCpuRun(cpu, maxInstructions);
+        std::printf("ROM:              %s\n", rom.fileName.c_str());
+        std::printf("Result:           %s (%u instructions)\n", r.ok ? "ok" : r.error.c_str(), r.instructions);
+        std::printf("State:            PBR:PC=$%02X:%04X P=$%02X E=%u S=$%04X D=$%04X DBR=$%02X\n",
+                    cpu.pbr, cpu.pc, cpu.p, cpu.e, cpu.s, cpu.d, cpu.dbr);
+        std::printf("                  A=$%04X X=$%04X Y=$%04X cycles=%u\n", cpu.a, cpu.x, cpu.y, cpu.cycles);
+        std::printf("MMIO reads:  ");
+        for (const auto& [addr, count] : readCounts) std::printf(" $%04X x%u", addr, count);
+        std::printf("\nMMIO writes: ");
+        int shown = 0;
+        for (const auto& [addr, count] : writeCounts) {
+            std::printf(" $%04X x%u", addr, count);
+            if (++shown >= 40) { std::printf(" ..."); break; }
+        }
+        std::printf("\n");
+        return r.ok ? 0 : 1;
     }
 
     if (cmd == "analyze") {

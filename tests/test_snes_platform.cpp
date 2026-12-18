@@ -131,7 +131,7 @@ TEST(snes_cache_key_carries_platform_guest_and_backend) {
     EXPECT_TRUE(snesCacheKey(sha, "cpu65c816-v1", "arm64") != key);
     EXPECT_TRUE(snesCacheKey(sha, "cpu65c816-v1", "x64") ==
                 snesCacheKey(sha, "cpu65c816-v1", "x64"));
-    EXPECT_TRUE(kSnesCacheVersion == 1u);
+    EXPECT_TRUE(kSnesCacheVersion == 2u);
     EXPECT_TRUE(std::string(kSnesCacheExtension) == ".snc");
     EXPECT_TRUE(std::string(kSnesCacheDirName) == "snes_cache");
 }

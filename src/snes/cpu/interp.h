@@ -21,6 +21,11 @@ void snesCpuReset(SnesCpuState& cpu, SnesBus& bus);
 // instruction (never expected on valid ROM code) or a missing bus.
 SnesStepResult snesCpuStep(SnesCpuState& cpu);
 
+// Executes one already-decoded instruction against `cpu` (advances PC and
+// updates the CPU state). Shared by the reference step loop and the native
+// JIT helper so both paths execute identical semantics.
+SnesStepResult snesExecuteInsn(SnesCpuState& cpu, const SnesInsn& insn);
+
 // Executes until an error, a WAI/STP halt, or `maxInstructions`.
 SnesStepResult snesCpuRun(SnesCpuState& cpu, u32 maxInstructions);
 

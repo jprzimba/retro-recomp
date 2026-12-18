@@ -37,7 +37,7 @@ are documented as supported (see `docs/ROADMAP.md`).
 | Platform | Status in Retro Recomp | Pipeline today |
 |---|---|---|
 | Sega Mega Drive / Genesis | **Implemented - the first platform** | 68000 decoder/disassembler and static analysis → architecture-independent IR → reference IR interpreter (differential testing) → x86-64 JIT with persistent cache, running on the Mega Drive hardware model; 243 games validated to first gameplay (see [GAMES.md](GAMES.md)) |
-| Super Nintendo / SNES | **Planned - separate `snescore` core in development** | ROM container (SMC copier-header strip, LoROM/HiROM header, checksum/reset validation), `SNESROM1` embed identity, `.snc` cache keying, `snesretrotool`/`snestests` and `docs/SNES*.md` exist; the launcher identifies SNES images on load and displays their header (Recompile stays disabled); no 65C816/PPU/APU/JIT path and no validated games yet (see [SNES games](docs/SNES_GAMES.md)) |
+| Super Nintendo / SNES | **Experimental - separate `snescore` pipeline (not validated)** | Full 65C816 frontend + baseline native x64 JIT, `.snc` persistent cache, SNES machine (LoROM/HiROM/WRAM/SRAM, baseline PPU renderer, APU mailbox/IPL upload protocol, DMA, VBlank/NMI, joypad), `snesretrotool`/`snestests`, `snesgame` host and `ReleaseSNES/` packaging. The launcher converts SNES ROMs to self-contained `ReleaseSNES/<ROM>.exe`; Super Mario World boots to its title screen and JIT/interpreter frames are pixel-identical. Still unvalidated: audio is silent (SPC700/S-DSP not executed), PPU lacks HDMA/windows/colour math/modes 2-6, no controls/Snes9x evidence yet (see [SNES games](docs/SNES_GAMES.md)) |
 | Additional retro platforms | **Planned, not yet implemented** | Each new platform will need its own ROM format/handling, guest CPU decoder and state, IR lowering, reference interpreter and differential tests, native backend/JIT integration, hardware model, and compatibility evidence. Nothing beyond the Mega Drive is supported today, and no other platform is claimed here. |
 | SEGA 32X | **Not supported by the current pipeline** | A genuine 32X ROM (e.g. RBI Baseball '95) fails its `MARS` mailbox check under the Genesis pipeline and is rejected; see `docs/COMPATIBILITY.md`. 32X support, if ever added, would be a separate platform effort. |
 
@@ -175,10 +175,13 @@ ctest --test-dir build -C Release --output-on-failure
 
 Outputs:
 
-- `build/Release/retrolauncher.exe` — launcher and game host
-- `build/Release/retrogame.exe` — standalone game host used in the generated `Release/` folder
-- `build/Release/retrotool.exe` — analysis / diagnostics
-- `build/Release/retrotests.exe` — automated tests
+- `build/Release/retrolauncher.exe` - launcher and game host
+- `build/Release/retrogame.exe` - standalone Mega Drive game host used in the generated `Release/` folder
+- `build/Release/retrotool.exe` - Mega Drive analysis / diagnostics
+- `build/Release/retrotests.exe` - Mega Drive automated tests
+- `build/Release/snesretrotool.exe` - SNES container/CPU/frame diagnostics
+- `build/Release/snestests.exe` - SNES automated tests
+- `build/Release/snesgame.exe` - standalone SNES game host used in the generated `ReleaseSNES/` folder
 
 There are exactly two icons, in `resources/icons`: `launcher.ico` (the
 launcher window/Explorer icon) and `game.ico` (a generic retro gamepad used
@@ -336,10 +339,14 @@ src/
     hardware/audio/        YM2612, PSG, mixer
     hardware/z80/          Z80 core (Mega Drive sound subsystem)
     runtime/               Machine loop, framebuffer, input
-  snes/                    SNES core (planned, separate `snescore` library)
+  snes/                    SNES core (separate `snescore` library, experimental)
     rom.*, cache.*         ROM container, .snc cache keying
     embedded_rom.*         SNESROM1 trailer
     release.*              ReleaseSNES packaging
+    bus.*, ppu.*, apu.*, machine.*   SNES hardware baseline
+    cpu/                   65C816 decoder, disassembler, state, analysis, interpreter
+    recompiler/            SNES IR, native x64 JIT, .snc cache, conversion workflow
+  snesgame/                Standalone SNES game host (embedded ROM + .snc)
   renderer/                Direct3D 11, WASAPI, input device
   launcher/                Win32 launcher and game host
   game/                    Standalone game executable entry point
@@ -351,9 +358,10 @@ docs/                      Technical documentation
 
 Each platform core lives under `src/<platform>/`; `src/common/` holds only
 platform-neutral code, so Mega Drive and SNES never share platform files. The
-Mega Drive is the only implemented execution pipeline; the SNES directory
-currently holds its ROM container, embed/cache identity and release packaging,
-with the execution pipeline planned (`docs/SNES_ARCHITECTURE.md`).
+Mega Drive is the only platform validated end to end; the SNES directory holds
+an experimental but complete pipeline (container, 65C816 + JIT, baseline
+PPU/APU/machine, `snesgame` host) that the launcher can convert to
+`ReleaseSNES/<ROM>.exe` (`docs/SNES_ARCHITECTURE.md`).
 
 ---
 
@@ -413,11 +421,11 @@ ones.
 - [Mega Drive hardware](docs/MEGA_DRIVE_HARDWARE.md)
 - [VDP - Mega Drive](docs/VDP.md)
 - [Audio - Mega Drive (YM2612/PSG)](docs/AUDIO.md)
-- [SNES platform - Super Nintendo (planned)](docs/SNES.md)
-- [SNES core architecture - Super Nintendo (planned)](docs/SNES_ARCHITECTURE.md)
-- [SNES CPU - 65C816 (planned)](docs/SNES_CPU.md)
-- [SNES PPU (planned)](docs/SNES_PPU.md)
-- [SNES APU - SPC700/S-DSP (planned)](docs/SNES_AUDIO.md)
+- [SNES platform - Super Nintendo (experimental)](docs/SNES.md)
+- [SNES core architecture - Super Nintendo (experimental)](docs/SNES_ARCHITECTURE.md)
+- [SNES CPU - 65C816 + JIT](docs/SNES_CPU.md)
+- [SNES PPU (baseline)](docs/SNES_PPU.md)
+- [SNES APU - SPC700/S-DSP (mailbox/IPL modelled, audio silent)](docs/SNES_AUDIO.md)
 - [Native code generation - Windows x86-64 backend](docs/NATIVE_CODE_GENERATION.md)
 - [Performance - Mega Drive measurements](docs/PERFORMANCE.md)
 - [Testing](docs/TESTING.md)

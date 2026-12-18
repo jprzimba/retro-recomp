@@ -10,12 +10,24 @@
 // address through.
 #include "common/types.h"
 #include "snes/rom.h"
+#include <functional>
 #include <vector>
 
 namespace RetroRecomp::snes {
 
+// Hardware-register bus (PPU/APU/CPU/DMA) hooked at $2000-$5FFF of the
+// system banks. Without an attached SnesIo the bus returns 0 and ignores
+// writes (useful for isolated CPU tests).
+class SnesIo {
+public:
+    virtual ~SnesIo() = default;
+    virtual u8 read(u32 addr) = 0;
+    virtual void write(u32 addr, u8 value) = 0;
+};
+
 class SnesBus {
 public:
+    void setIo(SnesIo* io) { io_ = io; }
     // Maps the ROM image and allocates WRAM/SRAM. Returns false when the
     // image is empty or the map mode is not LoROM/HiROM.
     bool load(const SnesRom& rom);
@@ -56,6 +68,10 @@ public:
     const std::vector<u8>& sram() const { return sram_; }
     const std::vector<u8>& rom() const { return rom_; }
 
+    // Optional diagnostic hook for hardware-register accesses in the
+    // system banks ($2000-$5FFF). Not used by the emulation path itself.
+    std::function<void(u32 addr, u8 value, bool write)> ioObserver;
+
 private:
     bool sramOffset(u32 addr, u32& offset) const;
     void resetStorage();
@@ -65,6 +81,7 @@ private:
     std::vector<u8> sram_;
     bool hiRom_ = false;
     bool fastRom_ = false;
+    SnesIo* io_ = nullptr;
 };
 
 } // namespace RetroRecomp::snes

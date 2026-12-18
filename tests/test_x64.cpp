@@ -1,5 +1,5 @@
 #include "test_framework.h"
-#include "megadrive/recompiler/x64/emitter.h"
+#include "common/x64/emitter.h"
 
 using namespace RetroRecomp;
 

@@ -40,6 +40,10 @@ struct SnesCpuState {
     u32 cycles = 0; // approximate cycles elapsed in the current slice
     u64 totalCycles = 0;
     SnesBus* bus = nullptr;
+    // Native JIT entry point used by generated blocks for helper calls. It is
+    // a data pointer (not baked into cached code), so `.snc` caches stay
+    // relocatable across process layouts.
+    void* execHelper = nullptr;
 };
 
 static_assert(offsetof(SnesCpuState, a) == 0, "SnesCpuState ABI");
@@ -49,6 +53,12 @@ static_assert(offsetof(SnesCpuState, s) == 6, "SnesCpuState ABI");
 static_assert(offsetof(SnesCpuState, d) == 8, "SnesCpuState ABI");
 static_assert(offsetof(SnesCpuState, pc) == 10, "SnesCpuState ABI");
 static_assert(offsetof(SnesCpuState, pbr) == 12, "SnesCpuState ABI");
+static_assert(offsetof(SnesCpuState, p) == 14, "SnesCpuState ABI");
+static_assert(offsetof(SnesCpuState, e) == 15, "SnesCpuState ABI");
+static_assert(offsetof(SnesCpuState, cycles) == 20, "SnesCpuState ABI");
+static_assert(offsetof(SnesCpuState, totalCycles) == 24, "SnesCpuState ABI");
+static_assert(offsetof(SnesCpuState, bus) == 32, "SnesCpuState ABI");
+static_assert(offsetof(SnesCpuState, execHelper) == 40, "SnesCpuState ABI");
 
 // In emulation mode the M and X flags are always set (8-bit registers); the
 // hardware ignores writes that try to clear them.

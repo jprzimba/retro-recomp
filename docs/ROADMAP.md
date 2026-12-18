@@ -57,7 +57,7 @@ Drive pipeline was held to (`AGENTS.md` §1, §5, §8).
    Windows x86-64) follow the same rule: a new backend is planned until it
    passes the differential tests on real ROMs.
 
-### SNES core - in development (Phase 9 steps 1-2 done; CPU frontend implemented)
+### SNES core - experimental pipeline implemented (Phase 9 step 3 in progress)
 
 Implemented so far (additive only; Mega Drive behaviour, caches and Release
 folder untouched):
@@ -81,15 +81,15 @@ folder untouched):
   Mega Drive `Release/` folder.
 - **Documentation:** `docs/SNES.md`, `SNES_ARCHITECTURE.md`, `SNES_CPU.md`,
   `SNES_PPU.md`, `SNES_AUDIO.md` and the game list `SNES_GAMES.md`.
-- **Launcher ROM identification:** `retrolauncher` links `snescore` and uses
-  `common/platform_id.*` to identify the console of the selected ROM
-  (SNES header probe first, then the `SEGA` signature, then the extension).
-  SNES images load, display their container header and are accepted by the
-  file dialog, while Recompile/Start stay disabled and queued SNES items are
-  parked as `SNES planned`. Two defects found on the way are fixed and tested:
-  the SMD `$AABB` copier-header marker no longer deinterleaves SNES images,
-  and the SNES container's ExLoROM/ExHiROM check no longer reads past the end
-  of images smaller than 4 MiB.
+- **Launcher ROM identification and conversion:** `retrolauncher` links
+  `snescore` and uses `common/platform_id.*` to identify the console of the
+  selected ROM (SNES header probe first, then the `SEGA` signature, then the
+  extension). SNES images load, display their container header and convert
+  through the SNES pipeline to `ReleaseSNES/<ROM>.exe` (`snes_cache/*.snc`,
+  `snesgame` host); reconversion uses the validated cache. Two defects found
+  earlier are fixed and tested: the SMD `$AABB` copier-header marker no longer
+  deinterleaves SNES images, and the SNES container's ExLoROM/ExHiROM check no
+  longer reads past the end of images smaller than 4 MiB.
 - **65C816 frontend + memory map:** `src/snes/cpu/` implements the full
   256-opcode decoder, disassembler, `SnesCpuState`, recursive-descent static
   analysis with M/X width tracking, and the reference interpreter (8/16-bit
@@ -100,16 +100,32 @@ folder untouched):
   1368 instructions / 171 block entries / 1 indirect site / 0 issues, plus a
   2000-instruction boot slice executed in the reference interpreter).
   `snesretrotool` gained `analyze` and `disasm` commands (`docs/SNES_CPU.md`).
-- **Tests:** `snestests` (35 tests: container/checksum/vectors, 65C816
-  decoder/interpreter/analysis, embed round trip, release packaging, cache
-  key) plus the Mega Drive-side test that the `MDROM1` reader ignores
-  `SNESROM1` trailers.
+- **SNES IR, native JIT, cache and machine (baseline):** `snes/recompiler/`
+  (IR, x64 block compiler with native PC/branch code + helper calls,
+  `snesRecompileRom`, `.snc` cache round-trip/validation),
+  `snes/bus.*` (MMIO routing), `snes/ppu.*` (registers, 64 KiB VRAM, CGRAM,
+  OAM, baseline modes 0/1/3/7 + 4bpp sprite renderer), `snes/apu.*` (mailbox +
+  IPL upload/echo/entry protocol, 64 KiB ARAM; SPC700/S-DSP not executed,
+  audio silent), `snes/machine.*` (frame loop, VBlank/NMI, multiply/divide,
+  8 DMA channels, WRAM ports, joypad).
+- **Host and launcher conversion:** `snesgame` reads the embedded `SNESROM1`
+  ROM and `.snc` cache, presents 256x224 at 3x through D3D11, maps keyboard
+  input and saves runtime blocks back to `.snc`. `retrolauncher` enables
+  Recompile/Start for SNES, converts to `ReleaseSNES/<ROM>.exe` (cache hits on
+  reconversion) and launches it. Super Mario World reaches its title screen at
+  ~60 fps; the 65C816 JIT and reference interpreter are pixel-identical over
+  300 frames (55,202 non-black pixels, 46,163 APU upload bytes, 0 compile
+  failures).
+- **Tests:** `snestests` (39 tests: container/checksum/vectors, 65C816
+  decoder/interpreter/analysis, JIT differential/cache round-trip/machine
+  300-frame differential, embed round trip, release packaging, cache key) plus
+  the Mega Drive-side test that the `MDROM1` reader ignores `SNESROM1`
+  trailers.
 
-Still planned (Phase 9 step 3, in order): IR lowering → x64 JIT with the `.snc`
-cache and differential JIT/interpreter tests → PPU/APU/DMA/input/timing
-hardware model → `snesgame` host + launcher recompile/start wiring →
-compatibility evidence in `docs/SNES_GAMES.md` (headless frames, control
-metrics, audio/JIT checks and Snes9x captures) before any SNES support claim.
+Still planned: SPC700/S-DSP audio (currently silent), PPU HDMA/windows/colour
+math/mosaic/modes 2-6 and pixel-level Snes9x comparison, SRAM persistence,
+control-input validation, JIT inlining of hot operations, and the full
+compatibility evidence in `docs/SNES_GAMES.md` before any SNES support claim.
 
 ## Mega Drive platform (first platform) - Phases 1-8
 

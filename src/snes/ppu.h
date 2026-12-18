@@ -1,0 +1,126 @@
+#pragma once
+// SNES Picture Processing Unit (baseline).
+//
+// Implements the PPU register file, 64 KiB VRAM, CGRAM and OAM, plus a
+// scanline-oriented software renderer for the common SNES background modes
+// (mode 0, mode 1 and a basic mode 7) and 4bpp sprites. Window masking,
+// colour math, HDMA-driven per-scanline register changes and mode 2-6
+// specifics are documented as planned (docs/SNES_PPU.md).
+#include "common/types.h"
+#include <vector>
+
+namespace RetroRecomp::snes {
+
+struct SnesFramebuffer {
+    static constexpr int kWidth = 256;
+    static constexpr int kHeight = 224;
+    std::vector<u32> pixels = std::vector<u32>(kWidth * kHeight, 0xFF000000);
+    int width() const { return kWidth; }
+    int height() const { return kHeight; }
+    u32* data() { return pixels.data(); }
+    const u32* data() const { return pixels.data(); }
+};
+
+class SnesPpu {
+public:
+    SnesPpu();
+    void reset();
+
+    // Register file ($2100-$213F). `reg` is the low 6 bits of the offset.
+    void writeReg(u8 reg, u8 value);
+    u8 readReg(u8 reg);
+
+    // VRAM/CGRAM/OAM ports (shared by CPU writes and DMA).
+    void writeVram(u8 reg, u8 value); // reg $2118 or $2119
+    u8 readVram(u8 reg);              // reg $2139 or $213A
+    void writeCgram(u8 value);
+    u8 readCgram();
+    void writeOam(u8 value);
+    u8 readOam();
+
+    void render(SnesFramebuffer& fb) const;
+
+    void setVBlank(bool v) { inVBlank_ = v; }
+    bool inVBlank() const { return inVBlank_; }
+    void setScanline(int line) { scanline_ = line; }
+    int scanline() const { return scanline_; }
+    u8 stat77() const { return 0x01; } // PPU1 version 1
+    u8 stat78() const;
+
+    bool forcedBlank() const { return (inidisp_ & 0x80) != 0; }
+    u8 brightness() const { return static_cast<u8>(inidisp_ & 0x0F); }
+    // Register accessors used by diagnostics (no side effects).
+    u8 bgMode() const { return bgmode_; }
+    u8 bgsc(int bg) const { return bgsc_[bg & 3]; }
+    u8 bg12nba() const { return bg12nba_; }
+    u8 bg34nba() const { return bg34nba_; }
+    u8 tm() const { return tm_; }
+    u8 inidisp() const { return inidisp_; }
+    u8 obsel() const { return obsel_; }
+    u16 scroll(int idx) const { return scroll_[idx & 7]; }
+
+    std::vector<u8>& vram() { return vram_; }
+    std::vector<u16>& cgram() { return cgram_; }
+    std::vector<u8>& oam() { return oam_; }
+    const std::vector<u8>& vram() const { return vram_; }
+    const std::vector<u16>& cgram() const { return cgram_; }
+    const std::vector<u8>& oam() const { return oam_; }
+
+private:
+    u16 mapVramWord(u16 w) const;
+    void incrementVram();
+    u8 vramRead8(u16 byteAddr) const { return vram_[byteAddr & 0xFFFF]; }
+    u16 vramRead16(u16 byteAddr) const {
+        return static_cast<u16>(vramRead8(byteAddr) | (static_cast<u16>(vramRead8(static_cast<u16>(byteAddr + 1))) << 8));
+    }
+    u16 cgramAt(u16 bgr) const;
+    u32 colorToArgb(u16 bgr) const;
+    bool sampleBg(int bg, int x, int y, u16& colorOut, int& scoreOut) const;
+    bool sampleSprite(int x, int y, u16& colorOut, int& scoreOut) const;
+
+    std::vector<u8> vram_;
+    std::vector<u16> cgram_;
+    std::vector<u8> oam_;
+
+    u8 inidisp_ = 0x80;
+    u8 obsel_ = 0;
+    u8 oamAddrLow_ = 0, oamAddrHigh_ = 0;
+    u16 oamWord_ = 0;
+    bool oamHighLatch_ = false;
+    u8 oamLatch_ = 0;
+
+    u8 bgmode_ = 0;
+    u8 mosaic_ = 0;
+    u8 bgsc_[4]{};
+    u8 bg12nba_ = 0, bg34nba_ = 0;
+    u16 scroll_[8]{}; // BG1 H/V, BG2 H/V, ...
+    u8 ofsPrev1_ = 0, ofsPrev2_ = 0;
+    u8 m7sel_ = 0;
+    u16 m7_[6]{}; // A,B,C,D,X,Y
+    u8 m7Prev_ = 0;
+
+    u8 vmain_ = 0;
+    u16 vramAddr_ = 0;
+    u8 vramReadLatch_ = 0;
+
+    u8 cgramAddr_ = 0;
+    bool cgramHighLatch_ = false;
+    u8 cgramLatch_ = 0;
+
+    u8 w12sel_ = 0, w34sel_ = 0, wobjsel_ = 0;
+    u8 wh_[4]{};
+    u8 wbglog_ = 0, wobjlog_ = 0;
+    u8 tm_ = 0, ts_ = 0, tmw_ = 0, tsw_ = 0;
+    u8 cgwsel_ = 0, cgadsub_ = 0, coldata_ = 0;
+    u8 setini_ = 0;
+    bool inVBlank_ = false;
+    int scanline_ = 0;
+    u16 hCounter_ = 0, vCounter_ = 0;
+    bool counterHigh_ = false;
+    bool field_ = false;
+    bool cgramReadHigh_ = false;
+    u8 cgramReadLatch_ = 0;
+    u32 mpyResult_ = 0;
+};
+
+} // namespace RetroRecomp::snes

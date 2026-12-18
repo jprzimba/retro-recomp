@@ -1,4 +1,4 @@
-#include "megadrive/recompiler/x64/emitter.h"
+#include "common/x64/emitter.h"
 
 namespace RetroRecomp::x64 {
 

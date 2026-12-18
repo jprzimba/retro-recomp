@@ -336,7 +336,18 @@ SnesStepResult snesCpuStep(SnesCpuState& cpu) {
         out.error = dec.error;
         return out;
     }
-    SnesInsn insn = dec.insn;
+    return snesExecuteInsn(cpu, dec.insn);
+}
+
+SnesStepResult snesExecuteInsn(SnesCpuState& cpu, const SnesInsn& decoded) {
+    SnesStepResult out;
+    if (!cpu.bus) {
+        out.ok = false;
+        out.error = "CPU has no bus";
+        return out;
+    }
+    SnesBus& bus = *cpu.bus;
+    const SnesInsn insn = decoded;
     cpu.pc = static_cast<u16>(cpu.pc + insn.length);
 
     Exec x(cpu, bus, insn);

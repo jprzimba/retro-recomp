@@ -1,0 +1,178 @@
+#include "test_framework.h"
+#include "common/paths.h"
+#include "snes/machine.h"
+#include "snes/recompiler/jit.h"
+#include "snes/recompiler/recompiler.h"
+#include "snes/rom.h"
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+using namespace RetroRecomp;
+using namespace RetroRecomp::snes;
+
+namespace {
+
+std::vector<u8> makeSyntheticRom() {
+    std::vector<u8> rom(0x8000, 0);
+    // Reset vector at $00FFFC -> $8000.
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    // 00:8000  SEI; CLC; XCE; REP #$30; LDX #$0000; LDA #$0001
+    // 00:800B  CLC; ADC $0300; STA $0300; INX; CPX #$0010; BNE $800B; STP
+    const u8 code[] = {
+        0x78, 0x18, 0xFB, 0xC2, 0x30, 0xA2, 0x00, 0x00, 0xA9, 0x01, 0x00,
+        0x18, 0x6D, 0x00, 0x03, 0x8D, 0x00, 0x03, 0xE8, 0xE0, 0x10, 0x00,
+        0xD0, 0xF3, 0xDB,
+    };
+    std::memcpy(rom.data(), code, sizeof code);
+    return rom;
+}
+
+bool sameCpuState(const SnesCpuState& a, const SnesCpuState& b) {
+    return a.a == b.a && a.x == b.x && a.y == b.y && a.s == b.s && a.d == b.d &&
+           a.pc == b.pc && a.pbr == b.pbr && a.dbr == b.dbr && a.p == b.p && a.e == b.e &&
+           a.waiting == b.waiting && a.stopped == b.stopped && a.cycles == b.cycles;
+}
+
+// At a frame boundary the reference interpreter may stop one instruction
+// before/after a native block (cycle-budget granularity), so the real-game
+// differential compares architectural state and memory, not the cut point.
+bool sameRegisters(const SnesCpuState& a, const SnesCpuState& b) {
+    return a.a == b.a && a.x == b.x && a.y == b.y && a.s == b.s && a.d == b.d &&
+           a.pbr == b.pbr && a.dbr == b.dbr && a.p == b.p && a.e == b.e &&
+           a.waiting == b.waiting && a.stopped == b.stopped;
+}
+
+} // namespace
+
+TEST(snes_jit_matches_interpreter_synthetic) {
+    const std::vector<u8> raw = makeSyntheticRom();
+    SnesMachine interpMachine;
+    SnesMachine jitMachine;
+    EXPECT_TRUE(interpMachine.loadRomData(raw, false, 0));
+    EXPECT_TRUE(jitMachine.loadRomData(raw, false, 0));
+    interpMachine.setUseJit(false);
+    jitMachine.setUseJit(true);
+    interpMachine.runFrame(0);
+    jitMachine.runFrame(0);
+    EXPECT_EQ(interpMachine.cpu().stopped, 1);
+    EXPECT_EQ(jitMachine.cpu().stopped, 1);
+    EXPECT_TRUE(sameCpuState(interpMachine.cpu(), jitMachine.cpu()));
+    EXPECT_TRUE(interpMachine.bus().wram() == jitMachine.bus().wram());
+    EXPECT_TRUE(jitMachine.jitStats().blocksCompiled > 0);
+    EXPECT_TRUE(jitMachine.jitStats().nativeBytes > 0);
+}
+
+TEST(snes_jit_blocks_end_in_ret) {
+    const std::vector<u8> raw = makeSyntheticRom();
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(raw, false, 0));
+    machine.runFrame(0);
+    EXPECT_TRUE(!machine.jit().blocks().empty());
+    for (const auto& [key, blk] : machine.jit().blocks()) {
+        EXPECT_TRUE(blk && blk->code && blk->codeSize >= 2);
+        if (blk && blk->code && blk->codeSize > 0)
+            EXPECT_EQ(static_cast<const u8*>(blk->code)[blk->codeSize - 1], 0xC3);
+    }
+}
+
+TEST(snes_jit_cache_roundtrip_if_rom_present) {
+    const std::string path = joinPath(findProjectRoot(), "roms\\Super Mario World (U) [!].smc");
+    if (!std::filesystem::exists(toWide(path))) {
+        std::printf("  (Super Mario World (U) [!].smc not present; SNES cache test skipped)\n");
+        return;
+    }
+    SnesRom rom;
+    EXPECT_TRUE(rom.load(path));
+    EXPECT_TRUE(rom.info.valid);
+    const std::string cacheDir = joinPath(findProjectRoot(), "build\\snes_test_cache");
+    std::error_code ec;
+    std::filesystem::remove_all(toWide(cacheDir), ec);
+
+    const SnesRecompileReport report = snesRecompileRom(rom, cacheDir);
+    EXPECT_TRUE(report.ok);
+    EXPECT_TRUE(report.cacheSaved);
+    EXPECT_TRUE(report.cacheLoaded == false);
+    EXPECT_TRUE(report.cacheEntries > 0);
+    EXPECT_TRUE(report.cachePath.find(".snc") != std::string::npos);
+    EXPECT_TRUE(std::filesystem::exists(toWide(report.cachePath)));
+
+    SnesBus bus;
+    EXPECT_TRUE(bus.load(rom));
+    SnesCpuState state;
+    SnesJit jit;
+    jit.init(&bus, &state);
+    const SnesCacheResult loaded = loadSnesCache(jit, rom, report.cachePath);
+    EXPECT_TRUE(loaded.ok);
+    EXPECT_EQ(loaded.entries, report.cacheEntries);
+
+    SnesRom wrong = rom;
+    wrong.sha256[0] = (wrong.sha256[0] == '0') ? '1' : '0';
+    SnesJit wrongJit;
+    wrongJit.init(&bus, &state);
+    const SnesCacheResult rejected = loadSnesCache(wrongJit, wrong, report.cachePath);
+    EXPECT_FALSE(rejected.ok);
+
+    // A corrupted native code byte must fail the per-entry CRC validation.
+    {
+        std::fstream f(toWide(report.cachePath), std::ios::binary | std::ios::in | std::ios::out);
+        EXPECT_TRUE(static_cast<bool>(f));
+        f.seekp(-4, std::ios::end);
+        char b = 0;
+        f.read(&b, 1);
+        f.seekp(-4, std::ios::end);
+        b = static_cast<char>(~b);
+        f.write(&b, 1);
+    }
+    SnesJit corruptJit;
+    corruptJit.init(&bus, &state);
+    const SnesCacheResult corrupt = loadSnesCache(corruptJit, rom, report.cachePath);
+    EXPECT_FALSE(corrupt.ok);
+    std::filesystem::remove_all(toWide(cacheDir), ec);
+}
+
+TEST(snes_machine_smw_interp_vs_jit_if_present) {
+    const std::string path = joinPath(findProjectRoot(), "roms\\Super Mario World (U) [!].smc");
+    if (!std::filesystem::exists(toWide(path))) {
+        std::printf("  (Super Mario World (U) [!].smc not present; SNES JIT differential test skipped)\n");
+        return;
+    }
+    SnesRom rom;
+    EXPECT_TRUE(rom.load(path));
+    SnesMachine interpMachine;
+    SnesMachine jitMachine;
+    EXPECT_TRUE(interpMachine.loadRom(rom));
+    EXPECT_TRUE(jitMachine.loadRom(rom));
+    interpMachine.setUseJit(false);
+    jitMachine.setUseJit(true);
+    for (int i = 0; i < 300; ++i) {
+        interpMachine.runFrame(0);
+        jitMachine.runFrame(0);
+    }
+    EXPECT_TRUE(interpMachine.apu().iplDone());
+    EXPECT_TRUE(jitMachine.apu().iplDone());
+    EXPECT_EQ(interpMachine.apu().bytesUploaded(), jitMachine.apu().bytesUploaded());
+    EXPECT_TRUE(interpMachine.apu().bytesUploaded() >= 40502);
+    EXPECT_TRUE(interpMachine.framebuffer().pixels == jitMachine.framebuffer().pixels);
+    EXPECT_TRUE(interpMachine.bus().wram() == jitMachine.bus().wram());
+    // CPU registers at the exact frame cut can sit at different instructions of
+    // the same VBlank wait loop (native blocks check the cycle budget per block,
+    // the reference interpreter per instruction), so only engine mode/status is
+    // compared here; the framebuffer/WRAM equality above is the meaningful check.
+    EXPECT_EQ(interpMachine.cpu().e, jitMachine.cpu().e);
+    EXPECT_EQ(interpMachine.cpu().stopped, jitMachine.cpu().stopped);
+    u32 nonBlack = 0;
+    for (u32 px : jitMachine.framebuffer().pixels)
+        if ((px & 0x00FFFFFF) != 0) ++nonBlack;
+    EXPECT_TRUE(nonBlack > 1000);
+    EXPECT_TRUE(jitMachine.jitStats().blocksCompiled > 100);
+    EXPECT_EQ(jitMachine.jitStats().compileFailures, 0);
+    std::printf("  SMW 300 frames: %u non-black pixels, %llu JIT blocks, %llu native bytes, %llu uploaded bytes\n",
+                nonBlack,
+                static_cast<unsigned long long>(jitMachine.jit().blocks().size()),
+                static_cast<unsigned long long>(jitMachine.jitStats().nativeBytes),
+                static_cast<unsigned long long>(jitMachine.apu().bytesUploaded()));
+}

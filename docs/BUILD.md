@@ -1,10 +1,10 @@
 # Build Guide
 
 **Scope.** Retro Recomp builds the Sega Mega Drive pipeline today — the first
-and currently only implemented retro platform — plus the separate SNES core's
-container layer (`snescore`, `snesretrotool`, `snestests`). Additional
-platform execution pipelines will extend this guide when they are
-implemented; they are not runnable from this tree yet.
+and currently only validated retro platform — plus the separate SNES core's
+experimental pipeline (`snescore`, `snesretrotool`, `snesgame`, `snestests`).
+The SNES pipeline converts and runs experimentally but lacks audio and full
+PPU accuracy and is not validated; see `docs/SNES.md`.
 
 The Retro Recomp rename renamed the CMake targets and outputs that used to
 be `mdcore`, `mdlauncher`, `mdgame`, `mdtool`, and `mdtests`: they are now
@@ -67,9 +67,10 @@ ctest --test-dir build -C Release --output-on-failure
 | `retrogame` | Standalone game host copied into the generated `Release/` folder |
 | `retrotool` | Headless analysis and diagnostics (Mega Drive) |
 | `retrotests` | Automated tests (Mega Drive) |
-| `snescore` | SNES platform library: ROM container, embed/cache identity (`src/snes/`) |
-| `snesretrotool` | SNES headless container diagnostics (`info` / `validate`) |
-| `snestests` | SNES automated tests (container, embed, release, cache key) |
+| `snescore` | SNES platform library: container, 65C816 + JIT, PPU/APU/bus/machine, embed/cache identity (`src/snes/`) |
+| `snesretrotool` | SNES headless diagnostics (`info`/`validate`/`analyze`/`disasm`/`frames`/`run`) |
+| `snesgame` | Standalone SNES game host (embedded ROM + `.snc` cache, D3D11 output) |
+| `snestests` | SNES automated tests (container, 65C816, JIT/cache/machine, embed, release, cache key) |
 
 Windows resource scripts in `resources/` embed `launcher.ico` into
 `retrolauncher` (icon id 1) and the generic retro-gamepad `game.ico` into

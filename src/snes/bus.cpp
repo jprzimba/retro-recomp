@@ -101,7 +101,12 @@ u8 SnesBus::read(u32 addr) const {
     const bool systemBank = bank <= 0x3F || (bank >= 0x80 && bank <= 0xBF);
     if (systemBank) {
         if (off < 0x2000) return wram_[off]; // WRAM mirror of the first 8 KiB
-        if (off < 0x6000) return 0;          // hardware registers (not modelled yet)
+        if (off < 0x6000) {                  // hardware registers
+            u8 value = 0;
+            if (io_) value = io_->read(addr);
+            if (ioObserver) ioObserver(addr, value, false);
+            return value;
+        }
         if (off < 0x8000) {
             u32 sramOff = 0;
             if (sramOffset(addr, sramOff)) return sram_[sramOff];
@@ -132,7 +137,11 @@ void SnesBus::write(u32 addr, u8 value) {
             wram_[off] = value;
             return;
         }
-        if (off < 0x6000) return; // hardware registers (not modelled yet)
+        if (off < 0x6000) { // hardware registers
+            if (io_) io_->write(addr, value);
+            if (ioObserver) ioObserver(addr, value, true);
+            return;
+        }
         if (off < 0x8000) {
             u32 sramOff = 0;
             if (sramOffset(addr, sramOff)) sram_[sramOff] = value;

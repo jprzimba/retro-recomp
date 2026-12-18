@@ -24,8 +24,10 @@ when it is implemented and validated (test, trace, or measured output; see
 comments, documentation, and reports alike. The Super Nintendo core is being
 built as a **separate `snescore` library** (`src/snes/`, its own `SNESROM1`
 trailer and `.snc` cache) so Mega Drive behaviour, caches and Release
-packaging are untouched; it stays described as planned until its pipeline
-runs on real ROMs (`docs/SNES.md`, `docs/SNES_GAMES.md`). Each platform core
+packaging are untouched; its pipeline now runs end to end experimentally but
+stays described as planned/unsupported until audio, PPU accuracy and Snes9x
+compatibility evidence exist (`docs/SNES.md`, `docs/SNES_GAMES.md`). Each
+platform core
 has its own directory: the Mega Drive core lives in `src/megadrive/` and the
 SNES core in `src/snes/`; `src/common/` holds only platform-neutral helpers
 (types, logging, paths, SHA-256, CRC-32, ROM console identification). The
@@ -202,22 +204,28 @@ Mega Drive addresses, timings, or device models.
 ## 10. Current status
 
 This section is the evidence record for Retro Recomp's first platform, the
-Sega Mega Drive — still the only retro platform implemented. The multi-platform
-goal (§1) is documented intent, not additional support: no second platform has
-a decoder, JIT path, or hardware model in the tree yet. The **Super Nintendo**
-core is under development as a separate `snescore` library (ROM container,
-`SNESROM1` embed identity, `.snc` cache keying, `snesretrotool`/`snestests`
-and `docs/SNES*.md`); it has no CPU, PPU, APU or JIT path and no validated
-games, so it is planned/unsupported (`docs/SNES.md`, `docs/SNES_GAMES.md`).
+Sega Mega Drive — still the only **validated** retro platform. The multi-platform
+goal (§1) is documented intent: the **Super Nintendo** core exists as a
+separate `snescore` library with its own ROM container, 65C816 frontend,
+baseline native x64 JIT and `.snc` cache, baseline PPU/APU/DMA machine,
+`snesgame` host and `ReleaseSNES/` packaging (tested by 39 `snestests`), but
+it has no audio (SPC700/S-DSP not executed) and lacks full PPU accuracy and
+Snes9x/control evidence, so it remains planned/unsupported
+(`docs/SNES.md`, `docs/SNES_GAMES.md`).
 The launcher identifies the console of the selected ROM
-(`src/common/platform_id.*`) and displays SNES container headers, but keeps
-Recompile/Start disabled for SNES images - loading one claims no support.
-The SNES 65C816 frontend (decoder, disassembler, static analysis, reference
-interpreter) and the LoROM/HiROM/WRAM/SRAM memory map are implemented and
-tested in `src/snes/cpu/` and `src/snes/bus.*` (35 `snestests` tests, incl.
-Super Mario World analysis and a boot slice); IR lowering, the native JIT,
-the PPU/APU hardware model and the `snesgame` host remain planned
-(`docs/SNES_CPU.md`).
+(`src/common/platform_id.*`), displays the SNES container header, and routes
+SNES images through the SNES conversion pipeline (Recompile/Start enabled,
+`ReleaseSNES/`, `snes_cache/`).
+The SNES pipeline is implemented as an experimental, unvalidated baseline:
+the launcher converts SNES ROMs to `ReleaseSNES/<ROM>.exe` (embedded
+`SNESROM1` ROM + `.snc` native cache) through the 65C816 frontend, baseline
+native x64 JIT, static analysis, PPU renderer, APU mailbox/IPL upload model,
+DMA, VBlank/NMI timing and the `snesgame` host. Super Mario World converts,
+boots to its title screen and matches the reference interpreter pixel-for-pixel
+over 300 frames, but audio is silent (no SPC700/S-DSP execution), the PPU
+lacks HDMA/windows/colour math/modes 2-6, and no control/Snes9x compatibility
+evidence exists yet, so the platform remains planned/unsupported for support
+claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 39 `snestests`).
 
 Shinobi III boots, initializes the VDP and Z80, loads assets, renders its intro
 story screens, the title screen and attract-mode gameplay, and runs for 40,000+

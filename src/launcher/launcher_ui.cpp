@@ -8,6 +8,8 @@
 #include "megadrive/game_release.h"
 #include "common/resource_ids.h"
 #include "megadrive/recompiler/cache.h"
+#include "snes/cache.h"
+#include "snes/release.h"
 #include <commdlg.h>
 #include <commctrl.h>
 #include <shellapi.h>
@@ -213,7 +215,7 @@ void LauncherWindow::createControls() {
                                0, 0, 10, 10, hwnd_, nullptr, instance_, nullptr);
     };
     title_ = text(L"RETRO RECOMP", SS_LEFT);
-    subtitle_ = text(L"Retro platforms \x2192 native PC code \x2022 Mega Drive: 68000 \x2192 x86-64 \x2022 SNES: planned", SS_LEFT);
+    subtitle_ = text(L"Retro platforms \x2192 native PC code \x2022 Mega Drive: 68000 \x2192 x86-64 \x2022 SNES: 65C816 \x2192 x86-64", SS_LEFT);
     SendMessageW(title_, WM_SETFONT, reinterpret_cast<WPARAM>(titleFont_), TRUE);
     SendMessageW(subtitle_, WM_SETFONT, reinterpret_cast<WPARAM>(subtitleFont_), TRUE);
 
@@ -407,7 +409,7 @@ void LauncherWindow::paintChrome(HDC dc) {
         oldFont = SelectObject(dc, subtitleFont_);
         SetTextColor(dc, RGB(170, 182, 205));
         RECT subRect{28, 52, rc.right - 28, 74};
-        DrawTextW(dc, L"Retro platforms \x2192 native PC code \x2022 Mega Drive: 68000 \x2192 x86-64 \x2022 SNES: planned", -1, &subRect,
+        DrawTextW(dc, L"Retro platforms \x2192 native PC code \x2022 Mega Drive: 68000 \x2192 x86-64 \x2022 SNES: 65C816 \x2192 x86-64", -1, &subRect,
                   DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         SelectObject(dc, oldFont);
         oldFont = SelectObject(dc, subtitleFont_);
@@ -1142,12 +1144,7 @@ void LauncherWindow::settingsKeyInput(WPARAM vk) {
 
 void LauncherWindow::updateButtons() {
     const bool hasQueued = firstQueuedIndex() >= 0;
-    // SNES ROMs can be loaded and inspected, but not recompiled: the SNES
-    // pipeline is planned (docs/ROADMAP.md Phase 9). A queue with Mega Drive
-    // items still converts.
-    const bool canRecompile =
-        hasQueued || (romLoaded_ && platformInfo_.platform != RomPlatform::Snes);
-    EnableWindow(recompile_, canRecompile && !working_ && !gameRunning_);
+    EnableWindow(recompile_, (romLoaded_ || hasQueued) && !working_ && !gameRunning_);
     EnableWindow(start_, compiled_ && !working_ && !gameRunning_);
     EnableWindow(browse_, !working_ && !gameRunning_);
     EnableWindow(settingsButton_, !working_ && !gameRunning_);
@@ -1185,32 +1182,36 @@ void LauncherWindow::loadRom(const std::string& path) {
     platformInfo_ = identifyRomPlatform(rom.data, rom.fileName);
 
     if (platformInfo_.platform == RomPlatform::Snes) {
-        // SNES images load for identification and display only: the SNES
-        // recompilation pipeline does not exist yet, so the Release checks
-        // and the Recompile/Start buttons stay off for them
-        // (docs/ROADMAP.md Phase 9, docs/SNES.md).
         const bool containerOk = snesRom_.loadFromMemory(rom.data, rom.fileName);
         rom_ = std::move(rom);
         romLoaded_ = true;
-        compiled_ = false;
         report_ = {};
+        snesReport_ = {};
         SetWindowTextW(romEdit_, w(rom_.path).c_str());
         writeLastRomPath(rom_.path);
         updateRomInfo();
+        const std::string releaseDir = joinPath(findProjectRoot(), "ReleaseSNES");
+        compiled_ = containerOk && RetroRecomp::snes::snesReleaseBuildMatches(releaseDir, rom_.path, snesRom_.sha256);
         updateButtons();
         appendLog("[ROM] Loaded " + rom_.fileName + " (" + std::to_string(rom_.size()) + " bytes)");
         appendLog("[ROM] Console identified: " + platformInfo_.consoleName + " - " +
                   platformInfo_.detail);
-        if (containerOk)
+        if (containerOk) {
             appendLog("[ROM] SNES container valid: " + snesRom_.info.title + " (" +
                       RetroRecomp::snes::snesMapModeName(snesRom_.info.mapMode) + ", region " +
                       snesRom_.info.regionName + ")");
-        else
+        } else {
             appendLog("[ROM] SNES container invalid: " + snesRom_.info.validationMessage);
-        appendLog("[Recompile] SNES pipeline not implemented; Recompile is disabled for "
-                  "this ROM (docs/ROADMAP.md).");
-        setStatus("SNES ROM loaded. The SNES recompilation pipeline is planned; "
-                  "Recompile is disabled for this ROM.");
+            setStatus("ROM loaded, but the SNES container is invalid.");
+            return;
+        }
+        if (compiled_) {
+            appendLog("[Release] Existing SNES build ready: " +
+                      RetroRecomp::snes::snesReleaseExePath(rom_.path, releaseDir));
+            setStatus("Ready to play. Start Game is enabled.");
+        } else {
+            setStatus("SNES ROM loaded. Recompile ROM to create the ReleaseSNES build.");
+        }
         return;
     }
 
@@ -1262,7 +1263,6 @@ void LauncherWindow::updateRomInfo() {
         os << checksum;
         if (!info.validationMessage.empty())
             os << "\r\nNote: " << info.validationMessage;
-        os << "\r\nSNES recompilation: planned, not implemented (docs/ROADMAP.md).";
         infoText_ = os.str();
         if (hwnd_) InvalidateRect(hwnd_, nullptr, TRUE);
         return;
@@ -1400,6 +1400,22 @@ void LauncherWindow::beginConvertCurrent() {
         appendLog("[Recompile] Starting for " + rom_.fileName);
         setStatus("Recompiling...");
     }
+    if (platformInfo_.platform == RomPlatform::Snes) {
+        const RetroRecomp::snes::SnesRom romCopy = snesRom_;
+        const std::string cacheDir = joinPath(findProjectRoot(), RetroRecomp::snes::kSnesCacheDirName);
+        worker_ = std::thread([this, romCopy, cacheDir]() mutable {
+            RetroRecomp::snes::SnesRecompileReport report =
+                RetroRecomp::snes::snesRecompileRom(romCopy, cacheDir,
+                    [this](const std::string& stage, int pct, const std::string& detail) {
+                        auto* msg = new std::string(stage + ": " + detail);
+                        PostMessageW(hwnd_, WM_APP_PROGRESS, static_cast<WPARAM>(pct),
+                                     reinterpret_cast<LPARAM>(msg));
+                    });
+            auto* result = new RetroRecomp::snes::SnesRecompileReport(std::move(report));
+            PostMessageW(hwnd_, WM_APP_RECOMPILE_DONE, 1, reinterpret_cast<LPARAM>(result));
+        });
+        return;
+    }
     Rom romCopy = rom_;
     std::string cacheDir = joinPath(findProjectRoot(), "cache");
     worker_ = std::thread([this, romCopy, cacheDir]() mutable {
@@ -1427,16 +1443,6 @@ bool LauncherWindow::startNextInQueue() {
             refreshQueueList();
             continue;
         }
-        if (platformInfo_.platform == RomPlatform::Snes) {
-            // The SNES pipeline does not exist yet, so the item is parked with
-            // a terminal status instead of being converted or counted failed.
-            queue_[idx].status = "SNES planned";
-            convertingIndex_ = -1;
-            appendLog("[Queue] " + queue_[idx].fileName + " is an SNES ROM; the SNES "
-                      "recompilation pipeline is planned (docs/ROADMAP.md). Skipping.");
-            refreshQueueList();
-            continue;
-        }
         beginConvertCurrent();
         return true;
     }
@@ -1447,13 +1453,6 @@ void LauncherWindow::startRecompile() {
     if (queue_.empty()) {
         if (!romLoaded_) { browseRom(); if (!romLoaded_ && queue_.empty()) return; }
         if (queue_.empty() && romLoaded_) {
-            if (platformInfo_.platform == RomPlatform::Snes) {
-                appendLog("[Recompile] " + rom_.fileName + " is an SNES ROM; the SNES "
-                          "recompilation pipeline is planned (docs/ROADMAP.md).");
-                setStatus("SNES ROMs cannot be recompiled yet: the SNES pipeline is "
-                          "planned (docs/ROADMAP.md).");
-                return;
-            }
             queue_.push_back(QueueItem{rom_.path, rom_.fileName, "Queued"});
             refreshQueueList();
         }
@@ -1473,8 +1472,16 @@ void LauncherWindow::startRecompile() {
 void LauncherWindow::startGame() {
     if (!compiled_ || gameRunning_) return;
     const std::string root = findProjectRoot();
-    const std::string releaseDir = joinPath(root, "Release");
-    if (!releaseBuildMatches(releaseDir, rom_.path, rom_.sha256)) {
+    const bool snes = platformInfo_.platform == RomPlatform::Snes;
+    const std::string releaseDir = joinPath(root, snes ? "ReleaseSNES" : "Release");
+    if (snes) {
+        if (!RetroRecomp::snes::snesReleaseBuildMatches(releaseDir, rom_.path, snesRom_.sha256)) {
+            compiled_ = false;
+            updateButtons();
+            setStatus("Recompile ROM to create the ReleaseSNES build.");
+            return;
+        }
+    } else if (!releaseBuildMatches(releaseDir, rom_.path, rom_.sha256)) {
         compiled_ = false;
         updateButtons();
         setStatus("Recompile ROM to create the Release build.");
@@ -1484,10 +1491,13 @@ void LauncherWindow::startGame() {
     // Apply the current launcher options without requiring a recompilation.
     // The packaged game embeds its ROM; settings.ini is owned by the release
     // build and can be edited from the in-game Extras panel.
-    std::error_code legacyEc;
-    std::filesystem::remove(toWide(joinPath(releaseDir, "game.ini")), legacyEc);
+    if (!snes) {
+        std::error_code legacyEc;
+        std::filesystem::remove(toWide(joinPath(releaseDir, "game.ini")), legacyEc);
+    }
 
-    const std::string exe = releaseExePath(rom_.path, releaseDir);
+    const std::string exe = snes ? RetroRecomp::snes::snesReleaseExePath(rom_.path, releaseDir)
+                                 : releaseExePath(rom_.path, releaseDir);
     working_ = true;
     gameRunning_ = true;
     updateButtons();
@@ -1507,21 +1517,25 @@ void LauncherWindow::startGame() {
 }
 
 void LauncherWindow::clearCache() {
-    std::string cacheDir = joinPath(findProjectRoot(), "cache");
+    const bool snes = platformInfo_.platform == RomPlatform::Snes;
+    const std::string cacheDir = joinPath(findProjectRoot(), snes ? "snes_cache" : "cache");
+    const std::string ext = snes ? ".snc" : ".mdc";
     int removed = 0;
     std::error_code ec;
-    if (std::filesystem::exists(cacheDir)) {
-        for (auto& entry : std::filesystem::directory_iterator(cacheDir, ec)) {
-            if (entry.path().extension() == ".mdc") {
+    if (std::filesystem::exists(toWide(cacheDir))) {
+        for (auto& entry : std::filesystem::directory_iterator(toWide(cacheDir), ec)) {
+            if (entry.path().extension() == toWide(ext)) {
                 std::filesystem::remove(entry.path(), ec);
                 ++removed;
             }
         }
     }
-    const std::string releaseDir = joinPath(findProjectRoot(), "Release");
+    const std::string releaseDir = joinPath(findProjectRoot(), snes ? "ReleaseSNES" : "Release");
     appendLog("[Cache] Removed " + std::to_string(removed) + " cache file(s).");
-    compiled_ = releaseBuildMatches(releaseDir, rom_.path, rom_.sha256);
+    compiled_ = snes ? RetroRecomp::snes::snesReleaseBuildMatches(releaseDir, rom_.path, snesRom_.sha256)
+                     : releaseBuildMatches(releaseDir, rom_.path, rom_.sha256);
     report_ = {};
+    snesReport_ = {};
     updateButtons();
     setStatus(compiled_ ? "Cache cleared. Release build is still ready."
                         : "Recompilation cache cleared.");
@@ -1808,6 +1822,87 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_APP_RECOMPILE_DONE: {
+        auto finishQueueItem = [&]() {
+            if (convertingIndex_ >= 0 && convertingIndex_ < static_cast<int>(queue_.size())) {
+                const bool okItem = compiled_;
+                const std::string finishedName = queue_[convertingIndex_].fileName;
+                const int finishedPos = convertingIndex_ + 1;
+                const int totalAtFinish = static_cast<int>(queue_.size());
+                if (okItem) {
+                    // Converted successfully: the item leaves the queue.
+                    ++queueDoneCount_;
+                    appendLog("[Queue] (" + std::to_string(finishedPos) + "/" +
+                              std::to_string(totalAtFinish) + ") " + finishedName +
+                              ": Done (removed from queue).");
+                    queue_.erase(queue_.begin() + convertingIndex_);
+                } else {
+                    // Failures stay listed so they can be inspected,
+                    // removed manually, or retried with Recompile.
+                    ++queueFailedCount_;
+                    queue_[convertingIndex_].status = "Failed";
+                    appendLog("[Queue] (" + std::to_string(finishedPos) + "/" +
+                              std::to_string(totalAtFinish) + ") " + finishedName +
+                              ": Failed (kept in queue).");
+                }
+                convertingIndex_ = -1;
+                refreshQueueList();
+                if (!closing_.load() && startNextInQueue()) return;
+                appendLog("[Queue] Complete: " + std::to_string(queueDoneCount_) +
+                          " converted, " + std::to_string(queueFailedCount_) + " failed.");
+                setStatus("Queue complete: " + std::to_string(queueDoneCount_) +
+                          " converted, " + std::to_string(queueFailedCount_) + " failed.");
+                queueDoneCount_ = 0;
+                queueFailedCount_ = 0;
+                refreshQueueList();
+                updateButtons();
+            }
+        };
+
+        if (wp == 1) {
+            std::unique_ptr<RetroRecomp::snes::SnesRecompileReport> report(
+                reinterpret_cast<RetroRecomp::snes::SnesRecompileReport*>(lp));
+            if (worker_.joinable()) worker_.join();
+            working_ = false;
+            if (report) {
+                snesReport_ = *report;
+                compiled_ = report->ok;
+                if (compiled_) {
+                    appendLog("[Recompile] Complete: " + std::to_string(report->blocksPrecompiled) +
+                              " blocks generated, " + std::to_string(report->blocksFromCache) +
+                              " cache hits, " + std::to_string(report->nativeCodeBytes) + " bytes of x64 code.");
+                    appendLog("[Recompile] Cache: " + report->cachePath);
+
+                    // Package a self-contained playable folder at <root>/ReleaseSNES.
+                    const std::string releaseDir = joinPath(findProjectRoot(), "ReleaseSNES");
+                    const std::string gameExe = joinPath(executableDirectory(), "snesgame.exe");
+                    std::string buildError;
+                    const bool packaged = RetroRecomp::snes::writeSnesReleaseBuild(
+                        gameExe, releaseDir, rom_.path, snesRom_.sha256, snesRom_.data,
+                        report->cachePath, buildError);
+                    if (packaged) {
+                        appendLog("[Recompile] Release build: " +
+                                  RetroRecomp::snes::snesReleaseExePath(rom_.path, releaseDir));
+                    } else {
+                        appendLog("[Recompile] Release build failed: " + buildError);
+                    }
+                    compiled_ = RetroRecomp::snes::snesReleaseBuildMatches(
+                        releaseDir, rom_.path, snesRom_.sha256);
+                    if (compiled_)
+                        setStatus("SNES release build ready. Start Game is enabled.");
+                    else
+                        setStatus("Recompiled, but the SNES release build is not ready: " + buildError);
+                    SendMessageW(progress_, PBM_SETPOS, 100, 0);
+                } else {
+                    appendLog("[Recompile] FAILED: " + report->error);
+                    setStatus("Recompilation failed: " + report->error);
+                    SendMessageW(progress_, PBM_SETPOS, 0, 0);
+                }
+                updateButtons();
+                finishQueueItem();
+            }
+            return 0;
+        }
+
         std::unique_ptr<RecompileReport> report(reinterpret_cast<RecompileReport*>(lp));
         if (worker_.joinable()) worker_.join();
         working_ = false;
@@ -1856,39 +1951,7 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
                 SendMessageW(progress_, PBM_SETPOS, 0, 0);
             }
             updateButtons();
-            if (convertingIndex_ >= 0 && convertingIndex_ < static_cast<int>(queue_.size())) {
-                const bool okItem = compiled_;
-                const std::string finishedName = queue_[convertingIndex_].fileName;
-                const int finishedPos = convertingIndex_ + 1;
-                const int totalAtFinish = static_cast<int>(queue_.size());
-                if (okItem) {
-                    // Converted successfully: the item leaves the queue.
-                    ++queueDoneCount_;
-                    appendLog("[Queue] (" + std::to_string(finishedPos) + "/" +
-                              std::to_string(totalAtFinish) + ") " + finishedName +
-                              ": Done (removed from queue).");
-                    queue_.erase(queue_.begin() + convertingIndex_);
-                } else {
-                    // Failures stay listed so they can be inspected,
-                    // removed manually, or retried with Recompile.
-                    ++queueFailedCount_;
-                    queue_[convertingIndex_].status = "Failed";
-                    appendLog("[Queue] (" + std::to_string(finishedPos) + "/" +
-                              std::to_string(totalAtFinish) + ") " + finishedName +
-                              ": Failed (kept in queue).");
-                }
-                convertingIndex_ = -1;
-                refreshQueueList();
-                if (!closing_.load() && startNextInQueue()) return 0;
-                appendLog("[Queue] Complete: " + std::to_string(queueDoneCount_) +
-                          " converted, " + std::to_string(queueFailedCount_) + " failed.");
-                setStatus("Queue complete: " + std::to_string(queueDoneCount_) +
-                          " converted, " + std::to_string(queueFailedCount_) + " failed.");
-                queueDoneCount_ = 0;
-                queueFailedCount_ = 0;
-                refreshQueueList();
-                updateButtons();
-            }
+            finishQueueItem();
         }
         return 0;
     }

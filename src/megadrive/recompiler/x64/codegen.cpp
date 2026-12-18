@@ -1,5 +1,5 @@
 #include "megadrive/recompiler/x64/codegen.h"
-#include "megadrive/recompiler/x64/emitter.h"
+#include "common/x64/emitter.h"
 #include "megadrive/recompiler/m68k/state.h"
 #include "megadrive/recompiler/ir/ir_interp.h"
 #include "common/log.h"

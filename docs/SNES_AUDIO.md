@@ -1,34 +1,52 @@
-# SNES APU: SPC700 + S-DSP (planned)
+# SNES APU: SPC700 + S-DSP (mailbox/IPL modelled; audio silent)
 
-**Status: planned — not implemented.** The SNES audio subsystem is a separate
-sound CPU (Sony SPC700) with 64 KiB of ARAM, plus the S-DSP sample player.
-This document records the scope the future APU must cover; no SNES audio is
-produced by Retro Recomp today. See `docs/SNES.md` for platform status.
+**Status: experimental — no sound is produced.** `src/snes/apu.*` models the
+4-byte CPU<->APU mailbox and the built-in IPL boot/upload protocol, which is
+enough for the main CPU to upload its sound driver and continue booting. The
+SPC700 CPU and S-DSP are not executed yet; uploaded code stays in ARAM and
+audio is silent. The platform is not validated (`docs/SNES.md`).
 
-## Planned model scope
+## Implemented (`src/snes/apu.*`)
 
-- **SPC700 CPU:** its own 8-bit core (registers A, X, Y, S, PC, PSW; direct
-  page, stack, and its own opcode set) executing the sound driver from ARAM;
-  it is *not* the 65C816 and must not be encoded into the Mega Drive's Z80
-  modules or the SNES CPU's decoder.
-- **I/O and timers:** the SPC700's four I/O ports (`$F4-$F7`) carry the
-  68k↔APU mailbox; the two hardware timers (`$FA-$FC`) pace the driver; the
-  IPL boot ROM at `$FFC0-$FFFF` and the port-$F1 control bits (IPL enable,
-  ROM enable, timer reset) are modelled.
-- **S-DSP:** 8 hardware channels, 16-bit PCM samples in ARAM with the
-  directory/loop flags, pitch modulation, echo buffer, noise, master
-  volume/echo volume, and the 32 kHz sample clock; the 68k reads the S-DSP
-  registers through `$2140-$2143`.
-- **Timing:** the APU runs on its own clock (~1.024 MHz) against the master
-  clock; the mailbox/timer handshake with the 68k must stay deterministic.
+- **Mailbox `$2140-$2143`** (mirrored through `$2140-$217F`): host writes
+  update SPC-visible ports `$F4-$F7`; host reads return the APU-side ports.
+- **IPL boot ROM behaviour** (modelled at the port level, following the
+  protocol documented in Fullsnes and the SNESdev/SnesLab IPL references):
+  - Reset outputs the ready signal `$AA/$BB` on ports 0/1.
+  - Initial `$CC` command on port 0 latches the destination from ports 2/3
+    and the command from port 1; port 0 echoes `$CC`.
+  - Block transfer: for each byte the host sets the byte index in port 0 and
+    data in port 1; when the index matches the expected counter the data byte
+    is stored in 64 KiB ARAM, the index is echoed back on port 0 and the
+    counter increments (8-bit wrap). A terminating counter greater (signed)
+    than the expected index finishes the block; port 1 selects execution (0)
+    or a follow-up block (non-zero), with the next address in ports 2/3.
+  - Entry (`port 1 == 0`): the entry point is recorded (`entryPoint()`), the
+    kick counter is acknowledged and the ready signal is re-armed after the
+    host clears the mailbox. This supports multi-stage uploads such as Super
+    Mario World, which uploads its driver in two stages (11,974 + 28,528 =
+    40,502+ bytes into ARAM; 46,163 bytes after later in-game uploads).
+- **ARAM** 64 KiB buffer is exposed for inspection/tests.
 
-## Planned deliverables
+## Not implemented yet (planned)
 
-1. `src/snes/apu/` — SPC700 interpreter (planned alongside the SNES CPU
-   frontend), ARAM/bus model, S-DSP sample renderer, port mailbox.
-2. Decoder and interpreter tests for the SPC700 opcode set, plus S-DSP
-   register tests (pitch, echo, noise).
-3. Audio comparison against Snes9x captures for each validated game.
+- **SPC700 CPU**: its own 8-bit opcode set (NOT the 65C816, and never encoded
+  in the Mega Drive Z80 or the SNES CPU modules), direct page, stack, I/O
+  ports `$F0-$FF`, hardware timers (`$FA-$FC`), IPL/control bits (`$F1`).
+  The IPL ROM itself is not embedded; its observable port protocol is modelled
+  in C++ as described above.
+- **S-DSP**: 8 channels, BRR sample decode (filters, loop/end flags), pitch
+  modulation, ADSR/GAIN envelopes, echo buffer/FIR, noise, master/echo
+  volumes, ENDX/ENVX status, 32 kHz sample clock; the host writes DSP
+  registers through `$2140-$2143` via the SPC700 currently have no effect.
+- **Mixing/output**: no stereo sample production, no resampling, no WASAPI
+  output in `snesgame`, no audio probe evidence.
 
-Nothing in this file is evidence of working SNES audio; see
-`docs/SNES_GAMES.md` for validation status.
+## Evidence today
+
+- `tests/test_snes_cpu.cpp` and `snesretrotool frames` exercise the IPL
+  handshake against the real Super Mario World dump: both stages complete
+  (`iplDone() == true`, entry `$0500`) and the uploaded byte counts match
+  between the reference interpreter and the JIT.
+- No audio comparison against Snes9x has been possible because no audio is
+  generated yet.

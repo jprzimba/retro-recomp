@@ -248,7 +248,7 @@ SnesDecodeOutcome decodeSnesAt(const SnesBus& bus, u8 pbr, u16 pc, bool m16, boo
     u8 bytes[4] = {0, 0, 0, 0};
     for (u32 i = 0; i < 4; ++i) {
         const u32 addr = (static_cast<u32>(pbr) << 16) | ((pc + i) & 0xFFFF);
-        bytes[i] = bus.readRom(addr);
+        bytes[i] = bus.read(addr); // works for ROM and WRAM-executed code
     }
     return decodeSnes(bytes, 4, pc, m16, x16);
 }
