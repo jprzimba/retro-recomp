@@ -81,3 +81,29 @@ TEST(snes_ppu_scanline_zero_is_hidden) {
     // Output row 1 samples tile pixel row 2, which is transparent -> red backdrop.
     EXPECT_EQ(fb.pixels[1 * SnesFramebuffer::kWidth], 0xFFFF0000u);
 }
+
+
+TEST(snes_ppu_obj_palette_0_3_skips_colour_math) {
+    SnesPpu ppu;
+    ppu.reset();
+    ppu.writeReg(0x00, 0x0F); // display on, brightness 15
+    ppu.writeReg(0x01, 0x00); // OBSEL: 8x8 small OBJ, base 0
+    ppu.writeReg(0x05, 0x00); // BGMODE 0 (mode does not affect 4bpp OBJ)
+    // OBJ tile 0: pixel colour index 1 on every row (plane 0 set).
+    for (int py = 0; py < 8; ++py) ppu.vram()[py * 2] = 0xFF;
+    // OAM entries 0 and 1: palette 0 at x=10, palette 4 at x=20 on row 0.
+    ppu.oam()[0] = 10; ppu.oam()[1] = 0; ppu.oam()[2] = 0; ppu.oam()[3] = 0;
+    ppu.oam()[4] = 20; ppu.oam()[5] = 0; ppu.oam()[6] = 0; ppu.oam()[7] = 8;
+    ppu.cgram()[128 + 0 * 16 + 1] = 0x001F; // OBJ palette 0 colour 1: red
+    ppu.cgram()[128 + 4 * 16 + 1] = 0x03E0; // OBJ palette 4 colour 1: green
+    ppu.writeReg(0x32, 0x80u | 0x1Fu); // COLDATA: fixed blue = 31
+    ppu.writeReg(0x30, 0x00); // CGWSEL: math always, fixed colour
+    ppu.writeReg(0x31, 0x10); // CGADSUB: OBJ math
+    ppu.writeReg(0x2C, 0x10); // TM: OBJ main screen
+    SnesFramebuffer fb;
+    ppu.render(fb);
+    // Palette 0-3 OBJ pixels ignore CGADSUB bit 4 (raw red); palette 4-7
+    // pixels receive the fixed-colour addition (red? green + blue = cyan).
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 10], 0xFFFF0000u);
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 20], 0xFF00FFFFu);
+}

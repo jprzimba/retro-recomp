@@ -32,8 +32,12 @@ behaviour, caches, `MDROM1` trailer and `Release/` folder untouched;
 the SNES pipeline. Each platform core has its own directory: Mega Drive in
 `src/megadrive/`, SNES in `src/snes/`. Shared code is limited to genuinely
 generic helpers (`common/sha256.*`, `common/crc32.*`, `common/paths.*`,
-`common/types.h`, `common/log.*`, `common/x64/emitter.*`), compiled into both
-libraries where needed.
+`common/types.h`, `common/log.*`, `common/x64/emitter.*`, the shared
+presentation settings in `common/game_settings.h`, and the platform-neutral
+PlayStation HID report parser in `common/sony_pad.*`), compiled into both
+libraries/hosts where needed. SNES controller bindings and SNES game identity
+live in `src/snes/input.h` and `src/snes/game_id.*`, never in the Mega Drive
+`input.*` or `game_id.*` tables.
 
 Conventions: namespace `RetroRecomp`; the SNES core lives in
 `RetroRecomp::snes` under `src/snes/`, separate from the Mega Drive core under
@@ -57,15 +61,18 @@ src/snes/recompiler/jit.h|.cpp   native x64 block compiler + .snc cache I/O
 src/snes/recompiler/recompiler.h|.cpp  validate -> analyze -> compile -> cache
 src/snes/ppu.h|.cpp              PPU registers, VRAM/CGRAM/OAM, renderer
 src/snes/apu.h|.cpp              APU mailbox + IPL upload protocol + ARAM
-src/snes/machine.h|.cpp          CPU+JIT+PPU+APU+DMA+timing, frame loop
+src/snes/input.h                 SNES actions/bindings (separate from Mega Drive)
+src/snes/settings.h              SNES host settings (common presentation + SNES bindings)
+src/snes/game_id.h|.cpp          separate SNES game identity table
+src/snes/machine.h|.cpp          CPU+JIT+PPU+APU+DMA+timing, frame loop (2 pads)
 src/snesgame/main.cpp            standalone game host (embedded ROM + .snc + settings.ini)
 resources/snesgame.rc            generic game icon (id 2) for snesgame
 tools/snesretrotool.cpp          diagnostics (info/validate/analyze/disasm/frames/run)
 tests/test_snes_rom.cpp          container tests (incl. the real SMW dump)
 tests/test_snes_cpu.cpp          65C816 decoder/interpreter/analysis tests
-tests/test_snes_ppu.cpp          PPU windows, colour math, hidden scanline 0
+tests/test_snes_ppu.cpp          PPU windows, colour math, hidden scanline 0, OBJ palette rule
 tests/test_snes_jit.cpp          JIT differential, cache round-trip, SMW boot
-tests/test_snes_platform.cpp     embed + release + cache-key tests
+tests/test_snes_platform.cpp     embed + release + cache-key + game-id + SNES settings tests
 docs/SNES*.md                    platform documentation (this set)
 docs/SNES_GAMES.md               game list / validation status
 ```
@@ -104,17 +111,21 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    window transfer). Planned: SPC700 + S-DSP audio, general HDMA destinations,
    mosaic, modes 2-6, exact mid-frame timing, SRAM persistence.
 8. **Host integration** (done): `snesgame` executable reads the embedded
-   `SNESROM1` ROM and `.snc` cache, loads `settings.ini` (window mode/size,
-   vsync, integer scale, wide screen, fill window, anti-aliasing), centres the
-   window, handles resize and presents the framebuffer via D3D11 with the
-   generic game icon; the launcher converts SNES ROMs to
-   `ReleaseSNES/<ROM>.exe`, writes/updates `settings.ini`, and launches them.
+   `SNESROM1` ROM and `.snc` cache, logs the separate `SnesGameId`, loads
+   `settings.ini` (window mode/size, vsync, integer scale, wide screen, fill
+   window, anti-aliasing, Show FPS, SNES controller bindings), centres the
+   window, handles resize, maps keyboard/Xbox/PlayStation pads through the
+   SNES bindings, opens the F2 Extras modal settings dialog (live presentation
+   changes, saved back to settings.ini), and presents the framebuffer via
+   D3D11 with the generic game icon; the launcher converts SNES ROMs to
+   `ReleaseSNES/<ROM>.exe`, switches Settings > Controls to SNES remapping when
+   a SNES ROM is loaded, writes/updates `settings.ini`, and launches them.
 9. **Compatibility evidence** (in progress): Super Mario World converts, boots
-   to its title screen and passes the JIT/interpreter differential check; the
-   stable title frame is pixel-identical to a Snes9x 1.63 capture and an intro
-   iris frame matches 99.85% (mid-frame CPU/HDMA write timing). Full evidence
-   (audio, controls, gameplay and broader PPU comparisons) is pending in
-   `docs/SNES_GAMES.md`.
+   to its title screen and overworld map and passes the JIT/interpreter
+   differential check; the stable title frame is pixel-identical to a Snes9x
+   1.63 capture and an intro iris frame matches 99.85% (mid-frame CPU/HDMA
+   write timing). Full evidence (audio, formal controls, gameplay and broader
+   PPU comparisons) is pending in `docs/SNES_GAMES.md`.
 
 ## Cache identity
 

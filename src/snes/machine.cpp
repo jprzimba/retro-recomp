@@ -65,13 +65,15 @@ void SnesMachine::reset() {
     std::fill(framebuffer_.pixels.begin(), framebuffer_.pixels.end(), 0xFF000000u);
 }
 
-void SnesMachine::loadJoypad(u16 pad) {
+void SnesMachine::loadJoypad(u16 pad, u16 pad2) {
     pad_ = pad;
     if (nmitimen_ & 0x01) {
         joyRegs_[0] = static_cast<u8>(pad & 0xFF);
         joyRegs_[1] = static_cast<u8>(pad >> 8);
+        joyRegs_[2] = static_cast<u8>(pad2 & 0xFF);
+        joyRegs_[3] = static_cast<u8>(pad2 >> 8);
     }
-    for (int i = 2; i < 8; ++i) joyRegs_[i] = 0;
+    for (int i = 4; i < 8; ++i) joyRegs_[i] = 0;
 }
 
 void SnesMachine::runCpuTo(u32 targetCycles) {
@@ -123,8 +125,8 @@ void SnesMachine::runDma(u8 mask) {
     }
 }
 
-void SnesMachine::runFrame(u16 joypad) {
-    loadJoypad(joypad);
+void SnesMachine::runFrame(u16 joypad, u16 joypad2) {
+    loadJoypad(joypad, joypad2);
     cpu_.cycles = 0;
     // Visible display period: the game prepares the current frame right
     // after the previous NMI (HDMA tables, palettes, scrolls) and then idles.

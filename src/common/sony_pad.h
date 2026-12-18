@@ -1,12 +1,11 @@
 #pragma once
 // Pure parsing of PlayStation HID input reports (DualShock 4 and
-// DualSense, USB and Bluetooth layouts) into abstract Sony button
-// bits, plus translation of those bits to Mega Drive pad bits through
-// the user's InputBindings. The Win32 Raw Input glue that feeds raw
-// reports into this parser lives in renderer/input_device.cpp;
-// keeping the parser free of OS calls lets the layouts be
-// unit-tested with synthetic reports (tests/test_sony_pad.cpp)
-// instead of requiring real hardware.
+// DualSense, USB and Bluetooth layouts) into abstract Sony button bits.
+// Platform-neutral so both the Mega Drive and SNES hosts can poll Sony pads
+// through the same raw-input glue (renderer/input_device.cpp). The Win32
+// Raw Input layer lives in renderer/input_device.cpp; keeping the parser
+// free of OS calls lets the layouts be unit-tested with synthetic reports
+// (tests/test_sony_pad.cpp) instead of requiring real hardware.
 //
 // Report layouts (byte 0 is the report ID; offsets below count it):
 //   common payload after the ID / transport header:
@@ -23,7 +22,6 @@
 //                 Bluetooth full report 0x31 (sticks at 2, buttons at 9).
 // Sources: Linux drivers/hid/hid-playstation.c, psdevwiki DS4-USB.
 #include "common/types.h"
-#include "megadrive/runtime/input.h"
 
 namespace RetroRecomp {
 
@@ -61,10 +59,6 @@ struct SonyPadState {
 };
 
 [[nodiscard]] SonyPadState parseSonyReport(SonyPadType type, const u8* data, size_t size);
-
-// Translate abstract Sony bits to a Mega Drive pad mask (Controllers::
-// Button bits) through the user's bindings.
-[[nodiscard]] u16 applySonyBindings(u32 abstract, const InputBindings& bindings);
 
 // The Extras gesture: Share and Options together (like Xbox Back+Start).
 [[nodiscard]] constexpr bool sonySettingsChord(u32 abstract) {

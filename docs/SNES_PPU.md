@@ -48,7 +48,9 @@ the platform is not validated (`docs/SNES.md`, `docs/SNES_GAMES.md`).
     values to the renderer for `$2126-$2129` destinations.
   - **Colour math**: CGWSEL math window/always/never gating, CGADSUB
     add/subtract and half math per layer/backdrop, subscreen evaluation or
-    COLDATA fixed colour, main-screen clip-to-black conditions.
+    COLDATA fixed colour, main-screen clip-to-black conditions. OBJ palettes
+    0-3 ignore CGADSUB bit 4 and always show raw main-screen colours; only
+    OBJ palettes 4-7 receive colour math.
   - Force blank (`$2100` bit 7) and brightness 0 produce a black frame.
   - **Frame timing**: `SnesMachine::runFrame` executes the visible CPU slice
     and renders before VBlank/NMI, so the framebuffer reflects the completed
@@ -74,8 +76,9 @@ the platform is not validated (`docs/SNES.md`, `docs/SNES_GAMES.md`).
 
 ## Evidence today
 
-- `tests/test_snes_ppu.cpp` (2 tests): colour-math window gating, W12SEL/TMW
-  layer window masking and hidden scanline-0 sampling.
+- `tests/test_snes_ppu.cpp` (3 tests): colour-math window gating, W12SEL/TMW
+  layer window masking, hidden scanline-0 sampling and OBJ palette 0-3
+  colour-math bypass.
 - Super Mario World reaches its title screen through the native JIT and the
   reference JIT/interpreter differential is pixel-identical over 300 frames
   (framebuffer, WRAM and APU upload bytes).
@@ -87,5 +90,9 @@ the platform is not validated (`docs/SNES.md`, `docs/SNES_GAMES.md`).
     101-113 where Snes9x's raster crossed the in-progress window-table update
     before the final radius was written (mid-frame CPU/HDMA timing, not window
     logic).
+- Super Mario World overworld map reached headlessly with an input script
+  (`snesretrotool frames --input`); Mario map sprites (OBJ palette 0-3) render
+  with raw palette colours after the OBJ colour-math fix. Formal control,
+  gameplay and broader Snes9x comparison evidence remains pending.
 - Still approximate/unvalidated overall: general HDMA, modes 2/4/5/6, mosaic,
   audio and gameplay/control evidence remain pending (`docs/SNES_GAMES.md`).

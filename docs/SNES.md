@@ -112,27 +112,46 @@ per-console filters in the Browse dialog), identifies the console on load
   `ReleaseSNES/snes_cache/`. A README is written and an initial
   `settings.ini` is created if missing; no metadata file is needed.
 - **Start Game** launches `ReleaseSNES/<ROM>.exe` and persists the launcher's
-  current presentation options into `ReleaseSNES/settings.ini` before
-  launching (SNES has no in-game Extras panel yet). `snesgame.exe`
+  current presentation options and SNES controller bindings into
+  `ReleaseSNES/settings.ini` before launching. `snesgame.exe`
   (`src/snesgame/main.cpp`, icon id 2 from `resources/snesgame.rc`) reads its
-  embedded SNES ROM, loads the matching `.snc` cache, runs the machine at
-  59.92 Hz, centres its initial window on the monitor work area and presents
-  the 256x224 framebuffer through D3D11. It reads `settings.ini` next to the
-  executable:
+  embedded SNES ROM, logs the separate SNES game identity
+  (`snes/game_id.*`: raw SHA-256 -> `SnesGameId::SuperMarioWorld` for Super
+  Mario World, never sharing Mega Drive `GameId`/`megadrive/game_id`), loads
+  the matching `.snc` cache, runs the machine at 59.92 Hz, centres its initial
+  window on the monitor work area and presents the 256x224 framebuffer through
+  D3D11. It reads `settings.ini` next to the executable:
   - `windowWidth` / `windowHeight`, `windowMode` (Window/Borderless/
     Fullscreen), `vsync`, `integerScale`, `wideScreen`, `fillWindow`,
-    `antiAliasing`;
+    `antiAliasing`, `showFps`;
+  - **SNES controls remapping**: `snesKey<Action>`,
+    `snesPadXbox<Action>`, `snesPadSony<Action>` (and `snesP2*` for Player 2)
+    with SNES actions D-Pad, A/B/X/Y, L/R, Start, Select (`snes/input.h`,
+    `snes/settings.h`). The launcher's Settings > Controls tab switches to
+    these SNES labels/bindings when a SNES ROM is loaded, supports keyboard,
+    Xbox and PlayStation capture and Reset to Default, and keeps them separate
+    from the Mega Drive `key*`/`p2*` keys. `snesgame` polls both players
+    through `renderer/input_device.cpp` (keyboard, XInput, Sony Raw Input) and
+    passes both auto-joypad masks to `SnesMachine::runFrame`;
+  - **F2 Extras panel**: F2, Xbox Back+Start, PlayStation Share+Options or the
+    window system menu's **Extras...** entry opens the modal settings dialog
+    (`launcher/settings_dialog.cpp` over shared `PresentationSettings`),
+    pauses emulation, applies presentation options live (resolution, window
+    mode, VSync, integer scale, wide screen, fill window, anti-aliasing, Show
+    FPS, debug logging) and saves the full SNES `settings.ini` including the
+    SNES bindings. F11 cycles Window/Borderless/Fullscreen. Audio remains
+    silent even though the shared dialog fields are preserved;
   - handles `WM_SIZE` (`D3D11Renderer::resize`), minimum window size
-    960x540, borderless/fullscreen styles, and stages the 256x224 image
-    centred in the renderer's 320x224 texture with matching side borders so
-    integer scaling, wide screen and fill-window modes frame correctly;
-  - maps keyboard input (arrows/WASD, X/Space = A, Z = B, C = Y, V = X,
-    Q/E = L/R, Shift = Select, Enter = Start, Esc closes). Runtime-discovered
-    blocks (including bank 1 and WRAM code) are saved back into the `.snc`
-    cache on close.
+    960x540, borderless/fullscreen styles, stages the 256x224 image centred in
+    the renderer's 320x224 texture with matching side borders so integer
+    scaling, wide screen and fill-window modes frame correctly, and updates
+    the title bar with FPS/frame count when Show FPS is enabled. Runtime-
+    discovered blocks (including bank 1 and WRAM code) are saved back into the
+    `.snc` cache on close;
+  - Esc closes the window.
 - The launcher logs `[ROM] Console identified: Super Nintendo (SNES)`, the
-  SNES release path and the queue result; SNES ROMs are no longer parked or
-  rejected.
+  SNES game id, the SNES release path and the queue result; SNES ROMs are no
+  longer parked or rejected.
 
 ## Embedded ROM and cache identity (kept separate from Mega Drive)
 

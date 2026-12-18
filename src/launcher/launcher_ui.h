@@ -90,6 +90,7 @@ private:
     CaptureKind captureKind_ = CaptureKind::None;
     int captureAction_ = -1; // PadAction being captured
     int capturePlayer_ = 0;  // player (0/1) the captured binding belongs to
+    bool captureSnes_ = false; // captured binding is an SNES binding
     u16 captureBaselineX_ = 0;
     u32 captureBaselineSony_ = 0;
 

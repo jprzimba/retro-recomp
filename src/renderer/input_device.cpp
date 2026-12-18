@@ -1,6 +1,5 @@
 #include "renderer/input_device.h"
-#include "megadrive/hardware/controllers/controllers.h"
-#include "megadrive/runtime/sony_pad.h"
+#include "common/sony_pad.h"
 #include <cwchar>
 #include <string>
 #include <unordered_map>
@@ -52,6 +51,71 @@ bool isSonyDevice(HANDLE device) {
     return at != std::wstring::npos &&
            std::wcstoul(path.c_str() + at + 4, nullptr, 16) == 0x054C;
 }
+
+// Shared action-indexed input polling for both platforms. Both action enums
+// put Up/Down/Left/Right at indices 0..3, so analog stick directions set
+// those bits identically; callers convert the action mask to their pad bit
+// layout afterwards.
+template <typename Bindings, int Count>
+std::array<u16, 2> pollActionMasks(bool windowActive,
+                                   const std::array<Bindings, 2>& bindings,
+                                   bool& screenshot, bool& reset, bool& settings) {
+    std::array<u16, 2> masks{0, 0};
+    auto down = [](int vk) { return vk != 0 && (GetAsyncKeyState(vk) & 0x8000) != 0; };
+    if (down(VK_F12)) screenshot = true;
+    if (down(VK_F5)) reset = true;
+    if (windowActive) {
+        for (int p = 0; p < 2; ++p) {
+            u16 b = 0;
+            for (int i = 0; i < Count; ++i)
+                if (down(bindings[p].keyboardVk[i])) b = static_cast<u16>(b | (1u << i));
+            masks[p] = b;
+        }
+    }
+    // XInput pads in connection order: the first connected pad drives
+    // Player 1, the second Player 2 (a lone pad on user index 2 still
+    // counts as the first connected pad).
+    int slot = 0;
+    for (DWORD user = 0; user < XUSER_MAX_COUNT && slot < 2; ++user) {
+        XINPUT_STATE xi{};
+        if (XInputGetState(user, &xi) != ERROR_SUCCESS) continue;
+        const Bindings& pb = bindings[slot];
+        u16 b = masks[slot];
+        for (int i = 0; i < Count; ++i)
+            if (pb.xinputMask[i] && (xi.Gamepad.wButtons & pb.xinputMask[i]) != 0)
+                b = static_cast<u16>(b | (1u << i));
+        // Left stick as a d-pad, with the standard XInput deadzone.
+        if (xi.Gamepad.sThumbLX < -XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) b |= (1u << 2); // Left
+        if (xi.Gamepad.sThumbLX > XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) b |= (1u << 3);  // Right
+        if (xi.Gamepad.sThumbLY < -XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) b |= (1u << 1); // Down
+        if (xi.Gamepad.sThumbLY > XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) b |= (1u << 0);  // Up
+        // Back+Start opens the in-game Extras panel; do not also send Start to
+        // the emulated pad on that frame.
+        if ((xi.Gamepad.wButtons & (XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_START)) ==
+            (XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_START)) {
+            settings = true;
+            b = 0;
+        }
+        masks[slot] = b;
+        ++slot;
+    }
+    for (int p = 0; p < 2; ++p) {
+        if (!g_sonyConnected[p]) continue;
+        if (sonySettingsChord(g_sony[p].abstract)) {
+            // Share+Options: the Extras gesture, like Xbox Back+Start.
+            settings = true;
+            masks[p] = 0;
+        } else {
+            const Bindings& pb = bindings[p];
+            u16 b = masks[p];
+            for (int i = 0; i < Count; ++i)
+                if (pb.sonyMask[i] && (g_sony[p].abstract & pb.sonyMask[i]) != 0)
+                    b = static_cast<u16>(b | (1u << i));
+            masks[p] = b;
+        }
+    }
+    return masks;
+}
 } // namespace
 
 void registerSonyRawInput(HWND hwnd) {
@@ -102,55 +166,21 @@ u32 pollSonyAbstract(int player) {
 
 GameInputResult pollGameInput(bool windowActive, const std::array<InputBindings, 2>& bindings) {
     GameInputResult r;
-    auto down = [](int vk) { return vk != 0 && (GetAsyncKeyState(vk) & 0x8000) != 0; };
-    if (down(VK_F12)) r.screenshot = true;
-    if (down(VK_F5)) r.reset = true;
-    u16* ports[2] = {&r.state.port1, &r.state.port2};
-    if (windowActive) {
-        for (int p = 0; p < 2; ++p) {
-            u16 b = 0;
-            for (int i = 0; i < PA_Count; ++i)
-                if (down(bindings[p].keyboardVk[i])) b = static_cast<u16>(b | (1u << i));
-            *ports[p] = b;
-        }
-    }
-    // XInput pads in connection order: the first connected pad drives
-    // Player 1, the second Player 2 (a lone pad on user index 2 still
-    // counts as the first connected pad).
-    int slot = 0;
-    for (DWORD user = 0; user < XUSER_MAX_COUNT && slot < 2; ++user) {
-        XINPUT_STATE xi{};
-        if (XInputGetState(user, &xi) != ERROR_SUCCESS) continue;
-        const InputBindings& pb = bindings[slot];
-        u16 b = *ports[slot];
-        for (int i = 0; i < PA_Count; ++i)
-            if (pb.xinputMask[i] && (xi.Gamepad.wButtons & pb.xinputMask[i]) != 0)
-                b = static_cast<u16>(b | (1u << i));
-        // Left stick as a d-pad, with the standard XInput deadzone.
-        if (xi.Gamepad.sThumbLX < -XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) b |= Controllers::Left;
-        if (xi.Gamepad.sThumbLX > XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) b |= Controllers::Right;
-        if (xi.Gamepad.sThumbLY < -XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) b |= Controllers::Down;
-        if (xi.Gamepad.sThumbLY > XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) b |= Controllers::Up;
-        // Back+Start opens the in-game Extras panel; do not also send Start to
-        // the emulated pad on that frame.
-        if ((xi.Gamepad.wButtons & (XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_START)) ==
-            (XINPUT_GAMEPAD_BACK | XINPUT_GAMEPAD_START)) {
-            r.settings = true;
-            b = 0;
-        }
-        *ports[slot] = b;
-        ++slot;
-    }
-    for (int p = 0; p < 2; ++p) {
-        if (!g_sonyConnected[p]) continue;
-        if (sonySettingsChord(g_sony[p].abstract)) {
-            // Share+Options: the Extras gesture, like Xbox Back+Start.
-            r.settings = true;
-            *ports[p] = 0;
-        } else {
-            *ports[p] = static_cast<u16>(*ports[p] | applySonyBindings(g_sony[p].abstract, bindings[p]));
-        }
-    }
+    const std::array<u16, 2> masks = pollActionMasks<InputBindings, PA_Count>(
+        windowActive, bindings, r.screenshot, r.reset, r.settings);
+    // Mega Drive PadAction index equals the Controllers::Button bit index.
+    r.state.port1 = masks[0];
+    r.state.port2 = masks[1];
+    return r;
+}
+
+SnesInputResult pollSnesInput(bool windowActive,
+                              const std::array<snes::SnesInputBindings, 2>& bindings) {
+    SnesInputResult r;
+    const std::array<u16, 2> masks = pollActionMasks<snes::SnesInputBindings, snes::kSnesActionCount>(
+        windowActive, bindings, r.screenshot, r.reset, r.settings);
+    r.pad1 = snes::snesPadMaskFromActions(masks[0]);
+    r.pad2 = snes::snesPadMaskFromActions(masks[1]);
     return r;
 }
 

@@ -70,10 +70,10 @@ Reset enters **emulation mode** (`E=1`, `PBR=$00`, `DBR=$00`, `D=$0000`,
   executed by a helper call per instruction (no fetch/decode loop at runtime);
   inlining hot operations natively is planned.
 
-## Evidence (`snestests`, 41 tests)
+## Evidence (`snestests`, 44 tests)
 
-- `tests/test_snes_ppu.cpp` (2 tests): window layer masking/colour-math
-  gating and hidden scanline-0 sampling.
+- `tests/test_snes_ppu.cpp` (3 tests): window layer masking/colour-math
+  gating, hidden scanline-0 sampling and OBJ palette 0-3 colour-math bypass.
 - `tests/test_snes_cpu.cpp` (26 tests): decoder known opcodes/all 256 across
   M/X widths, disassembler formatting, reset, 8/16-bit load/store, direct/
   indirect/long addressing, binary and BCD `ADC`/`SBC`, compares/BIT,
@@ -82,6 +82,8 @@ Reset enters **emulation mode** (`E=1`, `PBR=$00`, `DBR=$00`, `D=$0000`,
   Super Mario World boot slice + analysis. Real dump analysis via
   `snesretrotool analyze`: **1369 instructions, 172 block entries, 1 indirect
   site (`$00:86F7`), 0 issues (COMPLETE)**.
+- `tests/test_snes_platform.cpp`: SNES embed/release/cache identity, separate
+  SNES game id (`snes/game_id.*`) and SNES settings/bindings round-trip.
 - `tests/test_snes_jit.cpp`: synthetic JIT/interpreter state + WRAM equality,
   block structural check (ends in RET), `.snc` cache round-trip and rejection
   of wrong-hash/corrupted caches, and a 300-frame Super Mario World differential

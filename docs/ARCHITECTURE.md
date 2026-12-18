@@ -131,7 +131,7 @@ SHA-256, CRC-32, path helpers, logging, console identification
 ### megadrive (ROM and game identity)
 ROM loading and validation (Mega Drive header/checksum format),
 `embedded_rom` (`MDROM1` trailer), `game_release` (`Release/` packaging) and
-the known-game registry (`game_id`: per-game behaviour is keyed on the ROM
+the known-game registry (`game_id`: Mega Drive per-game behaviour is keyed on the ROM
 hash).
 
 ### megadrive/recompiler/m68k

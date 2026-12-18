@@ -4,24 +4,31 @@
 // matching `.snc` native cache from snes_cache/ next to the executable, runs
 // the SNES machine (native JIT 65C816 + PPU + APU mailbox), and presents the
 // 256x224 framebuffer through D3D11. No launcher UI and no external ROM file
-// are required. Presentation options come from settings.ini next to the
-// executable (the same file the launcher writes for ReleaseSNES builds).
+// are required. Presentation options and SNES controller bindings come from
+// settings.ini next to the executable (the same file the launcher writes for
+// ReleaseSNES builds). F2 (or Xbox Back+Start / PlayStation Share+Options)
+// opens the in-game Extras settings panel, matching the Mega Drive host.
+#include "common/game_settings.h"
 #include "common/log.h"
 #include "common/paths.h"
 #include "common/resource_ids.h"
+#include "launcher/settings_dialog.h"
 #include "renderer/d3d11_renderer.h"
+#include "renderer/input_device.h"
 #include "snes/cache.h"
 #include "snes/embedded_rom.h"
+#include "snes/game_id.h"
+#include "snes/input.h"
 #include "snes/machine.h"
 #include "snes/recompiler/jit.h"
 #include "snes/rom.h"
+#include "snes/settings.h"
 #include <windows.h>
+#include <commctrl.h>
 #include <mmsystem.h>
-#include <algorithm>
-#include <cstdlib>
+#include <objbase.h>
+#include <cstdio>
 #include <cstring>
-#include <filesystem>
-#include <fstream>
 #include <string>
 #include <vector>
 
@@ -30,34 +37,19 @@ using namespace RetroRecomp::snes;
 
 namespace {
 
-constexpr int kMinWindowWidth = 960;
-constexpr int kMinWindowHeight = 540;
 constexpr int kSourceWidth = 256;
 constexpr int kSourceHeight = 224;
 // D3D11Renderer uploads 320x224 (Mega Drive H32 layout). Centre the 256-wide
-// SNES picture inside that texture with 32px black side borders; present()
-// then crops the borders when filling the window and scales 256x224 correctly.
+// SNES picture inside that texture with side borders matching the renderer's
+// clear colour; present() then crops the borders when filling the window and
+// scales 256x224 correctly.
 constexpr int kStageWidth = 320;
-
-enum class WindowMode : int {
-    Window = 0,
-    Borderless = 1,
-    Fullscreen = 2
-};
-
-struct GameSettings {
-    int windowWidth = 1280;
-    int windowHeight = 720;
-    WindowMode windowMode = WindowMode::Window;
-    bool vsync = true;
-    bool integerScale = true;
-    bool wideScreen = false;
-    bool fillWindow = false;
-    int antiAliasing = 0;
-};
+constexpr UINT kExtrasCommand = 0x9000;
 
 D3D11Renderer* g_renderer = nullptr;
 bool g_rendererReady = false;
+bool g_settingsRequested = false;
+bool g_windowModeToggle = false;
 
 std::string ownExecutablePath() {
     wchar_t buf[32768]{};
@@ -70,44 +62,11 @@ int showError(const std::wstring& text) {
     return 1;
 }
 
-GameSettings loadSettings(const std::string& path) {
-    GameSettings s;
-    std::ifstream f(toWide(path));
-    if (!f) return s;
-    std::string line;
-    while (std::getline(f, line)) {
-        const auto eq = line.find('=');
-        if (eq == std::string::npos) continue;
-        std::string key = line.substr(0, eq);
-        std::string value = line.substr(eq + 1);
-        auto trim = [](std::string& text) {
-            while (!text.empty() && (text.back() == '\r' || text.back() == '\n' ||
-                                     text.back() == ' ' || text.back() == '\t'))
-                text.pop_back();
-        };
-        trim(key);
-        trim(value);
-        const int num = std::atoi(value.c_str());
-        if (key == "windowWidth") s.windowWidth = num;
-        else if (key == "windowHeight") s.windowHeight = num;
-        else if (key == "windowMode") {
-            int mode = std::clamp(num, 0, static_cast<int>(WindowMode::Fullscreen));
-            s.windowMode = static_cast<WindowMode>(mode);
-        } else if (key == "fullscreen") {
-            s.windowMode = num != 0 ? WindowMode::Fullscreen : WindowMode::Window;
-        } else if (key == "vsync") s.vsync = num != 0;
-        else if (key == "integerScale") s.integerScale = num != 0;
-        else if (key == "wideScreen") s.wideScreen = num != 0;
-        else if (key == "fillWindow") s.fillWindow = num != 0;
-        else if (key == "antiAliasing") s.antiAliasing = std::clamp(num, 0, 2);
-    }
-    if (s.windowWidth < kMinWindowWidth) s.windowWidth = kMinWindowWidth;
-    if (s.windowHeight < kMinWindowHeight) s.windowHeight = kMinWindowHeight;
-    return s;
-}
-
-void applyWindowMode(HWND hwnd, D3D11Renderer& renderer, WindowMode mode,
-                     int windowWidth, int windowHeight) {
+void setWindowMode(HWND hwnd, D3D11Renderer& renderer, PresentationSettings& settings,
+                   WindowMode mode, WindowMode& currentMode) {
+    if (currentMode == mode) return;
+    // Exclusive fullscreen must be released before changing styles/sizes.
+    if (currentMode == WindowMode::Fullscreen) renderer.fullscreen(false);
     switch (mode) {
     case WindowMode::Fullscreen:
         SetWindowLongPtrW(hwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
@@ -128,7 +87,7 @@ void applyWindowMode(HWND hwnd, D3D11Renderer& renderer, WindowMode mode,
     }
     case WindowMode::Window: {
         SetWindowLongPtrW(hwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
-        RECT rect{0, 0, windowWidth, windowHeight};
+        RECT rect{0, 0, settings.windowWidth, settings.windowHeight};
         AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
         const int width = rect.right - rect.left;
         const int height = rect.bottom - rect.top;
@@ -145,24 +104,35 @@ void applyWindowMode(HWND hwnd, D3D11Renderer& renderer, WindowMode mode,
         break;
     }
     }
+    currentMode = mode;
+    settings.windowMode = mode;
 }
 
-u16 pollKeyboard() {
-    u16 pad = 0;
-    auto down = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
-    if (down(VK_UP) || down('W')) pad |= kSnesPadUp;
-    if (down(VK_DOWN) || down('S')) pad |= kSnesPadDown;
-    if (down(VK_LEFT) || down('A')) pad |= kSnesPadLeft;
-    if (down(VK_RIGHT) || down('D')) pad |= kSnesPadRight;
-    if (down('X') || down(VK_SPACE)) pad |= kSnesPadA;
-    if (down('Z') || down('K')) pad |= kSnesPadB;
-    if (down('C')) pad |= kSnesPadY;
-    if (down('V')) pad |= kSnesPadX;
-    if (down('Q')) pad |= kSnesPadL;
-    if (down('E')) pad |= kSnesPadR;
-    if (down(VK_SHIFT)) pad |= kSnesPadSelect;
-    if (down(VK_RETURN)) pad |= kSnesPadStart;
-    return pad;
+void openExtras(HINSTANCE instance, HWND hwnd, D3D11Renderer& renderer, SnesSettings& settings,
+                WindowMode& currentMode, const std::string& settingsPath) {
+    const PresentationSettings before = settings;
+    SnesSettings edited = settings;
+    const bool accepted = showSettings(instance, hwnd, edited, L"Extras");
+    if (accepted) {
+        if (before.windowMode == WindowMode::Window &&
+            edited.windowMode == WindowMode::Window &&
+            (edited.windowWidth != before.windowWidth ||
+             edited.windowHeight != before.windowHeight)) {
+            RECT r{0, 0, edited.windowWidth, edited.windowHeight};
+            AdjustWindowRectEx(&r, static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_STYLE)),
+                               FALSE, static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_EXSTYLE)));
+            SetWindowPos(hwnd, nullptr, 0, 0, r.right - r.left, r.bottom - r.top,
+                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        settings = edited;
+        if (settings.windowMode != currentMode)
+            setWindowMode(hwnd, renderer, settings, settings.windowMode, currentMode);
+        Log::instance().setDebugEnabled(settings.debugLogging);
+        if (!settings.save(settingsPath))
+            Log::instance().write(LogLevel::Warn,
+                                  "Could not save in-game settings to " + settingsPath);
+        Log::instance().write(LogLevel::Info, "Extras: settings applied");
+    }
 }
 
 LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -191,12 +161,24 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         mmi->ptMinTrackSize.y = r.bottom - r.top;
         return 0;
     }
+    case WM_INPUT:
+        handleSonyRawInput(lp);
+        return DefWindowProcW(hwnd, msg, wp, lp);
+    case WM_SYSCOMMAND:
+        if ((wp & 0xFFF0) == kExtrasCommand) {
+            g_settingsRequested = true;
+            return 0;
+        }
+        return DefWindowProcW(hwnd, msg, wp, lp);
+    case WM_SYSKEYDOWN:
     case WM_KEYDOWN:
-        if (wp == VK_ESCAPE) {
+        if (wp == VK_F2) g_settingsRequested = true;
+        if (wp == VK_F11 && (lp & (1 << 30)) == 0) g_windowModeToggle = true;
+        if (wp == VK_ESCAPE && (lp & (1 << 30)) == 0) {
             DestroyWindow(hwnd);
             return 0;
         }
-        break;
+        return 0;
     default:
         break;
     }
@@ -211,12 +193,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 #endif
     if (!SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2))
         SetProcessDPIAware();
+    INITCOMMONCONTROLSEX icc{};
+    icc.dwSize = sizeof(icc);
+    icc.dwICC = ICC_STANDARD_CLASSES | ICC_BAR_CLASSES;
+    InitCommonControlsEx(&icc);
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
     const std::string exeDir = executableDirectory();
     const std::string settingsPath = joinPath(exeDir, "settings.ini");
-    const GameSettings settings = loadSettings(settingsPath);
+    SnesSettings settings;
+    settings.load(settingsPath);
     Log::instance().setFile(joinPath(exeDir, "game.log"));
-    Log::instance().setDebugEnabled(false);
+    Log::instance().setDebugEnabled(settings.debugLogging);
     Log::instance().write(LogLevel::Info, "SNES game starting");
     Log::instance().write(LogLevel::Info,
                           "Settings: window=" + std::to_string(settings.windowWidth) + "x" +
@@ -226,11 +214,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                               (settings.integerScale ? "1" : "0") + " wideScreen=" +
                               (settings.wideScreen ? "1" : "0") + " fillWindow=" +
                               (settings.fillWindow ? "1" : "0") + " antiAliasing=" +
-                              std::to_string(settings.antiAliasing));
+                              std::to_string(static_cast<int>(settings.antiAliasing)));
 
     const std::string ownPath = ownExecutablePath();
     const SnesEmbeddedRom embedded = readEmbeddedSnesRom(ownPath);
     if (!embedded.present || embedded.data.empty()) {
+        CoUninitialize();
         return showError(L"No embedded SNES ROM (SNESROM1 trailer) found in this executable.");
     }
     Log::instance().write(LogLevel::Info,
@@ -238,14 +227,20 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 
     SnesRom rom;
     if (!rom.loadFromMemory(embedded.data, "embedded.sfc")) {
+        CoUninitialize();
         return showError(L"The embedded SNES ROM is not a valid SNES image.");
     }
     Log::instance().write(LogLevel::Info,
                           "ROM: " + rom.info.title + " (" + snesMapModeName(rom.info.mapMode) + ", " +
                               std::to_string(rom.size()) + " bytes)");
+    // SNES game identity is intentionally separate from Mega Drive GameId.
+    const SnesGameId gameId = identifySnesGame(rom.sha256);
+    Log::instance().write(LogLevel::Info,
+                          std::string("SNES game id: ") + snesGameIdName(gameId));
 
     SnesMachine machine;
     if (!machine.loadRom(rom)) {
+        CoUninitialize();
         return showError(L"Could not map the embedded SNES ROM.");
     }
 
@@ -294,20 +289,31 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             posY = info.rcWork.top + (info.rcWork.bottom - info.rcWork.top - windowH) / 2;
         }
     }
-    const std::wstring title = toWide(rom.info.title.empty() ? "SNES" : rom.info.title) + L" - Retro Recomp (SNES)";
-    HWND hwnd = CreateWindowExW(0, wc.lpszClassName, title.c_str(), WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+    std::wstring baseTitle = toWide(rom.info.title.empty() ? "SNES" : rom.info.title) + L" - Retro Recomp (SNES)";
+    HWND hwnd = CreateWindowExW(0, wc.lpszClassName, (baseTitle + L" | F2 Extras").c_str(),
+                                WS_OVERLAPPEDWINDOW | WS_VISIBLE,
                                 posX, posY, windowW, windowH, nullptr, nullptr, instance, nullptr);
-    if (!hwnd) return showError(L"Failed to create the game window.");
+    if (!hwnd) {
+        CoUninitialize();
+        return showError(L"Failed to create the game window.");
+    }
+    registerSonyRawInput(hwnd);
+    if (HMENU sysMenu = GetSystemMenu(hwnd, FALSE)) {
+        AppendMenuW(sysMenu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(sysMenu, MF_STRING, kExtrasCommand, L"Extras...\tF2");
+    }
 
     D3D11Renderer renderer;
     if (!renderer.init(hwnd, settings.windowWidth, settings.windowHeight, settings.vsync)) {
         DestroyWindow(hwnd);
+        CoUninitialize();
         return showError(L"Direct3D 11 initialization failed.");
     }
     g_renderer = &renderer;
     g_rendererReady = true;
+    WindowMode currentMode = WindowMode::Window;
     if (settings.windowMode != WindowMode::Window)
-        applyWindowMode(hwnd, renderer, settings.windowMode, settings.windowWidth, settings.windowHeight);
+        setWindowMode(hwnd, renderer, settings, settings.windowMode, currentMode);
 
     // 320x224 presentation staging texture: SNES 256x224 centred with side
     // borders matching the renderer's clear colour so letterboxed margins blend
@@ -321,6 +327,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     // 59.92 Hz SNES NTSC frame interval.
     const double frameSeconds = (262.0 * 341.0) / 21477272.0; // ~1/59.92
     double nextFrame = 0.0;
+    double lastTitleTime = 0.0;
+    u32 titleFrames = 0;
     u64 frames = 0;
     bool quit = false;
     while (!quit) {
@@ -332,7 +340,27 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         }
         if (quit) break;
 
-        machine.runFrame(pollKeyboard());
+        const SnesInputResult input =
+            pollSnesInput(GetForegroundWindow() == hwnd, settings.playerBindings);
+        if (input.settings || g_settingsRequested) {
+            g_settingsRequested = false;
+            openExtras(instance, hwnd, renderer, settings, currentMode, settingsPath);
+            QueryPerformanceCounter(&now);
+            continue;
+        }
+        if (g_windowModeToggle) {
+            g_windowModeToggle = false;
+            const WindowMode next = currentMode == WindowMode::Window
+                                        ? WindowMode::Borderless
+                                        : currentMode == WindowMode::Borderless
+                                              ? WindowMode::Fullscreen
+                                              : WindowMode::Window;
+            setWindowMode(hwnd, renderer, settings, next, currentMode);
+            settings.save(settingsPath);
+        }
+        if (input.reset) machine.reset();
+
+        machine.runFrame(input.pad1, input.pad2);
         const SnesFramebuffer& fb = machine.framebuffer();
         for (int y = 0; y < kSourceHeight; ++y) {
             std::memcpy(stage.data() + static_cast<size_t>(y) * kStageWidth + 32,
@@ -345,12 +373,28 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         const int clientW = client.right - client.left;
         const int clientH = client.bottom - client.top;
         renderer.present(settings.vsync, settings.integerScale, settings.wideScreen,
-                         settings.fillWindow, clientW, clientH, settings.antiAliasing,
+                         settings.fillWindow, clientW, clientH, static_cast<int>(settings.antiAliasing),
                          false, false, false, kSourceWidth);
         ++frames;
 
         QueryPerformanceCounter(&now);
-        const double elapsed = static_cast<double>(now.QuadPart - start.QuadPart) / static_cast<double>(freq.QuadPart);
+        const double elapsed = static_cast<double>(now.QuadPart - start.QuadPart) /
+                               static_cast<double>(freq.QuadPart);
+        ++titleFrames;
+        if (elapsed - lastTitleTime >= 1.0) {
+            const double fps = titleFrames / (elapsed - lastTitleTime);
+            titleFrames = 0;
+            lastTitleTime = elapsed;
+            wchar_t titleBuf[256]{};
+            if (settings.showFps) {
+                swprintf_s(titleBuf, L"%ls | %.1f FPS | %ux%u | frame %llu | F2 Extras",
+                           baseTitle.c_str(), fps, kSourceWidth, kSourceHeight,
+                           static_cast<unsigned long long>(frames));
+            } else {
+                swprintf_s(titleBuf, L"%ls | F2 Extras", baseTitle.c_str());
+            }
+            SetWindowTextW(hwnd, titleBuf);
+        }
         nextFrame += frameSeconds;
         if (elapsed - nextFrame > 0.25) nextFrame = elapsed;
         const double sleepMs = (nextFrame - elapsed) * 1000.0;
@@ -370,5 +414,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                               " cache_saved=" + (saved ? "1" : "0") +
                               (saved ? "" : (" (" + cacheError + ")")));
     renderer.shutdown();
+    CoUninitialize();
     return 0;
 }

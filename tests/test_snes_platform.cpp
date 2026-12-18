@@ -4,6 +4,8 @@
 #include "snes/release.h"
 #include "common/sha256.h"
 #include "snes/cache.h"
+#include "snes/game_id.h"
+#include "snes/settings.h"
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -134,4 +136,56 @@ TEST(snes_cache_key_carries_platform_guest_and_backend) {
     EXPECT_TRUE(kSnesCacheVersion == 2u);
     EXPECT_TRUE(std::string(kSnesCacheExtension) == ".snc");
     EXPECT_TRUE(std::string(kSnesCacheDirName) == "snes_cache");
+}
+
+
+TEST(snes_game_id_is_separate_and_identifies_smw) {
+    const std::string smw = "0838e531fe22c077528febe14cb3ff7c492f1f5fa8de354192bdff7137c27f5b";
+    EXPECT_TRUE(identifySnesGame(smw) == SnesGameId::SuperMarioWorld);
+    EXPECT_TRUE(std::string(snesGameIdName(SnesGameId::SuperMarioWorld)) == "Super Mario World");
+    EXPECT_TRUE(identifySnesGame(std::string(64, 'a')) == SnesGameId::Unknown);
+    EXPECT_TRUE(std::string(snesGameIdName(SnesGameId::Unknown)) == "Unknown");
+}
+
+TEST(snes_settings_roundtrip_bindings_and_defaults) {
+    const auto path = std::filesystem::temp_directory_path() / "snestests_settings.ini";
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+
+    SnesSettings saved;
+    saved.windowWidth = 1600;
+    saved.windowHeight = 900;
+    saved.windowMode = WindowMode::Borderless;
+    saved.wideScreen = true;
+    saved.antiAliasing = AntiAliasing::SmoothSharp;
+    saved.playerBindings[0].keyboardVk[SnesPA_A] = 'J';
+    saved.playerBindings[0].xinputMask[SnesPA_B] = 0x8000;
+    saved.playerBindings[1].keyboardVk[SnesPA_Start] = 'P';
+    saved.playerBindings[1].sonyMask[SnesPA_Select] = SonyPs;
+    EXPECT_TRUE(saved.save(path.string()));
+
+    SnesSettings loaded;
+    EXPECT_TRUE(loaded.load(path.string()));
+    EXPECT_EQ(loaded.windowWidth, 1600);
+    EXPECT_EQ(loaded.windowHeight, 900);
+    EXPECT_EQ(static_cast<int>(loaded.windowMode), static_cast<int>(WindowMode::Borderless));
+    EXPECT_TRUE(loaded.wideScreen);
+    EXPECT_EQ(static_cast<int>(loaded.antiAliasing), static_cast<int>(AntiAliasing::SmoothSharp));
+    EXPECT_EQ(loaded.playerBindings[0].keyboardVk[SnesPA_A], static_cast<int>('J'));
+    EXPECT_EQ(loaded.playerBindings[0].xinputMask[SnesPA_B], static_cast<u16>(0x8000));
+    EXPECT_EQ(loaded.playerBindings[1].keyboardVk[SnesPA_Start], static_cast<int>('P'));
+    EXPECT_EQ(loaded.playerBindings[1].sonyMask[SnesPA_Select], static_cast<u32>(SonyPs));
+    // Unset actions keep SNES factory defaults, independent from Mega Drive.
+    EXPECT_EQ(loaded.playerBindings[0].keyboardVk[SnesPA_Up], static_cast<int>(VK_UP));
+    EXPECT_EQ(loaded.playerBindings[0].keyboardVk[SnesPA_B], static_cast<int>('Z'));
+    EXPECT_EQ(loaded.playerBindings[1].keyboardVk[SnesPA_Down], static_cast<int>('S'));
+
+    loaded.resetBindings();
+    EXPECT_TRUE(loaded.playerBindings[0] == defaultSnesInputBindings());
+    EXPECT_TRUE(loaded.playerBindings[1] == defaultSnesPlayer2InputBindings());
+    EXPECT_EQ(snesPadMaskFromActions(1u << SnesPA_A), static_cast<u16>(0x0080));
+    EXPECT_EQ(snesPadMaskFromActions(1u << SnesPA_B), static_cast<u16>(0x8000));
+    EXPECT_EQ(snesPadMaskFromActions(1u << SnesPA_Start), static_cast<u16>(0x1000));
+    EXPECT_EQ(snesPadMaskFromActions(1u << SnesPA_Select), static_cast<u16>(0x2000));
+    std::filesystem::remove(path, ec);
 }

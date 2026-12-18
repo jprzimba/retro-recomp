@@ -96,7 +96,7 @@ folder untouched):
   binary and BCD ALU, all addressing modes, stack, `MVN`/`MVP`, NMI/IRQ/BRK/
   COP frames and `RTI`, `WAI`/`STP`); `src/snes/bus.*` maps LoROM/HiROM ROM,
   128 KiB WRAM and SRAM with placeholder `$2000-$5FFF` registers. Evidence:
-  41 `snestests` tests, including the real Super Mario World dump (analysis:
+  44 `snestests` tests, including the real Super Mario World dump (analysis:
   1369 instructions / 172 block entries / 1 indirect site / 0 issues, plus a
   2000-instruction boot slice executed in the reference interpreter).
   `snesretrotool` gained `analyze` and `disasm` commands (`docs/SNES_CPU.md`).
@@ -111,21 +111,27 @@ folder untouched):
   8 DMA channels, WRAM ports, joypad).
 - **Host and launcher conversion:** `snesgame` reads the embedded `SNESROM1`
   ROM and `.snc` cache, loads `settings.ini` (window mode/size, vsync,
-  integer scale, wide screen, fill window, anti-aliasing), centres its
-  window, resizes with the window, presents 256x224 through D3D11 with the
-  generic game icon, maps keyboard input and saves runtime blocks back to
-  `.snc`. `retrolauncher` enables Recompile/Start for SNES, converts to
-  `ReleaseSNES/<ROM>.exe` (cache hits on reconversion), creates/updates
-  `ReleaseSNES/settings.ini` and launches it. Super Mario World reaches its
-  title screen at ~60 fps; the 65C816 JIT and reference interpreter are
-  pixel-identical over 300 frames (53,699 non-black pixels, 46,163 APU
-  upload bytes, 0 compile failures), and title rendering matches Snes9x
-  1.63 (stable frame pixel-identical, intro iris frame 99.85% with
-  mid-frame CPU/HDMA timing on 88 edge pixels).
-- **Tests:** `snestests` (41 tests: container/checksum/vectors, 65C816
-  decoder/interpreter/analysis, PPU windows/colour math/scanline timing,
-  JIT differential/cache round-trip/machine 300-frame differential, embed
-  round trip, release packaging, cache key) plus the Mega Drive-side test
+  integer scale, wide screen, fill window, anti-aliasing, Show FPS, SNES
+  controller bindings), centres its window, resizes with the window,
+  presents 256x224 through D3D11 with the generic game icon, provides the F2
+  Extras modal settings panel (Back+Start / Share+Options / window menu)
+  with live presentation changes, F11 window-mode cycling, SNES
+  keyboard/Xbox/PlayStation control remapping shared with the launcher
+  Controls tab, and a separate SNES game identity (`snes/game_id.*`). It
+  saves runtime blocks back to `.snc`. `retrolauncher` enables
+  Recompile/Start for SNES, converts to `ReleaseSNES/<ROM>.exe` (cache hits
+  on reconversion), creates/updates `ReleaseSNES/settings.ini` and launches
+  it. Super Mario World reaches its title screen and overworld map at ~60
+  fps; the 65C816 JIT and reference interpreter are pixel-identical over 300
+  frames (53,699 non-black pixels, 46,163 APU upload bytes, 0 compile
+  failures), and title rendering matches Snes9x 1.63 (stable frame
+  pixel-identical, intro iris frame 99.85% with mid-frame CPU/HDMA timing on
+  88 edge pixels).
+- **Tests:** `snestests` (44 tests: container/checksum/vectors, 65C816
+  decoder/interpreter/analysis, PPU windows/colour math/scanline timing/OBJ
+  palette rule, JIT differential/cache round-trip/machine 300-frame
+  differential, embed round trip, release packaging, cache key, separate SNES
+  game id, SNES settings/bindings round-trip) plus the Mega Drive-side test
   that the `MDROM1` reader ignores `SNESROM1` trailers.
 
 Still planned: SPC700/S-DSP audio (currently silent), general HDMA

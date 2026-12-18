@@ -41,7 +41,7 @@ public:
 
     // Advances one frame: visible period, VBlank + NMI, renders the PPU
     // framebuffer. `joypad` uses the kSnesPad* bit layout.
-    void runFrame(u16 joypad = 0);
+    void runFrame(u16 joypad = 0, u16 joypad2 = 0);
 
     // SnesIo (hardware registers at $2000-$5FFF).
     u8 read(u32 addr) override;
@@ -72,7 +72,7 @@ private:
     void runCpuTo(u32 targetCycles);
     void runDma(u8 mask);
     void runHdmaWindows();
-    void loadJoypad(u16 pad);
+    void loadJoypad(u16 pad, u16 pad2 = 0);
 
     SnesRom rom_;
     SnesBus bus_;

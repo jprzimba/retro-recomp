@@ -1,7 +1,8 @@
 #include "launcher/launcher_ui.h"
 #include "launcher/settings_dialog.h"
+#include "snes/game_id.h"
 #include "renderer/input_device.h"
-#include "megadrive/runtime/sony_pad.h"
+#include "common/sony_pad.h"
 #include <xinput.h>
 #include "common/log.h"
 #include "common/paths.h"
@@ -487,13 +488,18 @@ struct SettingsRowDef {
     RowKind kind;
     int param;        // ToggleField / PercentField / PadAction, by kind
     int player = 0;   // binding rows only: 0 = Player 1, 1 = Player 2
+    bool snes = false; // binding rows: true = SNES SnesPadAction bindings
 };
 
 const wchar_t* const kActionLabels[PA_Count] = {
     L"D-Pad Up", L"D-Pad Down", L"D-Pad Left", L"D-Pad Right",
     L"B", L"C", L"A", L"Start", L"Z", L"Y", L"X", L"Mode"};
 
-const std::vector<SettingsRowDef>& settingsRowsForCategory(int category) {
+const wchar_t* const kSnesActionLabels[snes::kSnesActionCount] = {
+    L"D-Pad Up", L"D-Pad Down", L"D-Pad Left", L"D-Pad Right",
+    L"A", L"B", L"X", L"Y", L"L", L"R", L"Start", L"Select"};
+
+const std::vector<SettingsRowDef>& settingsRowsForCategory(int category, bool snesControls) {
     static const std::vector<SettingsRowDef> kVideo = {
         {L"Window Mode", L"Window: resizable window. Borderless: borderless window at the selected resolution. Fullscreen: exclusive full screen.", RowKind::WindowMode, 0},
         {L"Resolution", L"Game window resolution (Window and Borderless modes).", RowKind::Resolution, 0},
@@ -542,8 +548,33 @@ const std::vector<SettingsRowDef>& settingsRowsForCategory(int category) {
         }
         return rows;
     }();
+    static const std::vector<SettingsRowDef> kControlsSnes = [] {
+        std::vector<SettingsRowDef> rows;
+        // SNES controls use the separate SnesPadAction set (A/B/X/Y/L/R and
+        // Start/Select) and snes* keys, independent from the Mega Drive pad.
+        static constexpr const wchar_t* kPlayerHeaders[2][3] = {
+            {L"PLAYER 1 - KEYBOARD", L"PLAYER 1 - XBOX CONTROLLER",
+             L"PLAYER 1 - PLAYSTATION (DUALSHOCK 4 / DUALSENSE)"},
+            {L"PLAYER 2 - KEYBOARD", L"PLAYER 2 - XBOX CONTROLLER",
+             L"PLAYER 2 - PLAYSTATION (DUALSHOCK 4 / DUALSENSE)"}};
+        for (int player = 0; player < 2; ++player) {
+            rows.push_back({kPlayerHeaders[player][0], L"", RowKind::Header, 0});
+            for (int i = 0; i < snes::kSnesActionCount; ++i)
+                rows.push_back({kSnesActionLabels[i], L"Click (or press Enter) and press a key. Esc cancels; Backspace/Delete unbinds.",
+                                RowKind::BindKeyboard, i, player, true});
+            rows.push_back({kPlayerHeaders[player][1], L"", RowKind::Header, 0});
+            for (int i = 0; i < snes::kSnesActionCount; ++i)
+                rows.push_back({kSnesActionLabels[i], L"Click (or press Enter) and press a button on this player's controller (Player 1: first connected pad, Player 2: second). Esc cancels.",
+                                RowKind::BindXbox, i, player, true});
+            rows.push_back({kPlayerHeaders[player][2], L"", RowKind::Header, 0});
+            for (int i = 0; i < snes::kSnesActionCount; ++i)
+                rows.push_back({kSnesActionLabels[i], L"Click (or press Enter) and press a button on this player's PlayStation controller (Player 1: first pad seen, Player 2: second). Esc cancels.",
+                                RowKind::BindSony, i, player, true});
+        }
+        return rows;
+    }();
     if (category == 1) return kAudio;
-    if (category == 2) return kControls;
+    if (category == 2) return snesControls ? kControlsSnes : kControls;
     return kVideo;
 }
 
@@ -686,7 +717,7 @@ void LauncherWindow::paintSettings(HDC dc) {
         drawAngledTab(dc, cr, i == settingsCategory_, kCategories[i], tabFont_);
     }
 
-    const auto& rows = settingsRowsForCategory(settingsCategory_);
+    const auto& rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes);
     const RECT list = settingsListRect(rc);
     const int visible = std::max(1, static_cast<int>(list.bottom - list.top) / kRowSlotH);
     // Draw the visible window of rows.
@@ -884,7 +915,7 @@ void LauncherWindow::switchTab(Tab tab) {
 }
 
 std::wstring LauncherWindow::rowValueText(int rowIndex) const {
-    const SettingsRowDef& row = settingsRowsForCategory(settingsCategory_)[rowIndex];
+    const SettingsRowDef& row = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes)[rowIndex];
     switch (row.kind) {
     case RowKind::WindowMode: {
         static constexpr const wchar_t* kNames[] = {L"Window", L"Borderless", L"Fullscreen"};
@@ -925,10 +956,16 @@ std::wstring LauncherWindow::rowValueText(int rowIndex) const {
         return std::to_wstring(std::clamp(pct, 0, 100)) + L"%";
     }
     case RowKind::BindKeyboard:
+        if (row.snes)
+            return keyName(settings_.snesPlayerBindings[row.player].keyboardVk[row.param]);
         return keyName(settings_.playerBindings[row.player].keyboardVk[row.param]);
     case RowKind::BindXbox:
+        if (row.snes)
+            return xboxMaskName(settings_.snesPlayerBindings[row.player].xinputMask[row.param]);
         return xboxMaskName(settings_.playerBindings[row.player].xinputMask[row.param]);
     case RowKind::BindSony:
+        if (row.snes)
+            return sonyMaskName(settings_.snesPlayerBindings[row.player].sonyMask[row.param]);
         return sonyMaskName(settings_.playerBindings[row.player].sonyMask[row.param]);
     case RowKind::Header:
         return L"";
@@ -937,7 +974,7 @@ std::wstring LauncherWindow::rowValueText(int rowIndex) const {
 }
 
 void LauncherWindow::settingsAdjustSelected(int delta) {
-    const auto& rows = settingsRowsForCategory(settingsCategory_);
+    const auto& rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes);
     if (settingsRow_ < 0 || settingsRow_ >= static_cast<int>(rows.size())) return;
     const SettingsRowDef& row = rows[settingsRow_];
     const int step = delta > 0 ? 1 : -1;
@@ -1019,7 +1056,7 @@ void LauncherWindow::settingsAdjustSelected(int delta) {
 }
 
 void LauncherWindow::settingsSelectRelative(int delta) {
-    const auto& rows = settingsRowsForCategory(settingsCategory_);
+    const auto& rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes);
     if (rows.empty()) return;
     const int n = static_cast<int>(rows.size());
     int idx = std::clamp(settingsRow_, 0, n - 1);
@@ -1065,11 +1102,12 @@ bool assignedXboxState(int player, XINPUT_STATE& out) {
 } // namespace
 
 void LauncherWindow::startCapture(CaptureKind kind) {
-    const auto& rows = settingsRowsForCategory(settingsCategory_);
+    const auto& rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes);
     if (settingsRow_ < 0 || settingsRow_ >= static_cast<int>(rows.size())) return;
     captureKind_ = kind;
     captureAction_ = rows[settingsRow_].param;
     capturePlayer_ = rows[settingsRow_].player;
+    captureSnes_ = rows[settingsRow_].snes;
     if (kind == CaptureKind::Xbox) {
         XINPUT_STATE xi{};
         captureBaselineX_ = assignedXboxState(capturePlayer_, xi) ? xi.Gamepad.wButtons : 0;
@@ -1086,6 +1124,7 @@ void LauncherWindow::finishCapture(bool cancelled) {
     captureKind_ = CaptureKind::None;
     captureAction_ = -1;
     capturePlayer_ = 0;
+    captureSnes_ = false;
     KillTimer(hwnd_, ID_CAPTURE_TIMER);
     InvalidateRect(hwnd_, nullptr, TRUE);
 }
@@ -1096,14 +1135,20 @@ void LauncherWindow::pollCapturePads() {
         if (!assignedXboxState(capturePlayer_, xi)) return;
         const u16 diff = static_cast<u16>(xi.Gamepad.wButtons & ~captureBaselineX_);
         if (diff) {
-            settings_.playerBindings[capturePlayer_].xinputMask[captureAction_] = diff;
+            if (captureSnes_)
+                settings_.snesPlayerBindings[capturePlayer_].xinputMask[captureAction_] = diff;
+            else
+                settings_.playerBindings[capturePlayer_].xinputMask[captureAction_] = diff;
             commitSettings();
             finishCapture(false);
         }
     } else if (captureKind_ == CaptureKind::Sony && captureAction_ >= 0) {
         const u32 diff = pollSonyAbstract(capturePlayer_) & ~captureBaselineSony_;
         if (diff) {
-            settings_.playerBindings[capturePlayer_].sonyMask[captureAction_] = diff;
+            if (captureSnes_)
+                settings_.snesPlayerBindings[capturePlayer_].sonyMask[captureAction_] = diff;
+            else
+                settings_.playerBindings[capturePlayer_].sonyMask[captureAction_] = diff;
             commitSettings();
             finishCapture(false);
         }
@@ -1115,12 +1160,18 @@ void LauncherWindow::settingsKeyInput(WPARAM vk) {
         if (vk == VK_ESCAPE) {
             finishCapture(true);
         } else if (vk == VK_BACK || vk == VK_DELETE) {
-            settings_.playerBindings[capturePlayer_].keyboardVk[captureAction_] = 0;
+            if (captureSnes_)
+                settings_.snesPlayerBindings[capturePlayer_].keyboardVk[captureAction_] = 0;
+            else
+                settings_.playerBindings[capturePlayer_].keyboardVk[captureAction_] = 0;
             commitSettings();
             finishCapture(false);
         } else if (vk != VK_SHIFT && vk != VK_CONTROL && vk != VK_MENU &&
                    vk != VK_LWIN && vk != VK_RWIN) {
-            settings_.playerBindings[capturePlayer_].keyboardVk[captureAction_] = static_cast<int>(vk);
+            if (captureSnes_)
+                settings_.snesPlayerBindings[capturePlayer_].keyboardVk[captureAction_] = static_cast<int>(vk);
+            else
+                settings_.playerBindings[capturePlayer_].keyboardVk[captureAction_] = static_cast<int>(vk);
             commitSettings();
             finishCapture(false);
         }
@@ -1200,6 +1251,9 @@ void LauncherWindow::loadRom(const std::string& path) {
             appendLog("[ROM] SNES container valid: " + snesRom_.info.title + " (" +
                       RetroRecomp::snes::snesMapModeName(snesRom_.info.mapMode) + ", region " +
                       snesRom_.info.regionName + ")");
+            appendLog(std::string("[ROM] SNES game id: ") +
+                      RetroRecomp::snes::snesGameIdName(
+                          RetroRecomp::snes::identifySnesGame(snesRom_.sha256)));
         } else {
             appendLog("[ROM] SNES container invalid: " + snesRom_.info.validationMessage);
             setStatus("ROM loaded, but the SNES container is invalid.");
@@ -1650,13 +1704,16 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
                 settings_.bassBoost = def.bassBoost;
             } else {
                 settings_.sixButton = def.sixButton;
-                settings_.resetBindings();
+                if (platformInfo_.platform == RomPlatform::Snes)
+                    settings_.resetSnesBindings();
+                else
+                    settings_.resetBindings();
             }
             commitSettings();
             InvalidateRect(hwnd_, nullptr, TRUE);
             return 0;
         }
-        const auto& rows = settingsRowsForCategory(settingsCategory_);
+        const auto& rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes);
         const RECT list = settingsListRect(rc);
         const int visible = std::max(1, static_cast<int>(list.bottom - list.top) / kRowSlotH);
         for (int v = 0; v < visible; ++v) {
@@ -1690,7 +1747,7 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_LBUTTONDBLCLK: {
         if (activeTab_ != Tab::Settings) return DefWindowProcW(hwnd_, msg, wp, lp);
-        const auto& rows = settingsRowsForCategory(settingsCategory_);
+        const auto& rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes);
         if (settingsRow_ < 0 || settingsRow_ >= static_cast<int>(rows.size())) return 0;
         const SettingsRowDef& row = rows[settingsRow_];
         if (row.kind == RowKind::BindKeyboard) startCapture(CaptureKind::Keyboard);
@@ -1705,7 +1762,7 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
         RECT rc{};
         GetClientRect(hwnd_, &rc);
         POINT pt{x, y};
-        const auto& rows = settingsRowsForCategory(settingsCategory_);
+        const auto& rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes);
         const RECT list = settingsListRect(rc);
         const int visible = std::max(1, static_cast<int>(list.bottom - list.top) / kRowSlotH);
         int hover = -1;
@@ -1734,7 +1791,7 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_MOUSEWHEEL: {
         if (activeTab_ != Tab::Settings) return DefWindowProcW(hwnd_, msg, wp, lp);
         const int delta = static_cast<short>(HIWORD(wp));
-        const auto& rows = settingsRowsForCategory(settingsCategory_);
+        const auto& rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes);
         RECT rc{};
         GetClientRect(hwnd_, &rc);
         const RECT list = settingsListRect(rc);

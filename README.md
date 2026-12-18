@@ -37,7 +37,7 @@ are documented as supported (see `docs/ROADMAP.md`).
 | Platform | Status in Retro Recomp | Pipeline today |
 |---|---|---|
 | Sega Mega Drive / Genesis | **Implemented - the first platform** | 68000 decoder/disassembler and static analysis → architecture-independent IR → reference IR interpreter (differential testing) → x86-64 JIT with persistent cache, running on the Mega Drive hardware model; 243 games validated to first gameplay (see [GAMES.md](GAMES.md)) |
-| Super Nintendo / SNES | **Experimental - separate `snescore` pipeline (not validated)** | Full 65C816 frontend + baseline native x64 JIT, `.snc` persistent cache, SNES machine (LoROM/HiROM/WRAM/SRAM, experimental PPU renderer with modes 0/1/3/7, 16x16 BG tiles, windows, colour math and per-line HDMA WH0-WH3 window updates, APU mailbox/IPL upload protocol, DMA, VBlank/NMI, joypad), `snesretrotool`/`snestests` (41 tests), `snesgame` host (settings.ini, centered/resizable window, game icon) and `ReleaseSNES/` packaging. The launcher converts SNES ROMs to self-contained `ReleaseSNES/<ROM>.exe`; Super Mario World boots to its title screen, JIT/interpreter frames are pixel-identical over 300 frames, and title rendering matches Snes9x 1.63 (stable frame pixel-identical). Still unvalidated: audio is silent (SPC700/S-DSP not executed), general HDMA destinations/modes 2-6/mosaic are missing, no controls/gameplay evidence yet (see [SNES games](docs/SNES_GAMES.md)) |
+| Super Nintendo / SNES | **Experimental - separate `snescore` pipeline (not validated)** | Full 65C816 frontend + baseline native x64 JIT, `.snc` persistent cache, SNES machine (LoROM/HiROM/WRAM/SRAM, experimental PPU renderer with modes 0/1/3/7, 16x16 BG tiles, windows, colour math and per-line HDMA WH0-WH3 window updates, APU mailbox/IPL upload protocol, DMA, VBlank/NMI, two joypads, separate SNES game IDs), `snesretrotool`/`snestests` (44 tests), `snesgame` host (settings.ini, centered/resizable window, F2 Extras settings panel, SNES-only control remapping, game icon) and `ReleaseSNES/` packaging. The launcher converts SNES ROMs to self-contained `ReleaseSNES/<ROM>.exe`; Super Mario World boots to its title screen and overworld map, JIT/interpreter frames are pixel-identical over 300 frames, and title rendering matches Snes9x 1.63 (stable frame pixel-identical). Still unvalidated: audio is silent (SPC700/S-DSP not executed), general HDMA destinations/modes 2-6/mosaic are missing, no formal controls/gameplay evidence yet (see [SNES games](docs/SNES_GAMES.md)) |
 | Additional retro platforms | **Planned, not yet implemented** | Each new platform will need its own ROM format/handling, guest CPU decoder and state, IR lowering, reference interpreter and differential tests, native backend/JIT integration, hardware model, and compatibility evidence. Nothing beyond the Mega Drive is supported today, and no other platform is claimed here. |
 | SEGA 32X | **Not supported by the current pipeline** | A genuine 32X ROM (e.g. RBI Baseball '95) fails its `MARS` mailbox check under the Genesis pipeline and is rejected; see `docs/COMPATIBILITY.md`. 32X support, if ever added, would be a separate platform effort. |
 
@@ -227,7 +227,11 @@ PlayStation controller, or the window system menu's
 all launcher options. **Tab**/**Shift+Tab** move between controls; **F2** applies,
 saves and closes; **Cancel** discards. Emulation pauses while the panel is open.
 The game's title menu itself is 68000 ROM code; Extras is a host panel, so the
-ROM is never patched.
+ROM is never patched. The standalone SNES host (`snesgame`) has the same F2 /
+Back+Start / Share+Options Extras panel and saves its own `settings.ini`;
+SNES controller bindings (`snesKey*`, `snesPad*`) are remapped from the
+launcher's Settings > Controls tab when a SNES ROM is loaded and stay separate
+from the Mega Drive bindings.
 
 The launcher itself remains in `build\Release`. D3D11, DXGI, WASAPI and XInput
 are Windows system components, the MSVC runtime is linked statically, and
@@ -342,6 +346,8 @@ src/
     runtime/               Machine loop, framebuffer, input
   snes/                    SNES core (separate `snescore` library, experimental)
     rom.*, cache.*         ROM container, .snc cache keying
+    game_id.*              separate SNES game identity (never Mega Drive GameId)
+    input.h, settings.h    SNES controller actions/bindings and host settings
     embedded_rom.*         SNESROM1 trailer
     release.*              ReleaseSNES packaging
     bus.*, ppu.*, apu.*, machine.*   SNES hardware baseline

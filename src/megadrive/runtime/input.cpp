@@ -1,5 +1,5 @@
 #include "megadrive/runtime/input.h"
-#include "megadrive/runtime/sony_pad.h"
+#include "common/sony_pad.h"
 #include <windows.h>
 
 namespace RetroRecomp {
@@ -35,6 +35,17 @@ InputBindings defaultInputBindings() {
                   SonyR1, SonyL1, SonyTriangle,
                   static_cast<u32>(SonyL2 | SonyR2)};
     return b;
+}
+
+u16 applySonyBindings(u32 abstract, const InputBindings& bindings) {
+    u16 mask = 0;
+    for (int i = 0; i < PA_Count; ++i) {
+        // Single-bit masks are the norm; multi-bit masks (the default
+        // Start/Mode) trigger when any of their bits is set.
+        if (bindings.sonyMask[i] && (abstract & bindings.sonyMask[i]) != 0)
+            mask = static_cast<u16>(mask | (1u << i));
+    }
+    return mask;
 }
 
 InputBindings defaultPlayer2InputBindings() {

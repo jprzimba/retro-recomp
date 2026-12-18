@@ -101,11 +101,15 @@ No DLLs need to be copied. The launcher uses the static MSVC runtime
 The SNES core (`snescore`) links no extra libraries; `snesretrotool` and
 `snestests` are console targets with the same static runtime. Their release
 packaging (`snes/release.*`) writes `ReleaseSNES/<ROM>.exe` with the
-`SNESROM1` trailer and `snes_cache/<key>.snc`; `snesgame` (D3D11 + winmm,
-static MSVC runtime, generic game icon) reads it, loads `settings.ini` from
-the release folder, and the launcher creates an initial `settings.ini` when
-missing and updates it with the current launcher options on Start
-(`docs/SNES_ARCHITECTURE.md`).
+`SNESROM1` trailer and `snes_cache/<key>.snc`; `snesgame` (D3D11 + XInput +
+common controls/uxtheme/winmm, static MSVC runtime, generic game icon) reads
+it, loads `settings.ini` from the release folder, provides the F2 Extras
+settings dialog and SNES control bindings, and the launcher creates an initial
+`settings.ini` when missing and updates it with the current launcher options
+on Start (`docs/SNES_ARCHITECTURE.md`). The platform-neutral PlayStation HID
+report parser lives in `src/common/sony_pad.*` (shared by Mega Drive and SNES
+hosts); the Mega Drive `applySonyBindings` adapter lives in
+`src/megadrive/runtime/input.*`, and SNES bindings in `src/snes/input.h`.
 
 ## Runtime paths
 

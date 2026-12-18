@@ -56,6 +56,8 @@ void writeReadme(const std::string& releaseDirectory, const std::string& romPath
       << "  snes_cache\\          persistent native x86-64 code cache (.snc)\n"
       << "  settings.ini          presentation settings (window mode/size, vsync, scaling)\n"
       << "  README.txt            this file\n\n"
+      << "Press F2 (or Back+Start / Share+Options, or use the window menu's Extras\n"
+      << "entry) while playing to open the in-game settings panel.\n\n"
       << "The SNES ROM is embedded inside the executable with the SNESROM1\n"
       << "trailer, so the original ROM file is not required to play. Do not\n"
       << "redistribute this executable: it contains copyrighted ROM data supplied\n"

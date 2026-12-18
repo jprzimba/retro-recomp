@@ -19,7 +19,7 @@ namespace {
 std::string u(const std::wstring& s) { return toUtf8(s); }
 
 struct SettingsDialog {
-    Settings* settings = nullptr;
+    PresentationSettings* settings = nullptr;
     HWND hwnd = nullptr;
     HWND resolution = nullptr;
     HWND volume = nullptr;
@@ -309,7 +309,7 @@ void drawDarkButton(const DRAWITEMSTRUCT* dis) {
     if (oldFont) SelectObject(dis->hDC, oldFont);
 }
 
-bool showSettings(HINSTANCE instance, HWND owner, Settings& settings, const wchar_t* title) {
+bool showSettings(HINSTANCE instance, HWND owner, PresentationSettings& settings, const wchar_t* title) {
     logDebug("Settings: opening");
     if (!g_settingsBackground) g_settingsBackground = CreateSolidBrush(RGB(24, 27, 36));
     if (!g_settingsEditBackground) g_settingsEditBackground = CreateSolidBrush(RGB(12, 14, 19));

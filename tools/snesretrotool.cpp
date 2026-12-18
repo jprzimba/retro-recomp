@@ -15,6 +15,7 @@
 #include <fstream>
 #include <map>
 #include <string>
+#include <vector>
 
 using namespace RetroRecomp;
 using namespace RetroRecomp::snes;
@@ -116,12 +117,31 @@ int main(int argc, char** argv) {
         u32 frameCount = 120;
         bool useJit = true;
         std::string shotPath;
+        std::string inputScript;
         int argi = 3;
         if (argi < argc && argv[argi][0] != '-') frameCount = static_cast<u32>(std::strtoul(argv[argi++], nullptr, 10));
         for (; argi < argc; ++argi) {
             const std::string a = argv[argi];
             if (a == "--interp") useJit = false;
             else if (a == "--shot" && argi + 1 < argc) shotPath = argv[++argi];
+            else if (a == "--input" && argi + 1 < argc) inputScript = argv[++argi];
+        }
+        struct InputEvent { u32 start = 0, end = 0; u16 pad = 0; };
+        std::vector<InputEvent> inputs;
+        {
+            size_t pos = 0;
+            while (pos < inputScript.size()) {
+                size_t comma = inputScript.find(',', pos);
+                std::string item = inputScript.substr(pos, comma == std::string::npos ? std::string::npos : comma - pos);
+                unsigned long frame = 0, duration = 1, pad = 0;
+                if (std::sscanf(item.c_str(), "%lu:%lu:%li", &frame, &duration,
+                                reinterpret_cast<long*>(&pad)) == 3) {
+                    inputs.push_back({static_cast<u32>(frame), static_cast<u32>(frame + duration),
+                                      static_cast<u16>(pad)});
+                }
+                if (comma == std::string::npos) break;
+                pos = comma + 1;
+            }
         }
         SnesMachine machine;
         if (!machine.loadRom(rom)) {
@@ -129,7 +149,12 @@ int main(int argc, char** argv) {
             return 1;
         }
         machine.setUseJit(useJit);
-        for (u32 f = 0; f < frameCount; ++f) machine.runFrame(0);
+        for (u32 f = 0; f < frameCount; ++f) {
+            u16 pad = 0;
+            for (const auto& ev : inputs)
+                if (f >= ev.start && f < ev.end) pad |= ev.pad;
+            machine.runFrame(pad);
+        }
         const SnesCpuState& cpu = machine.cpu();
         std::printf("Frames:           %u (%s)\n", frameCount, useJit ? "JIT" : "reference interpreter");
         std::printf("CPU:              PBR:PC=$%02X:%04X P=$%02X E=%u S=$%04X D=$%04X DBR=$%02X\n",

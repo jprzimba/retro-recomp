@@ -1,4 +1,4 @@
-#include "megadrive/runtime/sony_pad.h"
+#include "common/sony_pad.h"
 
 namespace RetroRecomp {
 
@@ -87,17 +87,6 @@ SonyPadState parseSonyReport(SonyPadType type, const u8* data, size_t size) {
     out.abstract = a;
     out.valid = true;
     return out;
-}
-
-u16 applySonyBindings(u32 abstract, const InputBindings& bindings) {
-    u16 mask = 0;
-    for (int i = 0; i < PA_Count; ++i) {
-        // Single-bit masks are the norm; multi-bit masks (the default
-        // Start/Mode) trigger when any of their bits is set.
-        if (bindings.sonyMask[i] && (abstract & bindings.sonyMask[i]) != 0)
-            mask = static_cast<u16>(mask | (1u << i));
-    }
-    return mask;
 }
 
 } // namespace RetroRecomp

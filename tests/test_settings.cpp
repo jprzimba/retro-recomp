@@ -1,6 +1,6 @@
 #include "test_framework.h"
 #include "launcher/settings.h"
-#include "megadrive/runtime/sony_pad.h"
+#include "common/sony_pad.h"
 #include <windows.h>
 #include <filesystem>
 #include <fstream>
@@ -143,5 +143,32 @@ TEST(settings_never_write_last_rom_path) {
         EXPECT_TRUE(content.find("windowWidth=") != std::string::npos);
     }
 
+    std::filesystem::remove(path, ec);
+}
+
+
+TEST(settings_snes_bindings_are_separate_from_megadrive) {
+    const auto path = std::filesystem::temp_directory_path() / "retrotests_settings_snes.ini";
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+
+    Settings saved;
+    // Mega Drive and SNES bindings must not alias each other.
+    saved.playerBindings[0].keyboardVk[PA_A] = 'J';
+    saved.snesPlayerBindings[0].keyboardVk[snes::SnesPA_A] = 'K';
+    saved.snesPlayerBindings[1].keyboardVk[snes::SnesPA_Start] = 'P';
+    EXPECT_TRUE(saved.save(path.string()));
+
+    Settings loaded;
+    EXPECT_TRUE(loaded.load(path.string()));
+    EXPECT_EQ(loaded.playerBindings[0].keyboardVk[PA_A], static_cast<int>('J'));
+    EXPECT_EQ(loaded.snesPlayerBindings[0].keyboardVk[snes::SnesPA_A], static_cast<int>('K'));
+    EXPECT_EQ(loaded.snesPlayerBindings[1].keyboardVk[snes::SnesPA_Start], static_cast<int>('P'));
+    // Untouched SNES action keeps its own default; MD default is unchanged.
+    EXPECT_EQ(loaded.snesPlayerBindings[0].keyboardVk[snes::SnesPA_B], static_cast<int>('Z'));
+    EXPECT_EQ(loaded.playerBindings[0].keyboardVk[PA_B], static_cast<int>('X'));
+    loaded.resetSnesBindings();
+    EXPECT_TRUE(loaded.snesPlayerBindings[0] == snes::defaultSnesInputBindings());
+    EXPECT_EQ(loaded.playerBindings[0].keyboardVk[PA_A], static_cast<int>('J'));
     std::filesystem::remove(path, ec);
 }

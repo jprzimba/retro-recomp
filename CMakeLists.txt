@@ -60,7 +60,7 @@ add_library(retrocore STATIC
     src/megadrive/runtime/machine.cpp
     src/megadrive/runtime/framebuffer.cpp
     src/megadrive/runtime/input.cpp
-    src/megadrive/runtime/sony_pad.cpp
+    src/common/sony_pad.cpp
     src/megadrive/runtime/game_mods.cpp
 )
 target_include_directories(retrocore PUBLIC src)
@@ -131,6 +131,7 @@ add_library(snescore STATIC
     src/snes/release.cpp
     src/snes/rom.cpp
     src/snes/cache.cpp
+    src/snes/game_id.cpp
 )
 target_include_directories(snescore PUBLIC src)
 
@@ -140,10 +141,14 @@ target_link_libraries(snesretrotool PRIVATE snescore)
 add_executable(snesgame WIN32
     src/snesgame/main.cpp
     src/common/log.cpp
+    src/common/sony_pad.cpp
+    src/launcher/settings_dialog.cpp
     src/renderer/d3d11_renderer.cpp
+    src/renderer/input_device.cpp
     resources/snesgame.rc
 )
-target_link_libraries(snesgame PRIVATE snescore d3d11 dxgi d3dcompiler ole32 uuid winmm)
+target_link_libraries(snesgame PRIVATE snescore d3d11 dxgi d3dcompiler xinput ole32 uuid
+    comctl32 uxtheme dwmapi winmm)
 target_compile_definitions(snesgame PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
 
 add_executable(snestests

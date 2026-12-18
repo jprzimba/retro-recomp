@@ -45,7 +45,7 @@ struct InputBindings {
     // XInput wButtons mask per action (0 = unbound).
     std::array<u16, PA_Count> xinputMask{};
     // Sony abstract button mask per action (SonyButton bits from
-    // runtime/sony_pad.h, 0 = unbound).
+    // common/sony_pad.h, 0 = unbound).
     std::array<u32, PA_Count> sonyMask{};
     bool operator==(const InputBindings&) const = default;
 };
@@ -57,5 +57,9 @@ struct InputBindings {
 // Player 1's keys so both can share one keyboard), same pad layouts.
 [[nodiscard]] InputBindings defaultInputBindings();
 [[nodiscard]] InputBindings defaultPlayer2InputBindings();
+
+// Translate abstract Sony button bits (SonyButton in common/sony_pad.h) to a
+// Mega Drive pad mask (Controllers::Button bits) through the user's bindings.
+[[nodiscard]] u16 applySonyBindings(u32 abstract, const InputBindings& bindings);
 
 } // namespace RetroRecomp

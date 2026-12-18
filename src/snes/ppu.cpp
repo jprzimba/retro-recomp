@@ -582,7 +582,11 @@ void SnesPpu::render(SnesFramebuffer& fb, const u8 (*windowLines)[4]) const {
             const int cc = (cgwsel_ >> 6) & 3;
             const bool clipToBlack = (cc == 3) || (cc == 1 && !colorWindow) ||
                                      (cc == 2 && colorWindow);
-            const bool mathEnabled = !mathPrevented && ((cgadsub_ & (1 << mainLayer)) != 0);
+            bool mathEnabled = !mathPrevented && ((cgadsub_ & (1 << mainLayer)) != 0);
+            // CGADSUB bit 4 only enables math for OBJ palettes 4-7; OBJ
+            // palette 0-3 pixels always show raw main-screen colours.
+            if (mathEnabled && mainLayer == 4 && mainCg >= 128 && ((mainCg - 128) >> 4) < 4)
+                mathEnabled = false;
             if (mathEnabled) {
                 if (clipToBlack) bgr = 0;
                 u16 operand = fixedBgr;
