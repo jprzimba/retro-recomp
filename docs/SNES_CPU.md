@@ -70,10 +70,11 @@ Reset enters **emulation mode** (`E=1`, `PBR=$00`, `DBR=$00`, `D=$0000`,
   executed by a helper call per instruction (no fetch/decode loop at runtime);
   inlining hot operations natively is planned.
 
-## Evidence (`snestests`, 44 tests)
+## Evidence (`snestests`, 45 tests)
 
-- `tests/test_snes_ppu.cpp` (3 tests): window layer masking/colour-math
-  gating, hidden scanline-0 sampling and OBJ palette 0-3 colour-math bypass.
+- `tests/test_snes_ppu.cpp` (4 tests): window layer masking/colour-math
+  gating, hidden scanline-0 sampling, OBJ tile high-bit second pattern table
+  addressing and OBJ palette 0-3 colour-math bypass.
 - `tests/test_snes_cpu.cpp` (26 tests): decoder known opcodes/all 256 across
   M/X widths, disassembler formatting, reset, 8/16-bit load/store, direct/
   indirect/long addressing, binary and BCD `ADC`/`SBC`, compares/BIT,

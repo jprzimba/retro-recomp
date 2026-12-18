@@ -118,7 +118,10 @@ per-console filters in the Browse dialog), identifies the console on load
   embedded SNES ROM, logs the separate SNES game identity
   (`snes/game_id.*`: raw SHA-256 -> `SnesGameId::SuperMarioWorld` for Super
   Mario World, never sharing Mega Drive `GameId`/`megadrive/game_id`), loads
-  the matching `.snc` cache, runs the machine at 59.92 Hz, centres its initial
+  the matching `.snc` cache, runs the machine at 59.92 Hz (frame pacing
+  `1/59.92 s`; the earlier `262*341/21477272` expression was 4x too fast),
+  hoists PPU sprite decode once per frame so gameplay frame time stays below
+  the 16.69 ms budget, centres its initial
   window on the monitor work area and presents the 256x224 framebuffer through
   D3D11. It reads `settings.ini` next to the executable:
   - `windowWidth` / `windowHeight`, `windowMode` (Window/Borderless/
@@ -183,9 +186,11 @@ gameplay/control comparisons remain pending.
 
 `docs/SNES_GAMES.md` lists every SNES dump known to the project with its
 validation status. Super Mario World converts, boots to its title screen with
-the native JIT and matches the reference interpreter pixel-for-pixel over 300
-frames, but it stays **Planned** until audio, PPU accuracy, controls and
-Snes9x evidence are complete.
+the native JIT, reaches the overworld map and enters Yoshi's Island 1 with its
+large Bullet Bill sprite rendered from the correct OBJ pattern table, and
+matches the reference interpreter pixel-for-pixel over 300 frames, but it stays
+**Planned** until audio, PPU accuracy, controls and Snes9x evidence are
+complete.
 
 ## Remaining work
 

@@ -1,5 +1,6 @@
 #include "snes/ppu.h"
 #include <algorithm>
+#include <array>
 #include <cstring>
 
 namespace RetroRecomp::snes {
@@ -410,75 +411,6 @@ bool SnesPpu::sampleBg(int bg, int x, int y, u16& colorOut, int& scoreOut) const
     return true;
 }
 
-bool SnesPpu::sampleSprite(int x, int y, u16& colorOut, int& scoreOut) const {
-    static const u8 kSizes[8][4] = {
-        {8, 8, 16, 16}, {8, 8, 32, 32}, {8, 8, 64, 64}, {16, 16, 32, 32},
-        {16, 16, 64, 64}, {32, 32, 64, 64}, {16, 32, 32, 64}, {16, 32, 32, 32},
-    };
-    const u8 sel = static_cast<u8>((obsel_ >> 5) & 7);
-    const int smallW = kSizes[sel][0], smallH = kSizes[sel][1];
-    const int bigW = kSizes[sel][2], bigH = kSizes[sel][3];
-    const u32 objBase = static_cast<u32>(obsel_ & 7) << 14;
-    static const int kObjScore[4] = {40, 60, 75, 90};
-    bool found = false;
-    int bestScore = -1;
-    u16 bestColor = 0;
-    int count = 0;
-    for (int i = 127; i >= 0; --i) {
-        const u8 xl = oam_[i * 4 + 0];
-        const u8 yl = oam_[i * 4 + 1];
-        const u8 tileLow = oam_[i * 4 + 2];
-        const u8 attr = oam_[i * 4 + 3];
-        const u8 hi = oam_[512 + (i >> 2)];
-        const u8 shift = static_cast<u8>((i & 3) * 2);
-        const int sx = static_cast<int>(xl) | (((hi >> shift) & 1) << 8);
-        const bool large = ((hi >> (shift + 1)) & 1) != 0;
-        const int sy = static_cast<int>(yl) + 1;
-        const int w = large ? bigW : smallW;
-        const int h = large ? bigH : smallH;
-        if (x < sx || x >= sx + w || y < sy || y >= sy + h) continue;
-        ++count;
-        if (count > 32) break;
-        int lx = x - sx, ly = y - sy;
-        if (attr & 0x40) lx = w - 1 - lx;
-        if (attr & 0x80) ly = h - 1 - ly;
-        const int gx = lx >> 3, gy = ly >> 3;
-        const int px = lx & 7, py = ly & 7;
-        // OBJ tiles form a 16x32 grid: x wraps within the 16-tile row, y
-        // wraps within the 16-tile half without carrying into the other half.
-        const int tileLow9 = tileLow | ((attr & 1) << 8);
-        const int bank = tileLow9 & 0x100;
-        const int baseX = tileLow9 & 0x0F;
-        const int baseY = (tileLow9 >> 4) & 0x0F;
-        const int tile = bank | (((baseY + gy) & 0x0F) << 4) | ((baseX + gx) & 0x0F);
-        u32 charAddr = objBase;
-        if (tile & 0x100) charAddr += static_cast<u32>((obsel_ >> 3) & 3) << 13;
-        charAddr += static_cast<u32>(tile & 0xFF) * 32;
-        const int bit = 7 - px;
-        const u32 ta = charAddr & 0xFFFF;
-        const u8 p0 = vramRead8(static_cast<u16>((ta + py * 2) & 0xFFFF));
-        const u8 p1 = vramRead8(static_cast<u16>((ta + py * 2 + 1) & 0xFFFF));
-        const u8 p2 = vramRead8(static_cast<u16>((ta + 16 + py * 2) & 0xFFFF));
-        const u8 p3 = vramRead8(static_cast<u16>((ta + 16 + py * 2 + 1) & 0xFFFF));
-        const u8 color = static_cast<u8>(((p0 >> bit) & 1) | (((p1 >> bit) & 1) << 1) |
-                                         (((p2 >> bit) & 1) << 2) | (((p3 >> bit) & 1) << 3));
-        if (color == 0) continue;
-        const u16 palette = static_cast<u16>((attr >> 1) & 7);
-        const u16 cg = static_cast<u16>(128 + palette * 16 + color);
-        const int prio = (attr >> 4) & 3;
-        const int score = kObjScore[prio];
-        if (!found || score > bestScore) {
-            found = true;
-            bestScore = score;
-            bestColor = cg;
-        }
-    }
-    if (!found) return false;
-    colorOut = bestColor;
-    scoreOut = bestScore;
-    return true;
-}
-
 void SnesPpu::render(SnesFramebuffer& fb, const u8 (*windowLines)[4]) const {
     if (forcedBlank() || brightness() == 0 || (bgmode_ & 7) > 7) {
         std::fill(fb.pixels.begin(), fb.pixels.end(), 0xFF000000u);
@@ -487,6 +419,100 @@ void SnesPpu::render(SnesFramebuffer& fb, const u8 (*windowLines)[4]) const {
     const int mode = bgmode_ & 7;
     const u16 fixedBgr = static_cast<u16>((fixedB_ << 10) | (fixedG_ << 5) | fixedR_);
     const bool useSubscreen = (cgwsel_ & 0x02) != 0;
+
+    // Decode OAM once per frame instead of re-reading all 128 entries for
+    // every pixel, and build a per-scanline active list below. This keeps the
+    // same OAM order/priority semantics while making sprite-heavy scenes fast
+    // enough for 60 Hz presentation.
+    struct DecodedSprite {
+        int sx = 0, sy = 0, w = 0, h = 0;
+        int tileLow9 = 0;
+        int baseX = 0, baseY = 0, bank = 0;
+        u16 palette = 0;
+        int score = 0;
+        bool hflip = false, vflip = false;
+    };
+    std::array<DecodedSprite, 128> sprites{};
+    static const u8 kSizes[8][4] = {
+        {8, 8, 16, 16}, {8, 8, 32, 32}, {8, 8, 64, 64}, {16, 16, 32, 32},
+        {16, 16, 64, 64}, {32, 32, 64, 64}, {16, 32, 32, 64}, {16, 32, 32, 32},
+    };
+    const u8 objSizeSel = static_cast<u8>((obsel_ >> 5) & 7);
+    const int smallW = kSizes[objSizeSel][0], smallH = kSizes[objSizeSel][1];
+    const int bigW = kSizes[objSizeSel][2], bigH = kSizes[objSizeSel][3];
+    const u32 objBase = static_cast<u32>(obsel_ & 7) << 14;
+    const u32 objGap = static_cast<u32>((obsel_ >> 3) & 3) << 13;
+    static const int kObjScore[4] = {40, 60, 75, 90};
+    for (int i = 0; i < 128; ++i) {
+        const u8 xl = oam_[i * 4 + 0];
+        const u8 yl = oam_[i * 4 + 1];
+        const u8 tileLow = oam_[i * 4 + 2];
+        const u8 attr = oam_[i * 4 + 3];
+        const u8 hi = oam_[512 + (i >> 2)];
+        const u8 shift = static_cast<u8>((i & 3) * 2);
+        DecodedSprite& s = sprites[i];
+        s.sx = static_cast<int>(xl) | (((hi >> shift) & 1) << 8);
+        const bool large = ((hi >> (shift + 1)) & 1) != 0;
+        s.sy = static_cast<int>(yl) + 1;
+        s.w = large ? bigW : smallW;
+        s.h = large ? bigH : smallH;
+        s.hflip = (attr & 0x40) != 0;
+        s.vflip = (attr & 0x80) != 0;
+        s.tileLow9 = tileLow | ((attr & 1) << 8);
+        s.bank = s.tileLow9 & 0x100;
+        s.baseX = s.tileLow9 & 0x0F;
+        s.baseY = (s.tileLow9 >> 4) & 0x0F;
+        s.palette = static_cast<u16>((attr >> 1) & 7);
+        s.score = kObjScore[(attr >> 4) & 3];
+    }
+    auto sampleSpritePixel = [&](int x, int y, const u8* rowList, int rowCount,
+                                 u16& colorOut, int& scoreOut) {
+        bool found = false;
+        int bestScore = -1;
+        u16 bestColor = 0;
+        int count = 0;
+        for (int k = 0; k < rowCount; ++k) {
+            const DecodedSprite& s = sprites[rowList[k]];
+            if (x < s.sx || x >= s.sx + s.w) continue;
+            if (++count > 32) break;
+            int lx = x - s.sx;
+            int ly = y - s.sy;
+            if (s.hflip) lx = s.w - 1 - lx;
+            if (s.vflip) ly = s.h - 1 - ly;
+            const int gx = lx >> 3, gy = ly >> 3;
+            const int px = lx & 7, py = ly & 7;
+            // OBJ tiles form a 16x32 grid: x wraps within the 16-tile row, y
+            // wraps within the 16-tile half without carrying into the other half.
+            const int tile = s.bank | (((s.baseY + gy) & 0x0F) << 4) |
+                             ((s.baseX + gx) & 0x0F);
+            u32 charAddr = objBase;
+            // Tile index 0x100..0x1FF selects the second OBJ pattern table:
+            // its 0x100 bit contributes 0x2000 bytes through the tile index
+            // and OBSEL bits 4-3 add the configured 8 KiB gap (Snes9x
+            // DrawOBJS/CachedTile layout).
+            if (tile & 0x100) charAddr += objGap;
+            charAddr += static_cast<u32>(tile & 0x1FF) * 32;
+            const int bit = 7 - px;
+            const u32 ta = charAddr & 0xFFFF;
+            const u8 p0 = vramRead8(static_cast<u16>((ta + py * 2) & 0xFFFF));
+            const u8 p1 = vramRead8(static_cast<u16>((ta + py * 2 + 1) & 0xFFFF));
+            const u8 p2 = vramRead8(static_cast<u16>((ta + 16 + py * 2) & 0xFFFF));
+            const u8 p3 = vramRead8(static_cast<u16>((ta + 16 + py * 2 + 1) & 0xFFFF));
+            const u8 color = static_cast<u8>(((p0 >> bit) & 1) | (((p1 >> bit) & 1) << 1) |
+                                             (((p2 >> bit) & 1) << 2) | (((p3 >> bit) & 1) << 3));
+            if (color == 0) continue;
+            const u16 cg = static_cast<u16>(128 + s.palette * 16 + color);
+            if (!found || s.score > bestScore) {
+                found = true;
+                bestScore = s.score;
+                bestColor = cg;
+            }
+        }
+        if (!found) return false;
+        colorOut = bestColor;
+        scoreOut = bestScore;
+        return true;
+    };
 
     // Each 2-bit window field: bit1 enables the window, bit0 selects the
     // inverted (outside) area. The final per-layer clip mask is true where
@@ -520,6 +546,13 @@ void SnesPpu::render(SnesFramebuffer& fb, const u8 (*windowLines)[4]) const {
         const u8 wh1 = windowLines ? windowLines[y][1] : wh_[1];
         const u8 wh2 = windowLines ? windowLines[y][2] : wh_[2];
         const u8 wh3 = windowLines ? windowLines[y][3] : wh_[3];
+        std::array<u8, 128> rowSprites{};
+        int rowSpriteCount = 0;
+        for (int i = 127; i >= 0; --i) {
+            const DecodedSprite& s = sprites[i];
+            if (srcY >= s.sy && srcY < s.sy + s.h)
+                rowSprites[rowSpriteCount++] = static_cast<u8>(i);
+        }
         const bool inside1Valid = wh0 <= wh1;
         const bool inside2Valid = wh2 <= wh3;
         for (int x = 0; x < SnesFramebuffer::kWidth; ++x) {
@@ -562,7 +595,8 @@ void SnesPpu::render(SnesFramebuffer& fb, const u8 (*windowLines)[4]) const {
             if ((tm_ & 0x10) && !objMasked(false)) {
                 u16 cg = 0;
                 int score = 0;
-                if (sampleSprite(x, srcY, cg, score) && (mainScore < 0 || score >= mainScore)) {
+                if (sampleSpritePixel(x, srcY, rowSprites.data(), rowSpriteCount, cg, score) &&
+                    (mainScore < 0 || score >= mainScore)) {
                     mainScore = score;
                     mainCg = cg;
                     mainLayer = 4;
@@ -605,7 +639,8 @@ void SnesPpu::render(SnesFramebuffer& fb, const u8 (*windowLines)[4]) const {
                     if ((ts_ & 0x10) && !objMasked(true)) {
                         u16 cg = 0;
                         int score = 0;
-                        if (sampleSprite(x, srcY, cg, score) && (subScore < 0 || score >= subScore)) {
+                        if (sampleSpritePixel(x, srcY, rowSprites.data(), rowSpriteCount, cg, score) &&
+                            (subScore < 0 || score >= subScore)) {
                             subScore = score;
                             subCg = cg;
                         }

@@ -96,7 +96,7 @@ folder untouched):
   binary and BCD ALU, all addressing modes, stack, `MVN`/`MVP`, NMI/IRQ/BRK/
   COP frames and `RTI`, `WAI`/`STP`); `src/snes/bus.*` maps LoROM/HiROM ROM,
   128 KiB WRAM and SRAM with placeholder `$2000-$5FFF` registers. Evidence:
-  44 `snestests` tests, including the real Super Mario World dump (analysis:
+  45 `snestests` tests, including the real Super Mario World dump (analysis:
   1369 instructions / 172 block entries / 1 indirect site / 0 issues, plus a
   2000-instruction boot slice executed in the reference interpreter).
   `snesretrotool` gained `analyze` and `disasm` commands (`docs/SNES_CPU.md`).
@@ -127,7 +127,7 @@ folder untouched):
   failures), and title rendering matches Snes9x 1.63 (stable frame
   pixel-identical, intro iris frame 99.85% with mid-frame CPU/HDMA timing on
   88 edge pixels).
-- **Tests:** `snestests` (44 tests: container/checksum/vectors, 65C816
+- **Tests:** `snestests` (45 tests: container/checksum/vectors, 65C816
   decoder/interpreter/analysis, PPU windows/colour math/scanline timing/OBJ
   palette rule, JIT differential/cache round-trip/machine 300-frame
   differential, embed round trip, release packaging, cache key, separate SNES

@@ -34,11 +34,14 @@ the platform is not validated (`docs/SNES.md`, `docs/SNES_GAMES.md`).
     tile); character base in 4K-word steps, tilemap base in 1K-word steps;
     16x16 background tiles via BGMODE bits 4-7.
   - Mode 1 layer priority order including `BGMODE` bit 3 (BG3 high priority).
-  - Sprites: OAM decode (X 9-bit, Y+1, 9-bit tile number, palette, priority,
-    H/V flip, small/large sizes from OBSEL), 4bpp tile decode, 16x32 OBJ
-    subtile grid addressing (no carry across the two 16-tile halves), OBSEL
-    name-select gap, 32-sprite line cap, priority ordering approximated for
-    Mode 1.
+  - Sprites: OAM decode once per frame (hoisted out of the pixel loop, with a
+    per-scanline active list), X 9-bit, Y+1, 9-bit tile number, palette,
+    priority, H/V flip, small/large sizes from OBSEL, 4bpp tile decode, 16x32
+    OBJ subtile grid addressing (no carry across the two 16-tile halves).
+    Tile index 0x100-0x1FF selects the second OBJ pattern table: the 0x100 bit
+    contributes `0x100 * 32 = 0x2000` bytes through the tile index and OBSEL
+    bits 4-3 add the configured 8 KiB gap on top of that. 32-sprite line cap,
+    priority ordering approximated for Mode 1.
   - **Windows**: W12SEL/W34SEL/WOBJSEL per-layer 2-bit fields (bit 1 enable,
     bit 0 inverted/outside), WH0-WH3 inclusive horizontal boundaries (empty
     when left > right), WBGLOG/WOBJLOG OR/AND/XOR/XNOR combination when both
@@ -76,9 +79,9 @@ the platform is not validated (`docs/SNES.md`, `docs/SNES_GAMES.md`).
 
 ## Evidence today
 
-- `tests/test_snes_ppu.cpp` (3 tests): colour-math window gating, W12SEL/TMW
-  layer window masking, hidden scanline-0 sampling and OBJ palette 0-3
-  colour-math bypass.
+- `tests/test_snes_ppu.cpp` (4 tests): colour-math window gating, W12SEL/TMW
+  layer window masking, hidden scanline-0 sampling, OBJ tile high-bit second
+  pattern table addressing and OBJ palette 0-3 colour-math bypass.
 - Super Mario World reaches its title screen through the native JIT and the
   reference JIT/interpreter differential is pixel-identical over 300 frames
   (framebuffer, WRAM and APU upload bytes).
@@ -90,9 +93,13 @@ the platform is not validated (`docs/SNES.md`, `docs/SNES_GAMES.md`).
     101-113 where Snes9x's raster crossed the in-progress window-table update
     before the final radius was written (mid-frame CPU/HDMA timing, not window
     logic).
-- Super Mario World overworld map reached headlessly with an input script
-  (`snesretrotool frames --input`); Mario map sprites (OBJ palette 0-3) render
-  with raw palette colours after the OBJ colour-math fix. Formal control,
-  gameplay and broader Snes9x comparison evidence remains pending.
+- Super Mario World overworld map and Yoshi's Island 1 are reached headlessly
+  with an input script (`snesretrotool frames --input`); Mario map sprites
+  (OBJ palette 0-3) render with raw palette colours after the OBJ colour-math
+  fix, and Yoshi's Island 1's large Bullet Bill object renders with the
+  correct OBJ second-pattern-table tiles after the tile-high-bit fix. Hoisting
+  OAM decode out of the pixel loop brought headless 300-frame title runs to
+  ~0.7 s (~420 fps). Formal control, gameplay and broader Snes9x comparison
+  evidence remains pending.
 - Still approximate/unvalidated overall: general HDMA, modes 2/4/5/6, mosaic,
   audio and gameplay/control evidence remain pending (`docs/SNES_GAMES.md`).

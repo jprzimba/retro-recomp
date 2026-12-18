@@ -83,6 +83,32 @@ TEST(snes_ppu_scanline_zero_is_hidden) {
 }
 
 
+TEST(snes_ppu_obj_tile_high_bit_uses_second_pattern_table) {
+    SnesPpu ppu;
+    ppu.reset();
+    ppu.writeReg(0x00, 0x0F); // display on, brightness 15
+    ppu.writeReg(0x01, 0x03); // OBSEL: 8x8/16x16, base $C000, gap 0
+    ppu.writeReg(0x05, 0x00); // BGMODE 0
+    // OBJ tile 0x180 (tile low $80 + name-select bit 8) lives at
+    // $C000 + $180*32 = $F000; the old formula wrongly read tile $80 at
+    // $D000 and garbled large SMW objects. Put red at the real slot and
+    // green at the bogus address so the regression fails visibly.
+    for (int py = 0; py < 8; ++py) {
+        ppu.vram()[0xF000 + py * 2] = 0xFF;     // plane 0 -> red
+        ppu.vram()[0xD000 + py * 2 + 1] = 0xFF; // plane 1 -> green
+    }
+    ppu.oam()[0] = 10;
+    ppu.oam()[1] = 0;    // VPos 0 -> screen Y 1
+    ppu.oam()[2] = 0x80; // tile low 8 bits
+    ppu.oam()[3] = 0x01; // name-select bit 8, palette 0, priority 0
+    ppu.cgram()[128 + 1] = 0x001F; // OBJ palette 0 colour 1: red
+    ppu.cgram()[128 + 2] = 0x03E0; // OBJ palette 0 colour 2: green
+    ppu.writeReg(0x2C, 0x10);      // TM: OBJ main screen
+    SnesFramebuffer fb;
+    ppu.render(fb);
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 10], 0xFFFF0000u);
+}
+
 TEST(snes_ppu_obj_palette_0_3_skips_colour_math) {
     SnesPpu ppu;
     ppu.reset();

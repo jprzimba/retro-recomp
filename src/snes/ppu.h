@@ -94,7 +94,6 @@ private:
     u16 cgramAt(u16 bgr) const;
     u32 colorToArgb(u16 bgr) const;
     bool sampleBg(int bg, int x, int y, u16& colorOut, int& scoreOut) const;
-    bool sampleSprite(int x, int y, u16& colorOut, int& scoreOut) const;
 
     std::vector<u8> vram_;
     std::vector<u16> cgram_;

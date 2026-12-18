@@ -324,8 +324,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     LARGE_INTEGER freq, start, now;
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&start);
-    // 59.92 Hz SNES NTSC frame interval.
-    const double frameSeconds = (262.0 * 341.0) / 21477272.0; // ~1/59.92
+    // 59.92 Hz SNES NTSC frame interval (matches the machine frame budget
+    // and the project presentation target; the previous expression omitted
+    // the 4-master-clock dot factor and paced at ~240 Hz).
+    const double frameSeconds = 1.0 / 59.92;
     double nextFrame = 0.0;
     double lastTitleTime = 0.0;
     u32 titleFrames = 0;

@@ -211,7 +211,7 @@ baseline native x64 JIT and `.snc` cache, experimental PPU/APU/DMA machine
 (including windows, colour math and per-line HDMA WH0-WH3 window updates),
 `snesgame` host (settings.ini, centered/resizable window, F2 Extras settings
 panel, separate SNES controller bindings and game IDs, icon) and
-`ReleaseSNES/` packaging (tested by 44 `snestests`), but it has no audio
+`ReleaseSNES/` packaging (tested by 45 `snestests`), but it has no audio
 (SPC700/S-DSP not executed) and lacks general HDMA/modes 2-6/mosaic, gameplay
 and control evidence, so it remains planned/unsupported (`docs/SNES.md`,
 `docs/SNES_GAMES.md`).
@@ -230,7 +230,7 @@ pixel-identical, intro iris frame 99.85% with mid-frame CPU/HDMA write timing
 on 88 edge pixels), but audio is silent (no SPC700/S-DSP execution), the PPU
 lacks general HDMA destinations/modes 2-6/mosaic, and no gameplay/control
 compatibility evidence exists yet, so the platform remains planned/unsupported
-for support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 44 `snestests`).
+for support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 45 `snestests`).
 
 Shinobi III boots, initializes the VDP and Z80, loads assets, renders its intro
 story screens, the title screen and attract-mode gameplay, and runs for 40,000+
