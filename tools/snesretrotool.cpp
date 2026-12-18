@@ -1,26 +1,36 @@
 // snesretrotool - SNES platform diagnostics (separate from the Mega Drive
-// retrotool). Today it validates and reports the ROM container; the 65C816
-// decoder/analysis/JIT commands are planned (docs/SNES_CPU.md,
-// docs/SNES_ARCHITECTURE.md).
+// retrotool). Commands: info/validate (ROM container), analyze and disasm
+// (65C816 frontend). The JIT/hardware commands are planned
+// (docs/SNES_ARCHITECTURE.md).
+#include "snes/bus.h"
+#include "snes/cpu/analysis.h"
+#include "snes/cpu/decoder.h"
+#include "snes/cpu/disasm.h"
 #include "snes/rom.h"
 #include <cstdio>
+#include <cstdlib>
 #include <string>
+
+using namespace RetroRecomp;
+using namespace RetroRecomp::snes;
 
 namespace {
 
 void printUsage() {
     std::printf("Usage:\n"
                 "  snesretrotool info <rom>\n"
-                "  snesretrotool validate <rom>\n");
+                "  snesretrotool validate <rom>\n"
+                "  snesretrotool analyze <rom>\n"
+                "  snesretrotool disasm <rom> [bank:pc] [count]\n");
 }
 
-void printInfo(const RetroRecomp::snes::SnesRom& rom) {
-    const RetroRecomp::snes::SnesRomInfo& i = rom.info;
+void printInfo(const SnesRom& rom) {
+    const SnesRomInfo& i = rom.info;
     std::printf("ROM:              %s\n", rom.fileName.c_str());
     std::printf("Size:             %u bytes%s\n", rom.size(),
                 rom.hadCopierHeader ? " (512-byte SMC copier header stripped)" : "");
     std::printf("SHA-256:          %s\n", rom.sha256.c_str());
-    std::printf("Map mode:         %s%s\n", RetroRecomp::snes::snesMapModeName(i.mapMode),
+    std::printf("Map mode:         %s%s\n", snesMapModeName(i.mapMode),
                 i.fastRom ? " (FastROM)" : "");
     std::printf("Header offset:    $%06X\n", i.headerOffset);
     std::printf("Title:            %s\n", i.title.c_str());
@@ -39,6 +49,28 @@ void printInfo(const RetroRecomp::snes::SnesRom& rom) {
     if (!i.validationMessage.empty()) std::printf("Message:          %s\n", i.validationMessage.c_str());
 }
 
+bool parseAddress(const std::string& text, u32& out) {
+    std::string s = text;
+    if (!s.empty() && s[0] == '$') s.erase(0, 1);
+    const size_t colon = s.find(':');
+    try {
+        if (colon != std::string::npos) {
+            std::string bankText = s.substr(0, colon);
+            std::string addrText = s.substr(colon + 1);
+            if (!bankText.empty() && bankText[0] == '$') bankText.erase(0, 1);
+            if (!addrText.empty() && addrText[0] == '$') addrText.erase(0, 1);
+            const unsigned long bank = std::stoul(bankText, nullptr, 16);
+            const unsigned long addr = std::stoul(addrText, nullptr, 16);
+            out = ((static_cast<u32>(bank) & 0xFF) << 16) | (static_cast<u32>(addr) & 0xFFFF);
+        } else {
+            out = static_cast<u32>(std::stoul(s, nullptr, 16)) & 0xFFFFFF;
+        }
+    } catch (...) {
+        return false;
+    }
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -49,7 +81,7 @@ int main(int argc, char** argv) {
     const std::string cmd = argv[1];
     const std::string romPath = argv[2];
 
-    RetroRecomp::snes::SnesRom rom;
+    SnesRom rom;
     std::string error;
     if (!rom.load(romPath)) {
         std::fprintf(stderr, "snesretrotool: cannot load %s (%s)\n", romPath.c_str(),
@@ -65,6 +97,79 @@ int main(int argc, char** argv) {
         std::printf("%s: %s\n", rom.fileName.c_str(), rom.info.valid ? "VALID" : "INVALID");
         if (!rom.info.validationMessage.empty()) std::printf("%s\n", rom.info.validationMessage.c_str());
         return rom.info.valid ? 0 : 1;
+    }
+
+    SnesBus bus;
+    if (!bus.load(rom)) {
+        std::fprintf(stderr, "snesretrotool: cannot map ROM image (unsupported map mode or invalid container)\n");
+        return 1;
+    }
+
+    if (cmd == "analyze") {
+        const SnesAnalysisResult result = analyzeSnesRom(bus);
+        std::printf("ROM:              %s\n", rom.fileName.c_str());
+        std::printf("Reset vector:     $%04X (emulation mode entry at $00:%04X)\n",
+                    rom.info.emulationResetVector, rom.info.emulationResetVector);
+        std::printf("Instructions:     %u\n", result.instructions);
+        std::printf("Block entries:    %u\n", result.blockEntries);
+        std::printf("Code bytes:       %u\n", result.codeBytes);
+        std::printf("Indirect sites:   %u\n", result.indirectSites);
+        std::printf("Coverage:         %s\n", result.complete ? "COMPLETE" : "INCOMPLETE");
+        for (const u32 addr : result.indirect) {
+            std::printf("  indirect at $%02X:%04X\n", (addr >> 16) & 0xFF, addr & 0xFFFF);
+        }
+        const size_t maxIssues = 32;
+        for (size_t i = 0; i < result.issues.size() && i < maxIssues; ++i) {
+            const SnesAnalysisIssue& issue = result.issues[i];
+            std::printf("  issue at $%02X:%04X: %s\n", (issue.address >> 16) & 0xFF,
+                        issue.address & 0xFFFF, issue.message.c_str());
+        }
+        if (result.issues.size() > maxIssues)
+            std::printf("  ... %zu more issue(s)\n", result.issues.size() - maxIssues);
+        return result.complete ? 0 : 1;
+    }
+
+    if (cmd == "disasm") {
+        u32 address = 0;
+        if (argc >= 4) {
+            if (!parseAddress(argv[3], address)) {
+                std::fprintf(stderr, "snesretrotool: invalid address '%s'\n", argv[3]);
+                return 2;
+            }
+        } else {
+            address = rom.info.emulationResetVector;
+        }
+        u32 count = 32;
+        if (argc >= 5) count = static_cast<u32>(std::strtoul(argv[4], nullptr, 10));
+        u32 pc = address & 0xFFFF;
+        u8 pbr = static_cast<u8>((address >> 16) & 0xFF);
+        bool m16 = false;
+        bool x16 = false;
+        for (u32 i = 0; i < count; ++i) {
+            const SnesDecodeOutcome dec = decodeSnesAt(bus, pbr, static_cast<u16>(pc), m16, x16);
+            if (!dec.ok) {
+                std::printf("%02X:%04X  <decode error: %s>\n", pbr, pc, dec.error.c_str());
+                break;
+            }
+            const SnesInsn& insn = dec.insn;
+            std::string bytes;
+            char b[4][4];
+            for (u8 k = 0; k < insn.length; ++k) {
+                std::snprintf(b[k], sizeof b[k], "%02X ", bus.readRom((static_cast<u32>(pbr) << 16) | static_cast<u16>(pc + k)));
+                bytes += b[k];
+            }
+            std::printf("%02X:%04X  %-12s %s\n", pbr, pc, bytes.c_str(),
+                        snesDisassemble(insn, static_cast<u16>(pc)).c_str());
+            if (insn.mnemonic == SnesMnemonic::Rep) {
+                if (insn.operand & 0x20) m16 = true;
+                if (insn.operand & 0x10) x16 = true;
+            } else if (insn.mnemonic == SnesMnemonic::Sep) {
+                if (insn.operand & 0x20) m16 = false;
+                if (insn.operand & 0x10) x16 = false;
+            }
+            pc = static_cast<u16>(pc + insn.length);
+        }
+        return 0;
     }
 
     printUsage();

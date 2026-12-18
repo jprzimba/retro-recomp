@@ -212,6 +212,12 @@ games, so it is planned/unsupported (`docs/SNES.md`, `docs/SNES_GAMES.md`).
 The launcher identifies the console of the selected ROM
 (`src/common/platform_id.*`) and displays SNES container headers, but keeps
 Recompile/Start disabled for SNES images - loading one claims no support.
+The SNES 65C816 frontend (decoder, disassembler, static analysis, reference
+interpreter) and the LoROM/HiROM/WRAM/SRAM memory map are implemented and
+tested in `src/snes/cpu/` and `src/snes/bus.*` (35 `snestests` tests, incl.
+Super Mario World analysis and a boot slice); IR lowering, the native JIT,
+the PPU/APU hardware model and the `snesgame` host remain planned
+(`docs/SNES_CPU.md`).
 
 Shinobi III boots, initializes the VDP and Z80, loads assets, renders its intro
 story screens, the title screen and attract-mode gameplay, and runs for 40,000+

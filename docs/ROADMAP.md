@@ -57,7 +57,7 @@ Drive pipeline was held to (`AGENTS.md` §1, §5, §8).
    Windows x86-64) follow the same rule: a new backend is planned until it
    passes the differential tests on real ROMs.
 
-### SNES core - in development (Phase 9 steps 1-2 done)
+### SNES core - in development (Phase 9 steps 1-2 done; CPU frontend implemented)
 
 Implemented so far (additive only; Mega Drive behaviour, caches and Release
 folder untouched):
@@ -90,16 +90,26 @@ folder untouched):
   the SMD `$AABB` copier-header marker no longer deinterleaves SNES images,
   and the SNES container's ExLoROM/ExHiROM check no longer reads past the end
   of images smaller than 4 MiB.
-- **Tests:** `snestests` (9 tests: container/checksum/vectors, embed round
-  trip, release packaging, cache key) plus a Mega Drive-side test that the
-  `MDROM1` reader ignores `SNESROM1` trailers.
+- **65C816 frontend + memory map:** `src/snes/cpu/` implements the full
+  256-opcode decoder, disassembler, `SnesCpuState`, recursive-descent static
+  analysis with M/X width tracking, and the reference interpreter (8/16-bit
+  binary and BCD ALU, all addressing modes, stack, `MVN`/`MVP`, NMI/IRQ/BRK/
+  COP frames and `RTI`, `WAI`/`STP`); `src/snes/bus.*` maps LoROM/HiROM ROM,
+  128 KiB WRAM and SRAM with placeholder `$2000-$5FFF` registers. Evidence:
+  35 `snestests` tests, including the real Super Mario World dump (analysis:
+  1368 instructions / 171 block entries / 1 indirect site / 0 issues, plus a
+  2000-instruction boot slice executed in the reference interpreter).
+  `snesretrotool` gained `analyze` and `disasm` commands (`docs/SNES_CPU.md`).
+- **Tests:** `snestests` (35 tests: container/checksum/vectors, 65C816
+  decoder/interpreter/analysis, embed round trip, release packaging, cache
+  key) plus the Mega Drive-side test that the `MDROM1` reader ignores
+  `SNESROM1` trailers.
 
-Still planned (Phase 9 step 3, in order): 65C816 decoder/disassembler/
-analysis → IR lowering → reference interpreter → differential tests → x64
-backend with the `.snc` cache → PPU/APU/DMA/input/timing hardware model →
-`snesgame` host + launcher selection → compatibility evidence in
-`docs/SNES_GAMES.md` (headless frames, control metrics, audio/JIT checks and
-Snes9x captures) before any SNES support claim.
+Still planned (Phase 9 step 3, in order): IR lowering → x64 JIT with the `.snc`
+cache and differential JIT/interpreter tests → PPU/APU/DMA/input/timing
+hardware model → `snesgame` host + launcher recompile/start wiring →
+compatibility evidence in `docs/SNES_GAMES.md` (headless frames, control
+metrics, audio/JIT checks and Snes9x captures) before any SNES support claim.
 
 ## Mega Drive platform (first platform) - Phases 1-8
 

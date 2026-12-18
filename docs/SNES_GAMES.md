@@ -17,7 +17,7 @@ is supported today — see `docs/SNES.md`.
 
 | # | Game | ROM file | SHA-256 (raw image) | Status | Notes |
 |---|---|---|---|---|---|
-| 1 | Super Mario World (U) | `roms/Super Mario World (U) [!].smc` | `0838e531fe22c077528febe14cb3ff7c492f1f5fa8de354192bdff7137c27f5b` | **Planned** | Container validated: 512-byte SMC copier header stripped to 512 KiB LoROM, title `SUPER MARIOWORLD`, USA, SRAM 2 KiB, checksum pair OK and computed match (`A0DA`), emulation reset `$8000` (reset stub at file offset 0 via the LoROM bank-0 mirror). `snesretrotool info/validate` reports VALID. Not recompiled; no gameplay, audio or Snes9x evidence yet. |
+| 1 | Super Mario World (U) | `roms/Super Mario World (U) [!].smc` | `0838e531fe22c077528febe14cb3ff7c492f1f5fa8de354192bdff7137c27f5b` | **Planned** | Container validated: 512-byte SMC copier header stripped to 512 KiB LoROM, title `SUPER MARIOWORLD`, USA, SRAM 2 KiB, checksum pair OK and computed match (`A0DA`), emulation reset `$8000` (reset stub at file offset 0 via the LoROM bank-0 mirror). 65C816 frontend evidence: the decoder/analysis reaches 1368 instructions in 171 block entries (1 indirect site at `$00:86F7`, 0 issues, COMPLETE), the reset stub disassembles cleanly (`SEI; STZ $4200; ...; XCE; REP #$38; TCD; TCS; ...`), and a 2000-instruction boot slice executes in the reference interpreter with the placeholder MMIO region. Not recompiled; no native code, no PPU/APU model, no gameplay, audio or Snes9x evidence yet. |
 
 ## Evidence expected before an entry becomes "Validated"
 

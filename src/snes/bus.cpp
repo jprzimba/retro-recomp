@@ -1,0 +1,151 @@
+#include "snes/bus.h"
+#include <utility>
+
+namespace RetroRecomp::snes {
+namespace {
+
+inline constexpr u32 kWramSize = 128u * 1024u;
+
+} // namespace
+
+bool SnesBus::load(const SnesRom& rom) {
+    if (rom.info.mapMode != SnesMapMode::LoRom && rom.info.mapMode != SnesMapMode::HiRom) return false;
+    rom_ = rom.data;
+    hiRom_ = rom.info.mapMode == SnesMapMode::HiRom;
+    fastRom_ = rom.info.fastRom;
+    if (rom_.empty()) return false;
+    resetStorage();
+    sram_.assign(rom.info.sramSize, 0);
+    return true;
+}
+
+bool SnesBus::loadRaw(std::vector<u8> romData, bool hiRom, u32 sramSize) {
+    if (romData.empty()) return false;
+    rom_ = std::move(romData);
+    hiRom_ = hiRom;
+    fastRom_ = false;
+    resetStorage();
+    sram_.assign(sramSize, 0);
+    return true;
+}
+
+void SnesBus::resetStorage() { wram_.assign(kWramSize, 0); }
+
+bool SnesBus::sramOffset(u32 addr, u32& offset) const {
+    if (sram_.empty()) return false;
+    const u8 bank = static_cast<u8>(addr >> 16);
+    const u16 off = static_cast<u16>(addr & 0xFFFF);
+    if (hiRom_) {
+        // HiROM: SRAM at banks $00-$3F/$80-$BF, $6000-$7FFF.
+        const bool systemBank = bank <= 0x3F || (bank >= 0x80 && bank <= 0xBF);
+        if (systemBank && off >= 0x6000 && off < 0x8000) {
+            offset = static_cast<u32>(off - 0x6000) % static_cast<u32>(sram_.size());
+            return true;
+        }
+        return false;
+    }
+    // LoROM: SRAM at banks $70-$7D and $F0-$FF, $0000-$7FFF (bank $7E/$7F is
+    // WRAM and is handled before this check).
+    const bool lowRange = bank >= 0x70 && bank <= 0x7D;
+    const bool highRange = bank >= 0xF0 && (bank & 0x7F) <= 0x7D;
+    if ((lowRange || highRange) && off < 0x8000) {
+        offset = static_cast<u32>(off) % static_cast<u32>(sram_.size());
+        return true;
+    }
+    return false;
+}
+
+bool SnesBus::romOffset(u32 addr, u32& offset) const {
+    if (rom_.empty()) return false;
+    const u8 bank = static_cast<u8>((addr >> 16) & 0xFF);
+    const u16 off = static_cast<u16>(addr & 0xFFFF);
+    if (bank == 0x7E || bank == 0x7F) return false;
+
+    u32 linear = 0;
+    if (hiRom_) {
+        const bool systemBank = bank <= 0x3F || (bank >= 0x80 && bank <= 0xBF);
+        // System banks expose ROM only from $8000; the lower half is
+        // WRAM/IO/SRAM/expansion.
+        if (systemBank && off < 0x8000) return false;
+        linear = (static_cast<u32>(bank & 0x3F) << 16) | off;
+    } else {
+        const bool systemBank = bank <= 0x3F || (bank >= 0x80 && bank <= 0xBF);
+        if (systemBank) {
+            if (off < 0x8000) return false;
+            linear = (static_cast<u32>(bank & 0x7F) << 15) | (off & 0x7FFF);
+        } else {
+            // Banks $40-$7D and $C0-$FF expose the 32 KiB LoROM blocks
+            // mirrored across the 64 KiB bank.
+            linear = (static_cast<u32>(bank & 0x7F) << 15) | (off & 0x7FFF);
+        }
+    }
+    if (linear >= rom_.size()) linear %= static_cast<u32>(rom_.size());
+    offset = linear;
+    return true;
+}
+
+u8 SnesBus::readRom(u32 addr) const {
+    u32 offset = 0;
+    if (!romOffset(addr, offset)) return 0xFF;
+    return rom_[offset];
+}
+
+u8 SnesBus::read(u32 addr) const {
+    addr &= 0xFFFFFF;
+    const u8 bank = static_cast<u8>(addr >> 16);
+    const u16 off = static_cast<u16>(addr & 0xFFFF);
+
+    if (bank == 0x7E || bank == 0x7F) {
+        return wram_[((static_cast<u32>(bank & 1)) << 16) | off];
+    }
+    const bool systemBank = bank <= 0x3F || (bank >= 0x80 && bank <= 0xBF);
+    if (systemBank) {
+        if (off < 0x2000) return wram_[off]; // WRAM mirror of the first 8 KiB
+        if (off < 0x6000) return 0;          // hardware registers (not modelled yet)
+        if (off < 0x8000) {
+            u32 sramOff = 0;
+            if (sramOffset(addr, sramOff)) return sram_[sramOff];
+            if (!hiRom_) return 0; // LoROM expansion area
+        }
+    } else if (!hiRom_) {
+        u32 sramOff = 0;
+        if (sramOffset(addr, sramOff)) return sram_[sramOff];
+    }
+
+    u32 offset = 0;
+    if (romOffset(addr, offset)) return rom_[offset];
+    return 0xFF;
+}
+
+void SnesBus::write(u32 addr, u8 value) {
+    addr &= 0xFFFFFF;
+    const u8 bank = static_cast<u8>(addr >> 16);
+    const u16 off = static_cast<u16>(addr & 0xFFFF);
+
+    if (bank == 0x7E || bank == 0x7F) {
+        wram_[((static_cast<u32>(bank & 1)) << 16) | off] = value;
+        return;
+    }
+    const bool systemBank = bank <= 0x3F || (bank >= 0x80 && bank <= 0xBF);
+    if (systemBank) {
+        if (off < 0x2000) {
+            wram_[off] = value;
+            return;
+        }
+        if (off < 0x6000) return; // hardware registers (not modelled yet)
+        if (off < 0x8000) {
+            u32 sramOff = 0;
+            if (sramOffset(addr, sramOff)) sram_[sramOff] = value;
+            return;
+        }
+    } else if (!hiRom_) {
+        u32 sramOff = 0;
+        if (sramOffset(addr, sramOff)) {
+            sram_[sramOff] = value;
+            return;
+        }
+    }
+    // ROM (and unmapped space) ignores writes: the ROM file is never modified.
+}
+
+} // namespace RetroRecomp::snes

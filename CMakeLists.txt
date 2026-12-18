@@ -114,6 +114,11 @@ add_test(NAME retrotests COMMAND retrotests)
 add_library(snescore STATIC
     src/common/paths.cpp
     src/common/sha256.cpp
+    src/snes/bus.cpp
+    src/snes/cpu/analysis.cpp
+    src/snes/cpu/decoder.cpp
+    src/snes/cpu/disasm.cpp
+    src/snes/cpu/interp.cpp
     src/snes/embedded_rom.cpp
     src/snes/release.cpp
     src/snes/rom.cpp
@@ -127,6 +132,7 @@ target_link_libraries(snesretrotool PRIVATE snescore)
 add_executable(snestests
     tests/test_main.cpp
     tests/test_snes_rom.cpp
+    tests/test_snes_cpu.cpp
     tests/test_snes_platform.cpp
 )
 target_link_libraries(snestests PRIVATE snescore)

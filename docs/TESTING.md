@@ -34,6 +34,7 @@ framework (`tests/test_framework.h`).
 | `test_embedded_rom.cpp` | Embedded ROM trailer round-trip, hash reader, host bytes preserved, too-small trailer rejection, and Mega Drive reader ignoring a SNES `SNESROM1` trailer |
 | `test_snes_rom.cpp` | SNES container: SMC copier-header strip, LoROM/HiROM header parse, little-endian checksum/complement, reset-vector rejection, unsupported ExHiROM reporting, and the real Super Mario World dump when present |
 | `test_snes_platform.cpp` | SNES embed trailer round-trip (and rejection of an `MDROM1` trailer), `ReleaseSNES` packaging with `.snc` cache, and cache key carrying platform/guest/backend |
+| `test_snes_cpu.cpp` | 65C816 frontend: decoder (known opcodes, all 256 across M/X widths), disassembler formatting, reset/load/store, addressing modes, binary and BCD ALU flags, branches, JSR/RTS, JSL/RTL, XCE/REP/SEP, MVN/MVP, NMI/IRQ/BRK/COP stack frames + RTI, WAI/STP, synthetic analysis, and the real Super Mario World boot slice + static analysis when the dump is present |
 | `test_platform_id.cpp` | Console identification (`common/platform_id.*`): SNES internal-header probe including the 512-byte copier-header offset and content-only mode, Mega Drive `SEGA` signature, extension fallback, unknown files, and the real Super Mario World / Shinobi III dumps when present |
 | `test_controllers.cpp` | Active-low pad protocol (idle, pressed directions/buttons) |
 | `test_z80.cpp` | Z80 arithmetic, flags, LDIR, CALL/RET/HALT, 68k-to-Z80 bank window |

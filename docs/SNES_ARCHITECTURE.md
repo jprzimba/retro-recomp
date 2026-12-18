@@ -1,13 +1,15 @@
-# SNES core architecture (planned pipeline, container layer implemented)
+# SNES core architecture (container and 65C816 frontend implemented; execution pipeline planned)
 
 This document describes how the Super Nintendo core is structured and where it
 is going. It covers the SNES core only; the Mega Drive core's architecture is
 `docs/ARCHITECTURE.md`.
 
-**Status:** the container layer, embedded-ROM/cache identity, diagnostics tool
-and tests are implemented and building. The execution pipeline (CPU → IR →
-JIT → hardware) is planned and must follow the Mega Drive pattern
-(`AGENTS.md` §5) before any SNES support is claimed.
+**Status:** the container layer, 65C816 CPU frontend (decoder, disassembler,
+static analysis, reference interpreter), memory map, embedded-ROM/cache
+identity, diagnostics tool and tests are implemented and building. The
+execution pipeline (IR → native JIT → hardware model → `snesgame` host) is
+planned and must follow the Mega Drive pattern (`AGENTS.md` §5) before any
+SNES support is claimed.
 
 ## Core separation
 
@@ -17,9 +19,9 @@ alter SNES behaviour (or vice versa):
 
 | Target | Kind | Contents |
 |---|---|---|
-| `snescore` | static library (`src/snes/`) | whole SNES core: ROM container (`rom.*`), cache identity (`cache.*`), `embedded_rom.*` (SNESROM1 trailer) and `release.*` (`ReleaseSNES/` packaging) |
-| `snesretrotool` | console tool (`tools/snesretrotool.cpp`) | `info` / `validate` commands over the SNES container |
-| `snestests` | test runner (`tests/test_snes_*.cpp`) | container, embed-trailer, release-packaging and cache-key tests |
+| `snescore` | static library (`src/snes/`) | whole SNES core: ROM container (`rom.*`), cache identity (`cache.*`), `embedded_rom.*` (SNESROM1 trailer), `release.*` (`ReleaseSNES/` packaging), `bus.*` (LoROM/HiROM/WRAM/SRAM map) and `cpu/` (65C816 decoder, disassembler, analysis, state, reference interpreter) |
+| `snesretrotool` | console tool (`tools/snesretrotool.cpp`) | `info`/`validate` (container), `analyze` and `disasm` (65C816 frontend) |
+| `snestests` | test runner (`tests/test_snes_*.cpp`) | container, 65C816 frontend, embed-trailer, release-packaging and cache-key tests |
 
 `retrocore`, `retrotool`, `retrotests` and `retrogame` keep their Mega Drive
 behaviour, caches, `MDROM1` trailer and `Release/` folder untouched;
@@ -40,8 +42,15 @@ src/snes/rom.h|.cpp            SNES ROM container (SMC strip, header, checksum)
 src/snes/cache.h|.cpp          SNES cache keying/version (.snc)
 src/snes/embedded_rom.h|.cpp   SNESROM1 trailer reader/writer
 src/snes/release.h|.cpp        ReleaseSNES packaging (embed + cache)
-tools/snesretrotool.cpp        info / validate
+src/snes/bus.h|.cpp            LoROM/HiROM/WRAM/SRAM map (MMIO placeholders)
+src/snes/cpu/state.h           SnesCpuState + flags (ABI field order)
+src/snes/cpu/decoder.h|.cpp    65C816 decoder (all 256 opcodes)
+src/snes/cpu/disasm.h|.cpp     65C816 disassembler
+src/snes/cpu/interp.h|.cpp     reference interpreter + interrupt delivery
+src/snes/cpu/analysis.h|.cpp   recursive-descent static analysis
+tools/snesretrotool.cpp        info / validate / analyze / disasm
 tests/test_snes_rom.cpp        container tests (incl. the real SMW dump)
+tests/test_snes_cpu.cpp        65C816 decoder/interpreter/analysis tests
 tests/test_snes_platform.cpp   embed + release + cache-key tests
 docs/SNES*.md                  platform documentation (this set)
 docs/SNES_GAMES.md             game list / validation status
@@ -54,15 +63,17 @@ or differential tests is not allowed (`AGENTS.md` §5):
 
 1. **ROM validation** (done): `RetroRecomp::snes::SnesRom` — SMC strip, header,
    checksum, reset vectors.
-2. **Guest decoder/disassembler/analysis** (planned): 65C816 under
+2. **Guest decoder/disassembler/analysis** (done): 65C816 under
    `src/snes/cpu/` — single source of truth for encodings, recursive static
-   analysis with an unsupported/coverage report; no second guest CPU may be
-   encoded into the Mega Drive's `m68k` modules.
+   analysis with a coverage/issue report (`snesretrotool analyze/disasm`);
+   no second guest CPU is encoded into the Mega Drive's `m68k` modules.
 3. **IR lowering** (planned): architecture-independent IR. Today's IR
    implementation lives under `src/megadrive/recompiler/ir/` and is coupled to
    the 68000 builder, so SNES lowering will either generalise it into a shared
    layer or provide its own under `src/snes/`.
-4. **Reference interpreter** (planned): the test oracle for the JIT.
+4. **Reference interpreter** (done): `snes/cpu/interp.*` executes the full
+   65C816 instruction set through `SnesBus`; it is the differential oracle for
+   the future JIT (`docs/SNES_CPU.md`).
 5. **Differential tests** (planned): JIT vs interpreter on real ROM frames.
 6. **Native backend** (planned): x64 codegen with an SNES-specific ABI/state
    (`SnesCpuState`), persistent cache in `.snc` files.

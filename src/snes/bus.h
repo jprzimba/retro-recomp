@@ -1,0 +1,70 @@
+#pragma once
+// SNES system memory map: LoROM/HiROM ROM mapping, 128 KiB WRAM and
+// cartridge SRAM (128 KiB, mirrored per the header size).
+//
+// Hardware registers (PPU $2100-$213F, APU/multiply $2140-$2183, CPU/DMA
+// $4200-$437F, joypad $4016-$4017 and the $2000-$5FFF mirrors) are not
+// modelled yet: reads return 0 and writes are ignored. The PPU/APU/DMA
+// hardware model will replace those two hooks (docs/SNES.md). This bus is
+// the memory layer the 65C816 frontend, analyzer and future JIT helpers all
+// address through.
+#include "common/types.h"
+#include "snes/rom.h"
+#include <vector>
+
+namespace RetroRecomp::snes {
+
+class SnesBus {
+public:
+    // Maps the ROM image and allocates WRAM/SRAM. Returns false when the
+    // image is empty or the map mode is not LoROM/HiROM.
+    bool load(const SnesRom& rom);
+    // Same without a SnesRom container (tests and tools).
+    bool loadRaw(std::vector<u8> romData, bool hiRom, u32 sramSize);
+
+    u8 read(u32 addr) const;
+    void write(u32 addr, u8 value);
+    u16 read16(u32 addr) const { return static_cast<u16>(read(addr) | (read(addr + 1) << 8)); }
+    u32 read24(u32 addr) const {
+        return read(addr) | (static_cast<u32>(read(addr + 1)) << 8) |
+               (static_cast<u32>(read(addr + 2)) << 16);
+    }
+    void write16(u32 addr, u16 value) {
+        write(addr, static_cast<u8>(value & 0xFF));
+        write(addr + 1, static_cast<u8>(value >> 8));
+    }
+    void write24(u32 addr, u32 value) {
+        write(addr, static_cast<u8>(value & 0xFF));
+        write(addr + 1, static_cast<u8>((value >> 8) & 0xFF));
+        write(addr + 2, static_cast<u8>((value >> 16) & 0xFF));
+    }
+
+    bool hiRom() const { return hiRom_; }
+    bool fastRom() const { return fastRom_; }
+    u32 romSize() const { return static_cast<u32>(rom_.size()); }
+
+    // True when `addr` maps to ROM and returns the (mirrored) linear file
+    // offset. `addr` is a full 24-bit address (bank << 16 | offset).
+    bool romOffset(u32 addr, u32& offset) const;
+    // Reads a byte through the ROM map; returns 0xFF outside ROM.
+    u8 readRom(u32 addr) const;
+    u16 readRom16(u32 addr) const { return static_cast<u16>(readRom(addr) | (readRom(addr + 1) << 8)); }
+
+    std::vector<u8>& wram() { return wram_; }
+    const std::vector<u8>& wram() const { return wram_; }
+    std::vector<u8>& sram() { return sram_; }
+    const std::vector<u8>& sram() const { return sram_; }
+    const std::vector<u8>& rom() const { return rom_; }
+
+private:
+    bool sramOffset(u32 addr, u32& offset) const;
+    void resetStorage();
+
+    std::vector<u8> rom_;
+    std::vector<u8> wram_;
+    std::vector<u8> sram_;
+    bool hiRom_ = false;
+    bool fastRom_ = false;
+};
+
+} // namespace RetroRecomp::snes

@@ -61,13 +61,32 @@ its commands or `MD_*` variables.
 ```bat
 build\Release\snesretrotool.exe info    "roms\Super Mario World (U) [!].smc"
 build\Release\snesretrotool.exe validate "roms\Super Mario World (U) [!].smc"
+build\Release\snesretrotool.exe analyze "roms\Super Mario World (U) [!].smc"
+build\Release\snesretrotool.exe disasm  "roms\Super Mario World (U) [!].smc" 00:8000 40
 ```
 
 `info` prints size (and whether a copier header was stripped), SHA-256 of the
 raw image, map mode, title, ROM/SRAM sizes, region, checksum pair/computed
 values, both reset vectors and the validation verdict. `validate` prints
-`VALID`/`INVALID` and exits non-zero on invalid images. Decoder/analysis
-commands are planned with the 65C816 frontend (`docs/SNES_CPU.md`).
+`VALID`/`INVALID` and exits non-zero on invalid images. `analyze` runs the
+65C816 recursive-descent static analysis (instructions, block entries, code
+bytes, indirect sites, issues, coverage); for Super Mario World it reports
+1368 instructions, 171 block entries, 1 indirect site and 0 issues
+(COMPLETE). `disasm` disassembles from `[bank:pc]` (default: the reset vector)
+for a given instruction count and tracks `REP`/`SEP` widths.
+
+## CPU frontend and memory map (implemented, not yet recompiled)
+
+The 65C816 decoder, disassembler, static analysis and reference interpreter
+live in `src/snes/cpu/`; the LoROM/HiROM/WRAM/SRAM memory map is
+`src/snes/bus.*`. See `docs/SNES_CPU.md` for the covered instruction set,
+documented approximations (approximate base cycles, decimal V, `WDM` as NOP,
+analysis width heuristics), the test inventory (35 tests in `snestests`) and
+the Super Mario World boot-slice/analysis evidence. The PPU/APU/CPU/DMA
+register ranges (`$2000-$5FFF`) are placeholders in the bus today (reads
+return 0, writes ignored); no native code is generated yet, so the launcher
+still keeps **Recompile/Start disabled** for SNES images and the game list
+stays "Planned".
 
 ## Launcher integration (identification only)
 
@@ -136,13 +155,17 @@ gameplay-validated — it stays "planned" until the full pipeline runs on it.
 
 ## Remaining work (in order, per `docs/ROADMAP.md` Phase 9)
 
-1. 65C816 decoder, disassembler, architectural state and static analysis.
-2. IR lowering + reference interpreter + differential tests.
-3. x64 backend with the SNES cache (`.snc`, platform+guest+backend keying).
-4. Hardware model: 65C816 bus/WRAM, PPU, APU (SPC700 + S-DSP), DMA, input,
-   timing and persistence.
-5. `snesgame` host executable + launcher platform selection + `ReleaseSNES`
+Done: ROM container; 65C816 decoder, disassembler, architectural state and
+static analysis; reference interpreter; LoROM/HiROM/WRAM/SRAM memory map
+(`docs/SNES_CPU.md`).
+
+1. IR lowering for the 65C816.
+2. x64 backend with the SNES cache (`.snc`, platform+guest+backend keying) and
+   JIT-versus-interpreter differential tests.
+3. Hardware model: PPU/APU/DMA/input/timing/persistence (the bus currently
+   leaves `$2000-$5FFF` as placeholders).
+4. `snesgame` host executable + launcher recompile/start wiring + `ReleaseSNES`
    packaging wired into the launcher.
-6. Compatibility evidence: `docs/SNES_GAMES.md` entries with headless frames,
-   control metrics, audio/JIT checks and Snes9x captures — required before any
+5. Compatibility evidence: `docs/SNES_GAMES.md` entries with headless frames,
+   control metrics, audio/JIT checks and Snes9x captures - required before any
    SNES game (or the platform itself) is described as supported.
