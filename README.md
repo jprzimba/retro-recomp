@@ -321,30 +321,39 @@ See `docs/ARCHITECTURE.md` for the detailed design.
 CMakeLists.txt             Build configuration
 compile.bat                One-step Windows build
 src/
-  common/                  ROM, hashing, paths, logging (Mega Drive ROM format today)
-  recompiler/m68k/         68000 decoder, disassembler, analysis, CPU state
-  recompiler/ir/           IR, builder, interpreter, optimizer
-  recompiler/x64/          x86-64 emitter and backend
-  recompiler/              JIT, cache, recompilation workflow
-  hardware/memory/         Mega Drive bus
-  hardware/vdp/            Mega Drive VDP and rendering
-  hardware/dma/            DMA component boundary
-  hardware/controllers/    Mega Drive controller protocol
-  hardware/audio/          YM2612, PSG, mixer
-  hardware/z80/            Z80 core (Mega Drive sound subsystem)
-  runtime/                 Machine loop, framebuffer, input
+  common/                  Platform-neutral helpers: types, logging, paths, SHA-256,
+                           CRC-32, ROM console identification
+  megadrive/               Mega Drive core (first, only implemented platform)
+    rom.*, embedded_rom.*, game_release.*, game_id.*
+    recompiler/m68k/       68000 decoder, disassembler, analysis, CPU state
+    recompiler/ir/         IR, builder, interpreter, optimizer
+    recompiler/x64/        x86-64 emitter and backend
+    recompiler/            JIT, cache, recompilation workflow
+    hardware/memory/       Mega Drive bus
+    hardware/vdp/          Mega Drive VDP and rendering
+    hardware/dma/          DMA component boundary
+    hardware/controllers/  Mega Drive controller protocol
+    hardware/audio/        YM2612, PSG, mixer
+    hardware/z80/          Z80 core (Mega Drive sound subsystem)
+    runtime/               Machine loop, framebuffer, input
+  snes/                    SNES core (planned, separate `snescore` library)
+    rom.*, cache.*         ROM container, .snc cache keying
+    embedded_rom.*         SNESROM1 trailer
+    release.*              ReleaseSNES packaging
   renderer/                Direct3D 11, WASAPI, input device
   launcher/                Win32 launcher and game host
-tests/                     Automated tests
-
-The layout above is the Mega Drive implementation as it exists today. Future
-platforms are expected to follow the same shape — a guest CPU frontend under
-`recompiler/`, shared IR/JIT infrastructure, and a per-platform hardware model
-— but that generalisation has not been made yet; no other platform's code
-exists in the tree.
-tools/retrotool.cpp           Headless analysis / differential diagnostics
+  game/                    Standalone game executable entry point
+tools/                     retrotool (Mega Drive diagnostics), snesretrotool (SNES),
+                           analysis scripts
+tests/                     Automated tests (retrotests, snestests)
 docs/                      Technical documentation
 ```
+
+Each platform core lives under `src/<platform>/`; `src/common/` holds only
+platform-neutral code, so Mega Drive and SNES never share platform files. The
+Mega Drive is the only implemented execution pipeline; the SNES directory
+currently holds its ROM container, embed/cache identity and release packaging,
+with the execution pipeline planned (`docs/SNES_ARCHITECTURE.md`).
 
 ---
 

@@ -1,10 +1,10 @@
 #include "test_framework.h"
-#include "hardware/controllers/controllers.h"
-#include "runtime/input.h"
-#include "runtime/sony_pad.h"
+#include "megadrive/hardware/controllers/controllers.h"
+#include "megadrive/runtime/input.h"
+#include "megadrive/runtime/sony_pad.h"
 #include <vector>
 
-using namespace md;
+using namespace RetroRecomp;
 
 namespace {
 // Build a HID report (including the report ID byte) with centred sticks

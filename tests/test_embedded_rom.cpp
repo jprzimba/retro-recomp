@@ -1,12 +1,12 @@
 #include "test_framework.h"
-#include "common/embedded_rom.h"
+#include "megadrive/embedded_rom.h"
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
 
-using namespace md;
+using namespace RetroRecomp;
 
 TEST(embedded_rom_trailer_roundtrip) {
     const auto dir = std::filesystem::temp_directory_path() / "retrotests_embedded_rom";

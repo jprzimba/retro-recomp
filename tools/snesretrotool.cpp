@@ -14,13 +14,13 @@ void printUsage() {
                 "  snesretrotool validate <rom>\n");
 }
 
-void printInfo(const md::snes::SnesRom& rom) {
-    const md::snes::SnesRomInfo& i = rom.info;
+void printInfo(const RetroRecomp::snes::SnesRom& rom) {
+    const RetroRecomp::snes::SnesRomInfo& i = rom.info;
     std::printf("ROM:              %s\n", rom.fileName.c_str());
     std::printf("Size:             %u bytes%s\n", rom.size(),
                 rom.hadCopierHeader ? " (512-byte SMC copier header stripped)" : "");
     std::printf("SHA-256:          %s\n", rom.sha256.c_str());
-    std::printf("Map mode:         %s%s\n", md::snes::snesMapModeName(i.mapMode),
+    std::printf("Map mode:         %s%s\n", RetroRecomp::snes::snesMapModeName(i.mapMode),
                 i.fastRom ? " (FastROM)" : "");
     std::printf("Header offset:    $%06X\n", i.headerOffset);
     std::printf("Title:            %s\n", i.title.c_str());
@@ -49,7 +49,7 @@ int main(int argc, char** argv) {
     const std::string cmd = argv[1];
     const std::string romPath = argv[2];
 
-    md::snes::SnesRom rom;
+    RetroRecomp::snes::SnesRom rom;
     std::string error;
     if (!rom.load(romPath)) {
         std::fprintf(stderr, "snesretrotool: cannot load %s (%s)\n", romPath.c_str(),

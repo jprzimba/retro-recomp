@@ -1,11 +1,11 @@
 #pragma once
 #include "common/types.h"
 #include "common/paths.h"
-#include "runtime/input.h"
+#include "megadrive/runtime/input.h"
 #include <string>
 #include <fstream>
 
-namespace md {
+namespace RetroRecomp {
 
 // Smallest supported game resolution (client area of the game window).
 inline constexpr int kMinWindowWidth = 960;
@@ -173,4 +173,4 @@ private:
     }
 };
 
-} // namespace md
+} // namespace RetroRecomp

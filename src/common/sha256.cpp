@@ -2,7 +2,7 @@
 #include "common/sha256.h"
 #include <array>
 
-namespace md {
+namespace RetroRecomp {
 namespace {
 constexpr u32 k[64] = {
     0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
@@ -73,4 +73,4 @@ std::string sha256Hex(const void* data, size_t size) {
         for (int s = 28; s >= 0; s -= 4) out.push_back(hex[(v >> s) & 0xF]);
     return out;
 }
-} // namespace md
+} // namespace RetroRecomp

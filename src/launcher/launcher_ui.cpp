@@ -1,13 +1,13 @@
 #include "launcher/launcher_ui.h"
 #include "launcher/settings_dialog.h"
 #include "renderer/input_device.h"
-#include "runtime/sony_pad.h"
+#include "megadrive/runtime/sony_pad.h"
 #include <xinput.h>
 #include "common/log.h"
 #include "common/paths.h"
-#include "common/game_release.h"
+#include "megadrive/game_release.h"
 #include "common/resource_ids.h"
-#include "recompiler/cache.h"
+#include "megadrive/recompiler/cache.h"
 #include <commdlg.h>
 #include <commctrl.h>
 #include <shellapi.h>
@@ -25,7 +25,7 @@
 #include <algorithm>
 #include <process.h>
 
-namespace md {
+namespace RetroRecomp {
 namespace {
 constexpr int ID_ROM_EDIT = 1001;
 constexpr int ID_BROWSE = 1002;
@@ -1203,7 +1203,7 @@ void LauncherWindow::loadRom(const std::string& path) {
                   platformInfo_.detail);
         if (containerOk)
             appendLog("[ROM] SNES container valid: " + snesRom_.info.title + " (" +
-                      md::snes::snesMapModeName(snesRom_.info.mapMode) + ", region " +
+                      RetroRecomp::snes::snesMapModeName(snesRom_.info.mapMode) + ", region " +
                       snesRom_.info.regionName + ")");
         else
             appendLog("[ROM] SNES container invalid: " + snesRom_.info.validationMessage);
@@ -1214,7 +1214,7 @@ void LauncherWindow::loadRom(const std::string& path) {
         return;
     }
 
-    snesRom_ = md::snes::SnesRom{};
+    snesRom_ = RetroRecomp::snes::SnesRom{};
     rom_ = std::move(rom);
     romLoaded_ = true;
     compiled_ = false;
@@ -1249,9 +1249,9 @@ void LauncherWindow::updateRomInfo() {
     std::ostringstream os;
     if (!romLoaded_) { infoText_.clear(); return; }
     if (platformInfo_.platform == RomPlatform::Snes) {
-        const md::snes::SnesRomInfo& info = snesRom_.info;
+        const RetroRecomp::snes::SnesRomInfo& info = snesRom_.info;
         os << (info.title.empty() ? std::string("SNES ROM") : info.title) << "\r\n";
-        os << "System: Super Nintendo (SNES)   Map: " << md::snes::snesMapModeName(info.mapMode)
+        os << "System: Super Nintendo (SNES)   Map: " << RetroRecomp::snes::snesMapModeName(info.mapMode)
            << "   Size: " << rom_.size() << " bytes\r\n";
         os << "Region: " << info.regionName << "   SRAM: " << info.sramSize << " bytes\r\n";
         os << "SHA-256: " << (snesRom_.sha256.empty() ? rom_.sha256 : snesRom_.sha256) << "\r\n";
@@ -1930,7 +1930,7 @@ LRESULT LauncherWindow::handle(UINT msg, WPARAM wp, LPARAM lp) {
     }
 }
 
-} // namespace md
+} // namespace RetroRecomp
 
 
 

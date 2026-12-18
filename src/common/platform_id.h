@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-namespace md {
+namespace RetroRecomp {
 
 // Which console an image belongs to. This is identification only: it never
 // claims a platform is supported, it only tells the launcher (and tools)
@@ -22,7 +22,7 @@ struct RomPlatformInfo {
 //   1. SNES internal-header probe (LoROM/HiROM map byte + checksum/complement
 //      pair + aligned in-range reset vector), checked first because a .bin can
 //      hold a SNES image and a copier .smc header shifts the offsets. The
-//      probe mirrors the full parse in md::snes::SnesRom (src/snes/rom.cpp);
+//      probe mirrors the full parse in RetroRecomp::snes::SnesRom (src/snes/rom.cpp);
 //      the full parse stays the single source of truth for header semantics.
 //   2. Mega Drive "SEGA" console-name signature at $100.
 //   3. File extension as a hint for headerless dumps (.smc/.sfc/.swc/.fig ->
@@ -38,4 +38,4 @@ struct RomPlatformInfo {
 // header can start with the SMD $AABB marker) as an interleaved dump.
 [[nodiscard]] bool hasSnesInternalHeader(const std::vector<u8>& data);
 
-} // namespace md
+} // namespace RetroRecomp

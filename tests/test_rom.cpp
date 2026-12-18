@@ -1,14 +1,14 @@
 #include "test_framework.h"
 #include "test_util.h"
 #include "common/paths.h"
-#include "common/game_id.h"
-#include "recompiler/m68k/analysis.h"
-#include "runtime/machine.h"
+#include "megadrive/game_id.h"
+#include "megadrive/recompiler/m68k/analysis.h"
+#include "megadrive/runtime/machine.h"
 #include <filesystem>
 #include <fstream>
 #include <cctype>
 
-using namespace md;
+using namespace RetroRecomp;
 
 TEST(rom_validation_synthetic) {
     std::vector<u8> data(0x400, 0);
@@ -17,9 +17,9 @@ TEST(rom_validation_synthetic) {
     RomHeader header;
     std::string err;
     // Reset vector points into the image and stack pointer is in RAM.
-    md::writeBE32(data.data() + 0, 0x00FF0000);
-    md::writeBE32(data.data() + 4, 0x00000200);
-    md::writeBE16(data.data() + 0x18E, computeRomChecksum(data));
+    RetroRecomp::writeBE32(data.data() + 0, 0x00FF0000);
+    RetroRecomp::writeBE32(data.data() + 4, 0x00000200);
+    RetroRecomp::writeBE16(data.data() + 0x18E, computeRomChecksum(data));
     EXPECT_TRUE(validateRom(data, header, err));
     EXPECT_TRUE(header.valid);
     EXPECT_EQ(header.checksum, computeRomChecksum(data));
@@ -35,23 +35,23 @@ TEST(rom_validation_headerless_image) {
     // sane vectors must validate (with the fields left blank), while
     // a bogus reset vector still rejects.
     std::vector<u8> data(0x1000, 0x4E);
-    md::writeBE32(data.data() + 0, 0x00FF0000);
-    md::writeBE32(data.data() + 4, 0x00000200);
+    RetroRecomp::writeBE32(data.data() + 0, 0x00FF0000);
+    RetroRecomp::writeBE32(data.data() + 4, 0x00000200);
     RomHeader header;
     std::string err;
     EXPECT_TRUE(validateRom(data, header, err));
     EXPECT_TRUE(header.valid);
     EXPECT_TRUE(header.systemName.empty());
 
-    md::writeBE32(data.data() + 4, 0x00000999); // odd + beyond code area
+    RetroRecomp::writeBE32(data.data() + 4, 0x00000999); // odd + beyond code area
     data.resize(0x400);
     EXPECT_FALSE(validateRom(data, header, err));
 
     // Headerless C&E dumps (Aq Renkan Awa) put their reset/init stub at
     // $100; the vector table ends at $0FF and hardware starts there.
     std::vector<u8> ce(0x1000, 0x4E);
-    md::writeBE32(ce.data() + 0, 0x00FFFFFE);
-    md::writeBE32(ce.data() + 4, 0x00000100);
+    RetroRecomp::writeBE32(ce.data() + 0, 0x00FFFFFE);
+    RetroRecomp::writeBE32(ce.data() + 4, 0x00000100);
     ce[0x100] = 0x70; ce[0x101] = 0x01; // MOVEQ #1,D0
     ce[0x102] = 0x4E; ce[0x103] = 0x75; // RTS
     EXPECT_TRUE(validateRom(ce, header, err));
@@ -74,11 +74,11 @@ TEST(console_version_reports_export_pal_for_europe_header) {
     auto makeRom = [](const char* region) {
         std::vector<u8> data(0x400, 0x00);
         std::memcpy(data.data() + 0x100, "SEGA MEGA DRIVE ", 16);
-        md::writeBE32(data.data() + 0, 0x00FFFF00);
-        md::writeBE32(data.data() + 4, 0x00000200);
+        RetroRecomp::writeBE32(data.data() + 0, 0x00FFFF00);
+        RetroRecomp::writeBE32(data.data() + 4, 0x00000200);
         std::memset(data.data() + 0x200, 0x4E, 4); // NOPs
         std::memcpy(data.data() + 0x1F0, region, std::strlen(region));
-        md::writeBE16(data.data() + 0x18E, computeRomChecksum(data));
+        RetroRecomp::writeBE16(data.data() + 0x18E, computeRomChecksum(data));
         return data;
     };
     auto versionFor = [&](const char* region) {
@@ -106,10 +106,10 @@ TEST(rom_smd_image_converts_to_raw) {
     // as the raw image, so hashing/GameId match the .bin/.md dump.
     std::vector<u8> raw(0x4000, 0);
     for (size_t i = 0; i < raw.size(); ++i) raw[i] = static_cast<u8>(i * 31 + 7);
-    md::writeBE32(raw.data() + 0, 0x00FF0000);
-    md::writeBE32(raw.data() + 4, 0x00000200);
+    RetroRecomp::writeBE32(raw.data() + 0, 0x00FF0000);
+    RetroRecomp::writeBE32(raw.data() + 4, 0x00000200);
     std::memcpy(raw.data() + 0x100, "SEGA MEGA DRIVE ", 16);
-    md::writeBE16(raw.data() + 0x18E, computeRomChecksum(raw));
+    RetroRecomp::writeBE16(raw.data() + 0x18E, computeRomChecksum(raw));
 
     auto toSmd = [&raw](bool signature) {
         std::vector<u8> smd(512, 0);

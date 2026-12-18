@@ -1242,7 +1242,7 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     (the usual code start after a 512-byte header), so `info` warned, `recompile`
     failed with "Reset vector is outside the ROM", `analyze` exited 3 with no
     report, and `boot` refused the image before execution. Fix: define
-    `kMinRomCodeAddress = 0x100` in `common/rom.h` (the 64 exception vectors
+    `kMinRomCodeAddress = 0x100` in `megadrive/rom.h` (the 64 exception vectors
     occupy `$000-$0FF`; executable code may start immediately after them) and
     use it in `validateRom`, `recompileRom`, and the recursive-descent
     analyzer (`analysis.cpp` entry check, work-list filter, block loop, branch
@@ -1352,7 +1352,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   executed; if they were, the CPU raises an illegal-instruction
   exception.
 - Sonic the Hedgehog 2 (verified dump, `07329f45...`, registered in
-  `common/game_id` as `GameId::Sonic2`) boots to the SEGA screen (voice plays), the title
+  `megadrive/game_id` as `GameId::Sonic2`) boots to the SEGA screen (voice plays), the title
   screen renders correctly and the title/level music now plays (defects
   22-24). Manual 1P gameplay in Emerald Hill renders correctly (including
   scrolling/streaming with scripted right+jump input). The idle attract
@@ -1367,14 +1367,14 @@ for this image. `MD_VERSION` overrides it for experiments.
   Fusion savestate showed the VRAM data itself was always identical, so
   the previous loader-destination hypothesis was wrong.
 - Sonic the Hedgehog 3 (verified dump, `d6404843...`, registered in
-  `common/game_id` as `GameId::Sonic3`) boots to the SEGA screen (voice
+  `megadrive/game_id` as `GameId::Sonic3`) boots to the SEGA screen (voice
   pitch/rate matches Fusion), the title screen and the attract demo
   (Angel Island → Marble Garden) render correctly, and long WAV captures
   measure title/demo music tempos matching Fusion throughout the cycle
   after defect 29. 1P gameplay past the intro flight is not yet
   validated.
 - Golden Axe III (verified dump, `9b679486...`, registered in
-  `common/game_id` as `GameId::GoldenAxe3`) boots through the SEGA logo
+  `megadrive/game_id` as `GameId::GoldenAxe3`) boots through the SEGA logo
   and intro to the title screen — logo, PRESS START and the
   1P/2P/VS/OPTIONS menu render correctly (the title logo's top rows were
   clipped until the DMA timing of defect 36 was modelled; its title
@@ -1383,7 +1383,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   installed by native hook for this ROM. Gameplay past the title and
   attract screens is not yet validated.
 - 3 Ninjas Kick Back (verified dump, `8cfdc448...`, GM T-113076-00 region
-  U, registered in `common/game_id` as `GameId::ThreeNinjasKickBack`) boots
+  U, registered in `megadrive/game_id` as `GameId::ThreeNinjasKickBack`) boots
   through the title and player-select screens into the first level after
   defect 37: the stage renders, the player walks and jumps (scripted
   input) and the HUD timer runs. The HUD (portrait/lives, globe and
@@ -1398,7 +1398,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   uploads suppressed while it is open). Later levels and the two-player
   mode are not yet validated.
 - Streets of Rage (verified dump, `dd44f120...`, MK 00001019-00 region
-  JUE, registered in `common/game_id` as `GameId::StreetsOfRage`) boots
+  JUE, registered in `megadrive/game_id` as `GameId::StreetsOfRage`) boots
   through the SEGA logo, intro story, title, mode select and character
   select into Round 1 (Pine Pot / Breakfast Diner street). Scripted
   input (`5400:128:3,5800:128:3,6300:8:3,6400:128:3` from power-on)
@@ -3634,7 +3634,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   a full soundtrack comparison.
 
 - Altered Beast (verified dump, `cbe8baea...`, GM 00054002-02 region JU,
-  registered in `common/game_id` as `GameId::AlteredBeast`) boots through the
+  registered in `megadrive/game_id` as `GameId::AlteredBeast`) boots through the
   title/attract into Round 1 Stage 1: Right/Left/Down movement, A jump,
   B attack and Start pause are verified by same-frame baseline diffs, the
   YM2612 music runs, JIT and reference interpreter match (0.00% pixel
@@ -3642,13 +3642,13 @@ for this image. `MD_VERSION` overrides it for experiments.
   (0 unsupported). Later rounds not yet validated.
   Script: `600:128:3,700:8:1000,1800:16:8,2200:64:8`.
 - Art Alive (verified dump, `6c26ba92...`, GM MK-1703-00 region U, registered
-  in `common/game_id` as `GameId::ArtAlive`) boots to the title, then the
+  in `megadrive/game_id` as `GameId::ArtAlive`) boots to the title, then the
   canvas: B opens the Toolbox (colour/tool pick), A draws strokes, C cycles
   tool speed; the drawn canvas and Toolbox navigation were verified.
   Analysis COMPLETE, zero exceptions. Script:
   `400:64:10,600:128:10,700:2:5,800:16:10,900:128:10,1000:64:10,1050:8:90,1150:2:60,1250:4:90,1350:1:60`.
 - Barbie Vacation Adventure (verified dump, `d4e11036...`, GM T-112066-00
-  region U, registered in `common/game_id` as
+  region U, registered in `megadrive/game_id` as
   `GameId::BarbieVacationAdventure`) boots through the title/attract menu
   (Start) and A enters the first controllable scene (Barbie's bedroom):
   D-pad walking with doorway room transitions and the description line
@@ -3656,7 +3656,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   (0 unsupported), zero exceptions/glitches. The vacation minigames were not
   reached; B/C/Start have no visible effect in the bedroom.
 - Chiki Chiki Boys (verified dump, `721e42c6...`, GM MK-1075-00 region U,
-  registered in `common/game_id` as `GameId::ChikiChikiBoys`) boots through
+  registered in `megadrive/game_id` as `GameId::ChikiChikiBoys`) boots through
   the title/name entry/1P screen into the Stage 1 intro and gameplay after
   defect 65: a 20-frame Right hold moves the player and starts the camera
   scroll (HUD unchanged), A changes the player sprite state, and the earlier
@@ -3665,7 +3665,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   executed). Script:
   `7000:128:6,7600:64:6,8000:128:6,8600:64:6,9200:128:6,12500:128:6,14500:128:6`.
 - Clue (verified dump, `baaab3f1...`, GM T-89016-00 region U, registered in
-  `common/game_id` as `GameId::Clue`) boots to the title, then the menu
+  `megadrive/game_id` as `GameId::Clue`) boots to the title, then the menu
   (Start), the illustrated intro chain (A) into in-mansion walking (Down
   moves the sprite) and the detective board (Down moves the cursor, A
   opens/advances notebook pages). Analysis INCOMPLETE (one unsupported
@@ -3674,7 +3674,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   `3600:128:30` + A pulses.
 
 - After Burner II (verified dump, `f68818ae...`, GM MK-1104-00 region U,
-  registered in `common/game_id` as `GameId::AfterBurner2`) boots through
+  registered in `megadrive/game_id` as `GameId::AfterBurner2`) boots through
   the title and attract into Stage 1: Start at 500/1300 launches from the
   carrier (HUD by 1310, airborne ~1620); finishes Stage 1 and reaches the
   Stage 2 desert by frame 5000. Controls verified against a same-frame
@@ -3690,7 +3690,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   stages not yet validated. Script:
   `500:128:5,1300:128:10,1620:8:90,1720:1:50,1800:64:100,1950:16:20,2020:32:120`.
 - Atomic Runner (verified dump, `03cf042e...`, GM T-13073-00 region J,
-  registered in `common/game_id` as `GameId::AtomicRunner`) boots through
+  registered in `megadrive/game_id` as `GameId::AtomicRunner`) boots through
   Data East/title and two Start presses into the Stage 1 intro; the first
   controllable frame is ~3580. Controls verified at frame 3630: Right/Left
   move/turn (418/472 px diffs), Down crouches/retreats (454 px), A jumps
@@ -3702,7 +3702,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   not yet validated.
 - Bahamut Senki (verified dump, `f362b3cf...`, GM 00004521-00 region J;
   the dump's stored header checksum differs from computed F6F2 but the game
-  boots normally, registered in `common/game_id` as
+  boots normally, registered in `megadrive/game_id` as
   `GameId::BahamutSenki`) is a Japanese strategy title: Start taps skip the
   opening narration and navigate rule/scenario/lord/character/difficulty
   screens to the first controllable strategy map by frames 7000-7600
@@ -3720,7 +3720,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   `60:128:20,180:128:20,300:128:20,420:128:20,540:128:20,1000:2:10,1200:64:10,2400:64:10,3200:64:10,4000:64:10,4800:64:10,5600:64:10,6800:64:10`
   (menu checks append e.g. `,8000:32:5`).
 - Battle Mania (verified dump, `246e0a8d...`, GM T-23013-00 region U,
-  registered in `common/game_id` as `GameId::BattleMania`) boots through
+  registered in `megadrive/game_id` as `GameId::BattleMania`) boots through
   the title (Start at 2450), story/garage dialogue advanced by B pulses
   every 25 frames through 5195, and the GET READY intro into Stage 1
   (side-scrolling city street, live by ~6600, validated at frame 7000).
@@ -3734,7 +3734,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   Script: Start `2450:128:4` + `{2520..5195 step 25}:16:3`. Later stages not
   yet validated.
 - Beauty and the Beast: Roar of the Beast (verified dump, `ea1cb1e2...`,
-  GM T-15116-00 region U, registered in `common/game_id` as
+  GM T-15116-00 region U, registered in `megadrive/game_id` as
   `GameId::BeautyAndTheBeast`) boots through the title/menu/prologue into
   Beast's castle hallway (~frame 5900, validated at frame 6500 with HUD and
   ghost enemy active). Controls verified at frame 6500: Right walks/scrolls
@@ -3751,7 +3751,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   `1500:128:3,1900:128:3,3000:128:3,3800:128:3,4600:128:3,5400:128:3`.
   Later areas not yet validated.
 - Davis Cup World Tour Tennis (verified dump, `c0e6cf15...`, GM T-48206-00
-  region UJE, registered in `common/game_id` as `GameId::DavisCupTennis`)
+  region UJE, registered in `megadrive/game_id` as `GameId::DavisCupTennis`)
   boots through the title/main menu/player-select/match setup into the first
   playable match (visible at frame 1800, validated at frame 2200 with A
   serving). Controls verified at frames 1800/2200: D-pad moves the player
@@ -3766,7 +3766,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   match. Script: `800:128:6,1000:128:6,1300:128:6,2000:64:3,2015:64:3`.
   Later matches/tournament not yet validated.
 - Dick Tracy (verified dump, `75897437...`, GM 00001014-00 region JUE,
-  registered in `common/game_id` as `GameId::DickTracy`) boots through the
+  registered in `megadrive/game_id` as `GameId::DickTracy`) boots through the
   title menu (Start at 700), two intro comic panels (Start at 2100/2400)
   and loads Stage 1-A outside the police station by frame 3200 (validated
   at frame 3400: `SCORE 0`, `STAGE 1-A`, lives x2, timer counting 3:58;
@@ -3783,7 +3783,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   `700:128:5,2100:128:5,2400:128:5,2800:128:5`. Later stages not yet
   validated.
 - EA Sports 2-in-1 (verified dump, `35bbd217...`, GM T-50536-50 region E,
-  registered in `common/game_id` as `GameId::EaSports2In1`) is a 1 MiB
+  registered in `megadrive/game_id` as `GameId::EaSports2In1`) is a 1 MiB
   multicart with a boot selector: A selects EA Hockey, B selects John
   Madden Football, Start is ignored. EA Hockey boots through title/lineup
   into the Sweden vs Soviet Union match (face-off ~6600, live gameplay by
@@ -3799,7 +3799,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   6800; Madden already 0 pixels at 6500). Fusion title/selector/gameplay
   captures match. Later matches not yet validated.
 - Mick and Mack as the Global Gladiators (verified dump, `be46c86a...`,
-  GM T-70066-00 region U, registered in `common/game_id` as
+  GM T-70066-00 region U, registered in `megadrive/game_id` as
   `GameId::MickAndMack`) boots through SEGA/Virgin/title/attract; Start at
   600 fades into the Stage 1 jungle (~680, fully visible 760). Controls
   verified at frame 960: Right runs and scrolls the camera (37,821 px
@@ -3812,7 +3812,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   `600:128:6` (+ probes `760:8:200`, `805:16:10`, `805:32:10`). Later
   stages not yet validated.
 - Raiden Trad (verified dump, `35c0b22f...`, GM T-22043-03 region JU,
-  registered in `common/game_id` as `GameId::RaidenTrad`) boots through
+  registered in `megadrive/game_id` as `GameId::RaidenTrad`) boots through
   title/attract; Start at 320 opens START/OPTIONS, Start at 430 starts 1P,
   the airbase takeoff runs ~500-850 and Stage 1 is controllable from ~850.
   Controls verified at frame 1000: D-pad moves the ship (Right/Left/Up/Down
@@ -3824,7 +3824,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   match. Script: `320:128:5,430:128:5` (+ probes `900:8:200,950:16:200`).
   Later stages not yet validated.
 - Animaniacs (verified dump, `31fbf9d4...`, GM T-95176-00 region UJ,
-  registered in `common/game_id` as `GameId::Animaniacs`) boots through the
+  registered in `megadrive/game_id` as `GameId::Animaniacs`) boots through the
   legal/SEGA/Konami logos, intro story panels and water tower into the first
   controllable Warner Bros. Studios Lot tutorial street by frame 8800
   (validated at frame 10300 with HUD face, star counter, brick wall/studio
@@ -3843,7 +3843,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   Later stages not yet validated. Script:
   `4400:128:5,8250:16:10,8320:8:800`.
 - Arcus Odyssey (verified dump, `3a2086b7...`, GM T-32053-00 region U,
-  registered in `common/game_id` as `GameId::ArcusOdyssey`) boots through
+  registered in `megadrive/game_id` as `GameId::ArcusOdyssey`) boots through
   the intro/cliff story and character select into the Act 1 ("Leaty's
   Power") top-down temple stage by frame ~800 (character select at 600,
   stage card 660, black fade/load 700-720, unpaused at 800; validated at
@@ -3859,7 +3859,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   captures match. Later acts not yet validated. Script:
   `420:128:4,480:128:4,540:128:4,600:128:4,660:128:4,720:128:4`.
 - Ecco the Dolphin (verified dump, `48b28052...`, GM MK-1042-00 region U,
-  registered in `common/game_id` as `GameId::EccoTheDolphin`) boots through
+  registered in `megadrive/game_id` as `GameId::EccoTheDolphin`) boots through
   the SEGA logo/ocean intro/title, accepts Start at 2400 into the submerged
   start cavern, and holding Right from 2900 exits into Home Bay by ~3400
   (baseline validated at frame 4000 near the cliff/island at the surface).
@@ -3878,7 +3878,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   Script: `2400:128:8,2900:8:200`.
 - Zombies Ate My Neighbors (verified dump, `b575e4e1...`, GM T-95086-00
   region U, header domestic `ZOMBIES ATE MY NEIGHBOURS` and dump checksum
-  mismatch, registered in `common/game_id` as
+  mismatch, registered in `megadrive/game_id` as
   `GameId::ZombiesAteMyNeighbors`) boots through Konami logo/title/player
   select (two Start presses) into the Level 1 "Zombie Panic" title card at
   3200 and live top-down neighborhood gameplay by 3800 (validated at frame
@@ -3894,7 +3894,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   levels not yet validated. Script:
   `1800:128:5,2500:128:5,3950:24:200`.
 - F1 World Championship (verified dump, `e6536179...`, GM T-88146-50 region
-  E/PAL, registered in `common/game_id` as `GameId::F1WorldChampionship`)
+  E/PAL, registered in `megadrive/game_id` as `GameId::F1WorldChampionship`)
   boots through title/main menu/Championship One Player/controls card/
   constructor/driver/name/track order/Brazil info/garage into the Brazilian
   GP (Interlagos) Round 1 LAP 1 race (grid ~8300, race ~8800-9000, validated
@@ -3911,7 +3911,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   the name-entry poll) match. Later rounds not yet validated. Script:
   `2000:128:3,2400:64:3,2800:64:3,3500:64:3,4000:64:3,5600:128:3,6200:64:3,7000:64:3,7800:64:3`.
 - F-15 Strike Eagle II (verified dump, `fe33a55e...`, GM T-104036-03 region
-  U, registered in `common/game_id` as `GameId::F15StrikeEagleII`) boots
+  U, registered in `megadrive/game_id` as `GameId::F15StrikeEagleII`) boots
   through title/name entry/pilot ROOKIE/weapon selection/mission LIBYA
   briefing/target map into the first cockpit at ~frame 4300 (validated at
   frame 5000). Defects 69 and 70 were found and fixed: copy-DMA is now
@@ -3933,7 +3933,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   `1250:128:5,1400:64:5,1800:64:5,2300:64:5,3000:64:5,3500:128:5,4000:128:5`.
 - Fatal Fury 2 (verified dump, `b91a8768...`, GM T-103046-00 region UE; the
   dump's stored checksum differs from computed 0F99 but the 3 MiB image runs
-  correctly including code above 2 MiB, registered in `common/game_id` as
+  correctly including code above 2 MiB, registered in `megadrive/game_id` as
   `GameId::FatalFury2`) boots through title/menu/player select/area select
   into "THE 1ST ROUND" and FIGHT! (~frame 3600, controllable from ~3660,
   validated at 3668/3740/3900). Controls verified: A punch (2,227 px), B
@@ -3949,7 +3949,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   rounds not yet validated. Script:
   `1600:128:6,1950:128:6,2500:64:6,3000:64:6,3660:8:35,3700:64:4,3725:16:4,3750:32:4,3775:8:10,3790:64:4,3820:64:4`.
 - Fatal Fury (verified dump, `3616ab02...`, GM T-103016-00 region U, 1.5 MiB,
-  registered in `common/game_id` as `GameId::FatalFury`) boots through
+  registered in `megadrive/game_id` as `GameId::FatalFury`) boots through
   title/menu/character select/map/VS into ROUND 1/FIGHT! at Pao Pao Cafe
   (Terry vs Richard Meyer, controllable from ~3540-3600). Controls verified:
   Right moves (8,379 px at 3600), B attack (40,838 px), A attack (38,296 px),
@@ -4410,7 +4410,7 @@ for this image. `MD_VERSION` overrides it for experiments.
   font. The page also toggles High Quality Audio (2x oversampled FM rendering
   with anti-alias decimation) and Bass Boost (low-shelf on the final mix).
   Mods are installed only for the ROM hashes they were written for (see
-  `common/game_id`). See `docs/ARCHITECTURE.md` and `docs/AUDIO.md`.
+  `megadrive/game_id`). See `docs/ARCHITECTURE.md` and `docs/AUDIO.md`.
 - A soft-knee limiter keeps loud passages below full scale instead
   of hard clipping; note retriggers keep the operator phase/envelope so they do
   not click, and DAC writes are captured per line instead of collapsing to the
@@ -4446,7 +4446,7 @@ for this image. `MD_VERSION` overrides it for experiments.
 | ROM header / reset | Verified; headerless images with code at `$100` and reset entry `$100` accepted (defect 72); checksum/region metadata read when the SEGA signature is present |
 | Console version register (`$A10001`) | Japan NTSC `$00`, export NTSC `$80`, export PAL `$C0` (defect 73); VDP PAL status follows bit 6; per-game overrides only for non-standard headers |
 | Multiple ROMs | Recompile works for any Mega Drive ROM; Sonic the Hedgehog boots and recompiles, Shinobi III remains fully supported |
-| Per-game behaviour | Keyed on ROM SHA-256 (`common/game_id`), not file names |
+| Per-game behaviour | Keyed on ROM SHA-256 (`megadrive/game_id`), not file names |
 | 68000 decoder on executed code | Verified against Capstone 5.0 (0 mnemonic/length differences) |
 | Native x64 execution | Verified (JIT vs. interpreter, no divergence) |
 | Code execution from work RAM | Implemented and exercised (`$FF0004` trampoline) |

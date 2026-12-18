@@ -1,8 +1,8 @@
 #include "test_framework.h"
 #include "test_util.h"
-#include "hardware/z80/z80.h"
+#include "megadrive/hardware/z80/z80.h"
 
-using namespace md;
+using namespace RetroRecomp;
 
 TEST(z80_basic_arithmetic_memory) {
     testutil::Env env;

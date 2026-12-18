@@ -7,7 +7,7 @@
 
 using Microsoft::WRL::ComPtr;
 
-namespace md {
+namespace RetroRecomp {
 
 namespace {
 const char* kShaderSource = R"(
@@ -709,6 +709,6 @@ bool D3D11Renderer::fullscreen(bool enabled) {
     return true;
 }
 
-} // namespace md
+} // namespace RetroRecomp
 
 

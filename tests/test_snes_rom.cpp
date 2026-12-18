@@ -7,10 +7,10 @@
 #include <string>
 #include <vector>
 
-using namespace md;
-using md::snes::SnesMapMode;
-using md::snes::SnesRom;
-using md::snes::SnesRomInfo;
+using namespace RetroRecomp;
+using RetroRecomp::snes::SnesMapMode;
+using RetroRecomp::snes::SnesRom;
+using RetroRecomp::snes::SnesRomInfo;
 
 namespace {
 

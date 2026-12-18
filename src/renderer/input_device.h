@@ -1,8 +1,8 @@
 #pragma once
-#include "runtime/input.h"
+#include "megadrive/runtime/input.h"
 #include <windows.h>
 
-namespace md {
+namespace RetroRecomp {
 
 struct GameInputResult {
     InputState state;
@@ -31,4 +31,4 @@ void handleSonyRawInput(LPARAM lParam);
 // button-capture remapping. Zero when that pad has not reported yet.
 [[nodiscard]] u32 pollSonyAbstract(int player = 0);
 
-} // namespace md
+} // namespace RetroRecomp

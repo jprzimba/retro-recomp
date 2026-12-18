@@ -1,7 +1,7 @@
 #include "common/platform_id.h"
 #include <cstring>
 
-namespace md {
+namespace RetroRecomp {
 namespace {
 
 std::string lowerExtension(const std::string& fileName) {
@@ -113,4 +113,4 @@ bool hasSnesInternalHeader(const std::vector<u8>& data) {
     return snesHeaderProbe(data, nullptr);
 }
 
-} // namespace md
+} // namespace RetroRecomp

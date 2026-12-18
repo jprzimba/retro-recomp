@@ -3,10 +3,10 @@
 #include "renderer/d3d11_renderer.h"
 #include "renderer/wasapi_audio.h"
 #include "renderer/input_device.h"
-#include "runtime/machine.h"
-#include "runtime/game_mods.h"
-#include "common/game_id.h"
-#include "recompiler/cache.h"
+#include "megadrive/runtime/machine.h"
+#include "megadrive/runtime/game_mods.h"
+#include "megadrive/game_id.h"
+#include "megadrive/recompiler/cache.h"
 #include "common/log.h"
 #include "common/paths.h"
 #include "common/resource_ids.h"
@@ -16,7 +16,7 @@
 #include <ctime>
 #include <fstream>
 
-namespace md {
+namespace RetroRecomp {
 namespace {
 struct HostState {
     D3D11Renderer renderer;
@@ -624,5 +624,5 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
     return error.empty();
 }
 
-} // namespace md
+} // namespace RetroRecomp
 

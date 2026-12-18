@@ -1,13 +1,13 @@
 #include "test_framework.h"
 #include "test_util.h"
-#include "recompiler/jit.h"
-#include "recompiler/x64/codegen.h"
-#include "runtime/machine.h"
+#include "megadrive/recompiler/jit.h"
+#include "megadrive/recompiler/x64/codegen.h"
+#include "megadrive/runtime/machine.h"
 #include <windows.h>
 #include <cstring>
 #include <vector>
 
-using namespace md;
+using namespace RetroRecomp;
 
 namespace {
 struct JitTest {
@@ -530,5 +530,5 @@ TEST(jit_native_hook_runs_inside_run_loop) {
     jit.setHook(0x200, [&](M68KState&) { ++calls; });
     EXPECT_TRUE(jit.run(400));
     EXPECT_TRUE(calls > 1);
-    EXPECT_EQ(env.state.d[0], static_cast<md::u32>(calls));
+    EXPECT_EQ(env.state.d[0], static_cast<RetroRecomp::u32>(calls));
 }

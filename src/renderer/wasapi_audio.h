@@ -1,11 +1,11 @@
 #pragma once
-#include "hardware/audio/audio_mixer.h"
+#include "megadrive/hardware/audio/audio_mixer.h"
 #include <atomic>
 #include <string>
 #include <thread>
 #include <windows.h>
 
-namespace md {
+namespace RetroRecomp {
 
 class WasapiAudio {
 public:
@@ -26,4 +26,4 @@ private:
     std::string error_;
 };
 
-} // namespace md
+} // namespace RetroRecomp

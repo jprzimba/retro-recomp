@@ -21,7 +21,7 @@ never re-scoped to SNES.
 - The internal header lives at `$007FC0` (LoROM) or `$00FFC0` (HiROM).
   ExLoROM/ExHiROM (header past the 4 MiB window) are recognised by the
   container but not yet supported and are reported as planned.
-- Header fields parsed by `md::snes::SnesRom` (`src/snes/rom.h`):
+- Header fields parsed by `RetroRecomp::snes::SnesRom` (`src/snes/rom.h`):
 
   | Offset (header-relative) | Field | Notes |
   |---|---|---|
@@ -47,7 +47,7 @@ never re-scoped to SNES.
   the Mega Drive container uses for header checksums.
 - Validation rules: image >= 32 KiB, a recognised LoROM/HiROM map mode
   (bit5 set, low nibble 0/1), and an even emulation reset vector inside
-  bank 0. `md::snes::SnesRom::info.valid` is false otherwise.
+  bank 0. `RetroRecomp::snes::SnesRom::info.valid` is false otherwise.
 - The reset vector is little-endian: Super Mario World stores bytes `00 80`
   at `$007FFC`, i.e. PC = `$8000`; in LoROM, `$8000` in bank 0 mirrors file
   offset `$000000`, where the reset stub (`SEI`, …) lives.
@@ -76,13 +76,13 @@ commands are planned with the 65C816 frontend (`docs/SNES_CPU.md`).
 - Browse offers `*.smc`, `*.sfc`, `*.swc` and `*.fig` next to the Mega Drive
   extensions (a combined "Retro ROMs" filter plus per-console filters), and
   the dialog starts in the project's `roms/` folder.
-- On load, `md::identifyRomPlatform` (`src/common/platform_id.h`) identifies
+- On load, `RetroRecomp::identifyRomPlatform` (`src/common/platform_id.h`) identifies
   the console: the SNES internal-header probe runs first (it skips a 512-byte
   copier header virtually), then the Mega Drive `SEGA` signature at `$100`,
   then the file extension as a hint. The result is logged, e.g.
   `[ROM] Console identified: Super Nintendo (SNES) - LoROM internal header at $007FC0`.
 - The info panel then shows the SNES container header parsed by
-  `md::snes::SnesRom`: title, map mode, region, SRAM size, checksum
+  `RetroRecomp::snes::SnesRom`: title, map mode, region, SRAM size, checksum
   stored/computed and the reset entry.
 - **Recompile ROM and Start Game stay disabled** for SNES images, and queued
   SNES items are parked with the status `SNES planned`: there is no SNES
@@ -110,9 +110,9 @@ uses its own files and magic so the two pipelines can never cross-read:
 | | Mega Drive | SNES |
 |---|---|---|
 | Trailer magic | `MDROM1` (8 bytes) | `SNESROM1` (8 bytes) |
-| Reader/writer | `common/embedded_rom.*` | `common/embedded_rom_snes.*` |
+| Reader/writer | `megadrive/embedded_rom.*` | `snes/embedded_rom.*` |
 | Release folder | `Release/` | `ReleaseSNES/` |
-| Release README / packaging | `common/game_release.*` | `common/snes_release.*` |
+| Release README / packaging | `megadrive/game_release.*` | `snes/release.*` |
 | Native cache extension | `.mdc` | `.snc` |
 | Cache directory | `cache/` | `snes_cache/` |
 | Cache key | ROM SHA-256 | `snes-<guestStateLayout>-<hostBackend>-v<version>-<sha256>` (`snes/cache.h`) |

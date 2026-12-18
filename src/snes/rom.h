@@ -11,7 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace md::snes {
+namespace RetroRecomp::snes {
 
 // 32 KiB is the smallest image that still carries a LoROM header at $007FC0.
 inline constexpr u32 kMinSnesImageSize = 0x8000;
@@ -68,4 +68,4 @@ struct SnesRom {
     u32 size() const { return static_cast<u32>(data.size()); }
 };
 
-} // namespace md::snes
+} // namespace RetroRecomp::snes

@@ -1,13 +1,13 @@
 #include "renderer/input_device.h"
-#include "hardware/controllers/controllers.h"
-#include "runtime/sony_pad.h"
+#include "megadrive/hardware/controllers/controllers.h"
+#include "megadrive/runtime/sony_pad.h"
 #include <cwchar>
 #include <string>
 #include <unordered_map>
 #include <vector>
 #include <xinput.h>
 
-namespace md {
+namespace RetroRecomp {
 
 namespace {
 // Latest parsed Sony pad states (game thread only: WM_INPUT and polling
@@ -154,4 +154,4 @@ GameInputResult pollGameInput(bool windowActive, const std::array<InputBindings,
     return r;
 }
 
-} // namespace md
+} // namespace RetroRecomp

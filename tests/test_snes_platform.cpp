@@ -1,7 +1,7 @@
 #include "test_framework.h"
-#include "common/embedded_rom_snes.h"
+#include "snes/embedded_rom.h"
 #include "common/paths.h"
-#include "common/snes_release.h"
+#include "snes/release.h"
 #include "common/sha256.h"
 #include "snes/cache.h"
 #include <cstring>
@@ -10,11 +10,12 @@
 #include <string>
 #include <vector>
 
-using namespace md;
-using md::snes::kSnesCacheDirName;
-using md::snes::kSnesCacheExtension;
-using md::snes::kSnesCacheVersion;
-using md::snes::snesCacheKey;
+using namespace RetroRecomp;
+using namespace RetroRecomp::snes;
+using RetroRecomp::snes::kSnesCacheDirName;
+using RetroRecomp::snes::kSnesCacheExtension;
+using RetroRecomp::snes::kSnesCacheVersion;
+using RetroRecomp::snes::snesCacheKey;
 
 namespace {
 void writeFile(const std::filesystem::path& path, const std::string& contents) {

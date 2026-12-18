@@ -13,7 +13,7 @@
 #define EM_SETBKGNDCOLOR (WM_USER + 67)
 #endif
 
-namespace md {
+namespace RetroRecomp {
 namespace {
 
 std::string u(const std::wstring& s) { return toUtf8(s); }
@@ -366,4 +366,4 @@ bool showSettings(HINSTANCE instance, HWND owner, Settings& settings, const wcha
     return dlg.ok;
 }
 
-} // namespace md
+} // namespace RetroRecomp

@@ -98,7 +98,7 @@ No DLLs need to be copied. The launcher uses the static MSVC runtime
 
 The SNES core (`snescore`) links no extra libraries; `snesretrotool` and
 `snestests` are console targets with the same static runtime. Their release
-packaging (`common/snes_release.*`) writes `ReleaseSNES/<ROM>.exe` with the
+packaging (`snes/release.*`) writes `ReleaseSNES/<ROM>.exe` with the
 `SNESROM1` trailer and `snes_cache/<key>.snc`; the `snesgame` host that will
 read it is future work (`docs/SNES_ARCHITECTURE.md`).
 

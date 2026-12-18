@@ -5,7 +5,7 @@
 #include <dxgi.h>
 #include <wrl/client.h>
 
-namespace md {
+namespace RetroRecomp {
 
 class D3D11Renderer {
 public:
@@ -63,4 +63,4 @@ private:
     bool fullscreen_ = false;
 };
 
-} // namespace md
+} // namespace RetroRecomp

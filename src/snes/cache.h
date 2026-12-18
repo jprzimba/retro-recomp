@@ -7,7 +7,7 @@
 #include "common/types.h"
 #include <string>
 
-namespace md::snes {
+namespace RetroRecomp::snes {
 
 inline constexpr u32 kSnesCacheVersion = 1;
 inline constexpr const char* kSnesCacheDirName = "snes_cache";
@@ -19,4 +19,4 @@ inline constexpr const char* kSnesCacheExtension = ".snc";
 std::string snesCacheKey(const std::string& romSha256, const char* guestStateLayout,
                          const char* hostBackend);
 
-} // namespace md::snes
+} // namespace RetroRecomp::snes

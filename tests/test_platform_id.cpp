@@ -6,12 +6,12 @@
 #include <filesystem>
 #include <fstream>
 
-using md::findProjectRoot;
-using md::identifyRomPlatform;
-using md::joinPath;
-using md::RomPlatform;
-using md::toWide;
-using md::u8;
+using RetroRecomp::findProjectRoot;
+using RetroRecomp::identifyRomPlatform;
+using RetroRecomp::joinPath;
+using RetroRecomp::RomPlatform;
+using RetroRecomp::toWide;
+using RetroRecomp::u8;
 
 namespace {
 
@@ -93,10 +93,10 @@ TEST(platform_id_snes_header_probe_is_content_only) {
     // hasSnesInternalHeader ignores the file extension: it is the pure
     // content evidence the Mega Drive loader uses to avoid deinterleaving an
     // SNES copier image whose header starts with the SMD $AABB marker.
-    EXPECT_TRUE(md::hasSnesInternalHeader(makeSnesLoRom()));
-    EXPECT_TRUE(md::hasSnesInternalHeader(makeSnesLoRom(512)));
-    EXPECT_FALSE(md::hasSnesInternalHeader(makeMegaDriveImage()));
-    EXPECT_FALSE(md::hasSnesInternalHeader(std::vector<u8>(0x8000, 0)));
+    EXPECT_TRUE(RetroRecomp::hasSnesInternalHeader(makeSnesLoRom()));
+    EXPECT_TRUE(RetroRecomp::hasSnesInternalHeader(makeSnesLoRom(512)));
+    EXPECT_FALSE(RetroRecomp::hasSnesInternalHeader(makeMegaDriveImage()));
+    EXPECT_FALSE(RetroRecomp::hasSnesInternalHeader(std::vector<u8>(0x8000, 0)));
 }
 
 TEST(platform_id_does_not_claim_snes_for_mega_drive_images) {

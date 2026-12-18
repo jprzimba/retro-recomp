@@ -22,10 +22,13 @@ platform, guest CPU, host backend, or hardware feature is only *supported*
 when it is implemented and validated (test, trace, or measured output; see
 §8); until then it must be described as planned or unsupported, in code
 comments, documentation, and reports alike. The Super Nintendo core is being
-built as a **separate `snescore` library** (`src/snes/`, `src/common/*_snes*`,
-its own `SNESROM1` trailer and `.snc` cache) so Mega Drive behaviour, caches
-and Release packaging are untouched; it stays described as planned until its
-pipeline runs on real ROMs (`docs/SNES.md`, `docs/SNES_GAMES.md`). The
+built as a **separate `snescore` library** (`src/snes/`, its own `SNESROM1`
+trailer and `.snc` cache) so Mega Drive behaviour, caches and Release
+packaging are untouched; it stays described as planned until its pipeline
+runs on real ROMs (`docs/SNES.md`, `docs/SNES_GAMES.md`). Each platform core
+has its own directory: the Mega Drive core lives in `src/megadrive/` and the
+SNES core in `src/snes/`; `src/common/` holds only platform-neutral helpers
+(types, logging, paths, SHA-256, CRC-32, ROM console identification). The
 executables/library were
 renamed from their legacy `md*` names to `retrocore`, `retrolauncher`,
 `retrogame`, `retrotool`, and `retrotests` together with the Retro Recomp
@@ -66,8 +69,13 @@ must never be modified, moved into the repository, or committed.
 ## 4. C++ conventions
 
 - Standard: C++20. No compiler-specific extensions except Win32 APIs.
-- Namespace `md`; submodules `md::m68k`, `md::ir`, `md::x64` (Mega Drive) and
-  `md::snes` (Super Nintendo core).
+- Namespace `RetroRecomp`; submodules `RetroRecomp::m68k`, `RetroRecomp::ir`,
+  `RetroRecomp::x64` (Mega Drive) and `RetroRecomp::snes` (Super Nintendo core).
+- Directory layout: each platform core lives under `src/<platform>/`
+  (`src/megadrive/` for the Mega Drive: ROM container, recompiler, hardware
+  and runtime; `src/snes/` for the SNES core). `src/common/` holds only
+  platform-neutral helpers. New platforms add a sibling directory; do not mix
+  another platform's files into `src/megadrive/` or `src/snes/`.
 - Types: `u8/u16/u32/u64/s8/...` from `common/types.h`.
 - Classes: `PascalCase`; functions/variables: `camelCase`; members end with `_`.
 - Prefer `const`, `constexpr`, and `[[nodiscard]]` where meaningful.
@@ -84,11 +92,12 @@ every future guest CPU / host backend pair; the concrete 68000/x64 details
 below bind the current backend until a second one exists.
 
 - Each guest CPU gets its own decoder, disassembler, analysis, architectural
-  state, and IR lowering. Mega Drive: `src/recompiler/m68k/` (today's only
-  implemented CPU). SNES (planned, separate core): `src/snes/cpu/` for the
-  65C816 — it must not be encoded into the 68000 modules, and no guest CPU
-  may be documented as supported before its decoder, reference interpreter,
-  and JIT-versus-interpreter differential tests exist.
+  state, and IR lowering. Mega Drive:
+  `src/megadrive/recompiler/m68k/` (today's only implemented CPU). SNES
+  (planned, separate core): `src/snes/cpu/` for the 65C816 — it must not be
+  encoded into the 68000 modules, and no guest CPU may be documented as
+  supported before its decoder, reference interpreter, and
+  JIT-versus-interpreter differential tests exist.
 - A new platform's native path follows the Mega Drive pattern: ROM
   validation → static analysis → IR → reference interpreter → native backend
   → persistent cache → hardware model → compatibility evidence
@@ -116,7 +125,8 @@ below bind the current backend until a second one exists.
   - R12/R13 preserved by generated code
   - helper calls use the standard Windows x64 ABI
 - Any change to the state layout, helper ABI, or code generation must bump
-  `kRecompilerCacheVersion` in `src/recompiler/jit.h`. A future platform or
+  `kRecompilerCacheVersion` in `src/megadrive/recompiler/jit.h`. A future
+  platform or
   host backend needs its own cache keying/versioning (platform + guest state
   + host backend, not ROM hash alone) so its entries can never be served to
   another platform's pipeline.

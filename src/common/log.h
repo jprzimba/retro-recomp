@@ -5,7 +5,7 @@
 #include <mutex>
 #include <string>
 
-namespace md {
+namespace RetroRecomp {
 enum class LogLevel { Debug, Info, Warn, Error };
 
 // Thread-safe logger. A sink can be installed by the launcher to show log text.
@@ -35,4 +35,4 @@ void logDebug(const char* fmt, ...);
 void logInfo(const char* fmt, ...);
 void logWarn(const char* fmt, ...);
 void logError(const char* fmt, ...);
-} // namespace md
+} // namespace RetroRecomp

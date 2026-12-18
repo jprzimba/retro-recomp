@@ -25,43 +25,43 @@ add_library(retrocore STATIC
     src/common/crc32.cpp
     src/common/log.cpp
     src/common/paths.cpp
-    src/common/embedded_rom.cpp
-    src/common/game_release.cpp
-    src/common/game_id.cpp
+    src/megadrive/embedded_rom.cpp
+    src/megadrive/game_release.cpp
+    src/megadrive/game_id.cpp
     src/common/platform_id.cpp
-    src/common/rom.cpp
+    src/megadrive/rom.cpp
     src/common/sha256.cpp
 
-    src/recompiler/m68k/decoder.cpp
-    src/recompiler/m68k/disasm.cpp
-    src/recompiler/m68k/analysis.cpp
-    src/recompiler/m68k/state.cpp
+    src/megadrive/recompiler/m68k/decoder.cpp
+    src/megadrive/recompiler/m68k/disasm.cpp
+    src/megadrive/recompiler/m68k/analysis.cpp
+    src/megadrive/recompiler/m68k/state.cpp
 
-    src/recompiler/ir/ir.cpp
-    src/recompiler/ir/ir_builder.cpp
-    src/recompiler/ir/ir_interp.cpp
-    src/recompiler/ir/optimizer.cpp
+    src/megadrive/recompiler/ir/ir.cpp
+    src/megadrive/recompiler/ir/ir_builder.cpp
+    src/megadrive/recompiler/ir/ir_interp.cpp
+    src/megadrive/recompiler/ir/optimizer.cpp
 
-    src/recompiler/x64/emitter.cpp
-    src/recompiler/x64/codegen.cpp
-    src/recompiler/jit.cpp
-    src/recompiler/cache.cpp
-    src/recompiler/recompiler.cpp
+    src/megadrive/recompiler/x64/emitter.cpp
+    src/megadrive/recompiler/x64/codegen.cpp
+    src/megadrive/recompiler/jit.cpp
+    src/megadrive/recompiler/cache.cpp
+    src/megadrive/recompiler/recompiler.cpp
 
-    src/hardware/memory/bus.cpp
-    src/hardware/vdp/vdp.cpp
-    src/hardware/dma/dma.cpp
-    src/hardware/controllers/controllers.cpp
-    src/hardware/audio/ym2612.cpp
-    src/hardware/audio/psg.cpp
-    src/hardware/audio/audio_mixer.cpp
-    src/hardware/z80/z80.cpp
+    src/megadrive/hardware/memory/bus.cpp
+    src/megadrive/hardware/vdp/vdp.cpp
+    src/megadrive/hardware/dma/dma.cpp
+    src/megadrive/hardware/controllers/controllers.cpp
+    src/megadrive/hardware/audio/ym2612.cpp
+    src/megadrive/hardware/audio/psg.cpp
+    src/megadrive/hardware/audio/audio_mixer.cpp
+    src/megadrive/hardware/z80/z80.cpp
 
-    src/runtime/machine.cpp
-    src/runtime/framebuffer.cpp
-    src/runtime/input.cpp
-    src/runtime/sony_pad.cpp
-    src/runtime/game_mods.cpp
+    src/megadrive/runtime/machine.cpp
+    src/megadrive/runtime/framebuffer.cpp
+    src/megadrive/runtime/input.cpp
+    src/megadrive/runtime/sony_pad.cpp
+    src/megadrive/runtime/game_mods.cpp
 )
 target_include_directories(retrocore PUBLIC src)
 target_link_libraries(retrocore PUBLIC bcrypt)
@@ -114,8 +114,8 @@ add_test(NAME retrotests COMMAND retrotests)
 add_library(snescore STATIC
     src/common/paths.cpp
     src/common/sha256.cpp
-    src/common/embedded_rom_snes.cpp
-    src/common/snes_release.cpp
+    src/snes/embedded_rom.cpp
+    src/snes/release.cpp
     src/snes/rom.cpp
     src/snes/cache.cpp
 )

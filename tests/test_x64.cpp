@@ -1,7 +1,7 @@
 #include "test_framework.h"
-#include "recompiler/x64/emitter.h"
+#include "megadrive/recompiler/x64/emitter.h"
 
-using namespace md;
+using namespace RetroRecomp;
 
 TEST(emitter_basic_encodings) {
     x64::Emitter e;

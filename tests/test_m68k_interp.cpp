@@ -1,7 +1,7 @@
 #include "test_framework.h"
 #include "test_util.h"
 
-using namespace md;
+using namespace RetroRecomp;
 
 TEST(interp_moveq_addq_flags) {
     testutil::Env env;

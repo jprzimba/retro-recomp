@@ -1,7 +1,7 @@
 #include "test_framework.h"
-#include "hardware/controllers/controllers.h"
+#include "megadrive/hardware/controllers/controllers.h"
 
-using namespace md;
+using namespace RetroRecomp;
 
 TEST(controllers_idle_is_active_low_released) {
     Controllers c;

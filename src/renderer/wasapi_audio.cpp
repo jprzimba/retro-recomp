@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <cstring>
 
-namespace md {
+namespace RetroRecomp {
 namespace {
 template <typename T>
 void safeRelease(T*& p) { if (p) { p->Release(); p = nullptr; } }
@@ -133,4 +133,4 @@ void WasapiAudio::threadProc() {
     running_.store(false);
 }
 
-} // namespace md
+} // namespace RetroRecomp

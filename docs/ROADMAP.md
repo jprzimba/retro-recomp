@@ -62,18 +62,22 @@ Drive pipeline was held to (`AGENTS.md` §1, §5, §8).
 Implemented so far (additive only; Mega Drive behaviour, caches and Release
 folder untouched):
 
-- **Separate core target** `snescore` with its own files under `src/snes/`
-  and `src/common/*_snes*`, plus `snesretrotool` and `snestests`
-  (`docs/SNES_ARCHITECTURE.md`).
-- **ROM container** (`md::snes::SnesRom`): SMC copier-header strip, LoROM/
-  HiROM header parse, little-endian checksum/complement validation, reset
-  vectors (`docs/SNES.md`).
+- **Separate core target** `snescore` with the whole SNES core under
+  `src/snes/` (`rom`, `cache`, `embedded_rom`, `release`), plus
+  `snesretrotool` and `snestests` (`docs/SNES_ARCHITECTURE.md`). The Mega
+  Drive core was moved into `src/megadrive/` at the same time, so each
+  platform core has its own directory and `src/common/` holds only
+  platform-neutral helpers; the top-level namespace was renamed from `md` to
+  `RetroRecomp` (`RetroRecomp::snes` for the SNES core).
+- **ROM container** (`RetroRecomp::snes::SnesRom`): SMC copier-header strip,
+  LoROM/HiROM header parse, little-endian checksum/complement validation,
+  reset vectors (`docs/SNES.md`).
 - **Embedded-ROM identity:** `SNESROM1` trailer in its own files; Mega Drive
   `MDROM1` and SNES `SNESROM1` readers reject each other's trailers.
 - **Cache identity ahead of the JIT:** `snes_cache` / `.snc` with
   `snesCacheKey(sha, guestStateLayout, hostBackend)` (platform + guest state
   + host backend + version, never ROM hash alone).
-- **Release packaging:** `ReleaseSNES/` via `snes_release.*`, kept out of the
+- **Release packaging:** `ReleaseSNES/` via `snes/release.*`, kept out of the
   Mega Drive `Release/` folder.
 - **Documentation:** `docs/SNES.md`, `SNES_ARCHITECTURE.md`, `SNES_CPU.md`,
   `SNES_PPU.md`, `SNES_AUDIO.md` and the game list `SNES_GAMES.md`.

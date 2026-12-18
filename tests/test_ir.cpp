@@ -1,8 +1,8 @@
 #include "test_framework.h"
 #include "test_util.h"
-#include "recompiler/ir/optimizer.h"
+#include "megadrive/recompiler/ir/optimizer.h"
 
-using namespace md;
+using namespace RetroRecomp;
 
 TEST(ir_builder_and_optimizer) {
     testutil::Env env;

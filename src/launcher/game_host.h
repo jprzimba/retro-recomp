@@ -4,7 +4,7 @@
 #include <vector>
 #include <windows.h>
 
-namespace md {
+namespace RetroRecomp {
 
 class GameHost {
 public:
@@ -17,4 +17,4 @@ public:
                     const std::string& embeddedName = {});
 };
 
-} // namespace md
+} // namespace RetroRecomp

@@ -1,13 +1,13 @@
 #include "test_framework.h"
-#include "common/game_release.h"
-#include "common/embedded_rom.h"
+#include "megadrive/game_release.h"
+#include "megadrive/embedded_rom.h"
 #include "common/paths.h"
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
 
-using namespace md;
+using namespace RetroRecomp;
 
 namespace {
 void writeFile(const std::filesystem::path& path, const std::string& contents) {

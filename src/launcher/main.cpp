@@ -20,7 +20,7 @@ std::string commandLineRomPath() {
         for (int i = 1; i < argc; ++i) {
             const std::wstring arg = argv[i];
             if ((arg == L"--play" || arg == L"--rom" || arg == L"-p") && i + 1 < argc) {
-                result = md::toUtf8(argv[++i]);
+                result = RetroRecomp::toUtf8(argv[++i]);
                 break;
             }
         }
@@ -32,16 +32,16 @@ std::string commandLineRomPath() {
 // Runs the game without showing the launcher. Used by --play and by the
 // per-ROM play executable generated after a successful recompile.
 int runDirectPlay(HINSTANCE instance, std::string romPath) {
-    md::Settings settings;
+    RetroRecomp::Settings settings;
     settings.load();
 
-    std::filesystem::path path(md::toWide(romPath));
+    std::filesystem::path path(RetroRecomp::toWide(romPath));
     std::error_code ec;
     if (!std::filesystem::exists(path, ec)) {
-        const std::string root = md::findProjectRoot();
-        const std::filesystem::path exeDir(md::toWide(md::executableDirectory()));
+        const std::string root = RetroRecomp::findProjectRoot();
+        const std::filesystem::path exeDir(RetroRecomp::toWide(RetroRecomp::executableDirectory()));
         const std::filesystem::path byExe = exeDir / path.filename();
-        const std::filesystem::path byRoot = std::filesystem::path(md::toWide(root)) / path.filename();
+        const std::filesystem::path byRoot = std::filesystem::path(RetroRecomp::toWide(root)) / path.filename();
         if (std::filesystem::exists(byExe, ec)) path = byExe;
         else if (!root.empty() && std::filesystem::exists(byRoot, ec)) path = byRoot;
     }
@@ -51,12 +51,12 @@ int runDirectPlay(HINSTANCE instance, std::string romPath) {
         return 1;
     }
 
-    const std::string resolvedRom = md::toUtf8(path.wstring());
-    md::Log::instance().write(md::LogLevel::Info, "Direct play: " + resolvedRom);
+    const std::string resolvedRom = RetroRecomp::toUtf8(path.wstring());
+    RetroRecomp::Log::instance().write(RetroRecomp::LogLevel::Info, "Direct play: " + resolvedRom);
     std::string error;
-    const bool ok = md::GameHost::run(instance, resolvedRom, settings, error);
+    const bool ok = RetroRecomp::GameHost::run(instance, resolvedRom, settings, error);
     if (!ok && !error.empty()) {
-        MessageBoxW(nullptr, md::toWide(error).c_str(), L"Retro Recomp",
+        MessageBoxW(nullptr, RetroRecomp::toWide(error).c_str(), L"Retro Recomp",
                     MB_ICONERROR);
     }
     return ok ? 0 : 1;
@@ -76,9 +76,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     InitCommonControlsEx(&icc);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
-    md::Log::instance().setFile(md::joinPath(md::findProjectRoot(), "build/launcher.log"));
-    md::Log::instance().setDebugEnabled(false);
-    md::Log::instance().write(md::LogLevel::Info, "Launcher starting");
+    RetroRecomp::Log::instance().setFile(RetroRecomp::joinPath(RetroRecomp::findProjectRoot(), "build/launcher.log"));
+    RetroRecomp::Log::instance().setDebugEnabled(false);
+    RetroRecomp::Log::instance().write(RetroRecomp::LogLevel::Info, "Launcher starting");
 
     // Run the game directly when --play/--rom is supplied.
     std::string romPath = commandLineRomPath();
@@ -88,7 +88,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         return result;
     }
 
-    md::LauncherWindow launcher;
+    RetroRecomp::LauncherWindow launcher;
     if (!launcher.create(instance, showCommand)) {
         MessageBoxW(nullptr, L"Failed to create the launcher window.", L"Retro Recomp",
                     MB_ICONERROR);

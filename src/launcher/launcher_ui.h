@@ -1,8 +1,8 @@
 #pragma once
 #include "launcher/settings.h"
 #include "common/platform_id.h"
-#include "common/rom.h"
-#include "recompiler/recompiler.h"
+#include "megadrive/rom.h"
+#include "megadrive/recompiler/recompiler.h"
 #include "snes/rom.h"
 #include <windows.h>
 #include <atomic>
@@ -11,7 +11,7 @@
 #include <thread>
 #include <vector>
 
-namespace md {
+namespace RetroRecomp {
 
 class LauncherWindow {
 public:
@@ -71,7 +71,7 @@ private:
     // SNES images load and display here, but Recompile stays disabled until the
     // SNES pipeline exists (docs/ROADMAP.md Phase 9).
     RomPlatformInfo platformInfo_;
-    md::snes::SnesRom snesRom_;
+    RetroRecomp::snes::SnesRom snesRom_;
     bool romLoaded_ = false;
     bool compiled_ = false;
     bool working_ = false;
@@ -127,4 +127,4 @@ private:
     std::string infoText_; // ROM info lines, drawn owner-side in paintChrome
 };
 
-} // namespace md
+} // namespace RetroRecomp

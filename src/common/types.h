@@ -8,7 +8,7 @@
 #include <array>
 #include <memory>
 
-namespace md {
+namespace RetroRecomp {
 
 using u8 = uint8_t;
 using u16 = uint16_t;
@@ -50,4 +50,4 @@ inline void writeBE32(u8* p, u32 v) {
 inline u32 signExtend8(u32 v) { return static_cast<u32>(static_cast<s8>(v)); }
 inline u32 signExtend16(u32 v) { return static_cast<u32>(static_cast<s16>(v)); }
 
-} // namespace md
+} // namespace RetroRecomp

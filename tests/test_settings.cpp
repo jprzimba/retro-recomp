@@ -1,13 +1,13 @@
 #include "test_framework.h"
 #include "launcher/settings.h"
-#include "runtime/sony_pad.h"
+#include "megadrive/runtime/sony_pad.h"
 #include <windows.h>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
 
-using namespace md;
+using namespace RetroRecomp;
 
 TEST(settings_roundtrip_and_minimum_window) {
     const auto path = std::filesystem::temp_directory_path() / "retrotests_settings.ini";

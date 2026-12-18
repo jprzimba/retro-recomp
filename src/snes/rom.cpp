@@ -5,7 +5,7 @@
 #include <cstring>
 #include <fstream>
 
-namespace md::snes {
+namespace RetroRecomp::snes {
 namespace {
 
 u16 readLE16(const std::vector<u8>& d, u32 off) {
@@ -222,4 +222,4 @@ bool SnesRom::loadFromMemory(std::vector<u8> bytes, const std::string& sourceNam
     info.valid = true;
     return true;
 }
-} // namespace md::snes
+} // namespace RetroRecomp::snes
