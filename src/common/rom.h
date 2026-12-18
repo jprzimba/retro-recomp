@@ -51,6 +51,11 @@ struct Rom {
     u32 size() const { return static_cast<u32>(data.size()); }
 };
 
+// The 68000 exception vector table occupies $000-$0FF. Executable code can
+// begin right after it in headerless dumps (Aq Renkan Awa's reset stub is at
+// $100); with a standard 512-byte header the entry is at $200 or later.
+inline constexpr u32 kMinRomCodeAddress = 0x100;
+
 // Inspect a ROM image and fill header information. Does not modify the file.
 bool validateRom(const std::vector<u8>& data, RomHeader& out, std::string& error);
 // Checksum over 0x200..end in big-endian words (Mega Drive convention).

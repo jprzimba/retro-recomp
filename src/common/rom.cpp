@@ -119,12 +119,12 @@ bool validateRom(const std::vector<u8>& data, RomHeader& out, std::string& error
     if (sp < 0xFF0000 || sp > 0xFFFFFF)
         out.validationMessage += "Initial stack pointer is unusual (0x" +
             [&]{ char b[16]; std::snprintf(b, sizeof b, "%08X", sp); return std::string(b); }() + "). ";
-    if (entry < 0x200 || entry >= data.size() || (entry & 1))
+    if (entry < kMinRomCodeAddress || entry >= data.size() || (entry & 1))
         out.validationMessage += "Reset vector is outside ROM or unaligned. ";
     if (hasSignature && out.checksum != computeRomChecksum(data))
         out.validationMessage += "Stored checksum does not match the computed ROM checksum. ";
 
-    out.valid = entry >= 0x200 && entry < data.size() && !(entry & 1);
+    out.valid = entry >= kMinRomCodeAddress && entry < data.size() && !(entry & 1);
     if (!out.valid) error = "ROM reset vector is invalid; the image cannot be executed";
     return out.valid;
 }

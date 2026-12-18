@@ -16,7 +16,7 @@ AnalysisResult analyzeRom(const Rom& rom) {
     r.byteKinds.assign(rom.data.size(), 0);
     r.entryPoint = rom.read32(4);
     r.resetSp = rom.read32(0);
-    if (r.entryPoint < 0x200 || r.entryPoint >= rom.size()) {
+    if (r.entryPoint < kMinRomCodeAddress || r.entryPoint >= rom.size()) {
         r.error = "reset vector is outside the ROM";
         return r;
     }
@@ -26,7 +26,7 @@ AnalysisResult analyzeRom(const Rom& rom) {
     auto enqueue = [&](u32 a) {
         a &= 0x00FFFFFF;
         if (a >= rom.size() || (a & 1)) return;
-        if (uint32_t(a) < 0x200) return;
+        if (uint32_t(a) < kMinRomCodeAddress) return;
         if (seen.insert(a).second) work.push_back(a);
     };
 
@@ -35,7 +35,7 @@ AnalysisResult analyzeRom(const Rom& rom) {
     // land inside ROM; uninitialized vectors commonly point at the entry.
     for (u32 v = 2; v < 64; ++v) {
         u32 a = rom.read32(v * 4);
-        if (a >= 0x200 && a < rom.size() && !(a & 1)) enqueue(a);
+        if (a >= kMinRomCodeAddress && a < rom.size() && !(a & 1)) enqueue(a);
     }
 
     std::set<u32> blocks;
@@ -52,7 +52,7 @@ AnalysisResult analyzeRom(const Rom& rom) {
         bool terminate = false;
         int sequential = 0;
         while (!terminate) {
-            if (pc >= rom.size() || pc < 0x200 || (pc & 1)) break;
+            if (pc >= rom.size() || pc < kMinRomCodeAddress || (pc & 1)) break;
             if (r.byteKinds[pc] == 1) break; // already decoded basic block
             DecodeOutcome o = decode(rom.data.data(), rom.data.size(), pc);
             const Insn& in = o.insn;
@@ -86,7 +86,7 @@ AnalysisResult analyzeRom(const Rom& rom) {
             r.mnemonicCounts[mnemonicName(in.mnemonic)]++;
 
             auto target = [&](u32 t) {
-                if (t < rom.size() && t >= 0x200 && !(t & 1)) {
+                if (t < rom.size() && t >= kMinRomCodeAddress && !(t & 1)) {
                     blocks.insert(t);
                     enqueue(t);
                 }

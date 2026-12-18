@@ -23,7 +23,7 @@ RecompileReport recompileRom(const Rom& rom, const std::string& cacheDirectory, 
         report.log = log.str();
         return report;
     }
-    if (rom.read32(4) < 0x200 || rom.read32(4) >= rom.size()) {
+    if (rom.read32(4) < kMinRomCodeAddress || rom.read32(4) >= rom.size()) {
         report.error = "Reset vector is outside the ROM";
         report.log = log.str();
         return report;
