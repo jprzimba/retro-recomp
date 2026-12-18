@@ -20,7 +20,7 @@ framework (`tests/test_framework.h`).
 
 | File | Contents |
 |---|---|
-| `test_rom.cpp` | Synthetic header validation; actual Shinobi III header/hash/checksum/entry |
+| `test_rom.cpp` | Synthetic header validation; headerless entry at `$100` acceptance and analysis; console version register (E->`$C0` export PAL, U/J) and VDP PAL flag; actual Shinobi III header/hash/checksum/entry |
 | `test_m68k_decoder.cpp` | Instruction encodings, branch targets, EXG, MOVE to SR, MOVEM direction and extension-word order, ADDA/SUBA/CMPA vs ADDX/SUBX/CMPM, register-indexed bit ops, Line-A/Line-F exceptions, no 68020 index scaling on the 68000 |
 | `test_m68k_interp.cpp` | Arithmetic and flags, branch, DBcc loop, shifts/bit operations, MOVEM (predecrement, absolute-long, postincrement with the stack pointer inside the mask), ADDA.L, ORI to SR/CCR |
 | `test_m68k_jit.cpp` | JIT vs. interpreter for arithmetic, shifts, memory, branches, stack, and `MOVEM.L (A7)+,#$FFFF` with A7 in the mask |
@@ -33,7 +33,7 @@ framework (`tests/test_framework.h`).
 | `test_controllers.cpp` | Active-low pad protocol (idle, pressed directions/buttons) |
 | `test_z80.cpp` | Z80 arithmetic, flags, LDIR, CALL/RET/HALT, 68k-to-Z80 bank window |
 | `test_cache.cpp` | Cache save/load, entry validation, corruption rejection |
-| `test_audio.cpp` | YM2612 banked operator registers, register `$28` channel-field/key-on encoding, percussive envelope rates, 440 Hz pitch at 44.1 kHz, music/effects volume groups, and PSG tone/volume produce audio |
+| `test_audio.cpp` | YM2612 banked operator registers, register `$28` channel-field/key-on encoding, percussive envelope rates, 440 Hz pitch at 44.1 kHz, music/effects volume groups, timer status read latch/reset-bit semantics, and PSG tone/volume produce audio |
 
 ## Differential testing
 

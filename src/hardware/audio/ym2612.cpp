@@ -265,7 +265,10 @@ void Ym2612::write(u32 port, u8 value) {
         // reset the flags. The counters only reload when a load bit goes from
         // 0 to 1, exactly like the chip.
         const u8 prevMode = timerMode_;
-        timerMode_ = value;
+        // The reset bits (4/5) clear the matching overflow flag and then
+        // self-clear, exactly like the chip; keep only the mode/enable/load
+        // bits in the stored mode so later load-bit comparisons use them.
+        timerMode_ = static_cast<u8>(value & ~0x30u);
         timerALoad_ = (value & 0x01) != 0;
         timerBLoad_ = (value & 0x02) != 0;
         timerAIrq_ = (value & 0x04) != 0;
@@ -313,19 +316,12 @@ void Ym2612::write(u32 port, u8 value) {
 }
 
 u8 Ym2612::read(u32) {
-    // Timer flags are cleared by reading the status register (the
-    // behaviour reference emulators implement and SMPS drivers rely on
-    // for DAC/sequencer pacing loops; the $27 reset bits clear them on
-    // write as well). Sonic 3's driver never writes the reset bits --
-    // with write-only clearing its flags stick at 1 after the first
-    // overflow and its DAC pacing loop free-runs, eventually wedging
-    // the 68k on a mailbox reply in demo 2.
-    const u8 value = status_;
-    if (!std::getenv("MD_NO_READ_CLEAR")) {
-        status_ &= static_cast<u8>(~0x03);
-        irq_ = false;
-    }
-    return value;
+    // Reading the status register does NOT clear the timer overflow flags on
+    // hardware: they are latched until the driver writes the matching reset
+    // bit in register $27 (which then self-clears). Drivers like Ambition of
+    // Caesar poll the flag after disabling/restarting the timer and rely on
+    // it staying latched; clearing on read stalls their sequencer.
+    return status_;
 }
 
 int Ym2612::activeChannels() const {

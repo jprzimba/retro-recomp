@@ -1214,6 +1214,69 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     pixel-identical between JIT and interpreter with the full name-entry
     text, blockdiff frame 293 is identical, and title/menu/cockpit captures
     match Fusion (`build/fusion9/f15_title..f15_cockpit3.png`).
+71. **YM2612 status read cleared timer flags (Ambition of Caesar silent).**
+    A hardware check against the YM2612 timer model and Kega Fusion 3.64
+    showed the emulator's `Ym2612::read` was acknowledging and clearing the
+    timer overflow flags on every status read. On the chip, reading the status
+    port returns the latched flags unchanged; only writing the matching reset
+    bit (bits 5/4 of register `$27`) clears a flag, and that reset bit
+    self-clears while the timer keeps running. Ambition of Caesar's sound
+    driver polls status bit 1 in its Z80 loop; reading cleared the flag before
+    its song loader had a chance to latch it, so every tick was skipped, no
+    FM channel was keyed on (`keyon_ch=0,0,0,0,0,0`), and the whole game was
+    silent (`peak=0` over 4,600 frames). Fix: `read` returns `status_` without
+    modifying it; `$27` writes clear the matching flag, store the mode without
+    the self-clearing reset bits, and keep the timer running. `MD_NO_READ_CLEAR`
+    is no longer needed. Regression test:
+    `ym2612_status_read_keeps_timer_flag_until_reset_bit`. Verified: Ambition of
+    Caesar now keys FM channels 2-6 and produces audio (frame 1200:
+    `peak=6179 rms=1510`, 242 key-ons; previously `peak=0`). Kega Fusion 3.64
+    captured title audio from the same ROM (WAV `fusion_check.wav`, peak 3553);
+    Sonic 3's 9,000-frame run was unchanged by the fix (identical CPU, Z80
+    state, key-on counts and audio-probe totals).
+72. **Headerless ROMs with a reset stub at `$100` were rejected.** Aq Renkan
+    Awa (`…ff39`) is a valid headerless C&E dump (no `SEGA` at `$100`): reset
+    SP `$00FFFFFE`, reset PC `$00000100`, and `$100-$1FF` holds a real 68000
+    reset stub that copies `$12E-$1FF` to work RAM at `$FF0000` and jumps
+    there. The validator and analyzer required the reset entry to be `>= $200`
+    (the usual code start after a 512-byte header), so `info` warned, `recompile`
+    failed with "Reset vector is outside the ROM", `analyze` exited 3 with no
+    report, and `boot` refused the image before execution. Fix: define
+    `kMinRomCodeAddress = 0x100` in `common/rom.h` (the 64 exception vectors
+    occupy `$000-$0FF`; executable code may start immediately after them) and
+    use it in `validateRom`, `recompileRom`, and the recursive-descent
+    analyzer (`analysis.cpp` entry check, work-list filter, block loop, branch
+    targets and exception-vector follow). Regression coverage in
+    `tests/test_rom.cpp` (`rom_validation_headerless_image`) validates and
+    analyzes a synthetic headerless ROM entering at `$100`. Verified on the
+    original untouched file: `info` no longer warns about the reset vector,
+    `analyze` runs (19,258 instructions, 1,937 blocks, 0 truncated, one
+    unexecuted data site `$023696`, INCOMPLETE), `recompile` completes (1,936
+    blocks, 471,290 native bytes), and the 5,600-frame scripted run reaches the
+    classroom quiz with zero exceptions and matches the validation-bypass
+    copy. No code generation changed, so the cache version stays 23.
+73. **European PAL header mapped to the invalid `$40` version value (ATP
+    Tour Championship boot halt).** The version register at `$A10001` encodes
+    bit 7 = overseas and bit 6 = PAL: Japan NTSC = `$00`, USA/export NTSC =
+    `$80`, Europe/export PAL = `$C0`. `Machine::start` mapped an E-only header
+    to `$40` (domestic PAL, a combination that does not exist) and set the
+    VDP PAL flag only for `version == $40`. ATP Tour Championship checks the
+    byte and halts forever on `"DEVELOPED FOR USE ONLY WITH PAL AND FRENCH
+    SECAM MEGA DRIVE SYSTEMS."` (`CMPI.B #$C0,D7` at `$003344`, loop at
+    `$003370`); a validation `MD_PATCH` changing the check to `$7EC0`
+    confirmed the game itself then runs normally. Fix: map E-only headers to
+    `$C0` and derive the VDP PAL flag from bit 6 (`(version & 0x40) != 0`),
+    which also makes the existing Phantom 2040 / Asterix `$C0` overrides
+    drive the VDP PAL status bit. Regression test:
+    `console_version_reports_export_pal_for_europe_header` (E→`$C0`,
+    U→`$80`, J→`$00`, VDP `pal()` true, `$A10001` read `$C0`). Verified:
+    ATP Tour Championship now boots stock (no `MD_PATCH`) through title/Main
+    Menu/Game Setup into the Exhibition grass-court match at frame 7200 with
+    the same PC `$01056A` and a pixel-identical screenshot
+    (`final_stock7200.bmp` vs the patched `final_base7200.bmp`, 0 pixels);
+    PAL regressions F1 World Championship (Brazil GP race frame 9200),
+    Phantom 2040 (title menu frame 1200) and Asterix and the Power of the Gods
+    (legal/title frame 1200) render normally.
 
 ## Optimizer defect found and fixed (root cause of the garbled artwork)
 
@@ -1262,9 +1325,10 @@ match the reference renderer.
 ### Region/version register
 
 The 68000 reads `$A10001` and stores bits in `$FF0021`. The header's region string
-is `U` (USA/export). The model maps `J` to Japan (`$00`), `E` to Europe (`$40`) and
-everything else to export (`$80`), which is the path that boots correctly for this
-image. `MD_VERSION` overrides it for experiments.
+is `U` (USA/export). The model maps `J` to Japan (`$00`), `E` (E-only) to
+export PAL (`$C0`; bit 7 overseas + bit 6 PAL), and everything else (including
+`U`/`UE`/`JUE`) to export NTSC (`$80`), which is the path that boots correctly
+for this image. `MD_VERSION` overrides it for experiments.
 
 ## Remaining compatibility issues
 
@@ -3840,8 +3904,8 @@ image. `MD_VERSION` overrides it for experiments.
   Right steer (11,792/6,363 px, 12,851 px Left-vs-Right), Up/Down are
   identical under the default AUTO gearbox. Static analysis COMPLETE (0
   unsupported); zero exceptions; audio active (peak 20,628, RMS 3414.7,
-  YM2612 key-ons/DAC/PSG, 0 dropped); the PAL header maps to version `0x40`
-  and boots with no region halt; JIT vs interpreter at frame 9200 is a
+  YM2612 key-ons/DAC/PSG, 0 dropped); the PAL header maps to export PAL
+  version `0xC0` and boots with no region halt; JIT vs interpreter at frame 9200 is a
   0-pixel diff and frame-diff 1..9200 reports identical CPU/RAM every frame.
   Fusion title/garage/cockpit race captures (with repeated A needed to clear
   the name-entry poll) match. Later rounds not yet validated. Script:
@@ -3925,6 +3989,357 @@ image. `MD_VERSION` overrides it for experiments.
     P1 fight scene plays as CPU playback. JIT and interpreter are identical
     at frame 4700 and the pad trace confirms the game reads the pad.
     Fusion comparison inconclusive.
+
+- The Addams Family (verified dump, `674adedc...`, GM T-081236 00 region UE,
+  registered as `GameId::AddamsFamily`) boots through legal/Ocean/logo screens
+  and the title START GAME/PASSWORD menu (`3650:128:8`) into the Addams
+  Residence exterior (~frame 3800, stable 4200) and presses Up at the door
+  (`3900:1:20`) into the Hall of Stairs by 4500. Controls verified at frame
+  4200: Right/Left move and scroll the playfield (35,968/36,038 px), Down
+  crouches (413 px), B changes Gomez's pose (118 px), Start pauses (1,798 px);
+  A/C are delivered but unused in these scenes. Hall movement Right/Left
+  (25,187/25,036 px) and Up door transition (50,479 px) verified. Analysis
+  COMPLETE (10,212 instructions, 0 unsupported); zero exceptions across 36
+  logs; audio YM2612/DAC active (peak 11,617, RMS 1414, 0 clicks/dropped);
+  diffboot 6000 no divergence, blockdiff 4500-4559 identical, interpreter
+  frame 4500 0 pixels. Fusion title and in-game captures match. Later rooms
+  not yet validated.
+- Adventurous Boy (verified dump `89040429...`, 512 KiB unlicensed Taiwanese
+  dump with the SEGA legal notice where the header normally sits, reset SP
+  `$200` entry `$300`, registered as `GameId::AdventurousBoy`) boots through
+  logo/title (`300:128:5`) into Stage 1 auto-scrolling shooter gameplay with
+  input effective by frames 470-475 (baseline 1200). Controls verified:
+  Right/Left/Up 38,514/37,019/44,454 px, Down 1,129 px, B fires 2,439 px with
+  SCORE 0->1400/GOLD, Start pauses 34,557 px; A/C are stored in the pad word
+  (`$FF001A/1B`) but gated by unowned special weapon/bomb items. Analysis
+  COMPLETE (5,958 instructions, 946 blocks, 0 unsupported); zero exceptions
+  across 91 logs; audio YM2612 all six channels + PSG active with 0 dropped;
+  diffboot 700/blockdiff 1150-1209 identical, interpreter frame 1200 0
+  pixels. Fusion captures match. Later stages not yet validated.
+- The Adventures of Batman and Robin (verified dump, `9343edb4...`, GM
+  MK-1535 -00 region JU, registered as
+  `GameId::AdventuresOfBatmanAndRobin`) boots through legal/attract/title
+  START/OPTIONS (`5200:128:3,5400:128:3`) and Player Select (Start confirms;
+  other buttons toggle Batman/Robin) through the Batmobile/Joker screens and
+  the `LEVEL ONE / HAPPY BIRTHDAY TO ME!` card into Stage 1-1 rooftop
+  gameplay (~frame 6250, or ~6100 with Start confirming Player Select at
+  5550). Controls verified at frames 6250-6580: Right scrolls 41,473 px,
+  Left 1,497 px, Down crouches 1,019 px, A/C fire batarangs (1,406 px, score
+  0->40), B jumps 1,290 px, Start pauses; port-2 Start adds Robin with the
+  P2 HUD at 8500. The rotating top-right GAME OVER/PRESS START/CREDIT overlay
+  is ROM behavior confirmed in a retail capture. Analysis COMPLETE (1,934
+  instructions, 239 blocks); zero exceptions to 15,000 frames; audio all six
+  YM2612 channels active with 0 dropped; frame-diff 6300-6799, blockdiff and
+  interpreter frame 6500 identical. Fusion captures match. Later levels/2P
+  not yet validated.
+- The Adventures of Rocky and Bullwinkle and Friends (verified dump,
+  `16ba8cc3...`, GM T-86056 00 region U, registered as
+  `GameId::AdventuresOfRocky`) boots through logos/title/story menu into the
+  opening Bullwinkle platformer at ~frame 3450-3500. Final script
+  `2000:128:5,2250:64:3,2500:64:3,2700:64:3,2750:64:3,2800:64:3,2850:64:3,3470:8:80,3560:64:5,3600:4:100,3700:2:40,3800:128:5,3860:128:5`.
+  Controls verified at frame 3600: Right walks/scrolls 25,274 px, Left
+  1,835 px, Down crouches 1,588 px, A jumps 1,714 px, Start pauses 55,049 px;
+  B/C are delivered (pad trace and `$FF0006` match) and alter VRAM/state but
+  not visible sprites in this scene. Analysis COMPLETE (3,236 instructions,
+  443 blocks); zero exceptions; audio all six FM channels + DAC + PSG active;
+  diffboot 4000/blockdiff frame 3600 and interpreter frame 3600 identical
+  (RAM byte-identical). Fusion captures match. Later stages not yet validated.
+- Aero the Acro-Bat (verified dump, `1367c28a...`, GM T-15056 -00 region U
+  with zeroed dump checksum, registered as `GameId::AeroTheAcroBat`) boots
+  through title logo/menu/how-to (`1800:128:4,2100:128:4`) into the first
+  stage by ~2860, controllable ~3050 (baseline 3200). Controls verified:
+  Right runs/scrolls 33,459 px, Left 1,167 px, Down crouches 668 px, B jumps
+  1,269 px peak, C hovers after a jump (1,223 px at 3110), Start pauses
+  silently/resumes; A is delivered but gated by 0-star inventory. Analysis
+  COMPLETE (392 instructions, 64 blocks); zero exceptions across 145 logs;
+  audio all six FM channels + DAC active with 0 dropped; diffboot 3300,
+  blockdiff/frame-diff 3050-3299 identical, interpreter frame 3200 0 pixels.
+  Fusion captures match. Later stages not yet validated.
+- Aero the Acro-Bat 2 (verified dump, `1665e5d6...`, GM T-15166 -00 region U,
+  registered as `GameId::AeroTheAcroBat2`) boots through title/Joypad
+  Config/story/`BELL CASTLE ACT 1` card
+  (`1800:128:5,1900:128:5,1980:128:5,2040:128:5,2100:128:5,2160:128:5,2220:128:5`)
+  into the first stage, controllable between frames 2700 and 2725 (validated
+  at 3200). Controls: Right scrolls 62,948 px, Left 1,134 px, Down crouches
+  849 px, B jumps 36,665 px mid-jump, C changes LOOK pose/facing 994 px,
+  Start freezes the frame, Up none, A ammo-gated at 0 stars (pad delivered).
+  Scripted Right+jump traversal reaches the castle interior by 4000; death/
+  respawn decrements lives 3->2. Analysis COMPLETE (358 instructions, 63
+  blocks); zero exceptions across 230 logs; audio all six FM channels + DAC
+  + PSG active with 0 dropped; diffboot 1200/blockdiff 3100-3159 and
+  interpreter frame 3200 identical. Fusion captures match. Later acts not yet
+  validated.
+- Air Diver (verified dump, `19a7c283...`, GM T-35026 -00 region U, registered
+  as `GameId::AirDiver`) boots through briefing/stealth/cockpit attract/title
+  START/OPTION and the AREA DATA map (`3900:128:5,4100:1:30,4160:128:5`)
+  into the NORTH PACIFIC OCEAN cockpit mission (~frame 6000; enemy appears by
+  8000). Controls verified at frame 6000: Up/Down pitch and Left/Right bank
+  (3,389/6,360/5,165/5,048 px), A fires weapons (164 px), C afterburner
+  (20,056 px), Start pauses/resumes (520 px on resume); B is delivered but
+  has no visible effect in the tested window. Analysis COMPLETE (707
+  instructions, 108 blocks, 0 unsupported); zero exceptions; audio
+  YM2612/PSG/Z80 active with 0 dropped; diffboot 6000, blockdiff 5500-6000
+  and interpreter frame 6000 identical. Fusion captures match. Later missions
+  not yet validated.
+- Alien Soldier (verified dump, `2754fa0d...`, GM G-004130-00 region U with
+  dump checksum mismatch, registered as `GameId::AlienSoldier`) boots through
+  story/title/Mission Set Up/Control Test
+  (`500:128:5,1800:128:1,2500:64:5,2520:64:5,2540:64:5,2560:64:5,2580:64:5,2660:64:5,3000:128:1`)
+  into STAGE 01 run-and-gun gameplay (~frame 3300, validated at 3320-3350).
+  Controls verified: Right runs/scrolls 45,333 px, Left 2,800 px, Down
+  crouches 2,037 px, B fires 5,670 px with hit effects, C jumps 2,787 px, A
+  opens the weapon-select ring 1,842 px, Start pauses with PAUSED overlay
+  5,976 px. Analysis COMPLETE (2,220 instructions, 400 blocks); zero
+  exceptions; audio YM2612 FM + DAC active with 0 dropped (DAC transients
+  noted, not a blocker); diffboot 3400/blockdiff 3300-3339/interpreter frame
+  3350 identical. Fusion title/Mission Set Up captures match. Later stages not
+  yet validated.
+- Alien Storm (verified dump, `d96bec6f...`, MK 00001121-00 region JUE,
+  registered as `GameId::AlienStorm`) boots through SEGA/title/ARCADE 1P/
+  Select Player/cutscene (`700:128:4,900:128:4,1100:128:4`) into Stage 1
+  street gameplay (~frame 2800, validated at 3410). Controls: Right/Left/Up/
+  Down move with 1,359/1,288/1,207/2,592 px diffs, B attacks with muzzle
+  flame (2,306 px), C jumps (891 px), A triggers the special beam and drains
+  energy to LOW ENERGY (5,467 px), Start pauses. Analysis COMPLETE (770
+  instructions, 131 blocks); zero exceptions; audio all six FM channels +
+  DAC + PSG active with 0 dropped; frame-diff 2700-2800 and blockdiff frame
+  3410 identical. Fusion captures match. Later stages not yet validated.
+- Alisia Dragoon (verified dump, `cb4e9c98...`, GM T-45033 -00 region JU,
+  registered as `GameId::AlisiaDragoon`) boots through title/story/STAGE 1
+  walk-in (`3000:128:5,3200:128:5`) into controllable forest stage gameplay
+  (~frame 5681, validated at 6025). Controls at 6025: Right runs/scrolls
+  43,898 px, Left 2,080 px, Down crouches 1,970 px, A opens SELECT overlay
+  2,786 px, B unleashes THUNDER 3,525 px, C jumps 2,660 px, Start pauses
+  2,798 px; Up is unmapped in CONTROL TYPE1. Analysis COMPLETE (11,778
+  instructions, 1,426 blocks); zero exceptions across 167 logs; audio all six
+  FM channels + PSG active with 0 dropped; diffboot 3200/blockdiff 6000-6025
+  and interpreter frame 6025 identical. Fusion captures match. Later stages
+  not yet validated.
+- Ambition of Caesar (verified dump, `667b2dc4...`, GM T-22033 -00 region J,
+  registered as `GameId::AmbitionOfCaesar`) boots through title popup and
+  intro narration into the strategic world map (~frame 3800) and A opens the
+  tactical battle map (~frame 4300, validated at 4400-4800). Controls: map
+  cursor moves (world Right 133 px; tactical Right/Down 138/146 px), A opens
+  the Options popup (6,505 px), Down moves the highlight (1,425 px), item 1
+  returns to the world map, Start toggles STOP (164 px). Defect 71 fixed
+  silent audio (YM2612 status reads no longer clear latched timer flags;
+  `$27` reset bits clear/self-clear): the Z80 timer-B sequencer now keys FM
+  channels 2-6 and produces audio (frame 1200 peak 6,179, RMS 1510, 242
+  key-ons; Fusion title WAV peak 3,553). Analysis COMPLETE (13,331
+  instructions, 2,165 blocks); zero exceptions; blockdiff frame 4500 and
+  interpreter identical. Fusion captures match (world map tactical). Deeper
+  turns not yet validated.
+- Andre Agassi Tennis (verified dump, `f3171b9c...`, GM T-101016-01 region JE
+  with dump checksum mismatch, registered as `GameId::AndreAgassiTennis`)
+  boots through title/main menu/ONE PLAYER GAME/PRACTICE/GRASS/player select
+  (`1100:64:5,1500:64:5,2400:64:5,3000:64:5`) into the first grass-court match
+  (~frame 3100, validated at 3600). Controls: Right/Left/Up/Down move the
+  player (608/608/593/539 px), A/B/C held from 3130 produce distinct ball
+  trajectories (32/32/41 px diffs and different hit positions at frame 3170),
+  Start returns toward the main menu (70,549 px). Analysis COMPLETE (532
+  instructions, 86 blocks); zero exceptions across 98 logs; audio all six
+  FM channels + DAC + PSG active with 0 dropped; diffboot 4500, blockdiff
+  3100-3649 and interpreter frame 3600 identical. Fusion captures match.
+  Later matches not yet validated.
+- Aq Renkan Awa (verified dump `e4d9b5f7...`, 1 MiB headerless C&E dump with
+  reset SP `$00FFFFFE`, reset entry `$00000100` containing a real 68k reset
+  stub copying `$12E-$1FF` to `$FF0000`, registered as `GameId::AqRenkanAwa`)
+  boots through C&E intro/title/category menu/New-Continue/character select/
+  story dialog/overworld board map/dice spinner/auto-walk into the classroom
+  quiz (~frame 5200, validated at 5600). Defect 72 allowed headerless entries
+  at `$100` (previously rejected); the untouched original now analyzes
+  (19,258 instructions, 1,937 blocks, 0 truncated, one unexecuted data site
+  `$023696`, INCOMPLETE), recompiles (1,936 blocks, 471,290 bytes) and runs
+  the scripted path. Controls: menu cursor 5,379 px, dice overlay 2,789 px
+  (A and C identical), Start map dialog 4,364 px, quiz Down 300 px, C
+  confirms and changes question 1,329 px; direct D-pad map movement is
+  ignored by design. Zero exceptions; audio YM2612 FM + PCM DAC active (RMS
+  2,836, peak 12,611, 0 dropped, PSG unused); diffboot 5000 and blockdiff
+  frame 5400 identical; Fusion title/map/classroom captures match.
+- The Aquatic Games (verified dump, `2dda22ce...`, GM T-50436 -00 region U,
+  registered as `GameId::AquaticGames`) boots through EA splash (Start
+  `600:128:5,900:128:5,1200:128:5`)/title/main menu/Training Ground into the
+  100M SPLASH event line-up (~1500) and playable race (~1700, validated at
+  1900-2200). Controls: C jumps (34,316 px full-screen diff), repeated A/B
+  taps swim and advance the buoy/progress bar (33,614 px at frame 5000;
+  continuous holds give 0 px), Start pauses/advances to results (832 px);
+  alternating B/A from frame 4252 finishes the swim, reaches TOO SLOW, and
+  the results screen at 5800 (EVENT/TOTAL SCORE 0010000, FAILED TO QUALIFY -
+  GAME OVER). Analysis COMPLETE (7,311 instructions, 979 blocks); zero
+  exceptions to 9000 frames; audio silent only while EA splash waits, then
+  YM2612 five channels active (RMS 2235, peak 13,435, 0 dropped, PSG
+  untouched); blockdiff frames 1500-1900/5000 and diffboot 1800 identical.
+  Fusion captures match. Other events not yet validated.
+- Arcade Classics (verified dump, `2b199ec7...`, GM MK-1715 -00 region F,
+  registered as `GameId::ArcadeClassics`) boots through title (`1300:128:4`)
+  /legal/game-select menu (`2400:128:4`) into Centipede setup and playable
+  Centipede (`2700:128:4`, gameplay ~2850-2900, validated at 3200); Ultrapong
+  (`1300:128:4,2500:2:4,2600:128:4,2800:128:4`), Missile Command
+  (`1300:128:4,2500:2:4,2550:2:4,2650:128:4,2800:128:4,3100:128:4`) and the
+  Sega-version graphics toggle were also verified. Controls: Centipede D-pad
+  moves the shooter (Right/Left/Up 831 px including 731 px field animation; a
+  4-frame tap moves exactly 8 px/100 px diff), B/C fire (held score 0->3200,
+  1,391 px; tap bullet 12 px); A unused but delivered; Start pauses (1,110
+  px) and resumes. Ultrapong Up/Down move the paddle (376 px), Start pauses
+  (724 px), A/B/C inert (automatic serve); Missile Command crosshair moves
+  56 px, B/C fire 13 px, Start pauses 477 px. Analysis COMPLETE (2,638
+  instructions, 310 blocks); zero exceptions across 128 logs; audio all six
+  FM channels + DAC + PSG active (peak 12,728, RMS 1885, 0 dropped); diffboot
+  3200, blockdiff frames 1-3200 and interpreter frame 3200 identical. Fusion
+  captures match. The other compilation entries are not yet validated.
+- Arch Rivals (verified dump, `bdebf908...`, GM_T-081056 00 region UE,
+  registered as `GameId::ArchRivals`) boots through SEGA/Acclaim/Flying Edge/
+  attract/title START/TONIGHT'S MATCH/PLAYER 1 select/GET READY
+  (`1220:128:4,1500:128:4,1850:128:4,2100:128:6`) into arena basketball
+  gameplay (~2200-2400, validated at 2450). Controls at 2450: Right/Left/Up/
+  Down move the player/camera (23,066-23,665 px), A jump/shot (1,739 px), B
+  ball/shoot pose (268 px), C knockdown/shove (21,919 px); GET READY is a
+  normal Start gate (`$005B40-$005BF4`), not a freeze. Analysis INCOMPLETE
+  (3 unsupported data-as-code sites `$010014/$010052/$02015C`, never
+  executed; 0 truncated); zero exceptions across 129 logs; audio YM2612
+  FM/DAC active with 0 clicks/dropped (PSG unused); blockdiff 2450-2459,
+  interpreter frame 2450 and diffboot 3000 identical. Fusion captures match.
+  Later match flow not yet validated.
+- Ariel the Little Mermaid (verified dump, `f566f6a9...`, GM MK-1041 -00
+  region U, registered as `GameId::ArielTheLittleMermaid`) boots through
+  title/options/character screen (`1900:128:4,2100:128:4`)/Level 1 card into
+  "The Reef" (~frame 2600, validated at 2800). Controls: Right/Left/Up/Down
+  swim and scroll (45,714/4,178/4,178/33,359 px), A fires a rising projectile
+  and decreases ammo 20->19 (924 px), B shows a bubble effect (896 px), C
+  summons the yellow fish friend and changes the HUD cell (2,449 px), Start
+  opens the reef map (69,115 px; second Start exits) and A/B/C on the map open
+  the Treasure 5000 card. Analysis COMPLETE (6,401 instructions, 925 blocks,
+  0 unsupported); zero exceptions across 216 runs; audio all six FM channels
+  + PSG + stage DAC active with 0 dropped; blockdiff 2550-2799, interpreter
+  frame 2800 and diffboot 3600 identical. The cramped options-menu tilemap
+  matches the ROM's VRAM rows. Fusion captures match. Later levels not yet
+  validated.
+- Arnold Palmer Tournament Golf (verified dump, `bd977038...`, MK 00001203-00
+  region UE, registered as `GameId::ArnoldPalmerTournamentGolf`) boots through
+  title/name entry into Hole 1 with the 3-click A swing
+  (`1200:128:3,1500:64:5,1800:2:60,1900:64:3,2700:64:5,3000:64:5,3400:64:5,3700:64:5,4000:64:5,4300:64:5,4600:64:5,4900:64:5,5200:64:5,5400:64:5,5435:64:5,5465:64:5`):
+  backswing 5400, power 5435, impact 5465; ball flight ends in the rough and
+  the next-shot caddy view appears at 6200 (`310 YARDS REMAINING`, SHOT 2).
+  Controls verified at frame 5700: Left/Right aim pan the camera (6,421/
+  4,257 px), Down changes club 1W->3W (137 px), C opens ADVICE/GREEN/SCORE
+  (4,194 px), B cancels gauge setup (5,168 px), Start opens SOUND SELECT
+  (66,902 px), full swing vs no third click 9,376 px, and timing changes the
+  drive from 29 to 198 yards (1,788 px). Analysis COMPLETE (426 instructions,
+  61 blocks); zero exceptions; audio FM + PSG all six channels active with 0
+  dropped; diffboot 6500, blockdiff 5300-6299 and interpreter frame 6200
+  identical. Fusion captures match. Later holes not yet validated.
+- Arrow Flash (verified dump, `0f418edf...`, GM 00004039-00 region JUE,
+  registered as `GameId::ArrowFlash`) boots through title/main menu
+  (`850:128:4,1200:128:4`) into Stage 1 ocean flight with the ship
+  controllable around frames 1695-1700 (validated at 1720-1750). Controls:
+  Right/Left/Up/Down move the ship (660/660/633/657 px), A tap transforms it
+  into a horizontal jet (366 px), B tap fires a yellow projectile (44 px), C
+  tap triggers the Arrow Flash blast and uses the HUD gauge (1,617 px).
+  Extended scripted play scores 5320 by frame 3200 and reaches Continue 10->
+  09 at 3650; Start restarts Stage 1 by 3900. Analysis COMPLETE (647
+  instructions, 91 blocks); zero exceptions; audio multi-channel YM2612/PSG
+  active with 0 dropped; diffboot 2000, blockdiff 1700-1999 and per-block
+  frame 1800 and interpreter frame 2000 identical. Fusion title/menu captures
+  match. Later stages not yet validated.
+- Assault Suits Leynos / Target Earth (verified dump, `db851cc1...`, GM
+  T-25013 -00 region J, registered as `GameId::AssaultSuitsLeynos`) boots
+  through intro/title/story/Stage 1 Ganymede base card/briefing
+  (`2500:128:2,3400:128:2,4000:128:2,4400:128:2,4800:128:2,5200:128:2,5600:128:2,6000:128:2`)
+  into controllable mech gameplay by ~6300 (validated at 6370-6500). Controls:
+  Right/Left run and scroll the stage (12,628/11,961 px), Up/Down aim/crouch
+  pose (127/128 px), A fires (ammo 20->17, 269 px; held 20->11), B jumps
+  15,076 px with landing blast 1,656 px, Start opens the pause/status overlay
+  (8,372 px); C is delivered on the pad but gated by the current L-GI-GUN
+  inventory. Analysis COMPLETE (1,134 instructions, 150 blocks); zero
+  exceptions; audio all six FM channels + PSG active (peak 19,673, RMS 2308,
+  0 dropped); diffboot 6500, blockdiff 6300-6359 and interpreter frame 6370
+  identical. Fusion captures match. Later stages not yet validated.
+- Asterix and the Great Rescue (verified dump, `d65159bb...`, GM MK-1532 -00
+  region U, registered as `GameId::AsterixAndTheGreatRescue`) boots through
+  SEGA/Asterix/legal/title/story/map/character select (Right+A starts Obelix)
+  into the GAULISH VILLAGE card at 4700 and controllable gameplay from 5000
+  (`2000:128:8,4500:64:8`; validated at 5030/5300/5600). Controls: Right walks
+  and scrolls and scores 000000->000300 (36,945 px), Left 981 px, Down
+  crouches 846 px, A jumps 1,379 px, B action pose 649 px, Start pauses with
+  timer frozen (1,789 px); C/Up have no effect on flat ground but are
+  delivered. Holding Right reaches the completion tally (002220) at ~5980,
+  black transition 6020 and map return 6100 normally. Analysis COMPLETE
+  (8,982 instructions, 1,124 blocks); zero exceptions; audio all six FM
+  channels active (peak 25,201, RMS 5249, 0 dropped); diffboot 6000,
+  blockdiff 5300-5359 and interpreter frame 5300 identical. Fusion captures
+  match. Later stages not yet validated.
+- Atomic Robo Kid (verified dump, `60ed9090...`, GM T-24016 -00 region U with
+  dump checksum mismatch, registered as `GameId::AtomicRoboKid`) boots
+  through title/START-OPTIONS (`2160:128:4,2400:128:4,2500:128:4`) into Act 1
+  (~frame 2650, validated at 2700/4000). Controls at 4000: Right walks/
+  scrolls and scores (38,381 px), Left 3,264 px, A fires with muzzle/score
+  100 (711 px), B poses standing (565 px) and jumps while moving, Up after a
+  jump activates high thruster flight (50,643 px); C/Down have no effect
+  (masks confirmed at `$F602/$855E`). Analysis INCOMPLETE (1 unsupported
+  `$0003DE` illegal-MOVEQ analyzer false positive inside a MOVEM opcode
+  guarded by `$F62A==0`, never executed; 56 blocks found); zero exceptions
+  through 8000-frame scripted play (score 2200), audio five FM channels active
+  (peak 20,292, RMS 2499, 0 dropped, PSG/DAC unused); blockdiff 2700/3980 and
+  per-frame 0-3999 identical. Fusion captures match. Later acts not yet
+  validated.
+- ATP Tour Championship Tennis (verified dump, `075918eb...`, GM MK-1234 -50
+  region E, registered as `GameId::AtpTourChampionshipTennis`) boots through
+  title/Main Menu/Game Setup/Exhibition/grass court
+  (`300:32:5,3200:128:5,3500:2:5,3550:64:5,4500:128:5,4700:64:5,6000:64:5`)
+  into the ready-server exhibition match at frame 7200 (score HUD 0-0).
+  Defect 73 fixed the European PAL console version from the invalid `$40` to
+  export PAL `$C0`, removing the `"DEVELOPED FOR USE ONLY WITH PAL AND FRENCH
+  SECAM"` boot loop at `$003370`; the stock ROM now reaches the same PC
+  `$01056A` and a pixel-identical frame 7200 vs the patched validation capture.
+  Controls at 7200: Right/Left/Down move the player (764/764/457 px), A/B/C
+  serve toss/ball contact (1,338 px each, identical action), Start opens
+  PAUSE (431 px); Up is delivered but gated pre-serve. Analysis COMPLETE
+  (848 instructions, 139 blocks); zero exceptions; audio YM2612/DAC/PSG active
+  (peak 18,480, 0 dropped); interpreter frame 7200 0 pixels with identical
+  RAM/CPU state. Fusion captures match. Later rounds not yet validated.
+- Awesome Possum Kicks Dr. Machino's Butt (verified dump, `b4366b78...`, GM
+  T-48226 -00 region UJE, registered as `GameId::AwesomePossum`) boots through
+  title/options (`1200:128:5`) into Rain Forest Level 1 at ~frame 1750
+  (validated at 2000) with the intro card at 1400-1600. Controls at 2000/1970:
+  Right/Left walk 1,460/1,486 px, Down crouches 952 px, A/B/C all execute the
+  same jump action (37,384 px, pixel-identical to each other), Start pauses
+  with `- PAUSED -` overlay (1,321 px); every mask confirmed on port 0.
+  Analysis COMPLETE (11,318 instructions, 1,808 blocks); zero exceptions;
+  audio all six FM channels + PSG + DAC active with 0 dropped (15 click
+  crossings disappear with MD_NO_DAC); diffboot 5000, blockdiff 2200-2229 and
+  interpreter frame 2200 identical. Fusion captures match. Later levels not
+  yet validated.
+- AWS Pro Moves Soccer (verified dump, `4f865447...`, GM T-021016-00 region U,
+  registered as `GameId::AwsProMovesSoccer`) boots through ASCIIWAVE logo/
+  title/MAIN MENU/Exhibition/Argentina-Australia team select/squad screens
+  (`1800:128:5,2180:2:3,2220:2:3,2260:2:3,2300:64:5,2400:64:5,2500:64:5,2800:128:5,2950:128:5`)
+  into the first playable match at ~3300 (validated at 4000, clock 00:08).
+  Controls at 4000: Right/Left/Up/Down move (332/640/512/394 px), A switches
+  the active-player bracket (220 px), B performs the action animation
+  (878 px), Start opens pause (`ARGENTINA / SUBSTITUTE PLAYER / RESUME GAME /
+  QUIT GAME`), and A on RESUME advances the clock 00:08->00:12; C is inert in
+  this context (delivered). Static analysis COMPLETE (175 instructions, 20
+  blocks, 0 unsupported); the upper-ROM game code is compiled dynamically
+  (3,259 JIT blocks / 682,605 bytes by frame 9000, no failed blocks); zero
+  exceptions, DMA rejects 0; audio all six FM channels + DAC active with 0
+  dropped; blockdiff 3300-3399/3600 and interpreter frame 4000 (PC `$07199E`)
+  identical, diffboot 4000. Fusion captures match. Later match events not yet
+  validated.
+- Ayrton Senna's Super Monaco GP II (verified dump, `c0220660...`, MK
+  00001135-00 region U, registered as
+  `GameId::AyrtonSennaSuperMonacoGP2`) boots through title/static Senna
+  portrait (A or C advances; B/Start do not)/track select/Brazil description/
+  transmission select
+  (`4800:128:5,5500:64:5,5800:64:5,6600:64:5,6900:64:5,6960:16:1000`) into
+  the PRELIMINARY RACE at Brazil (~frame 7300, controllable by 7700). Controls
+  at 7700 with B held (baseline 105 km/h): Left/Right steer off-road 118 km/h
+  /57 km/h (21,899/20,952 px), A brakes to 0 km/h (27,698 px), C and Down give
+  0 px, Up alone does not accelerate (stationary) while B+Up shifts to 108
+  km/h (14,789 px), Start pauses with the frame frozen; the portrait stage
+  wait is an input wait, not a freeze. Analysis COMPLETE (394 instructions,
+  79 blocks); zero exceptions; audio five FM channels + DAC active with 0
+  dropped; blockdiff 7700-7729, interpreter frame 7700 and diffboot 8000
+  identical. Fusion captures match. Later races not yet validated.
 
 ## Graphics
 
@@ -4028,7 +4443,8 @@ image. `MD_VERSION` overrides it for experiments.
 
 | Feature | Status |
 |---|---|
-| ROM header / reset | Verified |
+| ROM header / reset | Verified; headerless images with code at `$100` and reset entry `$100` accepted (defect 72); checksum/region metadata read when the SEGA signature is present |
+| Console version register (`$A10001`) | Japan NTSC `$00`, export NTSC `$80`, export PAL `$C0` (defect 73); VDP PAL status follows bit 6; per-game overrides only for non-standard headers |
 | Multiple ROMs | Recompile works for any Mega Drive ROM; Sonic the Hedgehog boots and recompiles, Shinobi III remains fully supported |
 | Per-game behaviour | Keyed on ROM SHA-256 (`common/game_id`), not file names |
 | 68000 decoder on executed code | Verified against Capstone 5.0 (0 mnemonic/length differences) |
@@ -4045,7 +4461,7 @@ image. `MD_VERSION` overrides it for experiments.
 | Compressed artwork and tilemaps | **Fixed** (optimizer constant-fold bug) |
 | Z80 sound driver startup | Verified (PC/SP/cycles observed) |
 | Z80 VBlank interrupt | Asserted every frame independently of the 68000 VInt enable (defect 65); the Z80's IFF1 gates delivery |
-| YM2612/PSG | Functional; hardware EG tables, algorithms, feedback and timer rate fixed; band balance compared with Fusion, timbre still approximate |
+| YM2612/PSG | Functional; hardware EG tables, algorithms, feedback and timer rate fixed; status reads keep latched timer flags and `$27` reset bits clear/self-clear (defect 71); band balance compared with Fusion, timbre still approximate |
 | Controller input | Implemented for Player 1 **and** Player 2 (3/6-button; independent remappable keyboard/XInput/PlayStation bindings per player in Settings > Controls — keyboard Player 1 arrows+Z/X/C+Enter, Player 2 WASD+F/G/H+Space; the first connected XInput/Sony pad drives Player 1, the second drives Player 2) |
 | Intro/title screens | Reached, stable and rendered correctly |
 | Attract-mode gameplay | Renders correctly (HUD + stage) |

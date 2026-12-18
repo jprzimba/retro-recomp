@@ -2,6 +2,8 @@
 #include "test_util.h"
 #include "common/paths.h"
 #include "common/game_id.h"
+#include "recompiler/m68k/analysis.h"
+#include "runtime/machine.h"
 #include <filesystem>
 #include <fstream>
 #include <cctype>
@@ -44,6 +46,59 @@ TEST(rom_validation_headerless_image) {
     md::writeBE32(data.data() + 4, 0x00000999); // odd + beyond code area
     data.resize(0x400);
     EXPECT_FALSE(validateRom(data, header, err));
+
+    // Headerless C&E dumps (Aq Renkan Awa) put their reset/init stub at
+    // $100; the vector table ends at $0FF and hardware starts there.
+    std::vector<u8> ce(0x1000, 0x4E);
+    md::writeBE32(ce.data() + 0, 0x00FFFFFE);
+    md::writeBE32(ce.data() + 4, 0x00000100);
+    ce[0x100] = 0x70; ce[0x101] = 0x01; // MOVEQ #1,D0
+    ce[0x102] = 0x4E; ce[0x103] = 0x75; // RTS
+    EXPECT_TRUE(validateRom(ce, header, err));
+    EXPECT_TRUE(header.valid);
+    Rom rom;
+    rom.data = ce;
+    rom.fileName = "headerless.bin";
+    const auto analysis = m68k::analyzeRom(rom);
+    EXPECT_TRUE(analysis.ok);
+    EXPECT_TRUE(analysis.error.empty());
+    EXPECT_EQ(analysis.entryPoint, 0x100u);
+    EXPECT_TRUE(analysis.codeBytes >= 4u);
+}
+
+TEST(console_version_reports_export_pal_for_europe_header) {
+    // The version register's bit 7 means "overseas" and bit 6 means "PAL":
+    // Europe-only cartridges (region E) expect 0xC0, not the invalid
+    // domestic-PAL value 0x40. ATP Tour Championship halts on the PAL/French
+    // SECAM notice unless it reads 0xC0.
+    auto makeRom = [](const char* region) {
+        std::vector<u8> data(0x400, 0x00);
+        std::memcpy(data.data() + 0x100, "SEGA MEGA DRIVE ", 16);
+        md::writeBE32(data.data() + 0, 0x00FFFF00);
+        md::writeBE32(data.data() + 4, 0x00000200);
+        std::memset(data.data() + 0x200, 0x4E, 4); // NOPs
+        std::memcpy(data.data() + 0x1F0, region, std::strlen(region));
+        md::writeBE16(data.data() + 0x18E, computeRomChecksum(data));
+        return data;
+    };
+    auto versionFor = [&](const char* region) {
+        Machine m;
+        std::string err;
+        if (!m.loadRomFromMemory(makeRom(region), "region_test.bin", err))
+            throw std::runtime_error(err);
+        if (!m.start(err)) throw std::runtime_error(err);
+        return m.bus().version();
+    };
+    EXPECT_EQ(static_cast<int>(versionFor("E")), 0xC0);
+    EXPECT_EQ(static_cast<int>(versionFor("U")), 0x80);
+    EXPECT_EQ(static_cast<int>(versionFor("J")), 0x00);
+
+    Machine m;
+    std::string err;
+    EXPECT_TRUE(m.loadRomFromMemory(makeRom("E"), "region_test.bin", err));
+    EXPECT_TRUE(m.start(err));
+    EXPECT_TRUE(m.bus().vdp().pal());
+    EXPECT_EQ(static_cast<int>(m.bus().read8(0xA10001)), 0xC0);
 }
 
 TEST(rom_smd_image_converts_to_raw) {

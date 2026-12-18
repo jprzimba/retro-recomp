@@ -62,11 +62,14 @@ Implemented register interface and a six-channel, four-operator FM engine:
   units); operator 1's feedback input is not halved, matching `op_calc` vs
   `op_calc1`.
 - timers A and B run at the chip sample rate (`clock/144`) instead of the output
-  sample rate, with hardware reload semantics (`Timer A = 1024 - TA`,
-  `Timer B = (256 - TB) * 16`), load bits, and status flags that are only latched
-  when the matching IRQ-enable bit is set. Previously the timers were tied to the
-  44.1 kHz output rate, so timer-driven music and status-polling loops ran at the
-  wrong speed.
+  sample rate, with hardware reload semantics (`Timer A = 1024 - TA`, `Timer B = (256 - TB) * 16`),
+  load bits, and status flags that are only latched when the matching
+  IRQ-enable bit is set. Reading the status port leaves latched flags intact;
+  the matching reset bit in `$27` clears the flag and self-clears while the
+  timer keeps running. Previously the timers were tied to the 44.1 kHz output
+  rate, so timer-driven music and status-polling loops ran at the wrong speed,
+  and status reads cleared latched flags, stalling Ambition of Caesar's timer-B
+  sequencer.
 - DAC mode on channel 6 (registers `$2A`/`$2B`), with writes captured per line in
   a small FIFO and distributed across that line's samples.
 - a soft-knee output limiter instead of hard clipping.
@@ -234,6 +237,9 @@ If the consumer underruns, silence is inserted.
   carrier partner directly), and algorithm 6 routes O1 into O2 but not O3;
 - the timer A status flag appears after the hardware 1024 chip-sample period and
   only when its IRQ enable bit is set, and is cleared by the reset bit;
+- reading the status port does not clear a latched timer flag, and writing the
+  reset bit clears it and self-clears while the timer keeps running
+  (`ym2612_status_read_keeps_timer_flag_until_reset_bit`);
 - feedback at FB = 7 changes the waveform ~14x more than FB = 1, which fails for
   a 64x-too-weak feedback scale;
 - a 220 Hz and a 440 Hz test tone cross zero the expected number of times, and

@@ -66,10 +66,10 @@ bool Machine::start(std::string& error) {
     }
     bus_.init(&rom_);
     {
-        // Console version register (0xA10001): Japan = 0x00, USA = 0x80,
-        // Europe/PAL = 0x40. Non-standard region strings default to Japan,
-        // which is correct for the supplied Japanese Shinobi III dump and
-        // avoids its export-only broken boot path.
+        // Console version register (0xA10001): Japan NTSC = 0x00, export NTSC
+        // (USA) = 0x80, export PAL (Europe) = 0xC0. Bit 7 marks an overseas
+        // console and bit 6 marks the 50 Hz PAL clock; region strings without
+        // J/U/E default to USA.
         std::string region = rom_.header.region;
         for (char& ch : region) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
         u8 version = 0x80;
@@ -77,7 +77,7 @@ bool Machine::start(std::string& error) {
         bool hasU = region.find('U') != std::string::npos;
         bool hasE = region.find('E') != std::string::npos;
         if (hasJ && !hasU && !hasE) version = 0x00;
-        else if (hasE && !hasJ && !hasU) version = 0x40;
+        else if (hasE && !hasJ && !hasU) version = 0xC0;
         // Slam Dunk (JP dump, non-standard region string "1") checks
         // $A10001 bits 7-6 and halts forever on its NTSC-only splash
         // unless the console reports Japan (0x00). Its header region
@@ -99,7 +99,9 @@ bool Machine::start(std::string& error) {
         if (identifyGame(rom_.sha256) == GameId::AsterixAndThePowerOfTheGods)
             version = 0xC0;
         bus_.setVersion(version);
-        bus_.vdp().setPal(version == 0x40);
+        // A PAL console reports bit 6 (0x40) in the version byte; both the
+        // export PAL (0xC0) and hypothetical domestic PAL values mean 50 Hz.
+        bus_.vdp().setPal((version & 0x40) != 0);
     }
 
     z80_ = std::make_unique<Z80>();

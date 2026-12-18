@@ -445,6 +445,27 @@ TEST(ym2612_timer_a_runs_at_chip_sample_rate) {
     EXPECT_TRUE((ym.read(0) & 0x01) == 0);
 }
 
+TEST(ym2612_status_read_keeps_timer_flag_until_reset_bit) {
+    // Reading the status port must not acknowledge/clear the timer overflow
+    // flag: on hardware the flag latches until the matching reset bit in $27
+    // is written, and that reset bit self-clears while the timer keeps
+    // running. Ambition of Caesar's sound driver relies on this: it polls
+    // status bit 1 after briefly stopping/restarting timer B.
+    md::Ym2612 ym;
+    ym.init();
+    ym.setSampleRate(44100);
+    ym.write(0, 0x26); ym.write(1, 0xFF); // timer B reload = 16 chip samples
+    ym.write(0, 0x27); ym.write(1, 0x0A); // load B + enable B flag
+    std::vector<md::s16> out(64 * 2);
+    ym.generate(out.data(), 64);
+    EXPECT_TRUE((ym.read(0) & 0x02) != 0);
+    EXPECT_TRUE((ym.read(0) & 0x02) != 0); // second read still latched
+    ym.write(0, 0x27); ym.write(1, 0x2A);  // reset B, keep load + enable
+    EXPECT_TRUE((ym.read(0) & 0x02) == 0);
+    ym.generate(out.data(), 64);           // timer must still be running
+    EXPECT_TRUE((ym.read(0) & 0x02) != 0);
+}
+
 TEST(ym2612_timer_flag_requires_irq_enable) {
     // The overflow flag is only latched when the matching IRQ-enable bit is set;
     // the counter still runs, so enabling it later latches on the next overflow.

@@ -491,6 +491,24 @@ corrected (A brake, B accelerator, C over take). All six match Fusion 3.64
 through their playable scenes (Fusion needed USA country for F15 Strike
 Eagle II; the other five ran with the default country setting).
 
+The next 26-dump batch (Addams Family through Ayrton Senna's Super Monaco GP
+II) produces 26 new registrations (243 total), each validated to its first
+playable stage/fight/race/map/match with same-frame control diffs, audio
+probes, zero fault exceptions and JIT/interpreter equivalence, and compared
+with Kega Fusion 3.64 captures. Three emulator defects were fixed:
+defect 71 removed status-read clearing of latched YM2612 timer flags and
+made the `$27` reset bits self-clear while the timer keeps running (Ambition
+of Caesar was silent; Sonic 3 regression rechecked unchanged), defect 72
+allowed headerless ROMs whose reset vector/code starts at `$100` (Aq Renkan
+Awa's C&E dump) instead of requiring `$200`, and defect 73 corrected the
+European PAL console version value from the invalid `$40` to export PAL
+`$C0` (ATP Tour Championship stock boot halt; Phantom 2040/Asterix/VDP PAL
+flag covered). Cache version stays 23 because no generated-code semantics
+changed. Static analysis is INCOMPLETE only for Aq Renkan Awa (one
+unexecuted `$023696` data site), Arch Rivals (three unexecuted data sites),
+Atomic Robo Kid (one guarded false-positive) and AWS Pro Moves Soccer's
+COMPLETE static set plus dynamically compiled upper-ROM code.
+
 Remaining work is compatibility evidence for the later rounds, audio timbre
 accuracy (the `$28` key-on channel field, the hardware envelope-generator rate
 tables, the algorithm topologies, operator feedback and the timer rate were all
