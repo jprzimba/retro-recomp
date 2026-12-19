@@ -190,32 +190,28 @@ TEST(generic_directinput_pad_maps_buttons_pov_and_stick) {
     EXPECT_EQ(genericGamepadToSonyAbstract(s), 0u);
 }
 
-TEST(generic_wired_gamepad_swaps_cross_and_circle_only_for_that_device) {
-    // The generic Zeroplus "Wired Gamepad" (VID 0C12 / PID 0E16) has Cross
-    // and Circle inverted relative to a real PlayStation pad. Real
-    // DualShock/DualSense (Sony Raw Input) and other generic pads keep the
-    // standard layout.
-    EXPECT_TRUE(genericPadSwapsCrossCircle(0x0C12, 0x0E16));
-    EXPECT_TRUE(!genericPadSwapsCrossCircle(0x054C, 0x05C4));
-    EXPECT_TRUE(!genericPadSwapsCrossCircle(0x054C, 0x0CE6));
-    EXPECT_TRUE(!genericPadSwapsCrossCircle(0x1234, 0x5678));
-
+TEST(generic_gamepad_matches_snes_physical_positions) {
+    // Generic DirectInput pads expose the standard face order Square, Cross,
+    // Circle, Triangle. With the physical-position SNES defaults, pressing the
+    // physical bottom/right/left/top face buttons produces SNES B/A/Y/X
+    // (jump/dash or spin/run or shoot/unused-X) without a device quirk.
     GenericGamepadState s;
-    s.buttons = 1u << 1; // first face button in DirectInput order
-    EXPECT_EQ(genericGamepadToSonyAbstract(s, false), SonyCross);
-    EXPECT_EQ(genericGamepadToSonyAbstract(s, true), SonyCircle);
-    s.buttons = 1u << 2;
-    EXPECT_EQ(genericGamepadToSonyAbstract(s, false), SonyCircle);
-    EXPECT_EQ(genericGamepadToSonyAbstract(s, true), SonyCross);
+    s.buttons = 1u << 0; // physical Square (left)
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), SonySquare);
+    s.buttons = 1u << 1; // physical Cross (bottom)
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), SonyCross);
+    s.buttons = 1u << 2; // physical Circle (right)
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), SonyCircle);
+    s.buttons = 1u << 3; // physical Triangle (top)
+    EXPECT_EQ(genericGamepadToSonyAbstract(s), SonyTriangle);
 
-    // With the SNES defaults, after the device quirk the generic pad's X
-    // (DirectInput button 1) produces Circle -> SNES B (normal jump), while
-    // Circle (button 2) produces Cross -> SNES A (spin jump). A real PS pad
-    // keeps its standard Raw Input mapping unchanged.
     const snes::SnesInputBindings snesBindings = snes::defaultSnesInputBindings();
-    EXPECT_EQ(snesBindings.sonyMask[snes::SnesPA_A], static_cast<u32>(SonyCross));
-    EXPECT_EQ(snesBindings.sonyMask[snes::SnesPA_B], static_cast<u32>(SonyCircle));
-    const u32 genericX = genericGamepadToSonyAbstract(GenericGamepadState{1u << 1, -1, 0, 0}, true);
-    EXPECT_TRUE((genericX & snesBindings.sonyMask[snes::SnesPA_B]) != 0);
-    EXPECT_TRUE((genericX & snesBindings.sonyMask[snes::SnesPA_A]) == 0);
+    EXPECT_EQ(snesBindings.sonyMask[snes::SnesPA_A], static_cast<u32>(SonyCircle));
+    EXPECT_EQ(snesBindings.sonyMask[snes::SnesPA_B], static_cast<u32>(SonyCross));
+    EXPECT_EQ(snesBindings.sonyMask[snes::SnesPA_X], static_cast<u32>(SonyTriangle));
+    EXPECT_EQ(snesBindings.sonyMask[snes::SnesPA_Y], static_cast<u32>(SonySquare));
+    EXPECT_TRUE((SonySquare & snesBindings.sonyMask[snes::SnesPA_Y]) != 0);
+    EXPECT_TRUE((SonyTriangle & snesBindings.sonyMask[snes::SnesPA_Y]) == 0);
+    EXPECT_TRUE((SonyCross & snesBindings.sonyMask[snes::SnesPA_B]) != 0);
+    EXPECT_TRUE((SonyCircle & snesBindings.sonyMask[snes::SnesPA_A]) != 0);
 }

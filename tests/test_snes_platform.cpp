@@ -209,6 +209,46 @@ TEST(snes_settings_roundtrip_bindings_and_defaults) {
     EXPECT_EQ(snesPadMaskFromActions(1u << SnesPA_B), static_cast<u16>(0x8000));
     EXPECT_EQ(snesPadMaskFromActions(1u << SnesPA_Start), static_cast<u16>(0x1000));
     EXPECT_EQ(snesPadMaskFromActions(1u << SnesPA_Select), static_cast<u16>(0x2000));
+    // Physical-position defaults: SNES Y (run/shoot) = Square/Xbox X,
+    // SNES B (jump) = Cross/Xbox A, SNES A (dash/spin) = Circle/Xbox B,
+    // SNES X (top) = Triangle/Xbox Y.
+    EXPECT_EQ(loaded.playerBindings[0].sonyMask[SnesPA_Y], static_cast<u32>(SonySquare));
+    EXPECT_EQ(loaded.playerBindings[0].sonyMask[SnesPA_B], static_cast<u32>(SonyCross));
+    EXPECT_EQ(loaded.playerBindings[0].sonyMask[SnesPA_A], static_cast<u32>(SonyCircle));
+    EXPECT_EQ(loaded.playerBindings[0].sonyMask[SnesPA_X], static_cast<u32>(SonyTriangle));
+    EXPECT_EQ(loaded.playerBindings[0].xinputMask[SnesPA_Y], static_cast<u16>(0x4000));
+    EXPECT_EQ(loaded.playerBindings[0].xinputMask[SnesPA_B], static_cast<u16>(0x1000));
+
+    // Legacy label-based factory bindings are migrated on load; customized
+    // face bindings are preserved.
+    {
+        std::ofstream legacy(path, std::ios::trunc);
+        legacy << "snesPadSonyA=" << SonyCross << "\n"
+               << "snesPadSonyB=" << SonyCircle << "\n"
+               << "snesPadSonyX=" << SonySquare << "\n"
+               << "snesPadSonyY=" << SonyTriangle << "\n"
+               << "snesPadXboxA=4096\nsnesPadXboxB=8192\n"
+               << "snesPadXboxX=16384\nsnesPadXboxY=32768\n";
+    }
+    SnesSettings migrated;
+    EXPECT_TRUE(migrated.load(path.string()));
+    EXPECT_EQ(migrated.playerBindings[0].sonyMask[SnesPA_Y], static_cast<u32>(SonySquare));
+    EXPECT_EQ(migrated.playerBindings[0].sonyMask[SnesPA_B], static_cast<u32>(SonyCross));
+    EXPECT_EQ(migrated.playerBindings[0].sonyMask[SnesPA_A], static_cast<u32>(SonyCircle));
+    EXPECT_EQ(migrated.playerBindings[0].sonyMask[SnesPA_X], static_cast<u32>(SonyTriangle));
+    EXPECT_EQ(migrated.playerBindings[0].xinputMask[SnesPA_Y], static_cast<u16>(0x4000));
+    EXPECT_EQ(migrated.playerBindings[0].xinputMask[SnesPA_B], static_cast<u16>(0x1000));
+    {
+        std::ofstream custom(path, std::ios::trunc);
+        custom << "snesPadSonyA=" << SonyTriangle << "\n"
+               << "snesPadSonyB=" << SonyCircle << "\n"
+               << "snesPadSonyX=" << SonySquare << "\n"
+               << "snesPadSonyY=" << SonyCross << "\n";
+    }
+    SnesSettings kept;
+    EXPECT_TRUE(kept.load(path.string()));
+    EXPECT_EQ(kept.playerBindings[0].sonyMask[SnesPA_A], static_cast<u32>(SonyTriangle));
+    EXPECT_EQ(kept.playerBindings[0].sonyMask[SnesPA_Y], static_cast<u32>(SonyCross));
     std::filesystem::remove(path, ec);
 }
 

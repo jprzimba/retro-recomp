@@ -16,22 +16,16 @@ struct GenericGamepadState {
     int ly = 0;      // left stick Y, -1000..1000 (negative = up)
 };
 
-// Some cheap generic PS3-style pads (notably Zeroplus VID 0C12 / PID 0E16,
-// sold as "Wired Gamepad") label or report Cross and Circle opposite to a
-// real DualShock/DualSense. Keep the standard DirectInput/SDL layout for
-// generic pads and Sony's Raw Input path, and apply the swap only to that
-// device family.
-inline constexpr bool genericPadSwapsCrossCircle(unsigned vid, unsigned pid) {
-    return vid == 0x0C12 && pid == 0x0E16;
-}
+// Some cheap generic PS3-style pads had their first two face buttons handled
+// by the old label-based SNES mapping; with the physical-position defaults
+// above, the standard DirectInput/SDL face order (Square, Cross, Circle,
+// Triangle) already places jump/dash/run/shoot on the expected buttons without
+// any device-specific Cross/Circle quirk.
 
 // DirectInput/HID button order on common PlayStation-style pads:
 // Square, Cross, Circle, Triangle, L1, R1, L2, R2, Share/Select, Options/Start,
 // L3, R3, PS/Guide, Touchpad, Mute. Extra buttons are ignored.
-// `swapCrossCircle` swaps the Cross and Circle faces for generic pads whose
-// hardware layout is inverted relative to a real PlayStation controller.
-inline u32 genericGamepadToSonyAbstract(const GenericGamepadState& s,
-                                        bool swapCrossCircle = false) {
+inline u32 genericGamepadToSonyAbstract(const GenericGamepadState& s) {
     static constexpr u32 kButtonBits[15] = {
         SonySquare, SonyCross, SonyCircle, SonyTriangle,
         SonyL1, SonyR1, SonyL2, SonyR2,
@@ -41,12 +35,7 @@ inline u32 genericGamepadToSonyAbstract(const GenericGamepadState& s,
     u32 a = 0;
     for (int i = 0; i < 15; ++i) {
         if (!(s.buttons & (1u << i))) continue;
-        u32 bit = kButtonBits[i];
-        if (swapCrossCircle) {
-            if (bit == SonyCross) bit = SonyCircle;
-            else if (bit == SonyCircle) bit = SonyCross;
-        }
-        a |= bit;
+        a |= kButtonBits[i];
     }
     // POV hat: DirectInput reports 0..35900 in hundredths of a degree with
     // 0 = up; diagonals are 4500/13500/22500/31500. Round to the nearest

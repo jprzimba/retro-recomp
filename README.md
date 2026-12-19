@@ -238,7 +238,12 @@ in-game F2 Extras Controls page, and stay separate from the Mega Drive
 bindings. The in-game Controls page follows the loaded game platform (Mega
 Drive actions for Mega Drive games, SNES actions for SNES games) while always
 listing keyboard, Xbox and PlayStation remapping; the Mega Drive six-button
-switch is not shown for SNES games.
+switch is not shown for SNES games. SNES gamepad defaults follow the physical
+controller positions: B (bottom: jump) = Cross/Xbox A, A (right: dash/spin) =
+Circle/Xbox B, Y (left: run/shoot) = Square/Xbox X, X (top) = Triangle/Xbox Y.
+Older `settings.ini` files containing the previous label-based defaults
+(SNES A=Cross, B=Circle, X=Square, Y=Triangle) are migrated automatically at
+load; customized bindings are left untouched.
 
 Inside the **F2 Extras** dialog, a controller can navigate without the keyboard:
 the D-pad or left stick moves focus between tabs and items, A/Cross or Circle
@@ -287,10 +292,9 @@ DualShock 4 / DualSense). Generic/parallel PlayStation-style HID pads (for
 example PS3-style clones that do not use a Sony DS4/DualSense VID/PID) are
 detected through a DirectInput fallback and feed the same PlayStation binding
 column, including their POV hat and left stick. Generic pad button order
-matches SDL/DirectInput, with a device-specific quirk for the Zeroplus
-"Wired Gamepad" (`VID 0C12 / PID 0E16`) whose Cross and Circle faces are
-swapped relative to a real PlayStation pad; real DualShock/DualSense mapping
-stays unchanged. The
+matches SDL/DirectInput (Square, Cross, Circle, Triangle, ...); with the
+physical-position SNES defaults that matches the expected SNES buttons without
+a device-specific swap. Real DualShock/DualSense mapping stays unchanged. The
 PS button and touchpad click are not mapped by default; right-stick input is ignored.
 
 Two players are supported. Every device has independent bindings for

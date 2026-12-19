@@ -278,7 +278,12 @@ counter latch from the machine scanline mapping (MK1 sound queue drains,
 ROUND 1->FIGHT/Round 2 progress); relative-branch taken/page-cross cycle
 penalties; cache version bumped to 3. Autopad layout was verified empirically
 against Snes9x (`$4218` = A/X/L/R bits, `$4219` = B/Y/Select/Start/directions,
-idle 0) and kept as the contract. Known open SNES issues remain: PPU modes 2-6
+idle 0) and kept as the contract. Default SNES gamepad bindings follow physical
+positions (B bottom -> Cross/Xbox A, A right -> Circle/Xbox B, Y left ->
+Square/Xbox X shoot/run, X top -> Triangle/Xbox Y) instead of label order, with
+legacy settings.ini migration and removal of the old generic-pad Cross/Circle
+swap quirk; this fixes Mega Man X shoot on PlayStation Square while keeping
+Super Mario World run on Square. Known open SNES issues remain: PPU modes 2-6
 incomplete, mosaic and dot-level mid-frame timing missing, dynamic fight/attract
 AI/RNG and fade phases drift from Snes9x and between JIT/interpreter,
 Super Metroid's gameplay top-strip defect unresolved, and audio now uses

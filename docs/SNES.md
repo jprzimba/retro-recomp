@@ -177,10 +177,17 @@ per-console filters in the Browse dialog), identifies the console on load
   - **SNES controls remapping**: `snesKey<Action>`,
     `snesPadXbox<Action>`, `snesPadSony<Action>` (and `snesP2*` for Player 2)
     with SNES actions D-Pad, A/B/X/Y, L/R, Start, Select (`snes/input.h`,
-    `snes/settings.h`). The launcher's Settings > Controls tab switches to
-    these SNES labels/bindings when a SNES ROM is loaded, supports keyboard,
-    Xbox and PlayStation capture and Reset to Default, and keeps them separate
-    from the Mega Drive `key*`/`p2*` keys. `snesgame` polls both players
+    `snes/settings.h`). Default gamepad masks follow physical SNES positions:
+    B (bottom, jump) = PlayStation Cross / Xbox A, A (right, dash/spin) =
+    Circle / Xbox B, Y (left, run/shoot, e.g. Super Mario World run and
+    Mega Man X X-Buster) = Square / Xbox X, X (top) = Triangle / Xbox Y.
+    Existing settings that still contain the old label-based factory masks
+    (A=Cross, B=Circle, X=Square, Y=Triangle) are migrated on load while
+    customized bindings are preserved. The launcher's Settings > Controls tab
+    switches to these SNES labels/bindings when a SNES ROM is loaded,
+    supports keyboard, Xbox and PlayStation capture and Reset to Default, and
+    keeps them separate from the Mega Drive `key*`/`p2*` keys. `snesgame` polls
+    both players
     through `renderer/input_device.cpp` (keyboard, XInput, Sony Raw Input for
   DualShock 4/DualSense, and a DirectInput fallback for generic/parallel
   PlayStation-style HID pads mapped into the same abstract button bits) and
