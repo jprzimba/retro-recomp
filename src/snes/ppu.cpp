@@ -201,7 +201,10 @@ namespace RetroRecomp::snes {
 		// OAMADDL/H hold the 9-bit word reload value; the internal 10-bit byte
 		// address is loaded with the value shifted left one bit (even byte).
 		// Address bits 9..5 above the main table mirror the 32-byte high table
-		// (OAM byte addresses 0x220..0x3FF mirror 0x200..0x21F).
+		// (OAM byte addresses 0x220..0x3FF mirror 0x200..0x21F). Hardware
+		// reloads this at the start of VBlank (when not in force-blank) and on
+		// the falling edge of force-blank; games that stream a full 544-byte
+		// OAM DMA every VBlank without rewriting $2102/$2103 depend on it.
 		oamAddr_ = static_cast<u16>((((static_cast<u16>(oamAddrHigh_ & 1) << 8) | oamAddrLow_) << 1) & 0x3FF);
 	}
 
@@ -233,9 +236,11 @@ namespace RetroRecomp::snes {
 			case 0x00: {
 				const bool wasForced = forcedBlank();
 				inidisp_ = value;
-				// Leaving forced blank during the first scanline of VBlank
-				// also reloads the OAM byte address from OAMADDL/H.
-				if (wasForced && !forcedBlank() && inVBlank_) {
+				// Clearing force-blank (1->0 on bit 7) reloads the internal OAM
+				// byte address from the $2102/$2103 reload value (Fullsnes OAM
+				// address reset); leaving it parked in the high table after a
+				// 544-byte stream would leave the main sprite table stale.
+				if (wasForced && !forcedBlank()) {
 					reloadOamAddress();
 				}
 				break;
@@ -780,7 +785,12 @@ namespace RetroRecomp::snes {
 			// edge (Mortal Kombat II's secret-intro Shao Kahn walks in this way).
 			s.sx = (rawX & 0x100) ? (rawX - 0x200) : rawX;
 			const bool large = ((hi >> (shift + 1)) & 1) != 0;
-			s.sy = static_cast<int>(yl) + 1;
+			// OAM VPos is 8-bit and wraps across the top of the screen:
+			// VPos 251..255 place the sprite partly above line 0 so its lower
+			// rows enter at the top (DKC2's top-row bananas sit at Y=251/255).
+			// Effective top line is (VPos + 1) & 0xFF and row selection uses
+			// modulo-256 comparison against the scanline.
+			s.sy = (static_cast<int>(yl) + 1) & 0xFF;
 			s.w = large ? bigW : smallW;
 			s.h = large ? bigH : smallH;
 			s.hflip = (attr & 0x40) != 0;
@@ -807,7 +817,10 @@ namespace RetroRecomp::snes {
 					break;
 				}
 				int lx = x - s.sx;
-				int ly = y - s.sy;
+				int ly = (y - s.sy) & 0xFF;
+				if (ly >= s.h) {
+					continue;
+				}
 				if (s.hflip) {
 					lx = s.w - 1 - lx;
 				}
@@ -916,7 +929,7 @@ namespace RetroRecomp::snes {
 			// same coordinates, so this tie-break is visible).
 			for (int i = 0; i < 128; ++i) {
 				const DecodedSprite &s = sprites[i];
-				if (srcY >= s.sy && srcY < s.sy + s.h) {
+				if ((((srcY - s.sy) & 0xFF)) < s.h) {
 					rowSprites[rowSpriteCount++] = static_cast<u8>(i);
 				}
 			}

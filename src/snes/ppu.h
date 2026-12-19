@@ -72,6 +72,12 @@ namespace RetroRecomp::snes {
 		void writeCgram(u8 value);
 		u8 readCgram();
 		void writeOam(u8 value);
+		// Reload the internal OAM byte address from the OAMADDL/H reload value.
+		// Hardware performs this at the start of VBlank (outside force-blank)
+		// and when force-blank is cleared; games such as Donkey Kong Country 2
+		// stream a full 544-byte OAM DMA every VBlank without rewriting
+		// $2102/$2103, so the address must return to word 0 rather than staying
+		// in the high-table range.
 		void reloadOamAddress();
 		u8 readOam();
 
