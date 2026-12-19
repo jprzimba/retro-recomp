@@ -5,6 +5,7 @@
 #include "snes/apu.h"
 #include "common/audio_mixer.h"
 #include "snes/bus.h"
+#include "snes/cx4.h"
 #include "snes/cpu/state.h"
 #include "snes/ppu.h"
 #include "snes/recompiler/jit.h"
@@ -107,6 +108,12 @@ namespace RetroRecomp::snes {
 		SnesPpu &ppu() {
 			return ppu_;
 		}
+		SnesCx4 &cx4() {
+			return cx4_;
+		}
+		const SnesCx4 &cx4() const {
+			return cx4_;
+		}
 		SnesApu &apu() {
 			return apu_;
 		}
@@ -160,6 +167,7 @@ namespace RetroRecomp::snes {
 		SnesRom rom_;
 		SnesBus bus_;
 		SnesPpu ppu_;
+		SnesCx4 cx4_;
 		AudioMixer audioMixer_;
 		SnesApu apu_;
 		SnesCpuState cpu_;
