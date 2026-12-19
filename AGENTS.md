@@ -212,9 +212,11 @@ baseline native x64 JIT and `.snc` cache, experimental PPU/APU/DMA machine
 PAL/NTSC timing, reverse B-bus DMA and self-modifying-WRAM block
 invalidation), `snesgame` host (settings.ini, centered/resizable window,
 F2 Extras settings panel, separate SNES controller bindings and game IDs,
-icon, `--headless` smoke mode) and `ReleaseSNES/` packaging (tested by 64
+icon, `--headless` smoke mode) and `ReleaseSNES/` packaging (tested by 68
 `snestests`), with an experimental SPC700/S-DSP audio baseline (music/SFX
-work, but audio accuracy is not yet Snes9x-validated) and lacking complete
+work and full-scale BRR/Gaussian DSP RMS now matches Snes9x 1.63 within ~1-2%
+on the current batch, though exact pipeline timing, resampler quality and
+waveforms are not yet fully validated) and lacking complete
 modes 2-6/mosaic support, so it remains planned/unsupported (`docs/SNES.md`,
 `docs/SNES_GAMES.md`).
 The launcher identifies the console of the selected ROM
@@ -235,12 +237,14 @@ pixel-for-pixel); Chrono Trigger boots through its intro to the controllable
 opening bedroom after reverse-DMA and self-modifying-WRAM JIT fixes; Super
 Metroid (PAL) boots to controllable Ceres station after PAL region support.
 Their sound drivers run on the SPC700/S-DSP and all shared host audio options
-apply; audio accuracy has not yet been compared against Snes9x. PPU modes
+apply; headless audio RMS/timbre comparisons against Snes9x 1.63 exist for the
+current batch (full-scale BRR/Gaussian DSP within ~1-2% RMS), though full
+waveform/pipeline accuracy is not validated. PPU modes
 2-6 remain incomplete (Chrono Trigger's mode-2 logo renders only partially),
 mosaic and exact mid-frame timing are missing, and Super Metroid's gameplay
 top-strip rendering defect is unresolved; no gameplay/control compatibility
 standard is complete yet, so the platform remains planned/unsupported for
-support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 66 `snestests`).
+support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 68 `snestests`).
 
 The current SNES validation batch (separate `snescore`, headless only) added
 five documented dumps to `docs/SNES_GAMES.md`: Mega Man X (E), Mortal Kombat
@@ -277,11 +281,14 @@ against Snes9x (`$4218` = A/X/L/R bits, `$4219` = B/Y/Select/Start/directions,
 idle 0) and kept as the contract. Known open SNES issues remain: PPU modes 2-6
 incomplete, mosaic and dot-level mid-frame timing missing, dynamic fight/attract
 AI/RNG and fade phases drift from Snes9x and between JIT/interpreter,
-Super Metroid's gameplay top-strip defect unresolved, and audio is active and
-non-clipping across the batch but runs ~-4 to -7 dB RMS versus Snes9x with
-linear interpolation/resampling (not yet calibrated/validated), so every SNES
-title stays Planned and the platform remains experimental/unsupported; `snestests`
-now has 66 tests.
+Super Metroid's gameplay top-strip defect unresolved, and audio now uses
+full-scale BRR samples with a 12-sample ring and 512-entry Gaussian
+interpolation: the earlier half-scale linear/interpolation DSP (the Mega Man X
+charged-shot timbre/level defect, and a global ~-4 to -7 dB RMS deficit) is
+fixed, with headless RMS within ~1-2% of Snes9x on Mega Man X/MK1/MK2/MK3/
+UMK3 (MK3 peaks at full scale like Snes9x) while host resampler/pipeline/
+waveform validation stays open. Every SNES title stays Planned and the
+platform remains experimental/unsupported; `snestests` now has 68 tests.
 
 Shinobi III boots, initializes the VDP and Z80, loads assets, renders its intro
 story screens, the title screen and attract-mode gameplay, and runs for 40,000+

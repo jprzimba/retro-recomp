@@ -1,6 +1,8 @@
 #include "test_framework.h"
 #include "snes/apu.h"
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <vector>
 
 using namespace RetroRecomp;
@@ -104,6 +106,73 @@ TEST(snes_dsp_brr_voice_generates_stereo_audio_and_bus_volume) {
         peakMusic = std::max(peakMusic, std::abs(static_cast<int>(silentR)));
     }
     EXPECT_TRUE(peakMusic > 1000);
+}
+
+TEST(snes_dsp_gaussian_loop_crosses_block_boundary_at_full_scale) {
+    // One-block looping BRR sample (+max/-min alternating) played at a
+    // fractional pitch above unity: exercises full 16-bit DAC sample scale,
+    // the 512-entry Gaussian kernel and the 12-sample ring look-ahead across
+    // the loop boundary (the Mega Man X charged-shot effect is such a sample).
+    SnesDsp dsp;
+    dsp.reset();
+    std::vector<u8> aram(0x10000, 0);
+    aram[0x0200] = 0x00; aram[0x0201] = 0x03; // start $0300
+    aram[0x0202] = 0x00; aram[0x0203] = 0x03; // loop $0300
+    aram[0x0300] = 0xC3;                      // shift 12, filter 0, loop
+    for (int i = 0; i < 8; ++i) aram[0x0301 + i] = 0x78; // +7,-8 alternating
+    dsp.writeReg(0x5D, 0x02);             // DIR
+    dsp.writeReg(0x6C, 0x20);             // FLG: echo readonly, unmuted
+    dsp.writeReg(0x0C, 0x7F);             // MVOLL
+    dsp.writeReg(0x1C, 0x7F);             // MVOLR
+    dsp.writeReg(0x00, 0x7F);             // voice 0 volume L
+    dsp.writeReg(0x01, 0x7F);             // voice 0 volume R
+    dsp.writeReg(0x02, 0x45);             // PITCHL
+    dsp.writeReg(0x03, 0x23);             // PITCHH -> $2345 (2.2 samples/output)
+    dsp.writeReg(0x04, 0x00);             // SRCN 0
+    dsp.writeReg(0x05, 0x00);             // ADSR1: gain mode
+    dsp.writeReg(0x07, 0x7F);             // GAIN: direct max
+    dsp.writeReg(0x4C, 0x01);             // KON voice 0
+    const int expected[16] = {
+        0, -8566, -4346, 810, 4914, 6203, 4240, -246,
+        -5372, -9168, -10149, -7833, -3262, 1924, 5441, 6040};
+    for (int i = 0; i < 16; ++i) {
+        s16 left = 0, right = 0;
+        dsp.sample(aram, left, right);
+        EXPECT_EQ(static_cast<int>(left), static_cast<int>(right));
+        EXPECT_TRUE(std::abs(static_cast<int>(left) - expected[i]) <= 32);
+    }
+}
+
+TEST(snes_dsp_end_mute_header_silences_voice) {
+    // Header low bits 01 (End without Loop) mutes the voice immediately even
+    // with a direct GAIN envelope; it must not keep reading past the block.
+    SnesDsp dsp;
+    dsp.reset();
+    std::vector<u8> aram(0x10000, 0);
+    aram[0x0200] = 0x00; aram[0x0201] = 0x03;
+    aram[0x0202] = 0x00; aram[0x0203] = 0x03;
+    aram[0x0300] = 0x81; // shift 8, filter 0, End+Mute
+    for (int i = 0; i < 8; ++i) aram[0x0301 + i] = 0x77;
+    dsp.writeReg(0x5D, 0x02);
+    dsp.writeReg(0x6C, 0x20);
+    dsp.writeReg(0x0C, 0x7F);
+    dsp.writeReg(0x1C, 0x7F);
+    dsp.writeReg(0x00, 0x7F);
+    dsp.writeReg(0x01, 0x7F);
+    dsp.writeReg(0x02, 0x00);
+    dsp.writeReg(0x03, 0x10);
+    dsp.writeReg(0x04, 0x00);
+    dsp.writeReg(0x05, 0x00);
+    dsp.writeReg(0x07, 0x7F);
+    dsp.writeReg(0x4C, 0x01);
+    int peak = 0;
+    for (int i = 0; i < 64; ++i) {
+        s16 left = 0, right = 0;
+        dsp.sample(aram, left, right);
+        peak = std::max(peak, std::abs(static_cast<int>(left)));
+        peak = std::max(peak, std::abs(static_cast<int>(right)));
+    }
+    EXPECT_EQ(peak, 0);
 }
 
 TEST(snes_apu_ipl_upload_starts_spc700_program_and_port_output) {

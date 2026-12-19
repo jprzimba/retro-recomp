@@ -78,7 +78,7 @@ Reset enters **emulation mode** (`E=1`, `PBR=$00`, `DBR=$00`, `D=$0000`,
   self-modifying code overwrites them (e.g. Chrono Trigger's NMI trampoline at
   `$0500`); RAM blocks are not persisted in `.snc` caches.
 
-## Evidence (`snestests`, 66 tests)
+## Evidence (`snestests`, 68 tests)
 
 - `tests/test_snes_ppu.cpp` (16 tests): window layer masking/colour-math
   gating, hidden scanline-0 sampling, OBJ tile high-bit second pattern table
@@ -112,12 +112,15 @@ Reset enters **emulation mode** (`E=1`, `PBR=$00`, `DBR=$00`, `D=$0000`,
   differential run: JIT and reference interpreter produce **pixel-identical
   framebuffers**, identical WRAM and active SPC700/S-DSP audio (53,636
   non-black pixels, 1820 JIT blocks / 249,417 native bytes, 11,974 IPL bytes,
-  audio peak 3,971 / RMS 429.45, 0 compile failures).
-- `tests/test_snes_audio.cpp` (4 tests): synthetic S-DSP BRR voice with
-  independent music/effects bus gains, an SPC700 program uploaded through the
-  IPL port handshake and executed with port output verification, APU CONTROL
-  input-latch reset preserving SPC->main output latches, and index-first IPL
-  upload with APU sync between the progress and data port writes (MK3/UMK3
-  interpreter regression).
+  active audio (pre-DSP-scale-fix capture peak 3,971 / RMS 429.45; full-scale
+  DSP is ~2x), 0 compile failures).
+- `tests/test_snes_audio.cpp` (6 tests): synthetic S-DSP BRR voice with
+  independent music/effects bus gains; full-scale alternating one-block loop
+  with fractional pitch checked against Gaussian/boundary-crossing reference
+  outputs (charged-shot DSP regression); End+Mute header immediate silence;
+  an SPC700 program uploaded through the IPL port handshake and executed with
+  port output verification; APU CONTROL input-latch reset preserving SPC->main
+  output latches; and index-first IPL upload with APU sync between the
+  progress and data port writes (MK3/UMK3 interpreter regression).
 - `snesretrotool frames "roms\Super Mario World (U) [!].smc" 360` runs the
   native JIT to the title screen (~1817 blocks, ~259 KB native code).

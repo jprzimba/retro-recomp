@@ -37,10 +37,10 @@ private:
         bool active = false;
         u16 brrAddress = 0;
         u16 loopAddress = 0;
-        u16 pitchCounter = 0;
-        s16 samples[16]{};
-        s32 oldSample = 0;
-        s32 olderSample = 0;
+        int interpPos = 0; // 0..0x7FFF relative to the 12-sample ring
+        s16 sampleBuffer[24]{}; // 12-sample ring, mirrored at +12
+        int bufferPos = 0;
+        int brrOffset = 1;
         s32 envelope = 0;
         s32 previousEnvelope = 0;
         EnvMode mode = EnvMode::Release;
@@ -49,8 +49,7 @@ private:
         bool sfxBus = false;
     };
 
-    void decodeBlock(Voice& voice, const std::vector<u8>& aram);
-    void advanceBlock(Voice& voice, std::vector<u8>& aram);
+    void decodeChunk(int index, Voice& voice, const std::vector<u8>& aram);
     void startVoice(int index, Voice& voice, const std::vector<u8>& aram);
     void runEnvelope(int index, Voice& voice);
     bool ratePoll(u32 rate) const;

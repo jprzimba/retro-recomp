@@ -1,5 +1,6 @@
 #include "snes/apu/dsp.h"
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <cmath>
 
@@ -36,6 +37,36 @@ constexpr u8 kRegEon = 0x4D;
 constexpr u8 kRegDir = 0x5D;
 constexpr u8 kRegEsa = 0x6D;
 constexpr u8 kRegEdl = 0x7D;
+
+// Hardware S-DSP Gaussian interpolation impulse response (512-entry half
+// table; the 4-point kernel is read forward/reversed from it). Generated with
+// the documented sine/cosine approximation so the rounding matches the tables
+// used by hardware-accurate emulators (Snes9x/Ares).
+const s16* gaussianTable() {
+    static const std::array<s16, 512> table = [] {
+        constexpr double kPi = 3.14159265358979323846;
+        std::array<double, 512> raw{};
+        for (int n = 0; n < 512; ++n) {
+            const double k = 0.5 + static_cast<double>(n);
+            const double s = std::sin(kPi * k * 1.280 / 1024.0);
+            const double t = (std::cos(kPi * k * 2.000 / 1023.0) - 1.0) * 0.50;
+            const double u = (std::cos(kPi * k * 4.000 / 1023.0) - 1.0) * 0.08;
+            raw[511 - n] = s * (t + u + 1.0) / k;
+        }
+        std::array<s16, 512> out{};
+        for (int phase = 0; phase < 128; ++phase) {
+            const double sum = raw[phase] + raw[phase + 256] +
+                               raw[511 - phase] + raw[255 - phase];
+            const double scale = 2048.0 / sum;
+            out[phase] = static_cast<s16>(raw[phase] * scale + 0.5);
+            out[phase + 256] = static_cast<s16>(raw[phase + 256] * scale + 0.5);
+            out[511 - phase] = static_cast<s16>(raw[511 - phase] * scale + 0.5);
+            out[255 - phase] = static_cast<s16>(raw[255 - phase] * scale + 0.5);
+        }
+        return out;
+    }();
+    return table.data();
+}
 } // namespace
 
 void SnesDsp::reset() {
@@ -65,7 +96,6 @@ void SnesDsp::setBusVolumes(int musicPercent, int sfxPercent) {
 
 void SnesDsp::writeReg(u8 address, u8 value) {
     address &= 0x7F;
-    if (address >= 0x80) return;
     switch (address) {
     case kRegKon:
         regs_[address] = value;
@@ -105,62 +135,67 @@ bool SnesDsp::ratePoll(u32 rate) const {
     return (static_cast<u32>(frameCounter_) + kCounterOffset[rate]) % kCounterPeriod[rate] == 0;
 }
 
-void SnesDsp::decodeBlock(Voice& voice, const std::vector<u8>& aram) {
-    const u8 header = aram[voice.brrAddress & 0xFFFF];
+void SnesDsp::decodeChunk(int index, Voice& voice, const std::vector<u8>& aram) {
+    const u16 blockAddress = voice.brrAddress;
+    const u8 header = aram[blockAddress];
     voice.header = header;
     const int shift = header >> 4;
     const int filter = (header >> 2) & 3;
-    const u8* data = aram.data();
-    int oldSample = voice.oldSample;
-    int olderSample = voice.olderSample;
-    for (int i = 0; i < 16; ++i) {
-        const u8 byte = data[static_cast<u16>(voice.brrAddress + 1 + (i >> 1))];
+    const int offset = voice.brrOffset;
+    const u8 byte0 = aram[static_cast<u16>(blockAddress + offset)];
+    const u8 byte1 = aram[static_cast<u16>(blockAddress + offset + 1)];
+    s16* pos = &voice.sampleBuffer[voice.bufferPos];
+    voice.bufferPos += 4;
+    if (voice.bufferPos >= 12) voice.bufferPos = 0;
+    for (int i = 0; i < 4; ++i) {
+        const u8 byte = (i < 2) ? byte0 : byte1;
         const int nibble = (i & 1) ? (byte & 0x0F) : (byte >> 4);
-        int s = (nibble & 0x08) ? (nibble - 16) : nibble; // sign-extend 4-bit
+        int s = (nibble & 0x08) ? (nibble - 16) : nibble;
         if (shift <= 12) s = (s << shift) >> 1;
         else s &= ~0x7FF;
+        // Previous samples are stored doubled (16-bit range) in the 12-entry
+        // ring; the mirrors at pos[10..11] also feed the IIR history.
+        const int p1 = pos[11];
+        const int p2 = pos[10] >> 1;
         switch (filter) {
         case 0:
             break;
         case 1:
-            s += oldSample + ((-oldSample) >> 4);
+            s += p1 >> 1;
+            s += (-p1) >> 5;
             break;
         case 2:
-            s += (oldSample << 1) + ((-oldSample * 3) >> 5) - olderSample +
-                 (olderSample >> 4);
+            s += p1;
+            s -= p2;
+            s += p2 >> 4;
+            s += (p1 * -3) >> 6;
             break;
         case 3:
-            s += (oldSample << 1) + ((-oldSample * 13) >> 6) - olderSample +
-                 ((olderSample * 3) >> 4);
+            s += p1;
+            s -= p2;
+            s += (p1 * -13) >> 7;
+            s += (p2 * 3) >> 4;
             break;
         default:
             break;
         }
-        // Clamp to the documented 15-bit BRR sample range.
-        if (s > 0x3FFF) s = 0x3FFF;
-        if (s < -0x4000) s = -0x4000;
-        olderSample = oldSample;
-        oldSample = s;
-        voice.samples[i] = static_cast<s16>(s);
+        s = std::clamp(s, -32768, 32767);
+        // The DAC sample is the 15-bit decode result shifted left by one
+        // (LSB always clear); wrapping on overflow matches the S-DSP.
+        const s16 sample = static_cast<s16>(static_cast<u16>(static_cast<u32>(s) * 2u));
+        pos[0] = sample;
+        pos[12] = sample;
+        ++pos;
     }
-    voice.oldSample = oldSample;
-    voice.olderSample = olderSample;
-}
-
-void SnesDsp::advanceBlock(Voice& voice, std::vector<u8>& aram) {
-    const bool loop = (voice.header & 1) != 0;
-    const bool mute = (voice.header & 3) == 1;
-    if (loop) {
-        voice.brrAddress = voice.loopAddress;
-        endx_ = static_cast<u8>(endx_ | (1u << (&voice - voices_)));
-        if (mute) {
-            voice.mode = EnvMode::Release;
-            voice.envelope = 0;
-        }
-    } else {
+    voice.brrOffset += 2;
+    if (voice.brrOffset >= 9) {
         voice.brrAddress = static_cast<u16>(voice.brrAddress + 9);
+        if (header & 1) {
+            voice.brrAddress = voice.loopAddress;
+            endx_ = static_cast<u8>(endx_ | (1u << index));
+        }
+        voice.brrOffset = 1;
     }
-    decodeBlock(voice, aram);
 }
 
 void SnesDsp::startVoice(int index, Voice& voice, const std::vector<u8>& aram) {
@@ -174,14 +209,15 @@ void SnesDsp::startVoice(int index, Voice& voice, const std::vector<u8>& aram) {
     voice.active = true;
     voice.brrAddress = start;
     voice.loopAddress = loop;
-    voice.pitchCounter = 0;
-    voice.oldSample = 0;
-    voice.olderSample = 0;
+    voice.interpPos = 0;
+    voice.bufferPos = 0;
+    voice.brrOffset = 1;
     voice.envelope = 0;
     voice.previousEnvelope = 0;
     voice.mode = EnvMode::Attack;
     voice.lastOutput = 0;
     voice.header = 0;
+    endx_ = static_cast<u8>(endx_ & ~(1u << index));
     // Classify the sample by its BRR loop/end flags: a looping sample is a
     // sustained music instrument; an End+Mute one-shot is an effect/percussion
     // voice. Unknown/long samples stay on the music bus.
@@ -199,13 +235,11 @@ void SnesDsp::startVoice(int index, Voice& voice, const std::vector<u8>& aram) {
             scan = static_cast<u16>(scan + 9);
         }
     }
-    decodeBlock(voice, aram);
-    // A hardware KON while the voice is already keyed off is immediately
-    // overridden by the KOFF/FLG-reset state on the following sample.
-    if ((regs_[kRegKoff] & (1u << index)) || (regs_[kRegFlg] & 0x80)) {
-        voice.mode = EnvMode::Release;
-        voice.envelope = 0;
-    }
+    // Predecode three 4-sample chunks into the 12-entry ring so the Gaussian
+    // kernel has look-ahead across the block boundary from the first sample.
+    decodeChunk(index, voice, aram);
+    decodeChunk(index, voice, aram);
+    decodeChunk(index, voice, aram);
 }
 
 void SnesDsp::runEnvelope(int index, Voice& voice) {
@@ -266,11 +300,17 @@ void SnesDsp::runEnvelope(int index, Voice& voice) {
 }
 
 int SnesDsp::interpolate(const Voice& voice) const {
-    const int idx = (voice.pitchCounter >> 12) & 0x0F;
-    const int frac = voice.pitchCounter & 0x0FFF;
-    const int cur = voice.samples[idx];
-    const int next = idx < 15 ? voice.samples[idx + 1] : voice.samples[idx];
-    return cur + (((next - cur) * frac) >> 12);
+    const s16* gauss = gaussianTable();
+    const int offset = (voice.interpPos >> 4) & 0xFF;
+    const s16* fwd = gauss + 255 - offset;
+    const s16* rev = gauss + offset; // mirrors the left half of the kernel
+    const s16* in = &voice.sampleBuffer[voice.bufferPos + (voice.interpPos >> 12)];
+    int out = (static_cast<int>(fwd[0]) * in[0]) >> 11;
+    out += (static_cast<int>(fwd[256]) * in[1]) >> 11;
+    out += (static_cast<int>(rev[256]) * in[2]) >> 11;
+    out = static_cast<s16>(out);
+    out += (static_cast<int>(rev[0]) * in[3]) >> 11;
+    return clamp16(out) & ~1;
 }
 
 void SnesDsp::sample(std::vector<u8>& aram, s16& left, s16& right) {
@@ -313,11 +353,10 @@ void SnesDsp::sample(std::vector<u8>& aram, s16& left, s16& right) {
             v.lastOutput = 0;
             continue;
         }
-        // Pitch modulation uses the previous voice's envelope-scaled output.
+        // Pitch modulation uses the previous voice's current output.
         int pitch = regs_[i * 0x10 + 2] | ((regs_[i * 0x10 + 3] & 0x3F) << 8);
         if (i > 0 && (pmon & (1u << i))) {
-            const int factor = (static_cast<int>(voices_[i - 1].lastOutput) >> 4) + 0x400;
-            pitch = (pitch * factor) >> 10;
+            pitch += ((static_cast<int>(voices_[i - 1].lastOutput) >> 5) * pitch) >> 10;
         }
         int current = interpolate(v);
         if (non & (1u << i)) current = noiseOut;
@@ -343,15 +382,18 @@ void SnesDsp::sample(std::vector<u8>& aram, s16& left, s16& right) {
             echoVoiceR = clamp16(echoVoiceR + ampR);
         }
 
-        // Advance the BRR pitch counter and envelope for the next sample.
-        if (v.pitchCounter + pitch >= 0x10000) {
-            const u32 total = static_cast<u32>(v.pitchCounter) + static_cast<u32>(pitch);
-            const int blocks = total >> 16;
-            v.pitchCounter = static_cast<u16>(total & 0xFFFF);
-            for (int b = 0; b < blocks; ++b) advanceBlock(v, aram);
-        } else {
-            v.pitchCounter = static_cast<u16>(v.pitchCounter + pitch);
+        // Immediate silence for soft reset or an End+Mute BRR header.
+        if (dspResetActive_ || ((aram[v.brrAddress & 0xFFFF] & 3) == 1)) {
+            v.mode = EnvMode::Release;
+            v.envelope = 0;
         }
+
+        // Advance the BRR buffer (decode one 4-sample chunk when the playback
+        // position crosses into the next chunk) and the 12-bit fractional
+        // pitch counter for the next output sample.
+        if (v.interpPos >= 0x4000) decodeChunk(i, v, aram);
+        v.interpPos = (v.interpPos & 0x3FFF) + pitch;
+        if (v.interpPos > 0x7FFF) v.interpPos = 0x7FFF;
         runEnvelope(i, v);
     }
 

@@ -8,9 +8,9 @@ the SNES core only; the Mega Drive core's architecture is
 analysis ? SNES IR ? native x64 JIT ? persistent `.snc` cache ? SNES machine
 (65C816 + experimental PPU + SPC700/S-DSP audio + DMA + MMIO) ? `snesgame` host
 with the ROM embedded in `ReleaseSNES/<ROM>.exe`. It is **experimental**: the
-SPC700/S-DSP audio baseline works (music/SFX and host audio options) but is
-not yet Snes9x-calibrated (output level about -5 dB RMS, linear interpolation
-and resampler), the PPU has an experimental window/colour-math/general-HDMA/
+SPC700/S-DSP audio baseline works (full-scale BRR/Gaussian DSP; headless RMS
+within ~1-2% of Snes9x 1.63 on the current batch; host resampler and exact
+pipeline/waveform accuracy remain open), the PPU has an experimental window/colour-math/general-HDMA/
 per-scanline-CPU-replay model with H/V timer IRQ and SLHV counter latch,
 incomplete modes 2-6, no mosaic and approximate dot-level mid-frame timing; ten
 titles are documented with experimental reachability evidence, but no SNES
@@ -123,14 +123,14 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    SLHV H/V counter latch, HVBJOY HBlank/VBlank flags, software renderer),
    `apu.*`, `apu/spc700.*`,
    `apu/dsp.*` (SPC700 CPU, IPL upload/re-entry, timers, mailbox, 8-voice S-DSP
-   BRR/ADSR/noise/echo audio, 32 kHz->44.1 kHz resampling and host audio
+   full-scale BRR/Gaussian/ADSR/noise/echo audio, 32 kHz->44.1 kHz resampling and host audio
    options, IPL high-level transfer waiting on both progress/data port
    writes so index-first uploaders work under per-instruction interpreter
    sync), `machine.*` (NTSC/PAL frame timing with real VBlank lengths,
    VBlank/NMI flags, H/V timer IRQ (`$4200` bits 5-4, `$4207-$420A`, `$4211`),
    multiply/divide, 8 DMA channels including DMAP bit7 reverse B-bus->CPU
    transfers, WRAM ports, auto-joypad layout verified against Snes9x, joypad,
-   general HDMA transfer). Planned: Snes9x audio calibration/accuracy, mosaic,
+   general HDMA transfer). Planned: Snes9x audio waveform/pipeline/resampler accuracy, mosaic,
    modes 2-6, dot-level mid-frame timing, HDMA to storage ports, SRAM
    persistence.
 8. **Host integration** (done): `snesgame` executable reads the embedded
@@ -161,7 +161,7 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    IRQ; MK3/UMK3 title/story match after RGB565 quantisation, bottom HBlank
    rows match Snes9x, and both JIT and interpreter reach live fights after
    the APU IPL port-write fix; HVBJOY HBlank bit6 blanks Midway bottom rows
-   correctly). Full evidence (audio calibration/accuracy, formal controls, complete
+   correctly). Full evidence (audio waveform/pipeline accuracy, formal controls, complete
    gameplay and broader PPU/Snes9x comparisons) is pending in
    `docs/SNES_GAMES.md`.
 

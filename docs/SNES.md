@@ -10,9 +10,10 @@ Mortal Kombat II, Mortal Kombat 3 and Ultimate Mortal Kombat 3. The current
 validation batch (Mega Man X, Mortal Kombat 1/2/3, Ultimate MK3 plus Super
 Mario World regression) converted headlessly and reached first stages/fights
 with active SPC700/S-DSP audio, 0 JIT failures and Snes9x 1.63 headless
-comparisons, but the platform is not "supported" yet: audio is functional yet
-uncalibrated against Snes9x (~-4 to -7 dB RMS, linear interpolation/resampler),
-the PPU is an experimental baseline (windows, colour math including the
+comparisons, but the platform is not "supported" yet: audio now uses
+full-scale BRR samples and hardware Gaussian interpolation (headless whole-run
+RMS within ~1-2% of Snes9x 1.63 on the current batch; resampler/pipeline
+timing and waveform-level accuracy remain open), the PPU is an experimental baseline (windows, colour math including the
 CGWSEL.1 half transparent-subscreen rule, per-line general HDMA plus
 frame-start snapshot and CPU register-write replay, per-line COLDATA, H/V timer
 IRQ, SLHV H/V counter latch, HVBJOY HBlank flag and APU IPL port-write
@@ -116,7 +117,8 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   SPC700 CPU executes uploaded sound drivers from 64 KiB ARAM with hardware
   timers, the 4-byte mailbox and the IPL boot/upload protocol (ready
   `$AA/$BB`, `$CC` blocks, byte echo, entry point and re-entry at `$FFC0`). The
-  8-voice S-DSP decodes BRR samples with pitch/PMON, ADSR/GAIN, noise and
+  8-voice S-DSP decodes BRR samples at full 16-bit DAC scale with Gaussian
+  interpolation and 12-sample ring look-ahead, pitch/PMON, ADSR/GAIN, noise and
   echo/FIR, producing stereo 32 kHz audio resampled to 44.1 kHz and pushed to
   the shared `AudioMixer`/WASAPI output. Experimental accuracy notes are in
   `docs/SNES_AUDIO.md`.
@@ -249,7 +251,7 @@ Mortal Kombat's title red HDMA COLDATA gradient matches after the per-line
 fixed-colour fix (remaining differences are highlight palette phase) and Round
 1 now progresses to Round 2 with sound; Mortal Kombat II story frames 2400 and
 3000 match within RGB565 rounding (0 pixels differ by >4) and the first fight is
-reached. Dynamic fight AI/RNG/fade phases, detailed audio gain/timbre, modes
+reached. Dynamic fight AI/RNG/fade phases, detailed audio waveform/resampler validation, modes
 2-6, mosaic and exact dot-level mid-frame timing remain open
 (`docs/SNES_GAMES.md`).
 ## Game list
@@ -268,16 +270,17 @@ Mortal Kombat (Round 1 and ROUND 2 reached with controls and draining sound
 queue), Mortal Kombat II (story/title and Round 1 fight reached, movement
 control diff verified), Mortal Kombat 3 and Ultimate Mortal Kombat 3 (both
 converted and driven headlessly to first fight; see the game table). SPC700/
-S-DSP audio is active in these runs, but audio gain calibration, complete
-gameplay/control evidence and broader Snes9x comparisons are still pending, so
-every title stays **Planned** and no SNES game or the platform is claimed
-supported.
+S-DSP audio is active in these runs with full-scale BRR/Gaussian DSP and
+headless RMS now within ~1-2% of Snes9x 1.63 on the current batch (including
+the Mega Man X charged-shot effect), but complete gameplay/control evidence,
+exact pipeline/resampler timing and waveform-level audio validation are still
+pending, so every title stays **Planned** and no SNES game or the platform is
+claimed supported.
 ## Remaining work
 
-1. SPC700/S-DSP audio accuracy: output gain calibration (~-5 dB RMS vs
-   Snes9x), Gaussian interpolation, resampler quality, exact DSP pipeline
-   timing, echo/FIR and KON quirks, and Snes9x audio waveform comparison
-   (`docs/SNES_AUDIO.md`).
+1. SPC700/S-DSP audio accuracy: exact 32-clock DSP pipeline timing, KON/KOFF
+   and echo/FIR overflow quirks, host resampler quality, and Snes9x audio
+   waveform-level comparison across the wider library (`docs/SNES_AUDIO.md`).
 2. PPU accuracy: modes 2-6 completeness, mosaic, sprite limits/status flags
    and dot-level mid-frame raster timing; resolve Super Metroid's gameplay
    top-strip defect and extend Snes9x comparisons beyond static/story/title
