@@ -349,6 +349,7 @@ SnesStepResult snesExecuteInsn(SnesCpuState& cpu, const SnesInsn& decoded) {
     SnesBus& bus = *cpu.bus;
     const SnesInsn insn = decoded;
     cpu.pc = static_cast<u16>(cpu.pc + insn.length);
+    const u16 nextPc = cpu.pc;
 
     Exec x(cpu, bus, insn);
     const bool m = x.m16;
@@ -356,9 +357,12 @@ SnesStepResult snesExecuteInsn(SnesCpuState& cpu, const SnesInsn& decoded) {
     const u16 op16 = static_cast<u16>(insn.operand & 0xFFFF);
     const u8 op8 = static_cast<u8>(insn.operand & 0xFF);
 
+    bool branchTaken = false;
     auto branch = [&](bool take) {
-        if (take)
+        if (take) {
+            branchTaken = true;
             cpu.pc = static_cast<u16>(cpu.pc + insn.displacement);
+        }
     };
 
     switch (insn.mnemonic) {
@@ -844,8 +848,29 @@ SnesStepResult snesExecuteInsn(SnesCpuState& cpu, const SnesInsn& decoded) {
         return out;
     }
 
-    cpu.cycles += insn.cycles;
-    cpu.totalCycles += insn.cycles;
+    // Relative branches cost one extra cycle when taken, plus one more when
+    // the target crosses a page (WDC 65C816 timing). The JIT helper receives
+    // insn.cycles == 0 (the block prologue charged the base cycles), so only
+    // this extra count is added there; the interpreter adds base + extra.
+    u8 extraCycles = 0;
+    switch (insn.mnemonic) {
+    case SnesMnemonic::Bpl: case SnesMnemonic::Bmi: case SnesMnemonic::Bvc:
+    case SnesMnemonic::Bvs: case SnesMnemonic::Bcc: case SnesMnemonic::Bcs:
+    case SnesMnemonic::Bne: case SnesMnemonic::Beq:
+        if (branchTaken) {
+            extraCycles = 1;
+            if (((nextPc ^ cpu.pc) & 0xFF00u) != 0) ++extraCycles;
+        }
+        break;
+    case SnesMnemonic::Bra:
+        if (branchTaken && ((nextPc ^ cpu.pc) & 0xFF00u) != 0) extraCycles = 1;
+        break;
+    default:
+        break;
+    }
+    const u8 cycles = static_cast<u8>(insn.cycles + extraCycles);
+    cpu.cycles += cycles;
+    cpu.totalCycles += cycles;
     out.instructions = 1;
     return out;
 }

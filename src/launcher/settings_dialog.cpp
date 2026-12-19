@@ -384,8 +384,9 @@ u32 readDialogNavPad() {
     if (s & SonyDpadDown) nav |= NavDown;
     if (s & SonyDpadLeft) nav |= NavLeft;
     if (s & SonyDpadRight) nav |= NavRight;
-    // Both Cross and Circle confirm so the swapped generic 0C12:0E16 pad
-    // still has an unambiguous confirm button; Share/Back cancels.
+    // Both Cross and Circle confirm so either physical face (bottom/right)
+    // works on PlayStation-style and generic DirectInput pads; Share/Back
+    // cancels.
     if (s & (SonyCross | SonyCircle)) nav |= NavConfirm;
     if (s & (SonyTriangle | SonySquare)) nav |= NavSecondary;
     if (s & SonyL1) nav |= NavPrevPage;

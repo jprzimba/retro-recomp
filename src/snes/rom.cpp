@@ -249,11 +249,12 @@ bool SnesRom::loadFromMemory(std::vector<u8> bytes, const std::string& sourceNam
         info.validationMessage += buf;
     }
 
-    // The reset vector lives in the header ($00FFFC for the LoROM/HiROM
-    // headers we parse). It must be word-aligned and land inside bank 0,
-    // which for LoROM/HiROM is a direct file offset.
-    if ((info.emulationResetVector & 1u) != 0 || info.emulationResetVector >= data.size()) {
-        info.validationMessage += "reset vector is outside ROM or unaligned; ";
+    // The reset vector lives at $00FFFC for both LoROM and HiROM headers and
+    // must land inside the image. The 65C816 does not require an even PC:
+    // Mortal Kombat 3 and Ultimate Mortal Kombat 3 both reset to the odd
+    // address $83D7 (valid code). Only reject vectors outside the image.
+    if (info.emulationResetVector >= data.size()) {
+        info.validationMessage += "reset vector is outside ROM; ";
         info.valid = false;
         return false;
     }

@@ -15,12 +15,15 @@
 namespace RetroRecomp::snes {
 
 // Approximate NTSC frame budget in CPU cycles (~3.58 MHz / 59.92 Hz).
+// Visible period ends at V=225 (beginning of VBlank for the 224-line mode),
+// so VBlank lasts the real 37 scanlines (~8,436 cycles), not an artificially
+// long slice. Games polling HVBJOY ($4212 bit7) during VBlank rely on this.
 inline constexpr u32 kSnesFrameCpuCycles = 59736;
-inline constexpr u32 kSnesVisibleCpuCycles = 50000;
+inline constexpr u32 kSnesVisibleCpuCycles = 51300;
 // PAL 50 Hz console: 312 scanlines * 1364 master clocks / 6 = 70,928 CPU
-// cycles per frame; the visible portion scales from the NTSC 224/262 ratio.
+// cycles per frame; VBlank begins at V=240 (240/312 of the frame).
 inline constexpr u32 kSnesPalFrameCpuCycles = 70928;
-inline constexpr u32 kSnesPalVisibleCpuCycles = 50922;
+inline constexpr u32 kSnesPalVisibleCpuCycles = 54560;
 
 // Auto-joypad bit layout as seen in JOY1L/JOY1H ($4218/$4219).
 inline constexpr u16 kSnesPadB = 0x8000;
@@ -93,6 +96,10 @@ private:
     void prepareHdmaLineStates();
     void loadJoypad(u16 pad, u16 pad2 = 0);
     void syncApu(u32 mainCpuCycles);
+    // H/V timer IRQ support ($4200 bits 5-4, $4207-$420B, $4211).
+    void rebaseHvIrq();
+    bool deliverPendingIrq();
+    u32 nextHvEventCycle() const;
 
     SnesRom rom_;
     SnesBus bus_;
@@ -119,6 +126,9 @@ private:
     u16 quotient_ = 0, remResult_ = 0;
     u8 htime_[2]{};
     u8 vtime_[2]{};
+    bool timeupFlag_ = false;
+    bool hvHasLastEvent_ = false;
+    u32 hvLastEventCycle_ = 0;
     u8 hdmaen_ = 0;
     u8 memsel_ = 0;
     u8 dmaRegs_[8][16]{};
@@ -131,6 +141,30 @@ private:
     // Per-scanline PPU register snapshots produced by HDMA for the current
     // frame. Reused every frame (no per-frame allocation).
     SnesPpuRegSnapshot hdmaLineStates_[SnesFramebuffer::kHeight]{};
+    // Visible-frame rendering base (state after the previous VBlank/NMI) and
+    // CPU PPU-register writes made during the visible period. The renderer
+    // replays these per scanline together with HDMA so raster splits, forced
+    // blank windows and mid-frame register writes appear on the right rows.
+    struct PpuRegWrite {
+        u32 cycle = 0;
+        u8 reg = 0;
+        u8 value = 0;
+    };
+    SnesPpuRegSnapshot frameBaseRegs_{};
+    std::vector<PpuRegWrite> framePpuWrites_;
+    // HDMA channel setup/enable captured at frame start (end of previous
+    // VBlank). Games commonly disable HDMA for the visible period and
+    // re-enable it during VBlank, so the live $420C/$43xx state sampled after
+    // the visible CPU slice would otherwise lose the whole frame's HDMA.
+    // Register writes made during the visible period are replayed by cycle.
+    struct DmaRegWrite {
+        u32 cycle = 0;
+        u16 off = 0;
+        u8 value = 0;
+    };
+    u8 frameBaseHdmaen_ = 0;
+    u8 frameBaseDmaRegs_[8][16]{};
+    std::vector<DmaRegWrite> frameDmaWrites_;
     u64 frames_ = 0;
     u64 totalCycles_ = 0;
 };

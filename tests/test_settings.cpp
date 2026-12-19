@@ -191,6 +191,33 @@ TEST(settings_snes_bindings_are_separate_from_megadrive) {
     loaded.resetSnesBindings();
     EXPECT_TRUE(loaded.snesPlayerBindings[0] == snes::defaultSnesInputBindings());
     EXPECT_EQ(loaded.playerBindings[0].keyboardVk[PA_A], static_cast<int>('J'));
+
+    // The launcher's shared settings loader migrates untouched legacy SNES
+    // label-based face bindings and leaves custom ones intact.
+    {
+        std::ofstream legacy(path, std::ios::trunc);
+        legacy << "snesPadSonyA=" << SonyCross << "\n"
+               << "snesPadSonyB=" << SonyCircle << "\n"
+               << "snesPadSonyX=" << SonySquare << "\n"
+               << "snesPadSonyY=" << SonyTriangle << "\n";
+    }
+    Settings migrated;
+    EXPECT_TRUE(migrated.load(path.string()));
+    EXPECT_EQ(migrated.snesPlayerBindings[0].sonyMask[snes::SnesPA_Y], static_cast<u32>(SonySquare));
+    EXPECT_EQ(migrated.snesPlayerBindings[0].sonyMask[snes::SnesPA_B], static_cast<u32>(SonyCross));
+    EXPECT_EQ(migrated.snesPlayerBindings[0].sonyMask[snes::SnesPA_A], static_cast<u32>(SonyCircle));
+    EXPECT_EQ(migrated.snesPlayerBindings[0].sonyMask[snes::SnesPA_X], static_cast<u32>(SonyTriangle));
+    {
+        std::ofstream custom(path, std::ios::trunc);
+        custom << "snesPadSonyA=" << SonyTriangle << "\n"
+               << "snesPadSonyB=" << SonyCircle << "\n"
+               << "snesPadSonyX=" << SonySquare << "\n"
+               << "snesPadSonyY=" << SonyCross << "\n";
+    }
+    Settings kept;
+    EXPECT_TRUE(kept.load(path.string()));
+    EXPECT_EQ(kept.snesPlayerBindings[0].sonyMask[snes::SnesPA_A], static_cast<u32>(SonyTriangle));
+    EXPECT_EQ(kept.snesPlayerBindings[0].sonyMask[snes::SnesPA_Y], static_cast<u32>(SonyCross));
     std::filesystem::remove(path, ec);
 }
 

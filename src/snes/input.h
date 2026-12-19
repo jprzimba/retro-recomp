@@ -73,19 +73,45 @@ inline constexpr u16 kSnesActionPadBits[kSnesActionCount] = {
 
 inline SnesInputBindings defaultSnesInputBindings() {
     SnesInputBindings b;
-    // Player 1: arrows, X = A (confirm/jump), Z = B, C = X, V = Y,
-    // Q/E = L/R, Enter = Start, Shift = Select. These preserve the
-    // standalone host's previous keyboard layout for the remapped model.
+    // Player 1 keyboard: arrows, X = A, Z = B, C = X, V = Y, Q/E = L/R,
+    // Enter = Start, Shift = Select. These preserve the standalone host's
+    // previous keyboard layout for the remapped model.
     b.keyboardVk = {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT,
                     'X', 'Z', 'C', 'V',
                     'Q', 'E', VK_RETURN, VK_SHIFT};
+    // Gamepad defaults follow physical SNES button positions: B (bottom) ->
+    // Xbox A / PlayStation Cross, A (right) -> Xbox B / Circle, Y (left) ->
+    // Xbox X / Square, X (top) -> Xbox Y / Triangle. This matches games'
+    // physical expectations (e.g. Mega Man X shoot on Y -> Square, run/carry
+    // in Super Mario World on Y/X -> Square/Triangle, jump on B -> Cross).
     b.xinputMask = {0x0001, 0x0002, 0x0004, 0x0008,
-                    0x1000, 0x2000, 0x4000, 0x8000,
+                    0x2000, 0x1000, 0x8000, 0x4000,
                     0x0100, 0x0200, 0x0010, 0x0020};
     b.sonyMask = {SonyDpadUp, SonyDpadDown, SonyDpadLeft, SonyDpadRight,
-                  SonyCross, SonyCircle, SonySquare, SonyTriangle,
+                  SonyCircle, SonyCross, SonyTriangle, SonySquare,
                   SonyL1, SonyR1, SonyOptions, SonyShare};
     return b;
+}
+
+// Older builds assigned pad faces by label (SNES A=Cross, B=Circle, X=Square,
+// Y=Triangle; Xbox A/B/X/Y = A/B/X/Y). Upgrade untouched factory layouts in
+// existing settings.ini files to the physical-position layout above while
+// leaving user-customized face bindings alone.
+inline void migrateLegacySnesPadBindings(SnesInputBindings& b) {
+    if (b.xinputMask[SnesPA_A] == 0x1000 && b.xinputMask[SnesPA_B] == 0x2000 &&
+        b.xinputMask[SnesPA_X] == 0x4000 && b.xinputMask[SnesPA_Y] == 0x8000) {
+        b.xinputMask[SnesPA_A] = 0x2000;
+        b.xinputMask[SnesPA_B] = 0x1000;
+        b.xinputMask[SnesPA_X] = 0x8000;
+        b.xinputMask[SnesPA_Y] = 0x4000;
+    }
+    if (b.sonyMask[SnesPA_A] == SonyCross && b.sonyMask[SnesPA_B] == SonyCircle &&
+        b.sonyMask[SnesPA_X] == SonySquare && b.sonyMask[SnesPA_Y] == SonyTriangle) {
+        b.sonyMask[SnesPA_A] = SonyCircle;
+        b.sonyMask[SnesPA_B] = SonyCross;
+        b.sonyMask[SnesPA_X] = SonyTriangle;
+        b.sonyMask[SnesPA_Y] = SonySquare;
+    }
 }
 
 inline SnesInputBindings defaultSnesPlayer2InputBindings() {

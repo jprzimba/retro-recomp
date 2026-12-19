@@ -30,18 +30,6 @@ u32 packInsn(const SnesInsn& in) {
            (static_cast<u32>(in.length) << 16);
 }
 
-bool isNativeBranch(SnesMnemonic m) {
-    switch (m) {
-    case SnesMnemonic::Bpl: case SnesMnemonic::Bmi: case SnesMnemonic::Bvc:
-    case SnesMnemonic::Bvs: case SnesMnemonic::Bcc: case SnesMnemonic::Bcs:
-    case SnesMnemonic::Bne: case SnesMnemonic::Beq:
-    case SnesMnemonic::Bra: case SnesMnemonic::Brl:
-        return true;
-    default:
-        return false;
-    }
-}
-
 class BlockGen {
 public:
     explicit BlockGen(const SnesIrBlock& block) : b_(block) {}
@@ -63,11 +51,6 @@ public:
 
         for (const SnesIrInsn& item : b_.code) {
             const SnesInsn& in = item.insn;
-            const u16 nextPc = static_cast<u16>((item.address & 0xFFFF) + in.length);
-            if (isNativeBranch(in.mnemonic)) {
-                emitBranch(item, nextPc);
-                break;
-            }
             if (in.mnemonic == SnesMnemonic::Jmp && in.mode == SnesAddrMode::Absolute) {
                 e_.movMemImm(x64::R15, offPc, in.operand & 0xFFFF, Size::W);
                 break;
@@ -96,36 +79,6 @@ private:
         e_.movRegImm32(x64::R8, operand);
         e_.movRegMem(x64::R11, x64::R15, offExecHelper, Size::Q);
         e_.callReg(x64::R11);
-    }
-
-    void emitBranch(const SnesIrInsn& item, u16 nextPc) {
-        const SnesInsn& in = item.insn;
-        const u16 curPc = static_cast<u16>(item.address & 0xFFFF);
-        const u16 target = static_cast<u16>(curPc + in.length + in.displacement);
-        if (in.mnemonic == SnesMnemonic::Bra || in.mnemonic == SnesMnemonic::Brl) {
-            e_.movMemImm(x64::R15, offPc, target, Size::W);
-            return;
-        }
-        u32 mask = 0;
-        CC cc = CC::E; // condition ZF==1 means "not taken flag tested clear"
-        switch (in.mnemonic) {
-        case SnesMnemonic::Bpl: mask = kCpuFlagN; cc = CC::E; break;
-        case SnesMnemonic::Bmi: mask = kCpuFlagN; cc = CC::NE; break;
-        case SnesMnemonic::Bvc: mask = kCpuFlagV; cc = CC::E; break;
-        case SnesMnemonic::Bvs: mask = kCpuFlagV; cc = CC::NE; break;
-        case SnesMnemonic::Bcc: mask = kCpuFlagC; cc = CC::E; break;
-        case SnesMnemonic::Bcs: mask = kCpuFlagC; cc = CC::NE; break;
-        case SnesMnemonic::Bne: mask = kCpuFlagZ; cc = CC::E; break;
-        case SnesMnemonic::Beq: mask = kCpuFlagZ; cc = CC::NE; break;
-        default: break;
-        }
-        e_.movzxRegMem(x64::RAX, x64::R15, offP, Size::B);
-        e_.aluRegImm(4, x64::RAX, mask, Size::D); // AND eax, mask
-        e_.testRegReg(x64::RAX, x64::RAX, Size::D);
-        e_.movRegImm32(x64::RDX, nextPc);
-        e_.movRegImm32(x64::R10, target);
-        e_.cmovcc(cc, x64::RDX, x64::R10);
-        e_.movMemReg(x64::R15, offPc, x64::RDX, Size::W);
     }
 
     const SnesIrBlock& b_;

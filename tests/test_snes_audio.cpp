@@ -1,6 +1,8 @@
 #include "test_framework.h"
 #include "snes/apu.h"
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <vector>
 
 using namespace RetroRecomp;
@@ -106,6 +108,73 @@ TEST(snes_dsp_brr_voice_generates_stereo_audio_and_bus_volume) {
     EXPECT_TRUE(peakMusic > 1000);
 }
 
+TEST(snes_dsp_gaussian_loop_crosses_block_boundary_at_full_scale) {
+    // One-block looping BRR sample (+max/-min alternating) played at a
+    // fractional pitch above unity: exercises full 16-bit DAC sample scale,
+    // the 512-entry Gaussian kernel and the 12-sample ring look-ahead across
+    // the loop boundary (the Mega Man X charged-shot effect is such a sample).
+    SnesDsp dsp;
+    dsp.reset();
+    std::vector<u8> aram(0x10000, 0);
+    aram[0x0200] = 0x00; aram[0x0201] = 0x03; // start $0300
+    aram[0x0202] = 0x00; aram[0x0203] = 0x03; // loop $0300
+    aram[0x0300] = 0xC3;                      // shift 12, filter 0, loop
+    for (int i = 0; i < 8; ++i) aram[0x0301 + i] = 0x78; // +7,-8 alternating
+    dsp.writeReg(0x5D, 0x02);             // DIR
+    dsp.writeReg(0x6C, 0x20);             // FLG: echo readonly, unmuted
+    dsp.writeReg(0x0C, 0x7F);             // MVOLL
+    dsp.writeReg(0x1C, 0x7F);             // MVOLR
+    dsp.writeReg(0x00, 0x7F);             // voice 0 volume L
+    dsp.writeReg(0x01, 0x7F);             // voice 0 volume R
+    dsp.writeReg(0x02, 0x45);             // PITCHL
+    dsp.writeReg(0x03, 0x23);             // PITCHH -> $2345 (2.2 samples/output)
+    dsp.writeReg(0x04, 0x00);             // SRCN 0
+    dsp.writeReg(0x05, 0x00);             // ADSR1: gain mode
+    dsp.writeReg(0x07, 0x7F);             // GAIN: direct max
+    dsp.writeReg(0x4C, 0x01);             // KON voice 0
+    const int expected[16] = {
+        0, -8566, -4346, 810, 4914, 6203, 4240, -246,
+        -5372, -9168, -10149, -7833, -3262, 1924, 5441, 6040};
+    for (int i = 0; i < 16; ++i) {
+        s16 left = 0, right = 0;
+        dsp.sample(aram, left, right);
+        EXPECT_EQ(static_cast<int>(left), static_cast<int>(right));
+        EXPECT_TRUE(std::abs(static_cast<int>(left) - expected[i]) <= 32);
+    }
+}
+
+TEST(snes_dsp_end_mute_header_silences_voice) {
+    // Header low bits 01 (End without Loop) mutes the voice immediately even
+    // with a direct GAIN envelope; it must not keep reading past the block.
+    SnesDsp dsp;
+    dsp.reset();
+    std::vector<u8> aram(0x10000, 0);
+    aram[0x0200] = 0x00; aram[0x0201] = 0x03;
+    aram[0x0202] = 0x00; aram[0x0203] = 0x03;
+    aram[0x0300] = 0x81; // shift 8, filter 0, End+Mute
+    for (int i = 0; i < 8; ++i) aram[0x0301 + i] = 0x77;
+    dsp.writeReg(0x5D, 0x02);
+    dsp.writeReg(0x6C, 0x20);
+    dsp.writeReg(0x0C, 0x7F);
+    dsp.writeReg(0x1C, 0x7F);
+    dsp.writeReg(0x00, 0x7F);
+    dsp.writeReg(0x01, 0x7F);
+    dsp.writeReg(0x02, 0x00);
+    dsp.writeReg(0x03, 0x10);
+    dsp.writeReg(0x04, 0x00);
+    dsp.writeReg(0x05, 0x00);
+    dsp.writeReg(0x07, 0x7F);
+    dsp.writeReg(0x4C, 0x01);
+    int peak = 0;
+    for (int i = 0; i < 64; ++i) {
+        s16 left = 0, right = 0;
+        dsp.sample(aram, left, right);
+        peak = std::max(peak, std::abs(static_cast<int>(left)));
+        peak = std::max(peak, std::abs(static_cast<int>(right)));
+    }
+    EXPECT_EQ(peak, 0);
+}
+
 TEST(snes_apu_ipl_upload_starts_spc700_program_and_port_output) {
     SnesApu apu;
     apu.reset();
@@ -121,6 +190,47 @@ TEST(snes_apu_ipl_upload_starts_spc700_program_and_port_output) {
     EXPECT_TRUE(apu.spc().pc() >= 0x0200 && apu.spc().pc() < 0x0210);
     // A short program still advances the DSP/timer clocks for the run.
     EXPECT_TRUE(apu.dspSamples() > 0);
+}
+
+TEST(snes_apu_ipl_upload_handles_index_first_writes_with_apu_sync_between) {
+    // MK3/UMK3 write the progress index to $2140 first, then the data byte
+    // to $2141 a few CPU instructions later. With per-instruction APU sync
+    // the previous capture path latched the old $2141 byte before the data
+    // store (JIT block timing masked it). The high-level IPL protocol must
+    // wait for both port writes before consuming the byte.
+    SnesApu apu;
+    apu.reset();
+    const std::vector<u8> program = {0xE8, 0x5A, 0xC4, 0xF4, 0x2F, 0xFE}; // MOV A,#$5A; MOV $F4,A; BRA -2
+    for (u32 spent = 0; spent < 200000; spent += 16) {
+        if (apu.readPort(0) == 0xAA && apu.readPort(1) == 0xBB) break;
+        runCycles(apu, 16);
+    }
+    EXPECT_EQ(apu.readPort(0), 0xAA);
+    EXPECT_EQ(apu.readPort(1), 0xBB);
+    apu.writePort(2, 0x00);
+    apu.writePort(3, 0x02);
+    apu.writePort(1, 0x01);
+    apu.writePort(0, 0xCC);
+    EXPECT_TRUE(waitPort(apu, 0, 0xCC));
+    for (size_t i = 0; i < program.size(); ++i) {
+        const u8 index = static_cast<u8>(i);
+        apu.writePort(0, index);   // index first
+        runCycles(apu, 64);        // SPC polls while $2141 still holds the old byte
+        apu.writePort(1, program[i]);
+        EXPECT_TRUE(waitPort(apu, 0, index));
+    }
+    const u8 term = static_cast<u8>(program.size() + 2);
+    apu.writePort(2, 0x00);
+    apu.writePort(3, 0x02);
+    apu.writePort(1, 0x00);
+    apu.writePort(0, term);
+    EXPECT_TRUE(waitPort(apu, 0, term));
+    EXPECT_TRUE(apu.iplDone());
+    EXPECT_EQ(apu.entryPoint(), 0x0200);
+    EXPECT_EQ(apu.bytesUploaded(), static_cast<u32>(program.size()));
+    runCycles(apu, 2000);
+    EXPECT_EQ(apu.readPort(0), 0x5A);
+    EXPECT_EQ(apu.spc().pc() >= 0x0200 && apu.spc().pc() < 0x0210, true);
 }
 
 TEST(snes_apu_control_input_reset_preserves_output_ports) {

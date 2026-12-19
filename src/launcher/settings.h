@@ -63,6 +63,7 @@ struct Settings : PresentationSettings {
                 else if (k == "p2PadSony" + name) playerBindings[1].sonyMask[i] = static_cast<u32>(value);
             }
         }
+        for (auto& binding : snesPlayerBindings) snes::migrateLegacySnesPadBindings(binding);
         finalizePresentationSettings(*this);
         return true;
     }

@@ -4,14 +4,16 @@ This document describes how the Super Nintendo core is structured. It covers
 the SNES core only; the Mega Drive core's architecture is
 `docs/ARCHITECTURE.md`.
 
-**Status:** the pipeline runs end to end in the launcher — ROM container → static
-analysis → SNES IR → native x64 JIT → persistent `.snc` cache → SNES machine
-(65C816 + baseline PPU + SPC700/S-DSP audio + DMA + MMIO) → `snesgame` host with
-the ROM embedded in `ReleaseSNES/<ROM>.exe`. It is **experimental**: the
-SPC700/S-DSP audio baseline works (music/SFX and host audio options) but is
-not yet Snes9x-audio-validated, the PPU has an experimental window/colour-math/
-general-HDMA model with incomplete modes 2-6, no mosaic and approximate
-mid-frame timing; five titles boot to a first playable screen, but no SNES
+**Status:** the pipeline runs end to end in the launcher ? ROM container ? static
+analysis ? SNES IR ? native x64 JIT ? persistent `.snc` cache ? SNES machine
+(65C816 + experimental PPU + SPC700/S-DSP audio + DMA + MMIO) ? `snesgame` host
+with the ROM embedded in `ReleaseSNES/<ROM>.exe`. It is **experimental**: the
+SPC700/S-DSP audio baseline works (full-scale BRR/Gaussian DSP; headless RMS
+within ~1-2% of Snes9x 1.63 on the current batch; host resampler and exact
+pipeline/waveform accuracy remain open), the PPU has an experimental window/colour-math/general-HDMA/
+per-scanline-CPU-replay model with H/V timer IRQ and SLHV counter latch,
+incomplete modes 2-6, no mosaic and approximate dot-level mid-frame timing; ten
+titles are documented with experimental reachability evidence, but no SNES
 game has completed the compatibility evidence standard yet (`docs/SNES.md`,
 `docs/SNES_GAMES.md`).
 
@@ -76,7 +78,7 @@ resources/snesgame.rc            generic game icon (id 2) for snesgame
 tools/snesretrotool.cpp          diagnostics (info/validate/analyze/disasm/frames/run/convert)
 tests/test_snes_rom.cpp          container tests (incl. the real SMW dump)
 tests/test_snes_cpu.cpp          65C816 decoder/interpreter/analysis tests
-tests/test_snes_ppu.cpp          PPU windows, colour math, hidden scanline 0, OBJ palette rule
+tests/test_snes_ppu.cpp          PPU windows, colour math, HDMA/CPU replay, H/V IRQ/counter, joypad
 tests/test_snes_jit.cpp          JIT differential, cache round-trip, SMW boot/audio
 tests/test_snes_audio.cpp        synthetic SPC700/IPL/DSP audio tests
 tests/test_snes_platform.cpp     embed + release + cache-key + game-id + SNES settings tests
@@ -104,24 +106,33 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    with pixel-identical framebuffers, identical WRAM and active audio.
 6. **Native backend** (done, baseline): x64 blocks
    `void block(SnesCpuState*)` (RCX = state in R15, same ABI pattern as Mega
-   Drive) with native PC updates and native branch conditions; non-branch
-   operations call a semantic helper through `SnesCpuState::execHelper`
-   (relocatable cached code). Blocks are keyed by 24-bit address + width bits;
+   Drive) with native PC updates; instruction and relative-branch semantics
+   (including taken/page-cross branch cycle penalties) call a semantic helper
+   through `SnesCpuState::execHelper` (relocatable cached code). Blocks are
+   keyed by 24-bit address + width bits;
    ROM blocks persist to `.snc`, while RAM-resident blocks are compared
    against their current WRAM bytes before every reuse and recompiled when
    self-modifying code changes them (RAM blocks are never saved). Inlining hot
    operations natively is planned.
-7. **Hardware model** (done baseline): `bus.*` (ROM/WRAM/SRAM/MMIO),
-   `ppu.*` (registers, VRAM/CGRAM/OAM, modes 0/1/3/7, 16x16 BG tiles, 4bpp
-   sprites, VMAIN remap/increment, windows, colour math, hidden scanline 0,
-   general per-line HDMA register updates into per-row PPU snapshots, software renderer), `apu.*`,
-   `apu/spc700.*`, `apu/dsp.*` (SPC700 CPU, IPL upload/re-entry, timers,
-   mailbox, 8-voice S-DSP BRR/ADSR/noise/echo audio, 32 kHz->44.1 kHz
-   resampling and host audio options), `machine.*` (NTSC/PAL frame timing, VBlank/NMI,
+7. **Hardware model** (done baseline): `bus.*` (ROM/WRAM/SRAM/MMIO), `ppu.*`
+   (registers, VRAM/CGRAM/OAM, modes 0/1/3/7, 16x16 BG tiles, 4bpp sprites,
+   VMAIN remap/increment, windows, colour math including the CGWSEL.1 half
+   transparent-subscreen fixed-colour rule, hidden scanline 0, general per-line
+   HDMA register updates into per-row PPU snapshots with frame-start HDMA
+   snapshot and per-scanline CPU register replay, per-line COLDATA recompute,
+   SLHV H/V counter latch, HVBJOY HBlank/VBlank flags, software renderer),
+   `apu.*`, `apu/spc700.*`,
+   `apu/dsp.*` (SPC700 CPU, IPL upload/re-entry, timers, mailbox, 8-voice S-DSP
+   full-scale BRR/Gaussian/ADSR/noise/echo audio, 32 kHz->44.1 kHz resampling and host audio
+   options, IPL high-level transfer waiting on both progress/data port
+   writes so index-first uploaders work under per-instruction interpreter
+   sync), `machine.*` (NTSC/PAL frame timing with real VBlank lengths,
+   VBlank/NMI flags, H/V timer IRQ (`$4200` bits 5-4, `$4207-$420A`, `$4211`),
    multiply/divide, 8 DMA channels including DMAP bit7 reverse B-bus->CPU
-   transfers, WRAM ports, joypad, general HDMA transfer).
-   Planned: Snes9x audio comparison/accuracy, mosaic, modes 2-6, exact
-   mid-frame timing, HDMA to storage ports, SRAM persistence.
+   transfers, WRAM ports, auto-joypad layout verified against Snes9x, joypad,
+   general HDMA transfer). Planned: Snes9x audio waveform/pipeline/resampler accuracy, mosaic,
+   modes 2-6, dot-level mid-frame timing, HDMA to storage ports, SRAM
+   persistence.
 8. **Host integration** (done): `snesgame` executable reads the embedded
    `SNESROM1` ROM and `.snc` cache, logs the separate `SnesGameId`, loads
    `settings.ini` (window mode/size, vsync, integer scale, wide screen, fill
@@ -142,13 +153,21 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    first playable screen on the experimental core; the Super Mario World title
    frame and Castlevania IV menu match Snes9x 1.63 captures pixel-for-pixel,
    and JIT/interpreter differential runs exist for the titles recorded in
-   `docs/SNES_GAMES.md`. Full evidence (audio accuracy, formal controls,
-   complete gameplay and broader PPU/Snes9x comparisons) is pending in
+   `docs/SNES_GAMES.md`. The current batch adds Mega Man X, Mortal Kombat,
+   Mortal Kombat II, Mortal Kombat 3 and Ultimate Mortal Kombat 3 (first
+   stage/fight reached headlessly; MGX/MK2 static frames match headless
+   Snes9x 1.63 within RGB565 rounding; MK1 title gradient and fight progression
+   fixed via CGWSEL.1 half math, per-line COLDATA, SLHV H/V latch and H/V timer
+   IRQ; MK3/UMK3 title/story match after RGB565 quantisation, bottom HBlank
+   rows match Snes9x, and both JIT and interpreter reach live fights after
+   the APU IPL port-write fix; HVBJOY HBlank bit6 blanks Midway bottom rows
+   correctly). Full evidence (audio waveform/pipeline accuracy, formal controls, complete
+   gameplay and broader PPU/Snes9x comparisons) is pending in
    `docs/SNES_GAMES.md`.
 
 ## Cache identity
 
-`src/snes/cache.h`: `kSnesCacheVersion` (currently 2), `kSnesCacheDirName` =
+`src/snes/cache.h`: `kSnesCacheVersion` (currently 3), `kSnesCacheDirName` =
 `snes_cache`, `kSnesCacheExtension` = `.snc`, and
 `snesCacheKey(sha, guestStateLayout, hostBackend)` =
 `snes-<layout>-<backend>-v<version>-<sha>`. Cache files (`jit.cpp`

@@ -109,8 +109,18 @@ TEST(snes_checksum_mismatch_is_warning_not_rejection) {
     EXPECT_TRUE(rom.info.validationMessage.find("checksum") != std::string::npos);
 }
 
+TEST(snes_odd_reset_vector_is_accepted) {
+    // Mortal Kombat 3 / Ultimate Mortal Kombat 3 reset to the odd address
+    // $83D7; the 65C816 allows instruction starts at odd addresses.
+    std::vector<u8> raw = makeSnesImage(0x8000, 0x20, "ODD RESET", 0x4001);
+    SnesRom rom;
+    EXPECT_TRUE(rom.loadFromMemory(raw, "oddreset.sfc"));
+    EXPECT_TRUE(rom.info.valid);
+    EXPECT_EQ(rom.info.emulationResetVector, 0x4001u);
+}
+
 TEST(snes_bad_reset_vector_is_rejected) {
-    std::vector<u8> raw = makeSnesImage(0x8000, 0x20, "BAD RESET", 0x4001); // odd
+    std::vector<u8> raw = makeSnesImage(0x8000, 0x20, "BAD RESET", 0x8000); // past the 32 KiB image
     SnesRom rom;
     EXPECT_FALSE(rom.loadFromMemory(raw, "badreset.sfc"));
     EXPECT_FALSE(rom.info.valid);

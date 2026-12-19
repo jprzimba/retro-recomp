@@ -39,6 +39,7 @@ struct SnesSettings : PresentationSettings {
             if (loadPresentationSetting(*this, key, value)) continue;
             loadSnesBindingSetting(playerBindings, key, std::atoi(value.c_str()));
         }
+        for (auto& binding : playerBindings) migrateLegacySnesPadBindings(binding);
         finalizePresentationSettings(*this);
         return true;
     }

@@ -110,6 +110,33 @@ TEST(snes_ppu_obj_tile_high_bit_uses_second_pattern_table) {
     EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 10], 0xFFFF0000u);
 }
 
+TEST(snes_ppu_equal_priority_sprites_use_lower_oam_index_on_top) {
+    // Two sprites at the same coordinates and OBJ priority must resolve in
+    // favour of the lower OAM index (Ares/Snes9x behavior). Mega Man X's HUD
+    // relies on this: the life-bar fill sprite (OAM 2) sits under an empty
+    // overlay sprite (OAM 3) at the same position, and the old renderer let
+    // the higher index win, hiding the top half of the gauge.
+    SnesPpu ppu;
+    ppu.reset();
+    ppu.writeReg(0x00, 0x0F); // display on, brightness 15
+    ppu.writeReg(0x01, 0x00); // OBSEL: 8x8 small OBJ, base 0
+    ppu.writeReg(0x05, 0x00); // BGMODE 0
+    // Tile 0: colour index 1 (plane 0 set). Tile 1: colour index 2 (plane 1).
+    for (int py = 0; py < 8; ++py) {
+        ppu.vram()[py * 2] = 0xFF;
+        ppu.vram()[32 + py * 2 + 1] = 0xFF;
+    }
+    // OAM entry 0: tile 0; entry 1: tile 1, same x/y/priority/palette.
+    ppu.oam()[0] = 10; ppu.oam()[1] = 0; ppu.oam()[2] = 0; ppu.oam()[3] = 0;
+    ppu.oam()[4] = 10; ppu.oam()[5] = 0; ppu.oam()[6] = 1; ppu.oam()[7] = 0;
+    ppu.cgram()[128 + 1] = 0x001F; // OBJ palette 0 colour 1: red
+    ppu.cgram()[128 + 2] = 0x03E0; // OBJ palette 0 colour 2: green
+    ppu.writeReg(0x2C, 0x10); // TM: OBJ main screen
+    SnesFramebuffer fb;
+    ppu.render(fb);
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 10], 0xFFFF0000u);
+}
+
 TEST(snes_ppu_obj_palette_0_3_skips_colour_math) {
     SnesPpu ppu;
     ppu.reset();
@@ -200,6 +227,307 @@ TEST(snes_machine_general_hdma_updates_non_window_register_per_line) {
     EXPECT_EQ(fb.pixels[127 * SnesFramebuffer::kWidth], 0xFF0000FFu);
     EXPECT_EQ(fb.pixels[128 * SnesFramebuffer::kWidth], 0xFFFF0000u); // TM=0: backdrop red
     EXPECT_EQ(fb.pixels[223 * SnesFramebuffer::kWidth], 0xFFFF0000u);
+}
+
+
+
+TEST(snes_machine_auto_joypad_registers_match_snes9x_layout) {
+    // Snes9x 1.63 libretro reference (synthetic 65C816 ROM reading $4218 and
+    // $4219 as bytes): $4218 low byte carries A/X/L/R in bits 7..4 with
+    // bits 3..0 zero; $4219 high byte carries B/Y/Select/Start/Up/Down/Left/
+    // Right in bits 7..0; idle reads 0x0000. This is the little-endian word
+    // formed by the kSnesPad* mask (Start=0x1000, B=0x8000, A=0x0080).
+    std::vector<u8> rom(0x8000, 0);
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    const u8 code[] = {
+        0x78, 0x18, 0xFB,             // SEI; CLC; XCE
+        0xC2, 0x30,                   // REP #$30
+        0xA9, 0x01, 0x00,             // LDA #$0001 (auto joypad)
+        0x8D, 0x00, 0x42,             // STA $4200
+        0xE2, 0x20,                   // SEP #$20 (8-bit reads)
+        0xAD, 0x18, 0x42,             // loop: LDA $4218
+        0x8D, 0x00, 0x03,             // STA $0300
+        0xAD, 0x19, 0x42,             // LDA $4219
+        0x8D, 0x01, 0x03,             // STA $0301
+        0x80, 0xF2,                   // BRA loop
+    };
+    std::memcpy(rom.data(), code, sizeof code);
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+    machine.runFrame(0);
+    machine.runFrame(kSnesPadStart);
+    EXPECT_EQ(machine.bus().wram()[0x300], static_cast<u8>(0x00));
+    EXPECT_EQ(machine.bus().wram()[0x301], static_cast<u8>(0x10));
+    machine.runFrame(static_cast<u16>(kSnesPadB | kSnesPadA | kSnesPadL | kSnesPadR | kSnesPadUp));
+    EXPECT_EQ(machine.bus().wram()[0x300], static_cast<u8>(0xB0)); // A|L|R
+    EXPECT_EQ(machine.bus().wram()[0x301], static_cast<u8>(0x88)); // B|Up
+    machine.runFrame(0);
+    EXPECT_EQ(machine.bus().wram()[0x300], static_cast<u8>(0x00));
+    EXPECT_EQ(machine.bus().wram()[0x301], static_cast<u8>(0x00));
+}
+
+TEST(snes_machine_hdma_setup_within_visible_frame_replays_after_late_disable) {
+    // Games such as Mortal Kombat II enable HDMA during VBlank for the next
+    // frame and disable $420C after the visible period (or during it). HDMA
+    // setup must therefore be captured with the frame state, not sampled from
+    // the live $420C/$43xx registers after the visible CPU slice; otherwise a
+    // late disable drops all HDMA writes for the frame. Here the CPU enables
+    // HDMA in the first scanline, waits ~11 scanlines, then disables it.
+    std::vector<u8> rom(0x8000, 0);
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    const u8 table[] = {0x80, 0x01, 0x01, 0x00, 0x00};
+    std::memcpy(rom.data() + 0x1000, table, sizeof table);
+    const u8 code[] = {
+        0x78, 0x18, 0xFB,             // SEI; CLC; XCE
+        0xE2, 0x30,                   // SEP #$30
+        0xA9, 0x00, 0x8D, 0x00, 0x43, // DMAP0 = direct 1-byte
+        0xA9, 0x2C, 0x8D, 0x01, 0x43, // BBAD0 = TM ($212C)
+        0xA9, 0x00, 0x8D, 0x02, 0x43, // A1TL = $00
+        0xA9, 0x90, 0x8D, 0x03, 0x43, // A1TH = $90
+        0xA9, 0x00, 0x8D, 0x04, 0x43, // A1B = $00
+        0xA9, 0x01, 0x8D, 0x0C, 0x42, // HDMAEN = ch0 (during scanline 0)
+        0xA2, 0x00,                   // LDX #$00 (8-bit X => 256 iterations, ~6 scanlines)
+        0xCA,                         // DEX
+        0xD0, 0xFD,                   // BNE DEX
+        0x9C, 0x0C, 0x42,             // STZ $420C (disable HDMA late)
+        0x80, 0xFE,                   // BRA $ (idle)
+    };
+    std::memcpy(rom.data(), code, sizeof code);
+
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+    SnesPpu& ppu = machine.ppu();
+    for (int py = 0; py < 8; ++py) {
+        ppu.vram()[py * 2] = 0xFF;
+        ppu.vram()[py * 2 + 1] = 0x00;
+    }
+    ppu.writeReg(0x00, 0x0F);
+    ppu.writeReg(0x05, 0x00);
+    ppu.writeReg(0x07, 0x04);
+    ppu.writeReg(0x0B, 0x00);
+    ppu.cgram()[0] = 0x001F;
+    ppu.cgram()[1] = 0x7C00;
+    machine.runFrame(0);
+    const SnesFramebuffer& fb = machine.framebuffer();
+    // The row-0 HDMA write sets TM=1 and it stays latched after $420C is
+    // disabled; dropping the whole frame's HDMA would leave TM=0 (red).
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    EXPECT_EQ(fb.pixels[200 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    EXPECT_EQ(machine.hdmaEn(), static_cast<u8>(0x00));
+}
+
+TEST(snes_machine_vertical_irq_delivers_once_per_frame) {
+    // V-IRQ mode 2 (V=VTIME, H=0): $4200 bits 5-4 = 2, VTIME=10. The native
+    // IRQ handler increments $0300 and acknowledges via $4211. Midway titles
+    // (MKII/MK3/UMK3) keep NMI disabled and sync their frame loop this way;
+    // without the H/V timer they froze after boot.
+    std::vector<u8> rom(0x8000, 0);
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    const u8 code[] = {
+        0x78, 0x18, 0xFB,             // SEI; CLC; XCE
+        0xC2, 0x30,                   // REP #$30
+        0xE2, 0x20,                   // SEP #$20 (8-bit A so STZ is one byte)
+        0xA9, 0x0A,                   // LDA #$0A
+        0x8D, 0x09, 0x42,             // STA $4209 (VTIMEL)
+        0x9C, 0x0A, 0x42,             // STZ $420A (VTIMEH)
+        0x9C, 0x07, 0x42,             // STZ $4207 (HTIMEL)
+        0x9C, 0x08, 0x42,             // STZ $4208 (HTIMEH)
+        0xA9, 0x21,                   // LDA #$21 (V-IRQ mode 2 + joypad)
+        0x8D, 0x00, 0x42,             // STA $4200
+        0xC2, 0x20,                   // REP #$20 (handler uses 16-bit A)
+        0x58,                         // CLI
+        0x80, 0xFE,                   // BRA $ (idle)
+    };
+    std::memcpy(rom.data(), code, sizeof code);
+    // Native IRQ vector at $00FFEE -> $00A000 (file offset $2000 for LoROM).
+    rom[0x7FEE] = 0x00;
+    rom[0x7FEF] = 0xA0;
+    const u8 handler[] = {
+        0x48,                         // PHA
+        0xEE, 0x00, 0x03,             // INC $0300
+        0xAD, 0x11, 0x42,             // LDA $4211 (ack)
+        0x68,                         // PLA
+        0x40,                         // RTI
+    };
+    std::memcpy(rom.data() + 0x2000, handler, sizeof handler);
+
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+    machine.runFrame(0);
+    EXPECT_EQ(machine.bus().wram()[0x300], static_cast<u8>(1));
+    EXPECT_EQ(machine.bus().wram()[0x301], static_cast<u8>(0));
+    machine.runFrame(0);
+    EXPECT_EQ(machine.bus().wram()[0x300], static_cast<u8>(2));
+    EXPECT_EQ(machine.jitStats().compileFailures, 0);
+}
+
+TEST(snes_machine_cpu_register_write_replays_on_scanline) {
+    // Mid-frame CPU writes must land on their visible scanline: the V-IRQ at
+    // line 112 disables BG1 (TM=0), so rows above stay blue and lower rows
+    // show the red backdrop (the MKII raster split/blank pattern).
+    std::vector<u8> rom(0x8000, 0);
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    const u8 code[] = {
+        0x78, 0x18, 0xFB,
+        0xC2, 0x30,
+        0xE2, 0x20,                   // SEP #$20
+        0xA9, 0x70,                   // LDA #$70 (VTIME=112)
+        0x8D, 0x09, 0x42,
+        0x9C, 0x0A, 0x42,
+        0x9C, 0x07, 0x42,
+        0x9C, 0x08, 0x42,
+        0xA9, 0x21,
+        0x8D, 0x00, 0x42,
+        0xC2, 0x20,
+        0x58,
+        0x80, 0xFE,
+    };
+    std::memcpy(rom.data(), code, sizeof code);
+    rom[0x7FEE] = 0x00;
+    rom[0x7FEF] = 0xA0;
+    const u8 handler[] = {
+        0xE2, 0x20,                   // SEP #$20
+        0xA9, 0x00,                   // LDA #$00
+        0x8D, 0x2C, 0x21,             // STA $212C (TM = 0)
+        0xAD, 0x11, 0x42,             // LDA $4211
+        0x40,                         // RTI
+    };
+    std::memcpy(rom.data() + 0x2000, handler, sizeof handler);
+
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+    SnesPpu& ppu = machine.ppu();
+    for (int py = 0; py < 8; ++py) {
+        ppu.vram()[py * 2] = 0xFF;
+        ppu.vram()[py * 2 + 1] = 0x00;
+    }
+    ppu.writeReg(0x00, 0x0F); // display on
+    ppu.writeReg(0x05, 0x00); // mode 0
+    ppu.writeReg(0x07, 0x04); // BG1 tilemap base $0800
+    ppu.writeReg(0x0B, 0x00);
+    ppu.cgram()[0] = 0x001F; // red backdrop
+    ppu.cgram()[1] = 0x7C00; // blue BG1 colour 1
+    ppu.writeReg(0x2C, 0x01); // TM: BG1
+    machine.runFrame(0);
+    const SnesFramebuffer& fb = machine.framebuffer();
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    EXPECT_EQ(fb.pixels[100 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    EXPECT_EQ(fb.pixels[120 * SnesFramebuffer::kWidth], 0xFFFF0000u);
+    EXPECT_EQ(fb.pixels[223 * SnesFramebuffer::kWidth], 0xFFFF0000u);
+    EXPECT_EQ(ppu.tm(), static_cast<u8>(0x00));
+}
+
+TEST(snes_ppu_colour_math_submode_half_without_subscreen_pixel) {
+    // CGWSEL.1 selects subscreen mode. With half math, hardware halves
+    // (Main +/- Sub) only where a subscreen pixel exists; when the subscreen
+    // is transparent it falls back to Main +/- FixedColour unhalved
+    // (Snes9x MATHS1_2; Mega Man X spec pages were dimmed 50% without this).
+    SnesPpu ppu;
+    setupSolidBg1(ppu); // main BG1 blue, backdrop red, fixed colour 0
+    ppu.writeReg(0x32, 0x40u | 0x1Fu); // fixed green = 31
+    ppu.writeReg(0x30, 0x02);           // CGWSEL: subscreen mode
+    ppu.writeReg(0x31, 0x41);           // BG1 + half
+    ppu.writeReg(0x2C, 0x01);           // TM: BG1
+    ppu.writeReg(0x2D, 0x00);           // TS: no subscreen layer
+    SnesFramebuffer fb;
+    ppu.render(fb);
+    EXPECT_EQ(fb.pixels[0], 0xFF00FFFFu); // blue + fixed green, unhalved
+
+    ppu.writeReg(0x2D, 0x01); // BG1 also on subscreen -> real sub pixel
+    ppu.render(fb);
+    EXPECT_EQ(fb.pixels[0], 0xFF0000FFu); // (blue + blue) / 2
+
+    ppu.writeReg(0x2C, 0x00); // main screen backdrop red
+    ppu.writeReg(0x31, 0x60); // backdrop + half
+    ppu.render(fb);
+    EXPECT_EQ(fb.pixels[0], 0xFF7B007Bu); // (red + blue) / 2
+
+    ppu.writeReg(0x2D, 0x00); // subscreen transparent again
+    ppu.render(fb);
+    EXPECT_EQ(fb.pixels[0], 0xFFFFFF00u); // red + fixed green, unhalved
+}
+
+TEST(snes_ppu_per_line_fixed_colour_coldata_gradient) {
+    // HDMA to COLDATA ($2132) changes fixedR/G/B per scanline. The renderer
+    // must recompute fixedBgr from each row snapshot; the old code computed it
+    // once before the loop, flattening the title red gradient (MK1).
+    SnesPpu ppu;
+    setupSolidBg1(ppu);
+    ppu.cgram()[0] = 0x0000; // black backdrop
+    ppu.writeReg(0x2C, 0x00); // TM: none -> backdrop
+    ppu.writeReg(0x30, 0x00); // CGWSEL: math always
+    ppu.writeReg(0x31, 0x20); // CGADSUB: backdrop add
+    ppu.writeReg(0x32, 0x40u); // fixed G = 0
+    SnesPpuRegSnapshot base{};
+    ppu.saveRegSnapshot(base);
+    SnesPpuRegSnapshot lines[SnesFramebuffer::kHeight];
+    for (int y = 0; y < SnesFramebuffer::kHeight; ++y) lines[y] = base;
+    lines[0].fixedR = 0;
+    lines[1].fixedR = 31;
+    SnesFramebuffer fb;
+    ppu.render(fb, lines);
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth], 0xFF000000u);
+    EXPECT_EQ(fb.pixels[1 * SnesFramebuffer::kWidth], 0xFFFF0000u);
+    EXPECT_EQ(ppu.fixedRed(), static_cast<u8>(0)); // live state restored
+}
+
+TEST(snes_machine_hv_counter_latch_reports_vblank_scanline) {
+    // Wait for HVBJOY.VBlank then SLHV ($2137) + STAT78 ($213F) + OPVCT
+    // ($213D low/high). The game sound queue gates on V-counter VBlank
+    // (MK1 stalls before FIGHT! without it). At the visible split V must be
+    // 225 (NTSC) and the latched value must not read 0.
+    std::vector<u8> rom(0x8000, 0);
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    const u8 code[] = {
+        0x78, 0x18, 0xFB,             // SEI; CLC; XCE
+        0xE2, 0x30,                   // SEP #$30
+        0xAD, 0x12, 0x42,             // wait: LDA $4212
+        0x10, 0xFB,                   // BPL wait
+        0xAD, 0x37, 0x21,             // LDA $2137 (SLHV latch)
+        0xAD, 0x3F, 0x21,             // LDA $213F (STAT78 reset latch)
+        0xAD, 0x3D, 0x21,             // LDA $213D (OPVCT low)
+        0x8D, 0x00, 0x03,             // STA $0300
+        0xAD, 0x3D, 0x21,             // LDA $213D (OPVCT high)
+        0x8D, 0x01, 0x03,             // STA $0301
+        0x80, 0xFE,                   // BRA $ (idle)
+    };
+    std::memcpy(rom.data(), code, sizeof code);
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+    machine.runFrame(0);
+    const u32 v = machine.bus().wram()[0x300] | (machine.bus().wram()[0x301] << 8);
+    EXPECT_TRUE(v >= 225u && v < 262u);
+}
+
+TEST(snes_machine_hvbjoy_hblank_flag_pulses_after_vblank) {
+    // HVBJOY ($4212) bit6 is the HBlank flag. Midway V-IRQ code waits for
+    // VBlank then HBlank before forcing blank on the last visible scanlines
+    // (MK3/UMK3 arena); without bit6 it never blanks until VBlank (row 223).
+    std::vector<u8> rom(0x8000, 0);
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    const u8 code[] = {
+        0x78, 0x18, 0xFB,             // SEI; CLC; XCE
+        0xE2, 0x30,                   // SEP #$30
+        0xAD, 0x12, 0x42,             // waitV: LDA $4212
+        0x10, 0xFB,                   // BPL waitV
+        0xAD, 0x12, 0x42,             // waitH: LDA $4212
+        0x29, 0x40,                   // AND #$40 (HBlank)
+        0xF0, 0xF9,                   // BEQ waitH
+        0xA9, 0x01,                   // LDA #$01
+        0x8D, 0x00, 0x03,             // STA $0300
+        0x80, 0xFE,                   // BRA $ (idle)
+    };
+    std::memcpy(rom.data(), code, sizeof code);
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+    machine.runFrame(0);
+    EXPECT_EQ(machine.bus().wram()[0x300], static_cast<u8>(0x01));
 }
 
 TEST(snes_ppu_stat78_reports_pal_frame_rate_strap) {

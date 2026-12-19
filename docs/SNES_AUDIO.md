@@ -5,9 +5,15 @@
 subsystem: an SPC700 CPU executing uploaded sound drivers in 64 KiB ARAM, the
 IPL boot/upload protocol, hardware timers, the 4-byte CPU<->APU mailbox and an
 8-voice S-DSP producing stereo 32 kHz audio resampled to the shared 44.1 kHz
-host output. Super Mario World boots, its sound driver runs, and its title
-screen produces active stereo music/SFX. The implementation is not yet
-cycle-accurate or compared against Snes9x audio, so the SNES platform remains
+host output. Super Mario World boots and its sound driver runs; the current
+validation batch (Mega Man X, Mortal Kombat, MKII, MK3, Ultimate MK3) also
+produces active music/SFX (headless WAV captures under `build/val_snes/`).
+The implementation is still not cycle-accurate. Full-scale BRR decoding
+(16-bit DAC samples), 12-sample ring look-ahead and the 512-entry Gaussian
+interpolation table now match Snes9x 1.63's S-DSP level and timbre closely
+(headless full-run RMS within ~1-2% on the current batch); host resampling
+(44.1 kHz linear/cubic vs Snes9x 32,040 Hz), exact 32-clock pipeline/KON/echo
+timing and waveform-level validation remain open, so the SNES platform stays
 experimental/planned (`docs/SNES.md`).
 
 ## Implemented
@@ -33,14 +39,23 @@ experimental/planned (`docs/SNES.md`).
   staged uploads. `iplDone()`, `entryPoint()` and `bytesUploaded()` expose the
   stage-1 IPL transfer count (11,974 bytes for Super Mario World); subsequent
   stages are received and written to ARAM by the uploaded SMW driver's own
-  port protocol.
-- **S-DSP** (`src/snes/apu/dsp.*`): 128-register map, 8 voices, BRR block
-  decode with the four IIR filters and loop/end flags, 14-bit pitch with
-  pitch modulation (PMON), ADSR and GAIN envelopes with the documented rate
+  port protocol. The transfer state machine tracks per-port write sequence
+  numbers and waits for both the progress index (`$2140`) and data byte
+  (`$2141`) writes before consuming a byte, supporting data-first and
+  index-first uploaders with arbitrary APU sync between the two stores
+  (MK3/UMK3's index-first uploader used to corrupt ARAM only on the
+  per-instruction interpreter path; the JIT block timing masked it).
+- **S-DSP** (`src/snes/apu/dsp.*`): 128-register map, 8 voices, BRR decode at
+  full 16-bit DAC scale with the four IIR filters and loop/end flags, 12-sample
+  ring buffer with 4-sample chunk look-ahead across BRR block boundaries, the
+  512-entry hardware Gaussian interpolation kernel, immediate End+Mute
+  silencing, 14-bit pitch with pitch modulation (PMON) using the previous
+  voice's current output, ADSR and GAIN envelopes with the documented rate
   table, noise generator (NON/FLG), per-voice/main volumes, key-on/key-off,
   ENDX/ENVX/OUTX status, echo buffer with 8-tap FIR/feedback (ESA/EDL/EFB/
-  EVOL/EON/FLG echo-write), and soft reset/mute. Voice-level linear
-  interpolation, simplified KON delay and the documented quirks are pending.
+  EVOL/EON/FLG echo-write), and soft reset/mute. Exact 32-clock pipeline
+  ordering, the 5-sample KON delay and the documented echo/FIR overflow quirks
+  are still approximated.
 - **Output and host audio**:
   - S-DSP 32 kHz stereo is resampled to 44.1 kHz and pushed into the shared
     platform-neutral `AudioMixer` ring (`src/common/audio_mixer.*`), consumed
@@ -63,15 +78,25 @@ experimental/planned (`docs/SNES.md`).
 
 ## Evidence today
 
-- `tests/test_snes_audio.cpp`:
+- `tests/test_snes_audio.cpp` (6 tests):
   - synthetic BRR voice through the full S-DSP (loop, pitch, gain, envelope,
     stereo output) and independent music/effects bus gains;
+  - full-scale alternating one-block loop at fractional pitch checked against
+    Gaussian/boundary-crossing reference outputs (regression for the half-scale
+    linear DSP and the Mega Man X charged-shot sample);
+  - End+Mute BRR header immediate voice silencing regression;
   - synthetic SPC700 program uploaded through the IPL port handshake,
-    executed by the SPC700, writing a marker to `$2140` (host `$2140` read).
-- `tests/test_snes_jit.cpp`: Super Mario World 400-frame JIT vs reference
-  interpreter differential — pixel-identical framebuffers, identical WRAM,
-  11,974 IPL bytes, 0 compile failures, and active audio (peak 3,981, RMS
-  429.52 at that frame); 56 `snestests` pass.
+    executed by the SPC700, writing a marker to `$2140` (host `$2140` read);
+  - index-first IPL upload with APU cycles advancing between the `$2140`
+    index write and `$2141` data write (regression for the MK3/UMK3
+    interpreter boot handshake);
+  - APU CONTROL input-latch reset direction (SPC->main output latches
+    preserved while timer 0 increments).
+- `tests/test_snes_jit.cpp` (5 tests): Super Mario World 400-frame JIT vs
+  reference interpreter differential (pixel-identical framebuffers, identical
+  WRAM, 11,974 IPL bytes, 0 compile failures, active audio); current 69
+  `snestests` pass (final measured values are recorded in `docs/TESTING.md` and
+  `docs/SNES_GAMES.md`).
 - `snesretrotool frames ... --wav`: 1,200-frame Super Mario World capture
   produced 883,274 stereo 44.1 kHz frames with audio peak 6,854, RMS 728.86
   (653,375 non-zero frames) and no dropped frames when drained; the
@@ -96,6 +121,33 @@ experimental/planned (`docs/SNES.md`).
   non-zero sample frames, 0 clipping, 0 dropped; `--interp` peak 11,418, RMS
   758.06, 0 dropped), with audio active from ~1 s through the intro and
   bedroom scene; Snes9x audio comparison is still not done.
+- Numeric WAV captures in this section that predate the full-scale BRR/Gaussian DSP fix
+  are historical: their voice levels are about half the current output (the
+  mixer/audio-option/channel-effect evidence is unchanged). Post-fix
+  headless comparisons against Snes9x 1.63:
+  - Mega Man X 8,900-frame charged-shot script (`8600:200:0x0100,
+    8700:100:0x4000` vs baseline): full WAV 44.1 kHz peak 16,024 / RMS
+    1,322.5 (baseline RMS 1,315.8), 0 dropped, vs Snes9x 32,040 Hz peak
+    18,103 / RMS 1,339.3 (ratio 0.99). Isolated Y-difference (charged-shot SFX
+    minus baseline): aligned charge-loop window ratio 1.00 with matching
+    spectral bands; shot-attack window ratio 0.93-0.95 with matching band
+    energy within ~0.02 once the ~35 ms frontend input offset is removed.
+    The reported different charged-shot timbre was traced to the half-scale
+    BRR path, linear interpolation holding the last sample across block
+    boundaries (the shot is a one-block loop at high pitch), the missing
+    Gaussian kernel and the missing End+Mute mute; all are fixed by the DSP
+    update and guarded by the golden Gaussian-loop test.
+  - MK1 4,200 frames: ours 70.10 s peak 8,241 / RMS 792.4 vs Snes9x 69.97 s
+    peak 8,202 / RMS 785.2 (ratio 1.01); sound queue/announcer drain.
+  - MK2 5,400 frames: ours 90.14 s peak 24,758 / RMS 2,530.8, 0 dropped vs
+    Snes9x 89.85 s peak 30,273 / RMS 2,495.6 (ratio 1.01); event timing aligns.
+  - MK3 5,800 frames: ours 96.80 s peak 32,768 / RMS 2,710.3 (full-scale peak
+    like Snes9x) vs Snes9x 96.51 s peak 32,768 / RMS 2,741.5 (ratio 0.99).
+  - UMK3 4,500 frames: ours 75.11 s peak 23,212 / RMS 2,261.4, nonzero 83.3%
+    vs Snes9x 74.87 s peak 22,975 / RMS 2,246.8 (ratio 1.01).
+  Remaining differences are resampler/host-rate (44.1 kHz linear vs 32,040 Hz
+  Snes9x), exact pipeline/KON/echo timing and waveform-level phase, not gross
+  level/timbre.
 - Current Super Metroid PAL 11,500-frame Ceres-station run produced 229.98 s
   stereo 44.1 kHz WAV in JIT (peak L/R 9,061/8,476, RMS L/R 1,129.76/1,093.46,
   9,466,730/10,142,074 non-zero frames, 0 clipping, 0 dropped; `--interp` peak
@@ -105,10 +157,11 @@ experimental/planned (`docs/SNES.md`).
 
 ## Not implemented / approximate (planned)
 
-- S-DSP accuracy: Gaussian interpolation table, exact 32-clock pipeline
-  timings, KON/KOFF 1-2 sample latch quirks, exact echo/FIR overflow and
-  address-delay behavior, exact envelope phase alignment, and hardware
-  waitstates/TEST crashes.
-- Snes9x audio comparison (waveform/spectral) and audio validation across the
-  wider SNES library; the platform remains planned until PPU and audio
-  accuracy evidence is complete (`docs/SNES_GAMES.md`).
+- S-DSP accuracy: exact 32-clock pipeline timings, KON/KOFF 1-2 sample latch
+  quirks, exact echo/FIR overflow and address-delay behavior, exact envelope
+  phase alignment, and hardware waitstates/TEST crashes.
+- Snes9x audio accuracy: exact 32-clock DSP pipeline, resampler quality
+  (44.1 kHz linear/cubic default vs Snes9x 32,040 Hz Gaussian), waveform-level
+  validation across the wider SNES library, and per-title audio comparisons.
+  The platform remains planned until PPU and audio accuracy evidence is
+  complete (`docs/SNES_GAMES.md`).
