@@ -16,7 +16,7 @@ is supported today — see `docs/SNES.md`.
 
 ## Games
 
-References for the current batch rows 6-10 were captured with the official
+References for the current batch rows 6-14 were captured with the official
 Snes9x 1.63 libretro core (`1.63 af870e0`) driven headlessly (no GUI/desktop
 automation); rows 1-5 retain the evidence recorded in their original batches.
 RGB565 output from the reference means unchanged RGB888 frames can differ by
@@ -25,7 +25,7 @@ rounding (or report no pixels differ by >4).
 Numeric WAV peak/RMS captures taken before the full-scale BRR/Gaussian DSP fix
 (rows 1-5 and the pre-fix figures kept in history) are historical: their voice
 levels are about half the current DSP output. Current-batch post-fix
-measurements are marked in rows 6-10 and `docs/SNES_AUDIO.md`.
+measurements are marked in rows 6-14 and `docs/SNES_AUDIO.md`.
 
 1 - Super Mario World
 2 - Contra III: The Alien Wars
@@ -39,6 +39,8 @@ measurements are marked in rows 6-10 and `docs/SNES_AUDIO.md`.
 10 - Ultimate Mortal Kombat 3
 11 - F-Zero
 12 - Donkey Kong Country
+13 - Donkey Kong Country 2
+14 - Donkey Kong Country 3: Dixie Kong's Double Trouble
 
 ## Evidence expected before an entry becomes "Validated"
 
@@ -54,5 +56,5 @@ For each game, once the SNES pipeline is complete, the entry must record:
 5. Snes9x reference comparison (`C:\Games\Emuladores\snes9x`) with captures
    under `build/`.
 
-Entries are added to this table (and only this table) as that evidence is
+Entries are added to this list (and only this list) as that evidence is
 collected; `docs/COMPATIBILITY.md` and `GAMES.md` remain Mega Drive-only.

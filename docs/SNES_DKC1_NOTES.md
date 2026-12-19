@@ -151,7 +151,8 @@ test: `snes_ppu_vram_read_prefetch_matches_hardware_sequence`.
 
 ## Verification after fixes
 
-- `snestests`: **81 tests passed** (includes the three new PPU regressions).
+- `snestests`: **81 tests passed** at this title's validation (84 on the
+  combined batch branch; includes the three new PPU regressions added here).
 - `retrotests`: all tests passed.
 - `ctest -C Release --output-on-failure`: 2/2 passed.
 - `snesretrotool analyze`: COMPLETE (799 instructions, 109 block entries,

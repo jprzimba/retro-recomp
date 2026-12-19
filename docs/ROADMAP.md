@@ -96,7 +96,7 @@ folder untouched):
   binary and BCD ALU, all addressing modes, stack, `MVN`/`MVP`, NMI/IRQ/BRK/
   COP frames and `RTI`, `WAI`/`STP`); `src/snes/bus.*` maps LoROM/HiROM ROM,
   128 KiB WRAM and SRAM with placeholder `$2000-$5FFF` registers. Evidence:
-  81 `snestests` tests, including the real Super Mario World dump (analysis:
+  84 `snestests` tests, including the real Super Mario World dump (analysis:
   1369 instructions / 172 block entries / 1 indirect site / 0 issues, plus a
   2000-instruction boot slice executed in the reference interpreter).
   `snesretrotool` gained `analyze` and `disasm` commands (`docs/SNES_CPU.md`).
@@ -165,14 +165,18 @@ folder untouched):
   (`docs/SNES_F_ZERO.md`). Donkey Kong Country reaches the Kongo Jungle map
   and first playable Jungle Hijinxs scene with aligned Snes9x matches and
   active audio after fixing OAM byte-address VBlank reload, colour-math
-  subtract-half clamping and VRAM read prefetch (`docs/SNES_DKC1_NOTES.md`). Super Metroid's gameplay top-strip rendering defect remains
+  subtract-half clamping and VRAM read prefetch (`docs/SNES_DKC1_NOTES.md`).
+  Donkey Kong Country 2 reaches the first playable Pirate Panic deck scene with
+  aligned Snes9x matches outside Diddy's idle-pose box, OAM equal to its WRAM
+  shadow and audio RMS 1.0007x after OAM VBlank/force-blank reload and top-edge
+  sprite-wrap fixes (`docs/SNES_DKC2_NOTES.md`). Super Metroid's gameplay top-strip rendering defect remains
   unresolved, and dynamic fight/attract timing phases plus waveform/resampler
   audio validation remain open.
-- **Tests:** `snestests` (81 tests: container/checksum/vectors including odd
+- **Tests:** `snestests` (84 tests: container/checksum/vectors including odd
   reset vectors, 65C816 decoder/interpreter/analysis, PPU windows/colour
   math/scanline timing/full BG-OBJ priority/mode-2 offset-per-tile/Mode7 affine/MPYL-VMAIN/negative OAM X/HDMA CGRAM palette
   snapshots/OBJ palette rule/HDMA late-disable snapshot/H-V timer IRQ/CPU
-  register replay/last-HBlank OAM update/DMA A1T-A1B bank wrap and CPU stall/CGWSEL half/COLDATA/HV-counter latch/HVBJOY HBlank/
+  register replay/last-HBlank OAM update/OAM byte address with VBlank/force-blank reload and sprite VPos wrap/DMA A1T-A1B bank wrap and CPU stall/CGWSEL half/COLDATA/HV-counter latch/HVBJOY HBlank/
   auto-joypad layout/OBJ equal-priority OAM order, SPC700/IPL/DSP synthetic audio including full-scale
   Gaussian loop-boundary/End+Mute and index-first IPL port-write timing, JIT differential/cache
   round-trip/machine 400-frame differential, embed round trip, release

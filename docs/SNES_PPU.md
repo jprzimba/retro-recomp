@@ -4,8 +4,8 @@
 file, memories and a scanline-oriented software renderer sufficient to boot and
 render scenes in Super Mario World, Contra III, Super Castlevania IV, Chrono
 Trigger, Super Metroid, Mega Man X, Mortal Kombat, Mortal Kombat II, Mortal
-Kombat 3, Ultimate Mortal Kombat 3, F-Zero and Donkey Kong Country (see
-`docs/SNES_GAMES.md`). Windows,
+Kombat 3, Ultimate Mortal Kombat 3, F-Zero, Donkey Kong Country and Donkey
+Kong Country 2 (see `docs/SNES_GAMES.md`). Windows,
 colour math, per-line general HDMA register updates (direct/indirect tables,
 1/2/4-byte units, destinations across the PPU register file), per-scanline CPU
 register-write replay, visible-frame PPU memory capture before the final HBlank,
@@ -15,8 +15,8 @@ per-column scroll overrides for modes 2/4/6, Mode 7 13-bit affine transforms,
 VMAIN 8/9/10-bit address rotations and the PPU general multiply result, CGWSEL
 submode-half rules, SLHV H/V counter latches, HVBJOY HBlank/VBlank flags,
 real/general colour-math subtract-half clamping, OAM byte addressing with
-OAMADDL/H VBlank reload and VRAM `$2139`/`$213A` read prefetch are
-implemented;
+OAMADDL/H VBlank/force-blank reload, 8-bit sprite VPos wrap across the top edge
+and VRAM `$2139`/`$213A` read prefetch are implemented;
 modes 2-6 remain incomplete beyond the validated paths (hires Mode 5/6,
 direct colour, mosaic, HDMA to OAM/VRAM storage ports and exact dot-level
 mid-frame timing are still planned or partial), and Super Metroid's gameplay
@@ -48,9 +48,10 @@ top-strip rendering defect remains unresolved, so the platform is not validated
   `$200`, addresses `$200-$21F` write high-table bytes directly (and
   `$220-$3FF` mirror them). Writing `$2102/$2103` loads the 9-bit reload value
   and reloads the internal byte address (shifted left one bit); the address
-  also reloads from OAMADDL/H at the start of VBlank (and when leaving forced
-  blank during the first VBlank line). Donkey Kong Country writes OAMADDL/H
-  once at boot and relies on this per-frame reload for its 544-byte OAM DMA.
+  also reloads from OAMADDL/H at the start of VBlank when not force-blanked and
+  when force-blank is cleared. Donkey Kong Country and Donkey Kong Country 2
+  write OAMADDL/H once at boot and rely on this per-frame reload for their
+  544-byte OAM DMA streams.
 - **VRAM read prefetch**: `$2116/$2117` writes prefetch the word at the new
   address into a 16-bit read buffer; `$2139/$213A` return that buffer and, on
   the incrementing byte (high with VMAIN bit7 set, low otherwise), prefetch the
@@ -92,7 +93,9 @@ top-strip rendering defect remains unresolved, so the platform is not validated
   - Sprites: OAM decode once per frame (hoisted out of the pixel loop, with a
     per-scanline active list), 9-bit two's-complement X (values 0x100..0x1FF
     are negative positions such as -4 and wrap partially onto the left edge;
-    Mortal Kombat II's secret-intro Shao Kahn walk-in), Y+1, 9-bit tile number,
+    Mortal Kombat II's secret-intro Shao Kahn walk-in), 8-bit VPos wrapping
+    across the top edge ((VPos+1)&0xFF with modulo-256 row selection; Donkey
+    Kong Country 2's top-row banana sprites), 9-bit tile number,
     palette, priority, H/V flip, small/large sizes from OBSEL, 4bpp tile
     decode, 16x32 OBJ subtile grid addressing (no carry across the two 16-tile
     halves).
@@ -192,7 +195,7 @@ top-strip rendering defect remains unresolved, so the platform is not validated
 
 ## Evidence today
 
-- `tests/test_snes_ppu.cpp` (29 tests): colour-math window gating, W12SEL/TMW
+- `tests/test_snes_ppu.cpp` (32 tests): colour-math window gating, W12SEL/TMW
   layer window masking, hidden scanline-0 sampling, OBJ equal-priority OAM
   tie-break order, full mode-0/2-7 priority interleaving (OBJ priority 0
   behind BG1), mode-2 BG3 offset-per-tile horizontal/vertical overrides,
@@ -207,9 +210,9 @@ top-strip rendering defect remains unresolved, so the platform is not validated
   register-write replay on its scanline, last-HBlank OAM update deferred to
   the next frame, DMA A1T/A1B bank wrap and CPU DMA stall cycles, Snes9x-verified
   auto-joypad register layout, HVBJOY HBlank/VBlank flags, SLHV H/V VBlank
-  latch, OAM byte-address model with VBlank OAMADDL/H reload,
-  subtract-half negative-channel clamping and `$2139`/`$213A` VRAM read
-  prefetch sequence.
+  latch, OAM byte-address model with VBlank/force-blank OAMADDL/H reload and
+  544-byte DMA stream, top-edge sprite VPos wrap, subtract-half
+  negative-channel clamping and `$2139`/`$213A` VRAM read prefetch sequence.
 
 - Super Mario World reaches its title screen through the native JIT and the
   reference JIT/interpreter differential is pixel-identical over 400 frames
@@ -284,3 +287,11 @@ top-strip rendering defect remains unresolved, so the platform is not validated
   bytes; JIT vs interpreter at frame 6800 is pixel-identical; 7,600-frame
   audio RMS 2,119.87 vs Snes9x 2,121.18 (0.999x, 0 dropped). The three PPU
   fixes and controls evidence are in `docs/SNES_DKC1_NOTES.md`.
+- Donkey Kong Country 2 (U) [!]: the Pirate Panic deck frame 3600 aligned to
+  Snes9x 1.63 frame 3662 matches Snes9x within RGB565 rounding outside Diddy's
+  idle-pose box x=28..67, y=131..167 (0 px >4, max delta 2); 519 px >4 remain
+  inside that box (idle-pose phase). OAM matches the game's WRAM shadow
+  byte-for-byte; VRAM differs only in the dynamic OBJ tile area `$3400-$36BF`
+  (463 bytes). The 4,500-frame audio RMS is 1,962.03 vs Snes9x 1,960.72
+  (1.0007x, 0 dropped). Fixes and controls evidence are in
+  `docs/SNES_DKC2_NOTES.md`.

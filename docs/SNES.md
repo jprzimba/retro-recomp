@@ -3,13 +3,15 @@
 **Status: experimental / in development - not validated.** The SNES core is
 implemented and the launcher can convert a SNES ROM into a self-contained
 `ReleaseSNES/<ROM>.exe` (embedded `SNESROM1` ROM, persistent `.snc` native
-cache, native 65C816 JIT). Twelve SNES titles are documented with experimental
+cache, native 65C816 JIT). Thirteen SNES titles are documented with experimental
 evidence in `docs/SNES_GAMES.md`: Super Mario World, Contra III, Super
 Castlevania IV, Chrono Trigger, Super Metroid, Mega Man X, Mortal Kombat,
-Mortal Kombat II, Mortal Kombat 3, Ultimate Mortal Kombat 3, F-Zero and
-Donkey Kong Country. The
+Mortal Kombat II, Mortal Kombat 3, Ultimate Mortal Kombat 3, F-Zero,
+Donkey Kong Country and Donkey Kong Country 2 (Donkey Kong Country 3 is also
+listed there and was validated separately by the maintainer). The
 current validation batch (Mega Man X, Mortal Kombat 1/2/3, Ultimate MK3,
-F-Zero, Donkey Kong Country plus Super Mario World regression) converted headlessly and reached first stages/fights
+F-Zero, Donkey Kong Country, Donkey Kong Country 2 plus Super Mario World
+regression) converted headlessly and reached first stages/fights
 with active SPC700/S-DSP audio, 0 JIT failures and Snes9x 1.63 headless
 comparisons, but the platform is not "supported" yet: audio now uses
 full-scale BRR samples and hardware Gaussian interpolation (headless whole-run
@@ -114,10 +116,10 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   CPU register-write replay, visible-frame PPU memory capture before the final
   HBlank, per-line COLDATA gradients, H/V timer IRQ and
   SLHV/OPVCT H/V counter latch (`docs/SNES_PPU.md`). The PPU also models the
-  hardware 10-bit OAM byte address with OAMADDL/H VBlank reload (and release
-  from forced blank during VBlank), the `$2139`/`$213A` VRAM read prefetch
-  register, and clamps subtract-half colour-math channels at 0 (Donkey Kong
-  Country BG2 map/sprite/colour-math regressions). Mosaic, modes 2/4/5/6 and
+  hardware 10-bit OAM byte address with OAMADDL/H VBlank and force-blank-clear
+  reload, the `$2139`/`$213A` VRAM read prefetch register, 8-bit sprite VPos
+  wrapping across the top edge, and clamps subtract-half colour-math channels
+  at 0 (Donkey Kong Country/Country 2 BG2 map/sprite/colour-math regressions). Mosaic, modes 2/4/5/6 and
   exact dot-level mid-frame raster timing are not implemented yet; PPU output
   is still described as experimental.
 - `src/snes/apu.*`, `src/snes/apu/spc700.*`, `src/snes/apu/dsp.*` - the
@@ -284,13 +286,20 @@ RGB565 rounding), and the first fight is reached. F-Zero (E, PAL) boots through
 the title/car/league select screens to the first Grand Prix race (Mute City)
 with Mode 7 track rendering, controls and active audio; aligned race frames
 match Snes9x after fixing DMA A1T/A1B bank wrapping and missing DMA CPU-halt
-cycle accounting (`docs/SNES_F_ZERO.md`). Dynamic fight AI/RNG/fade phases,
+cycle accounting (`docs/SNES_F_ZERO.md`). Donkey Kong Country 2 (USA) reaches
+the first playable Pirate Panic deck scene with controls and active audio;
+aligned Snes9x 1.63 frames match outside Diddy's idle-pose box (0 px >4, max
+delta 2 outside the box; 519 px >4 confined to that box), OAM equals its WRAM
+shadow and the 4,500-frame audio RMS ratio is 1.0007 after fixing
+start-of-VBlank/force-blank OAM address reload and 8-bit sprite VPos wrap
+(`docs/SNES_DKC2_NOTES.md`). Dynamic fight AI/RNG/fade phases,
 detailed audio waveform/resampler validation, modes 2-6, mosaic and exact
 dot-level mid-frame timing remain open (`docs/SNES_GAMES.md`).
 ## Game list
 
-`docs/SNES_GAMES.md` lists every SNES dump known to the project with its
-validation status. Twelve titles have experimental evidence on the current core:
+`docs/SNES_GAMES.md` lists fourteen SNES dumps; thirteen have experimental
+evidence recorded here (Donkey Kong Country 3 was validated separately by the
+maintainer):
 Super Mario World (title, overworld map and Yoshi's Island 1, pixel-identical
 JIT/interpreter over 400 frames; title matches Snes9x 1.63), Contra III
 (Stage 1 reachable, title matches Snes9x apart from the selected-row blink),
@@ -314,7 +323,11 @@ the first playable Jungle Hijinxs scene with controls and active audio;
 aligned title/map/level frames match Snes9x 1.63 with 0 pixels >16 (VRAM
 identical at the stable scene, audio RMS 0.999x) after fixing OAM byte-address
 VBlank reload, subtract-half colour-math clamping and VRAM read-prefetch
-semantics (`docs/SNES_DKC1_NOTES.md`). SPC700/
+semantics (`docs/SNES_DKC1_NOTES.md`). Donkey Kong Country 2 reached the first
+playable Pirate Panic deck scene with aligned Snes9x frames matching outside
+Diddy's idle-pose box (OAM equals its WRAM shadow, audio RMS 1.0007x) after the
+OAM VBlank/force-blank reload and top-edge sprite-wrap fixes
+(`docs/SNES_DKC2_NOTES.md`). SPC700/
 S-DSP audio is active in these runs with full-scale BRR/Gaussian DSP and
 headless RMS now within ~1-2% of Snes9x 1.63 on the current batch (including
 the Mega Man X charged-shot effect), but complete gameplay/control evidence,

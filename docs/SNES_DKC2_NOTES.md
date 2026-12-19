@@ -159,8 +159,9 @@ aligned frames:
 
 - `cmake -S . -B build -A x64` and `cmake --build build --config Release`:
   clean, no `/W4` warnings.
-- `build\Release\snestests.exe`: **81 tests passed** (includes the 3 new
-  regressions).
+- `build\Release\snestests.exe`: **81 tests passed** at this title's
+  validation (84 on the combined batch branch; includes the 3 new regressions
+  added here).
 - `build\Release\retrotests.exe`: all tests passed (Mega Drive regression).
 - `ctest --test-dir build -C Release --output-on-failure`: 2/2 passed
   (`retrotests`, `snestests`).
