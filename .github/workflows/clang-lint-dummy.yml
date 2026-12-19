@@ -5,11 +5,8 @@ on:
     paths-ignore:
       - "src/**"
 
-permissions:
-  contents: read
-
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - run: echo "No C++ source changes; clang-format is not required."
+      - run: echo "This is a dummy job to satisfy branch protection checks"

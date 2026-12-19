@@ -4,31 +4,39 @@ on:
   pull_request:
     paths:
       - "src/**"
+  merge_group:
   push:
     paths:
       - "src/**"
-
-concurrency:
-  group: clang-format-${{ github.event.pull_request.head.ref || github.ref_name }}
-  cancel-in-progress: true
-
-permissions:
-  contents: write
-
 jobs:
-  build:
-    if: github.ref != 'refs/heads/main'
+  cancel-runs:
+    if: github.event_name == 'pull_request' && github.ref != 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Cancel Previous Runs
+        uses: styfle/cancel-workflow-action@0.9.1
         with:
-          ref: ${{ github.event.pull_request.head.ref || github.ref }}
-          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
-          token: ${{ secrets.GITHUB_TOKEN }}
-          fetch-depth: 0
+          access_token: ${{ github.token }}
 
-      - name: Run clang-format
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Git
+        if: ${{ github.ref != 'refs/heads/main' }}
+        run: |
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git config --global user.name "GitHub Actions"
+
+      - name: Actions checkout
+        if: ${{ github.ref != 'refs/heads/main' }}
+        uses: actions/checkout@v3
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
+          ref: ${{ github.event.pull_request.head.ref }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Run clang format lint
+        if: ${{ github.ref != 'refs/heads/main' }}
         uses: DoozyX/clang-format-lint-action@v0.17
         with:
           source: "src"
@@ -36,9 +44,9 @@ jobs:
           clangFormatVersion: 17
           inplace: true
 
-      - name: Commit formatting changes
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-        uses: EndBug/add-and-commit@v9
+      - name: Run add and commit
+        if: ${{ github.ref != 'refs/heads/main' }}
+        uses: EndBug/add-and-commit@v9.1.4
         with:
           author_name: GitHub Actions
           author_email: github-actions[bot]@users.noreply.github.com
