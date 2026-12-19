@@ -892,3 +892,41 @@ TEST(snes_machine_reverse_dma_zero_fill_from_mpyl) {
     EXPECT_EQ(machine.dmaReg(7, 2), static_cast<u8>(0x10));
     EXPECT_EQ(machine.dmaReg(7, 3), static_cast<u8>(0x20));
 }
+
+TEST(snes_machine_dma_wrap_preserves_a1b_and_charges_cpu_cycles) {
+    // F-Zero title uploads OBJ tiles with a DMA ending exactly at $0C:10000.
+    // A1T wraps within the fixed A1B bank; carrying into A1B changed the
+    // next upload's source bank from $0C to $0D (garbled title sprites).
+    // DMA also halts the CPU for 8 master clocks per byte (4/3 CPU cycles);
+    // omitting that stall shifted F-Zero's raster IRQ timing and desynced
+    // its camera scrolling after the first race frames.
+    std::vector<u8> rom(0x80000, 0);
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    for (int i = 0; i < 0x100; ++i)
+        rom[0x67F00 + i] = static_cast<u8>(i * 7 + 3); // $0C:FF00..$0C:FFFF
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+    // WMADDL/H = $2000 so B-bus $2180 writes land at WRAM $7E:2000.
+    machine.write(0x2181, 0x00);
+    machine.write(0x2182, 0x20);
+    machine.write(0x4300, 0x00); // DMAP0: 1 byte/unit, increment
+    machine.write(0x4301, 0x80); // BBAD0 = $2180 (WMDATA)
+    machine.write(0x4302, 0x00); // A1T0 = $FF00
+    machine.write(0x4303, 0xFF);
+    machine.write(0x4304, 0x0C); // A1B0 = $0C
+    machine.write(0x4305, 0x00); // DAS0 = $0100 (ends at $10000)
+    machine.write(0x4306, 0x01);
+    machine.cpu().cycles = 0;
+    machine.cpu().totalCycles = 0;
+    machine.write(0x420B, 0x01);
+    EXPECT_EQ(machine.dmaReg(0, 2), static_cast<u8>(0x00));
+    EXPECT_EQ(machine.dmaReg(0, 3), static_cast<u8>(0x00));
+    EXPECT_EQ(machine.dmaReg(0, 4), static_cast<u8>(0x0C)); // bank stays fixed
+    auto& wram = machine.bus().wram();
+    for (int i = 0; i < 0x100; ++i)
+        EXPECT_EQ(wram[0x2000 + i], rom[0x67F00 + i]);
+    // 256 bytes * 8 master clocks / 6 = 341.33 -> 342 CPU cycles.
+    EXPECT_EQ(machine.cpu().cycles, static_cast<u32>(342));
+    EXPECT_EQ(machine.cpu().totalCycles, static_cast<u64>(342));
+}

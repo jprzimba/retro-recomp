@@ -3,12 +3,12 @@
 **Status: experimental / in development - not validated.** The SNES core is
 implemented and the launcher can convert a SNES ROM into a self-contained
 `ReleaseSNES/<ROM>.exe` (embedded `SNESROM1` ROM, persistent `.snc` native
-cache, native 65C816 JIT). Ten SNES titles are documented with experimental
+cache, native 65C816 JIT). Eleven SNES titles are documented with experimental
 evidence in `docs/SNES_GAMES.md`: Super Mario World, Contra III, Super
 Castlevania IV, Chrono Trigger, Super Metroid, Mega Man X, Mortal Kombat,
-Mortal Kombat II, Mortal Kombat 3 and Ultimate Mortal Kombat 3. The current
-validation batch (Mega Man X, Mortal Kombat 1/2/3, Ultimate MK3 plus Super
-Mario World regression) converted headlessly and reached first stages/fights
+Mortal Kombat II, Mortal Kombat 3, Ultimate Mortal Kombat 3 and F-Zero. The
+current validation batch (Mega Man X, Mortal Kombat 1/2/3, Ultimate MK3,
+F-Zero plus Super Mario World regression) converted headlessly and reached first stages/fights
 with active SPC700/S-DSP audio, 0 JIT failures and Snes9x 1.63 headless
 comparisons, but the platform is not "supported" yet: audio now uses
 full-scale BRR samples and hardware Gaussian interpolation (headless whole-run
@@ -133,9 +133,11 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   register transfers per scanline into per-row PPU snapshots, handles CPU hardware
   registers (`$4200-$421F`: NMI enable, multiply/divide, VBlank/NMI flags,
   HVBJOY including VBlank bit7/HBlank bit6, auto-joypad layout verified
-  against Snes9x, H/V timer IRQ modes), 8 DMA channels (`$420B`, modes 0-7, source/destination
-  step fixed/inc/dec and DMAP bit7 direction B-bus->CPU memory for reverse
-  fills such as Chrono Trigger's Dma_ZeroFill from MPYL), WRAM ports and the
+  against Snes9x, H/V timer IRQ modes), 8 DMA channels (`$420B`, modes 0-7,
+  source/destination step fixed/inc/dec, A1T 16-bit wrapping inside the fixed
+  A1B bank, DMA CPU bus-halt cycles at 8 master clocks per byte, and DMAP bit7
+  direction B-bus->CPU memory for reverse fills such as Chrono Trigger's
+  Dma_ZeroFill from MPYL), WRAM ports and the
   serial joypad. PAL-region cartridges select PAL STAT78 bit4 and a 50 Hz
   frame/visible cycle budget.
 - `src/snes/recompiler/jit.*` ? compiles basic blocks on demand and validates
@@ -273,13 +275,17 @@ fade's first portrait matches after the full layer-priority fix, tower/Battle
 Plan portraits render through per-line HDMA CGRAM snapshots, secret-intro Shao
 Kahn's negative-X sprite is visible at the left edge, Kintaro bends/crushes the
 Acclaim logo through the mode-2 offset-per-tile path (aligned frames within
-RGB565 rounding), and the first fight is reached. Dynamic fight AI/RNG/fade phases, detailed audio waveform/resampler validation, modes
-2-6, mosaic and exact dot-level mid-frame timing remain open
-(`docs/SNES_GAMES.md`).
+RGB565 rounding), and the first fight is reached. F-Zero (E, PAL) boots through
+the title/car/league select screens to the first Grand Prix race (Mute City)
+with Mode 7 track rendering, controls and active audio; aligned race frames
+match Snes9x after fixing DMA A1T/A1B bank wrapping and missing DMA CPU-halt
+cycle accounting (`docs/SNES_F_ZERO.md`). Dynamic fight AI/RNG/fade phases,
+detailed audio waveform/resampler validation, modes 2-6, mosaic and exact
+dot-level mid-frame timing remain open (`docs/SNES_GAMES.md`).
 ## Game list
 
 `docs/SNES_GAMES.md` lists every SNES dump known to the project with its
-validation status. Ten titles have experimental evidence on the current core:
+validation status. Eleven titles have experimental evidence on the current core:
 Super Mario World (title, overworld map and Yoshi's Island 1, pixel-identical
 JIT/interpreter over 400 frames; title matches Snes9x 1.63), Contra III
 (Stage 1 reachable, title matches Snes9x apart from the selected-row blink),
@@ -295,7 +301,10 @@ diff verified), Mortal Kombat 3 and Ultimate Mortal Kombat 3 (both
 converted and driven headlessly to first fight; see the game list). UMK3's
 menu icon animation, mode-selector border transition and character-select
 large-sprite preview now match Snes9x after the visible-frame PPU memory
-capture fix. SPC700/
+capture fix. F-Zero (PAL) reached the first Grand Prix race at Mute City with
+Mode 7 rendering, controls, aligned race comparisons and matching audio RMS;
+the two DMA defects found and fixed for this title are documented in
+`docs/SNES_F_ZERO.md`. SPC700/
 S-DSP audio is active in these runs with full-scale BRR/Gaussian DSP and
 headless RMS now within ~1-2% of Snes9x 1.63 on the current batch (including
 the Mega Man X charged-shot effect), but complete gameplay/control evidence,

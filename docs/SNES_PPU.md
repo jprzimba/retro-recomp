@@ -176,7 +176,7 @@ top-strip rendering defect remains unresolved, so the platform is not validated
 
 ## Evidence today
 
-- `tests/test_snes_ppu.cpp` (25 tests): colour-math window gating, W12SEL/TMW
+- `tests/test_snes_ppu.cpp` (26 tests): colour-math window gating, W12SEL/TMW
   layer window masking, hidden scanline-0 sampling, OBJ equal-priority OAM
   tie-break order, full mode-0/2-7 priority interleaving (OBJ priority 0
   behind BG1), mode-2 BG3 offset-per-tile horizontal/vertical overrides,
@@ -189,8 +189,9 @@ top-strip rendering defect remains unresolved, so the platform is not validated
   zero-fill from MPYL, STAT78 PAL bit4, CGWSEL submode-half transparent
   rule, per-line COLDATA fixed colour, H/V timer IRQ once per frame, CPU PPU
   register-write replay on its scanline, last-HBlank OAM update deferred to
-  the next frame, Snes9x-verified auto-joypad register layout, HVBJOY
-  HBlank/VBlank flags and SLHV H/V VBlank latch.
+  the next frame, DMA A1T/A1B bank wrap and CPU DMA stall cycles, Snes9x-verified
+  auto-joypad register layout, HVBJOY HBlank/VBlank flags and SLHV H/V VBlank
+  latch.
 
 - Super Mario World reaches its title screen through the native JIT and the
   reference JIT/interpreter differential is pixel-identical over 400 frames
@@ -241,7 +242,9 @@ top-strip rendering defect remains unresolved, so the platform is not validated
   RGB565 quantisation; UMK3's menu icon animation, mode-selector border move
   and character-select cursor-move/large-preview frames also match Snes9x
   (0 px >16 at aligned frames) after capturing PPU memories before the final
-  HBlank, instead of pairing next-frame OAM with current VRAM/CGRAM;
+  HBlank, instead of pairing next-frame OAM with current VRAM/CGRAM; F-Zero
+  (PAL) Mode 7 title/race rendering and audio match Snes9x on aligned frames
+  after the machine DMA fixes (see `docs/SNES_F_ZERO.md`);
   their bottom rows 215-223 match Snes9x black after the HVBJOY HBlank flag
   fix, and both reach the first fight in JIT and (after the APU IPL timing
   fix) the reference interpreter. Mega Man X stage frame 8500's HUD now

@@ -261,10 +261,19 @@ void SnesMachine::runDma(u8 mask) {
         if (!(mask & (1u << ch))) continue;
         const u8 ctrl = dmaRegs_[ch][0];
         const u8 bbad = dmaRegs_[ch][1];
-        u32 addr = static_cast<u32>(dmaRegs_[ch][2]) | (static_cast<u32>(dmaRegs_[ch][3]) << 8) |
-                   (static_cast<u32>(dmaRegs_[ch][4]) << 16);
+        // A1T is a 16-bit offset inside the fixed A1B bank: the A-bus
+        // address wraps within the 64 KiB bank instead of carrying into
+        // A1B. F-Zero's title upload DMAs $0C:FF40..$0C:FFFF with a length
+        // ending exactly at $10000; carrying into A1B changed the bank
+        // register to $0D and made every following OBJ tile upload read
+        // 32 KiB too far in ROM (garbled title sprites).
+        const u8 bank = dmaRegs_[ch][4];
+        u32 offset = static_cast<u32>(dmaRegs_[ch][2]) |
+                     (static_cast<u32>(dmaRegs_[ch][3]) << 8);
+        u32 addr = (static_cast<u32>(bank) << 16) | offset;
         u32 remaining = static_cast<u32>(dmaRegs_[ch][5]) | (static_cast<u32>(dmaRegs_[ch][6]) << 8);
         if (remaining == 0) remaining = 0x10000;
+        const u32 dmaBytes = remaining;
         const int mode = ctrl & 7;
         const int unit = kUnitBytes[mode];
         const int step = (ctrl >> 3) & 3; // 0 increment, 2 decrement, 1/3 fixed
@@ -278,8 +287,9 @@ void SnesMachine::runDma(u8 mask) {
                     const u8 bbus = static_cast<u8>((bbad + kPattern[mode][j]) & 0xFF);
                     const u8 value = bus_.read(0x2100u | bbus);
                     bus_.write(addr, value);
-                    if (step == 0) addr = (addr + 1) & 0xFFFFFF;
-                    else if (step == 2) addr = (addr - 1) & 0xFFFFFF;
+                    if (step == 0) offset = (offset + 1) & 0xFFFF;
+                    else if (step == 2) offset = (offset - 1) & 0xFFFF;
+                    addr = (static_cast<u32>(bank) << 16) | offset;
                     --remaining;
                 }
             }
@@ -289,17 +299,25 @@ void SnesMachine::runDma(u8 mask) {
                     const u8 value = bus_.read(addr);
                     const u8 bbus = static_cast<u8>((bbad + kPattern[mode][j]) & 0xFF);
                     write(0x2100u | bbus, value);
-                    if (step == 0) addr = (addr + 1) & 0xFFFFFF;
-                    else if (step == 2) addr = (addr - 1) & 0xFFFFFF;
+                    if (step == 0) offset = (offset + 1) & 0xFFFF;
+                    else if (step == 2) offset = (offset - 1) & 0xFFFF;
+                    addr = (static_cast<u32>(bank) << 16) | offset;
                     --remaining;
                 }
             }
         }
-        dmaRegs_[ch][2] = static_cast<u8>(addr & 0xFF);
-        dmaRegs_[ch][3] = static_cast<u8>((addr >> 8) & 0xFF);
-        dmaRegs_[ch][4] = static_cast<u8>((addr >> 16) & 0xFF);
+        dmaRegs_[ch][2] = static_cast<u8>(offset & 0xFF);
+        dmaRegs_[ch][3] = static_cast<u8>((offset >> 8) & 0xFF);
+        dmaRegs_[ch][4] = bank;
         dmaRegs_[ch][5] = static_cast<u8>(remaining & 0xFF);
         dmaRegs_[ch][6] = static_cast<u8>((remaining >> 8) & 0xFF);
+        // DMA halts the CPU while the bus transfers one byte per 8 master
+        // clocks (8/6 = 4/3 CPU cycles per byte). F-Zero's per-frame
+        // OAM/VRAM DMA is large enough that skipping this stall shifted its
+        // raster IRQ handlers earlier, desynchronising camera scrolling.
+        const u32 stall = (dmaBytes * 4u + 2u) / 3u;
+        cpu_.cycles += stall;
+        cpu_.totalCycles += stall;
     }
 }
 

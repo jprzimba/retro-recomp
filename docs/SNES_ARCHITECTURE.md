@@ -129,8 +129,10 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    sync), `machine.*` (NTSC/PAL frame timing with real VBlank lengths,
    VBlank/NMI flags, H/V timer IRQ (`$4200` bits 5-4, `$4207-$420A`, `$4211`),
    multiply/divide, 8 DMA channels including DMAP bit7 reverse B-bus->CPU
-   transfers, WRAM ports, auto-joypad layout verified against Snes9x, joypad,
-   general HDMA transfer). Planned: Snes9x audio waveform/pipeline/resampler accuracy, mosaic,
+   transfers, A1T 16-bit offset wrap inside the fixed A1B bank and DMA CPU
+   bus-halt cycles at 8 master clocks per byte, WRAM ports, auto-joypad layout
+   verified against Snes9x, joypad, general HDMA transfer). Planned: Snes9x
+   audio waveform/pipeline/resampler accuracy, mosaic,
    modes 2-6, dot-level mid-frame timing, HDMA to storage ports, SRAM
    persistence.
 8. **Host integration** (done): `snesgame` executable reads the embedded
