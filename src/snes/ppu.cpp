@@ -225,7 +225,7 @@ namespace RetroRecomp::snes {
 
 	u8 SnesPpu::readOam() {
 		const u16 idx = (oamAddr_ >= 0x200) ? static_cast<u16>(0x200 + (oamAddr_ & 0x1F))
-		                                    : static_cast<u16>(oamAddr_ & 0x1FF);
+											: static_cast<u16>(oamAddr_ & 0x1FF);
 		const u8 value = oam_[idx];
 		oamAddr_ = static_cast<u16>((oamAddr_ + 1) & 0x3FF);
 		return value;
