@@ -49,6 +49,72 @@ void SnesPpu::reset() {
     mpyResult_ = 0;
 }
 
+void SnesPpu::saveRegSnapshot(SnesPpuRegSnapshot& s) const {
+    s.inidisp = inidisp_;
+    s.obsel = obsel_;
+    s.bgmode = bgmode_;
+    s.mosaic = mosaic_;
+    std::memcpy(s.bgsc, bgsc_, sizeof bgsc_);
+    s.bg12nba = bg12nba_;
+    s.bg34nba = bg34nba_;
+    std::memcpy(s.scroll, scroll_, sizeof scroll_);
+    s.ofsPrev1 = ofsPrev1_;
+    s.ofsPrev2 = ofsPrev2_;
+    s.m7sel = m7sel_;
+    std::memcpy(s.m7, m7_, sizeof m7_);
+    s.m7Prev = m7Prev_;
+    s.w12sel = w12sel_;
+    s.w34sel = w34sel_;
+    s.wobjsel = wobjsel_;
+    std::memcpy(s.wh, wh_, sizeof wh_);
+    s.wbglog = wbglog_;
+    s.wobjlog = wobjlog_;
+    s.tm = tm_;
+    s.ts = ts_;
+    s.tmw = tmw_;
+    s.tsw = tsw_;
+    s.cgwsel = cgwsel_;
+    s.cgadsub = cgadsub_;
+    s.coldata = coldata_;
+    s.fixedR = fixedR_;
+    s.fixedG = fixedG_;
+    s.fixedB = fixedB_;
+    s.setini = setini_;
+}
+
+void SnesPpu::restoreRegSnapshot(const SnesPpuRegSnapshot& s) {
+    inidisp_ = s.inidisp;
+    obsel_ = s.obsel;
+    bgmode_ = s.bgmode;
+    mosaic_ = s.mosaic;
+    std::memcpy(bgsc_, s.bgsc, sizeof bgsc_);
+    bg12nba_ = s.bg12nba;
+    bg34nba_ = s.bg34nba;
+    std::memcpy(scroll_, s.scroll, sizeof scroll_);
+    ofsPrev1_ = s.ofsPrev1;
+    ofsPrev2_ = s.ofsPrev2;
+    m7sel_ = s.m7sel;
+    std::memcpy(m7_, s.m7, sizeof m7_);
+    m7Prev_ = s.m7Prev;
+    w12sel_ = s.w12sel;
+    w34sel_ = s.w34sel;
+    wobjsel_ = s.wobjsel;
+    std::memcpy(wh_, s.wh, sizeof wh_);
+    wbglog_ = s.wbglog;
+    wobjlog_ = s.wobjlog;
+    tm_ = s.tm;
+    ts_ = s.ts;
+    tmw_ = s.tmw;
+    tsw_ = s.tsw;
+    cgwsel_ = s.cgwsel;
+    cgadsub_ = s.cgadsub;
+    coldata_ = s.coldata;
+    fixedR_ = s.fixedR;
+    fixedG_ = s.fixedG;
+    fixedB_ = s.fixedB;
+    setini_ = s.setini;
+}
+
 u16 SnesPpu::mapVramWord(u16 w) const {
     // $2115 bits 3-2 select the address translation (0=none, 8/9/10-bit
     // rotate); bits 1-0 select the increment step.
@@ -221,7 +287,8 @@ void SnesPpu::writeReg(u8 reg, u8 value) {
 }
 
 u8 SnesPpu::stat78() const {
-    return static_cast<u8>((field_ ? 0x80 : 0x00) | 0x02); // NTSC, PPU2 version 2
+    // bit4 = frame rate (0=NTSC 60 Hz, 1=PAL 50 Hz); PPU2 version 2.
+    return static_cast<u8>((field_ ? 0x80 : 0x00) | (pal_ ? 0x10 : 0x00) | 0x02);
 }
 
 u8 SnesPpu::readReg(u8 reg) {
@@ -411,8 +478,12 @@ bool SnesPpu::sampleBg(int bg, int x, int y, u16& colorOut, int& scoreOut) const
     return true;
 }
 
-void SnesPpu::render(SnesFramebuffer& fb, const u8 (*windowLines)[4]) const {
-    if (forcedBlank() || brightness() == 0 || (bgmode_ & 7) > 7) {
+void SnesPpu::render(SnesFramebuffer& fb, const SnesPpuRegSnapshot* lineStates) {
+    SnesPpuRegSnapshot saved{};
+    if (lineStates) {
+        saveRegSnapshot(saved);
+        restoreRegSnapshot(lineStates[0]);
+    } else if (forcedBlank() || brightness() == 0 || (bgmode_ & 7) > 7) {
         std::fill(fb.pixels.begin(), fb.pixels.end(), 0xFF000000u);
         return;
     }
@@ -542,10 +613,16 @@ void SnesPpu::render(SnesFramebuffer& fb, const u8 (*windowLines)[4]) const {
         // SNES scanline 0 is the hidden line at the end of vblank; the 224
         // visible output rows correspond to PPU V-counter lines 1..224.
         const int srcY = y + 1;
-        const u8 wh0 = windowLines ? windowLines[y][0] : wh_[0];
-        const u8 wh1 = windowLines ? windowLines[y][1] : wh_[1];
-        const u8 wh2 = windowLines ? windowLines[y][2] : wh_[2];
-        const u8 wh3 = windowLines ? windowLines[y][3] : wh_[3];
+        if (lineStates) restoreRegSnapshot(lineStates[y]);
+        if (forcedBlank() || brightness() == 0 || (bgmode_ & 7) > 7) {
+            u32* blankRow = fb.pixels.data() + static_cast<size_t>(y * SnesFramebuffer::kWidth);
+            std::fill(blankRow, blankRow + SnesFramebuffer::kWidth, 0xFF000000u);
+            continue;
+        }
+        const u8 wh0 = wh_[0];
+        const u8 wh1 = wh_[1];
+        const u8 wh2 = wh_[2];
+        const u8 wh3 = wh_[3];
         std::array<u8, 128> rowSprites{};
         int rowSpriteCount = 0;
         for (int i = 127; i >= 0; --i) {
@@ -686,6 +763,7 @@ void SnesPpu::render(SnesFramebuffer& fb, const u8 (*windowLines)[4]) const {
             fb.pixels[static_cast<size_t>(y * SnesFramebuffer::kWidth + x)] = colorToArgb(bgr);
         }
     }
+    if (lineStates) restoreRegSnapshot(saved);
 }
 
 } // namespace RetroRecomp::snes

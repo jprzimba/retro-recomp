@@ -28,7 +28,9 @@
 #include <commctrl.h>
 #include <mmsystem.h>
 #include <objbase.h>
+#include <shellapi.h>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -52,6 +54,25 @@ bool g_rendererReady = false;
 bool g_settingsRequested = false;
 bool g_windowModeToggle = false;
 
+// Optional headless smoke-test mode: `snesgame.exe --headless <frames>` runs
+// the embedded ROM/cache without creating a window or audio device. Used to
+// verify packaged ReleaseSNES builds on machines where a desktop window must
+// not be opened.
+int headlessFramesFromCommandLine() {
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (!argv) return 0;
+    int frames = 0;
+    for (int i = 1; i + 1 < argc; ++i) {
+        if (wcscmp(argv[i], L"--headless") == 0) {
+            const long parsed = wcstol(argv[i + 1], nullptr, 10);
+            if (parsed > 0) frames = static_cast<int>(parsed);
+        }
+    }
+    LocalFree(argv);
+    return frames;
+}
+
 std::string ownExecutablePath() {
     wchar_t buf[32768]{};
     const DWORD n = GetModuleFileNameW(nullptr, buf, static_cast<DWORD>(32768));
@@ -61,6 +82,45 @@ std::string ownExecutablePath() {
 int showError(const std::wstring& text) {
     MessageBoxW(nullptr, text.c_str(), L"Retro Recomp - SNES", MB_ICONERROR);
     return 1;
+}
+
+struct WindowedPlacement {
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+    int clientWidth = 0;
+    int clientHeight = 0;
+};
+
+RECT monitorWorkArea(HMONITOR monitor) {
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (monitor && GetMonitorInfoW(monitor, &info)) return info.rcWork;
+    return RECT{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+}
+
+// Computes an outer window rectangle for `Window` mode that fits the monitor
+// work area (including caption/borders) and keeps the requested aspect ratio.
+WindowedPlacement fitWindowedPlacement(int clientWidth, int clientHeight, DWORD exStyle,
+                                       const RECT& work) {
+    RECT probe{0, 0, clientWidth, clientHeight};
+    AdjustWindowRectEx(&probe, WS_OVERLAPPEDWINDOW, FALSE, exStyle);
+    const int frameWidth = (probe.right - probe.left) - clientWidth;
+    const int frameHeight = (probe.bottom - probe.top) - clientHeight;
+    const WindowClientSize fit = clampWindowedClientSize(
+        clientWidth, clientHeight, frameWidth, frameHeight,
+        work.right - work.left, work.bottom - work.top);
+    RECT outer{0, 0, fit.width, fit.height};
+    AdjustWindowRectEx(&outer, WS_OVERLAPPEDWINDOW, FALSE, exStyle);
+    WindowedPlacement p;
+    p.clientWidth = fit.width;
+    p.clientHeight = fit.height;
+    p.width = outer.right - outer.left;
+    p.height = outer.bottom - outer.top;
+    p.x = work.left + (work.right - work.left - p.width) / 2;
+    p.y = work.top + (work.bottom - work.top - p.height) / 2;
+    return p;
 }
 
 void setWindowMode(HWND hwnd, D3D11Renderer& renderer, PresentationSettings& settings,
@@ -88,19 +148,11 @@ void setWindowMode(HWND hwnd, D3D11Renderer& renderer, PresentationSettings& set
     }
     case WindowMode::Window: {
         SetWindowLongPtrW(hwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
-        RECT rect{0, 0, settings.windowWidth, settings.windowHeight};
-        AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
-        const int width = rect.right - rect.left;
-        const int height = rect.bottom - rect.top;
-        const HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-        MONITORINFO info{};
-        info.cbSize = sizeof(info);
-        int x = CW_USEDEFAULT, y = CW_USEDEFAULT;
-        if (GetMonitorInfoW(monitor, &info)) {
-            x = info.rcWork.left + (info.rcWork.right - info.rcWork.left - width) / 2;
-            y = info.rcWork.top + (info.rcWork.bottom - info.rcWork.top - height) / 2;
-        }
-        SetWindowPos(hwnd, nullptr, x, y, width, height,
+        const DWORD exStyle = static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_EXSTYLE));
+        const RECT work = monitorWorkArea(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
+        const WindowedPlacement p = fitWindowedPlacement(settings.windowWidth, settings.windowHeight,
+                                                         exStyle, work);
+        SetWindowPos(hwnd, nullptr, p.x, p.y, p.width, p.height,
                      SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
         break;
     }
@@ -145,11 +197,12 @@ void openExtras(HINSTANCE instance, HWND hwnd, D3D11Renderer& renderer, SnesMach
             edited.windowMode == WindowMode::Window &&
             (edited.windowWidth != before.windowWidth ||
              edited.windowHeight != before.windowHeight)) {
-            RECT r{0, 0, edited.windowWidth, edited.windowHeight};
-            AdjustWindowRectEx(&r, static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_STYLE)),
-                               FALSE, static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_EXSTYLE)));
-            SetWindowPos(hwnd, nullptr, 0, 0, r.right - r.left, r.bottom - r.top,
-                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            const DWORD exStyle = static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_EXSTYLE));
+            const RECT work = monitorWorkArea(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
+            const WindowedPlacement p = fitWindowedPlacement(
+                edited.windowWidth, edited.windowHeight, exStyle, work);
+            SetWindowPos(hwnd, nullptr, p.x, p.y, p.width, p.height,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
         }
         settings = edited;
         if (settings.windowMode != currentMode)
@@ -295,6 +348,22 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             Log::instance().write(LogLevel::Info, "No usable native cache (" + cache.error + "); compiling on demand");
     }
 
+    if (const int headlessFrames = headlessFramesFromCommandLine(); headlessFrames > 0) {
+        applyAudioOptions(machine, settings);
+        for (int frame = 0; frame < headlessFrames; ++frame) machine.runFrame(0);
+        u32 nonBlack = 0;
+        for (u32 px : machine.framebuffer().pixels)
+            if ((px & 0x00FFFFFF) != 0) ++nonBlack;
+        Log::instance().write(
+            LogLevel::Info,
+            "Headless run: frames=" + std::to_string(headlessFrames) +
+                " nonblack=" + std::to_string(nonBlack) +
+                " jit_failures=" + std::to_string(machine.jitStats().compileFailures) +
+                " audio_frames=" + std::to_string(machine.apu().audioFrames()));
+        CoUninitialize();
+        return nonBlack > 0 ? 0 : 1;
+    }
+
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof wc;
     wc.style = CS_HREDRAW | CS_VREDRAW;
@@ -313,24 +382,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     RegisterClassExW(&wc);
 
     // Create the standard window first, centred on the primary work area.
-    RECT windowRect{0, 0, settings.windowWidth, settings.windowHeight};
-    AdjustWindowRect(&windowRect, WS_OVERLAPPEDWINDOW, FALSE);
-    const int windowW = windowRect.right - windowRect.left;
-    const int windowH = windowRect.bottom - windowRect.top;
-    int posX = CW_USEDEFAULT, posY = CW_USEDEFAULT;
-    {
-        const HMONITOR primary = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
-        MONITORINFO info{};
-        info.cbSize = sizeof(info);
-        if (GetMonitorInfoW(primary, &info)) {
-            posX = info.rcWork.left + (info.rcWork.right - info.rcWork.left - windowW) / 2;
-            posY = info.rcWork.top + (info.rcWork.bottom - info.rcWork.top - windowH) / 2;
-        }
-    }
+    const HMONITOR primaryMonitor =
+        MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    const WindowedPlacement initialPlacement = fitWindowedPlacement(
+        settings.windowWidth, settings.windowHeight, 0, monitorWorkArea(primaryMonitor));
     std::wstring baseTitle = toWide(rom.info.title.empty() ? "SNES" : rom.info.title) + L" - Retro Recomp (SNES)";
     HWND hwnd = CreateWindowExW(0, wc.lpszClassName, (baseTitle + L" | F2 Extras").c_str(),
                                 WS_OVERLAPPEDWINDOW | WS_VISIBLE,
-                                posX, posY, windowW, windowH, nullptr, nullptr, instance, nullptr);
+                                initialPlacement.x, initialPlacement.y,
+                                initialPlacement.width, initialPlacement.height,
+                                nullptr, nullptr, instance, nullptr);
     if (!hwnd) {
         CoUninitialize();
         return showError(L"Failed to create the game window.");
@@ -342,7 +403,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     }
 
     D3D11Renderer renderer;
-    if (!renderer.init(hwnd, settings.windowWidth, settings.windowHeight, settings.vsync)) {
+    if (!renderer.init(hwnd, initialPlacement.clientWidth, initialPlacement.clientHeight,
+                       settings.vsync)) {
         DestroyWindow(hwnd);
         CoUninitialize();
         return showError(L"Direct3D 11 initialization failed.");
@@ -378,10 +440,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     LARGE_INTEGER freq, start, now;
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&start);
-    // 59.92 Hz SNES NTSC frame interval (matches the machine frame budget
-    // and the project presentation target; the previous expression omitted
-    // the 4-master-clock dot factor and paced at ~240 Hz).
-    const double frameSeconds = 1.0 / 59.92;
+    // Native frame interval: 59.92 Hz NTSC or 50 Hz PAL depending on the
+    // cartridge region header reported by the machine.
+    const double frameSeconds = 1.0 / machine.frameRate();
     double nextFrame = 0.0;
     double lastTitleTime = 0.0;
     u32 titleFrames = 0;

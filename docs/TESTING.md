@@ -29,16 +29,16 @@ framework (`tests/test_framework.h`).
 | `test_ir.cpp` | IR builder/optimizer, flag suppression and constant folding (shifts must invalidate tracked registers) |
 | `test_x64.cpp` | Emitter byte encodings and label fixups |
 | `test_vdp.cpp` | VRAM auto-increment, CRAM packing (including palette 2/3 entries), VInt/VBlank status, plane render, sprite column-major order and Y offset, sprite palette/priority/flip flags in the tile word, shadow/highlight operator sense (3Eh highlights, 3Fh shadows), palette-3 `3Eh`/`3Fh` drawn as normal colours when S/TE is clear, VSRAM A/B interleaving, DMA from RAM |
-| `test_settings.cpp` | Settings save/load round-trip, anti-aliasing persistence, minimum window clamping, separate SNES vs Mega Drive binding round-trip, and ensuring `settings.ini` never contains a ROM path |
+| `test_settings.cpp` | Settings save/load round-trip, anti-aliasing persistence, minimum window clamping, windowed client-size fitting to the monitor work area (1920x1080 on a 1080p work area keeps caption/borders visible), separate SNES vs Mega Drive binding round-trip, and ensuring `settings.ini` never contains a ROM path |
 | `test_game_release.cpp` | Release folder packaging with embedded ROM, legacy `game.ini` removal, cache copy and hash-based release validation without metadata |
 | `test_embedded_rom.cpp` | Embedded ROM trailer round-trip, hash reader, host bytes preserved, too-small trailer rejection, and Mega Drive reader ignoring a SNES `SNESROM1` trailer |
-| `test_snes_rom.cpp` | SNES container: SMC copier-header strip, LoROM/HiROM header parse, little-endian checksum/complement, reset-vector rejection, unsupported ExHiROM reporting, and the real Super Mario World dump when present |
-| `test_snes_platform.cpp` | SNES embed trailer round-trip (and rejection of an `MDROM1` trailer), `ReleaseSNES` packaging with `.snc` cache, cache key carrying platform/guest/backend, separate SNES game id, and SNES settings/bindings round-trip |
-| `test_snes_ppu.cpp` | SNES PPU: colour-math window gating, W12SEL/TMW layer window masking, hidden scanline-0 vertical sampling, and OBJ palette 0-3 colour-math bypass |
+| `test_snes_rom.cpp` | SNES container: SMC copier-header strip, LoROM/HiROM header parse, corrupt map-byte fallback with matching checksum (Contra III), PAL region detection, little-endian checksum/complement, reset-vector rejection, unsupported ExHiROM reporting, and the real Super Mario World dump when present |
+| `test_snes_platform.cpp` | SNES embed trailer round-trip (and rejection of an `MDROM1` trailer), `ReleaseSNES` packaging with `.snc` cache, cache key carrying platform/guest/backend, separate SNES game IDs (Super Mario World, Chrono Trigger, Contra III, Super Castlevania IV, Super Metroid), and SNES settings/bindings round-trip |
+| `test_snes_ppu.cpp` | SNES PPU/machine: colour-math window gating, W12SEL/TMW layer window masking, hidden scanline-0 vertical sampling, OBJ palette 0-3 colour-math bypass, per-scanline register snapshots, general HDMA non-window register updates (80h non-repeat header), reverse B-bus->CPU DMA zero fill from MPYL, and STAT78 PAL bit4 |
 | `test_snes_cpu.cpp` | 65C816 frontend: decoder (known opcodes, all 256 across M/X widths), disassembler formatting, reset/load/store, addressing modes, binary and BCD ALU flags, branches, JSR/RTS, JSL/RTL, XCE/REP/SEP, MVN/MVP, NMI/IRQ/BRK/COP stack frames + RTI, WAI/STP, synthetic analysis, and the real Super Mario World boot slice + static analysis when the dump is present |
-| `test_snes_jit.cpp` | SNES JIT/cache/machine: synthetic JIT-vs-interpreter state/WRAM equality, block RET check, `.snc` cache round-trip and wrong-hash/corruption rejection, and a 400-frame Super Mario World JIT-vs-interpreter run with pixel-identical framebuffers, identical WRAM, 11,974 IPL bytes and active SPC700/S-DSP audio |
-| `test_snes_audio.cpp` | SNES audio: synthetic S-DSP BRR voice with independent music/effects bus gains, and an SPC700 program uploaded through the IPL port handshake and executed with port-output verification |
-| `test_platform_id.cpp` | Console identification (`common/platform_id.*`): SNES internal-header probe including the 512-byte copier-header offset and content-only mode, Mega Drive `SEGA` signature, extension fallback, unknown files, and the real Super Mario World / Shinobi III dumps when present |
+| `test_snes_jit.cpp` | SNES JIT/cache/machine: synthetic JIT-vs-interpreter state/WRAM equality, self-modifying WRAM block recompilation, block RET check, `.snc` cache round-trip and wrong-hash/corruption rejection, and a 400-frame Super Mario World JIT-vs-interpreter run with pixel-identical framebuffers, identical WRAM, 11,974 IPL bytes and active SPC700/S-DSP audio |
+| `test_snes_audio.cpp` | SNES audio: synthetic S-DSP BRR voice with independent music/effects bus gains, an SPC700 program uploaded through the IPL port handshake and executed with port-output verification, and CONTROL input-latch reset preserving SPC->main output latches while timer 0 runs |
+| `test_platform_id.cpp` | Console identification (`common/platform_id.*`): SNES internal-header probe including the 512-byte copier-header offset, corrupt map-byte checksum repair, and content-only mode, Mega Drive `SEGA` signature, extension fallback, unknown files, and the real Super Mario World / Shinobi III dumps when present |
 | `test_controllers.cpp` | Active-low pad protocol (idle, pressed directions/buttons) |
 | `test_z80.cpp` | Z80 arithmetic, flags, LDIR, CALL/RET/HALT, 68k-to-Z80 bank window |
 | `test_cache.cpp` | Cache save/load, entry validation, corruption rejection |
@@ -84,12 +84,15 @@ title and attract gameplay frames match our renderer. `tools/tga2png.py` convert
 Fusion's TGA captures for comparison.
 
 For the SNES core the reference emulator is **Snes9x**
-(`C:\Games\Emuladores\snes9x`). Title-screen captures were compared
-pixel-for-pixel during development: Super Mario World's stable title frame
-is identical to Snes9x 1.63 (57,344/57,344 pixels) and an intro iris-opening
-frame matches 99.85% (the remaining 88 edge pixels are a mid-frame CPU/HDMA
-write-timing race, `docs/SNES_PPU.md`). General HDMA destinations, modes 2-6,
-mosaic and gameplay/control comparisons remain pending (`docs/SNES_GAMES.md`).
+(`C:\Games\Emuladores\snes9x`). Captures compared during development:
+Super Mario World's stable title frame is identical to Snes9x 1.63
+(57,344/57,344 pixels) and an intro iris-opening frame matches 99.85% (the
+remaining 88 edge pixels are a mid-frame CPU/HDMA write-timing race,
+`docs/SNES_PPU.md`); Super Castlevania IV's title menu is pixel-identical and
+Contra III's title matches except for the selected "1 PLAYER" blink row
+(`docs/SNES_GAMES.md`). Modes 2-6 completeness, mosaic, exact mid-frame timing
+and broader gameplay/control Snes9x comparisons remain pending; Snes9x GUI
+automation was avoided for desktop-safety reasons in the latest batch.
 `snesretrotool frames` runs the machine headlessly with the JIT or the reference
 interpreter (`--interp`) and writes PPM screenshots (`--shot`).
 

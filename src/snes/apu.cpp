@@ -121,6 +121,7 @@ void SnesApu::stepTimers() {
     const bool globalDisable = (testReg_ & 0x01) != 0;
     for (int i = 0; i < 3; ++i) {
         Timer& timer = timers_[i];
+        if (!timer.enable) continue; // disabled timers hold TnOUT/divider reset
         timer.stage0 += 2; // two SPC clocks per CPU cycle
         if (timer.stage0 >= kTimerFrequency[i]) {
             timer.stage0 -= kTimerFrequency[i];
@@ -378,29 +379,29 @@ void SnesApu::writeIo(u16 address, u8 value) {
         if ((spc_.psw() & 0x20) == 0) testReg_ = value;
         break;
     case 0xF1: {
-        const u8 oldEnable = control_ & 7;
         const u8 newEnable = value & 7;
         for (int i = 0; i < 3; ++i) {
-            const bool was = (oldEnable & (1u << i)) != 0;
             const bool now = (newEnable & (1u << i)) != 0;
             timers_[i].enable = now;
-            if (i < 2) {
-                if (!was && now) {
-                    timers_[i].stage2 = 0;
-                    timers_[i].stage3 = 0;
-                }
-            } else if (!(!was && now)) {
-                timers_[2].stage2 = 0;
-                timers_[2].stage3 = 0;
+            // CONTROL bits 0-2: 0 = disable, set TnOUT=0 and reload divider.
+            // A disabled timer therefore starts fresh when later enabled.
+            if (!now) {
+                timers_[i].stage0 = 0;
+                timers_[i].stage1 = false;
+                timers_[i].stage2 = 0;
+                timers_[i].stage3 = 0;
             }
         }
+        // Bits 4-5 reset the SPC-side CPUIO input latches (main CPU -> SPC
+        // hostPort_), NOT the SPC->main output latches. Clearing apuPort_
+        // here used to destroy acknowledgements during driver handshakes.
         if (value & 0x10) {
-            apuPort_[0] = 0;
-            apuPort_[1] = 0;
+            hostPort_[0] = 0;
+            hostPort_[1] = 0;
         }
         if (value & 0x20) {
-            apuPort_[2] = 0;
-            apuPort_[3] = 0;
+            hostPort_[2] = 0;
+            hostPort_[3] = 0;
         }
         control_ = value;
         break;

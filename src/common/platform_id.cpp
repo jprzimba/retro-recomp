@@ -39,13 +39,26 @@ bool snesHeaderProbe(const std::vector<u8>& data, std::string* detail) {
         {0xFFC0, 0x1, "HiROM"},
     };
 
+    auto checksumMatches = [&](size_t offset) -> bool {
+        const u8 code = data[base + offset + 0x17];
+        if (code > 20) return false;
+        const u64 declared = u64{1} << (code + 10);
+        u64 sum = 0;
+        for (u64 i = 0; i < declared; ++i)
+            sum += data[base + static_cast<size_t>(i % usable)];
+        return static_cast<u16>(sum & 0xFFFFu) == le16(offset + 0x1E);
+    };
+
     for (const Candidate& c : candidates) {
         if (usable <= c.offset + 0x3D) continue;
         const u8 mapByte = data[base + c.offset + 0x15];
         // Bit5 marks a valid SNES map-mode value (0x20..0x3F); the low nibble
         // selects Lo(0)/Hi(1)/ExLo(2)/ExHi(3). Requiring bit5 keeps a zeroed
-        // byte from aliasing as LoROM.
-        if ((mapByte & 0x20) == 0 || (mapByte & 0x0F) != c.layoutNibble) continue;
+        // byte from aliasing as LoROM. A corrupt map byte (Contra III writes
+        // 'S' = $53 there when its title overflows) is still accepted when the
+        // checksum/complement pair and computed checksum both match.
+        const bool validMap = (mapByte & 0x20) != 0 && (mapByte & 0x0F) == c.layoutNibble;
+        if (!validMap && !checksumMatches(c.offset)) continue;
         // The checksum/complement pair must XOR to $FFFF; a random image hits
         // this only once in 65536 tries, which keeps the probe from claiming a
         // Mega Drive image as SNES.
@@ -54,7 +67,8 @@ bool snesHeaderProbe(const std::vector<u8>& data, std::string* detail) {
         if ((reset & 1u) != 0 || reset >= usable) continue;
         if (detail)
             *detail = std::string(c.name) + " internal header at $" +
-                      (c.offset == 0x7FC0 ? "007FC0" : "00FFC0");
+                      (c.offset == 0x7FC0 ? "007FC0" : "00FFC0") +
+                      (validMap ? "" : " (map byte repaired via checksum)");
         return true;
     }
     return false;

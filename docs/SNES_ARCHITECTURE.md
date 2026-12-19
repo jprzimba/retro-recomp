@@ -10,9 +10,10 @@ analysis → SNES IR → native x64 JIT → persistent `.snc` cache → SNES mac
 the ROM embedded in `ReleaseSNES/<ROM>.exe`. It is **experimental**: the
 SPC700/S-DSP audio baseline works (music/SFX and host audio options) but is
 not yet Snes9x-audio-validated, the PPU has an experimental window/colour-math/
-HDMA-window model but lacks general HDMA destinations, modes 2-6, mosaic and
-exact mid-frame timing, and no SNES game has completed the compatibility
-evidence standard yet (`docs/SNES.md`, `docs/SNES_GAMES.md`).
+general-HDMA model with incomplete modes 2-6, no mosaic and approximate
+mid-frame timing; five titles boot to a first playable screen, but no SNES
+game has completed the compatibility evidence standard yet (`docs/SNES.md`,
+`docs/SNES_GAMES.md`).
 
 ## Core separation
 
@@ -23,7 +24,7 @@ alter SNES behaviour (or vice versa):
 | Target | Kind | Contents |
 |---|---|---|
 | `snescore` | static library (`src/snes/`) | whole SNES core: ROM container, cache identity, embed/release helpers, 65C816 frontend, recompiler/JIT, bus/PPU/APU/machine |
-| `snesretrotool` | console tool (`tools/snesretrotool.cpp`) | `info`/`validate`/`analyze`/`disasm`/`frames`/`run` diagnostics |
+| `snesretrotool` | console tool (`tools/snesretrotool.cpp`) | `info`/`validate`/`analyze`/`disasm`/`frames`/`run`/`convert` (convert runs recompile + ReleaseSNES packaging) |
 | `snesgame` | Win32 game host (`src/snesgame/main.cpp` + `renderer/d3d11_renderer.cpp`, icon `resources/snesgame.rc`) | reads the embedded `SNESROM1` ROM + `.snc` cache, loads `settings.ini`, runs the machine, presents the framebuffer |
 | `snestests` | test runner (`tests/test_snes_*.cpp`) | container, 65C816, PPU, JIT/cache/machine, embed/release/cache-key tests |
 
@@ -38,7 +39,9 @@ presentation settings in `common/game_settings.h`, and the platform-neutral
 PlayStation HID report parser in `common/sony_pad.*`), compiled into both
 libraries/hosts where needed. SNES controller bindings and SNES game identity
 live in `src/snes/input.h` and `src/snes/game_id.*`, never in the Mega Drive
-`input.*` or `game_id.*` tables.
+`input.*` or `game_id.*` tables; the known-hash table currently covers Super
+Mario World, Chrono Trigger, Contra III, Super Castlevania IV and Super
+Metroid.
 
 Conventions: namespace `RetroRecomp`; the SNES core lives in
 `RetroRecomp::snes` under `src/snes/`, separate from the Mega Drive core under
@@ -70,7 +73,7 @@ src/snes/game_id.h|.cpp          separate SNES game identity table
 src/snes/machine.h|.cpp          CPU+JIT+PPU+APU+DMA+timing, frame loop (2 pads)
 src/snesgame/main.cpp            standalone game host (embedded ROM + .snc + settings.ini)
 resources/snesgame.rc            generic game icon (id 2) for snesgame
-tools/snesretrotool.cpp          diagnostics (info/validate/analyze/disasm/frames/run)
+tools/snesretrotool.cpp          diagnostics (info/validate/analyze/disasm/frames/run/convert)
 tests/test_snes_rom.cpp          container tests (incl. the real SMW dump)
 tests/test_snes_cpu.cpp          65C816 decoder/interpreter/analysis tests
 tests/test_snes_ppu.cpp          PPU windows, colour math, hidden scanline 0, OBJ palette rule
@@ -103,19 +106,22 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    `void block(SnesCpuState*)` (RCX = state in R15, same ABI pattern as Mega
    Drive) with native PC updates and native branch conditions; non-branch
    operations call a semantic helper through `SnesCpuState::execHelper`
-   (relocatable cached code). Blocks are keyed by 24-bit address + width bits
-   and saved to `.snc` (runtime-discovered and WRAM blocks are recompiled;
-   ROM blocks persist). Inlining hot operations natively is planned.
+   (relocatable cached code). Blocks are keyed by 24-bit address + width bits;
+   ROM blocks persist to `.snc`, while RAM-resident blocks are compared
+   against their current WRAM bytes before every reuse and recompiled when
+   self-modifying code changes them (RAM blocks are never saved). Inlining hot
+   operations natively is planned.
 7. **Hardware model** (done baseline): `bus.*` (ROM/WRAM/SRAM/MMIO),
    `ppu.*` (registers, VRAM/CGRAM/OAM, modes 0/1/3/7, 16x16 BG tiles, 4bpp
    sprites, VMAIN remap/increment, windows, colour math, hidden scanline 0,
-   HDMA per-line WH0-WH3 window updates, software renderer), `apu.*`,
+   general per-line HDMA register updates into per-row PPU snapshots, software renderer), `apu.*`,
    `apu/spc700.*`, `apu/dsp.*` (SPC700 CPU, IPL upload/re-entry, timers,
    mailbox, 8-voice S-DSP BRR/ADSR/noise/echo audio, 32 kHz->44.1 kHz
-   resampling and host audio options), `machine.*` (frame timing, VBlank/NMI,
-   multiply/divide, 8 DMA channels, WRAM ports, joypad, HDMA window transfer).
-   Planned: Snes9x audio comparison/accuracy, general HDMA destinations,
-   mosaic, modes 2-6, exact mid-frame timing, SRAM persistence.
+   resampling and host audio options), `machine.*` (NTSC/PAL frame timing, VBlank/NMI,
+   multiply/divide, 8 DMA channels including DMAP bit7 reverse B-bus->CPU
+   transfers, WRAM ports, joypad, general HDMA transfer).
+   Planned: Snes9x audio comparison/accuracy, mosaic, modes 2-6, exact
+   mid-frame timing, HDMA to storage ports, SRAM persistence.
 8. **Host integration** (done): `snesgame` executable reads the embedded
    `SNESROM1` ROM and `.snc` cache, logs the separate `SnesGameId`, loads
    `settings.ini` (window mode/size, vsync, integer scale, wide screen, fill
@@ -131,12 +137,14 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    D3D11 with the generic game icon; the launcher converts SNES ROMs to
    `ReleaseSNES/<ROM>.exe`, switches Settings > Controls to SNES remapping when
    a SNES ROM is loaded, writes/updates `settings.ini`, and launches them.
-9. **Compatibility evidence** (in progress): Super Mario World converts, boots
-   to its title screen and overworld map and passes the JIT/interpreter
-   differential check; the stable title frame is pixel-identical to a Snes9x
-   1.63 capture and an intro iris frame matches 99.85% (mid-frame CPU/HDMA
-   write timing). Full evidence (audio, formal controls, gameplay and broader
-   PPU comparisons) is pending in `docs/SNES_GAMES.md`.
+9. **Compatibility evidence** (in progress): Super Mario World, Contra III,
+   Super Castlevania IV, Chrono Trigger and Super Metroid convert and reach a
+   first playable screen on the experimental core; the Super Mario World title
+   frame and Castlevania IV menu match Snes9x 1.63 captures pixel-for-pixel,
+   and JIT/interpreter differential runs exist for the titles recorded in
+   `docs/SNES_GAMES.md`. Full evidence (audio accuracy, formal controls,
+   complete gameplay and broader PPU/Snes9x comparisons) is pending in
+   `docs/SNES_GAMES.md`.
 
 ## Cache identity
 

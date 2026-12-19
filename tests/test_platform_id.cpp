@@ -71,6 +71,25 @@ TEST(platform_id_probe_accounts_for_smc_copier_header) {
     EXPECT_TRUE(info.detail.find("LoROM") != std::string::npos);
 }
 
+TEST(platform_id_accepts_corrupt_map_byte_with_matching_checksum) {
+    std::vector<u8> raw = makeSnesLoRom();
+    raw[0x7FD7] = 0x05; // 32 KiB image declared size matches the file
+    raw[0x7FD5] = 0x53; // Contra III title overflow byte
+    // Match the stored checksum to the modified byte sum.
+    raw[0x7FDC] = raw[0x7FDD] = raw[0x7FDE] = raw[0x7FDF] = 0;
+    RetroRecomp::u16 sum = 0;
+    for (RetroRecomp::u8 b : raw) sum = static_cast<RetroRecomp::u16>(sum + b);
+    const RetroRecomp::u16 stored = static_cast<RetroRecomp::u16>(sum + 0x1FE);
+    raw[0x7FDE] = static_cast<u8>(stored & 0xFF);
+    raw[0x7FDF] = static_cast<u8>(stored >> 8);
+    raw[0x7FDC] = static_cast<u8>((stored ^ 0xFFFF) & 0xFF);
+    raw[0x7FDD] = static_cast<u8>(((stored ^ 0xFFFF) >> 8) & 0xFF);
+    const auto info = identifyRomPlatform(raw, "game.smc");
+    EXPECT_EQ(static_cast<int>(info.platform), static_cast<int>(RomPlatform::Snes));
+    EXPECT_TRUE(info.detail.find("LoROM") != std::string::npos);
+    EXPECT_TRUE(RetroRecomp::hasSnesInternalHeader(raw));
+}
+
 TEST(platform_id_falls_back_to_extension_for_headerless_dumps) {
     const std::vector<u8> zeros(0x1000, 0);
     const auto snes = identifyRomPlatform(zeros, "headerless.smc");

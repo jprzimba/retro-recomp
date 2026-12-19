@@ -81,6 +81,45 @@ void requestExit(HostState& h) {
     if (answer == IDYES) h.running = false;
 }
 
+struct WindowedPlacement {
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+    int clientWidth = 0;
+    int clientHeight = 0;
+};
+
+RECT monitorWorkArea(HMONITOR monitor) {
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (monitor && GetMonitorInfoW(monitor, &info)) return info.rcWork;
+    return RECT{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+}
+
+// Outer window rectangle for Window mode that fits the monitor work area
+// (including caption/borders) and keeps the requested aspect ratio.
+WindowedPlacement fitWindowedPlacement(int clientWidth, int clientHeight, DWORD exStyle,
+                                       const RECT& work) {
+    RECT probe{0, 0, clientWidth, clientHeight};
+    AdjustWindowRectEx(&probe, WS_OVERLAPPEDWINDOW, FALSE, exStyle);
+    const int frameWidth = (probe.right - probe.left) - clientWidth;
+    const int frameHeight = (probe.bottom - probe.top) - clientHeight;
+    const WindowClientSize fit = clampWindowedClientSize(
+        clientWidth, clientHeight, frameWidth, frameHeight,
+        work.right - work.left, work.bottom - work.top);
+    RECT outer{0, 0, fit.width, fit.height};
+    AdjustWindowRectEx(&outer, WS_OVERLAPPEDWINDOW, FALSE, exStyle);
+    WindowedPlacement p;
+    p.clientWidth = fit.width;
+    p.clientHeight = fit.height;
+    p.width = outer.right - outer.left;
+    p.height = outer.bottom - outer.top;
+    p.x = work.left + (work.right - work.left - p.width) / 2;
+    p.y = work.top + (work.bottom - work.top - p.height) / 2;
+    return p;
+}
+
 void setWindowMode(HostState& h, WindowMode mode) {
     if (mode == h.windowMode) return;
 
@@ -107,19 +146,11 @@ void setWindowMode(HostState& h, WindowMode mode) {
     }
     case WindowMode::Window: {
         SetWindowLongPtrW(h.hwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
-        RECT rect{0, 0, h.settings.windowWidth, h.settings.windowHeight};
-        AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
-        const int width = rect.right - rect.left;
-        const int height = rect.bottom - rect.top;
-        HMONITOR monitor = MonitorFromWindow(h.hwnd, MONITOR_DEFAULTTONEAREST);
-        MONITORINFO info{};
-        info.cbSize = sizeof(info);
-        int x = CW_USEDEFAULT, y = CW_USEDEFAULT;
-        if (GetMonitorInfoW(monitor, &info)) {
-            x = info.rcWork.left + (info.rcWork.right - info.rcWork.left - width) / 2;
-            y = info.rcWork.top + (info.rcWork.bottom - info.rcWork.top - height) / 2;
-        }
-        SetWindowPos(h.hwnd, nullptr, x, y, width, height,
+        const DWORD exStyle = static_cast<DWORD>(GetWindowLongPtrW(h.hwnd, GWL_EXSTYLE));
+        const RECT work = monitorWorkArea(MonitorFromWindow(h.hwnd, MONITOR_DEFAULTTONEAREST));
+        const WindowedPlacement p = fitWindowedPlacement(
+            h.settings.windowWidth, h.settings.windowHeight, exStyle, work);
+        SetWindowPos(h.hwnd, nullptr, p.x, p.y, p.width, p.height,
                      SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
         break;
     }
@@ -167,13 +198,15 @@ void openExtras(HINSTANCE instance, Machine& machine, WasapiAudio& audio, HostSt
         }
         host.settings = edited;
         if (host.windowMode == WindowMode::Window &&
+            edited.windowMode == WindowMode::Window &&
             (edited.windowWidth != before.windowWidth ||
              edited.windowHeight != before.windowHeight)) {
-            RECT r{0, 0, edited.windowWidth, edited.windowHeight};
-            AdjustWindowRectEx(&r, static_cast<DWORD>(GetWindowLongPtrW(host.hwnd, GWL_STYLE)),
-                               FALSE, static_cast<DWORD>(GetWindowLongPtrW(host.hwnd, GWL_EXSTYLE)));
-            SetWindowPos(host.hwnd, nullptr, 0, 0, r.right - r.left, r.bottom - r.top,
-                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            const DWORD exStyle = static_cast<DWORD>(GetWindowLongPtrW(host.hwnd, GWL_EXSTYLE));
+            const RECT work = monitorWorkArea(MonitorFromWindow(host.hwnd, MONITOR_DEFAULTTONEAREST));
+            const WindowedPlacement p = fitWindowedPlacement(
+                edited.windowWidth, edited.windowHeight, exStyle, work);
+            SetWindowPos(host.hwnd, nullptr, p.x, p.y, p.width, p.height,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
         }
         if (edited.windowMode != host.windowMode) setWindowMode(host, edited.windowMode);
         machine.setSoundVolumes(edited.musicVolume, edited.sfxVolume);
@@ -391,15 +424,17 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
     if (!wc.hIconSm) wc.hIconSm = wc.hIcon;
     RegisterClassExW(&wc);
 
-    RECT rect{0, 0, settings.windowWidth, settings.windowHeight};
-    AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
+    const HMONITOR primaryMonitor =
+        MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    const WindowedPlacement initialPlacement = fitWindowedPlacement(
+        settings.windowWidth, settings.windowHeight, 0, monitorWorkArea(primaryMonitor));
     const std::wstring romTitle = romDisplayName(machine->rom());
     const std::wstring windowTitle = romTitle + L" - Retro Recomp";
     HWND hwnd = CreateWindowExW(0, L"RetroRecompGameWindow",
                                 windowTitle.c_str(),
                                 WS_OVERLAPPEDWINDOW | WS_VISIBLE,
-                                CW_USEDEFAULT, CW_USEDEFAULT,
-                                rect.right - rect.left, rect.bottom - rect.top,
+                                initialPlacement.x, initialPlacement.y,
+                                initialPlacement.width, initialPlacement.height,
                                 nullptr, nullptr, instance, nullptr);
     if (!hwnd) { error = "Failed to create game window"; return false; }
     registerSonyRawInput(hwnd);
@@ -417,7 +452,8 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
     g_host = &host;
     AddVectoredExceptionHandler(1, crashLogger);
 
-    host.rendererReady = host.renderer.init(hwnd, settings.windowWidth, settings.windowHeight, settings.vsync);
+    host.rendererReady = host.renderer.init(
+        hwnd, initialPlacement.clientWidth, initialPlacement.clientHeight, settings.vsync);
     if (!host.rendererReady) {
         error = "Direct3D 11 initialization failed";
         DestroyWindow(hwnd);

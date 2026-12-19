@@ -73,6 +73,17 @@ const char* snesRegionName(u8 region) {
     }
 }
 
+bool snesRegionIsPal(u8 region) {
+    switch (region) {
+    case 0x02: case 0x03: case 0x04: case 0x05: case 0x06:
+    case 0x07: case 0x08: case 0x09: case 0x0A: case 0x0B:
+    case 0x0C: case 0x11:
+        return true;
+    default:
+        return false;
+    }
+}
+
 bool SnesRom::load(const std::string& p) {
     path = p;
     fileName = p;
@@ -140,6 +151,33 @@ bool SnesRom::loadFromMemory(std::vector<u8> bytes, const std::string& sourceNam
         candidates.push_back({0xFFC0, SnesMapMode::HiRom, data[0xFFD5]});
 
     if (candidates.empty()) {
+        // Some original cartridges carry a corrupt map-mode byte (Contra III's
+        // 22-character title overflows the 21-byte field and overwrites $7FD5
+        // with 'S' = $53). Real hardware ignores this header byte, so when the
+        // header location is structurally sound and its stored checksum matches
+        // the image under that layout, infer the layout from the header offset
+        // instead of rejecting the dump.
+        struct Fallback { u32 offset; SnesMapMode mode; };
+        const Fallback fallbacks[] = {
+            {0x7FC0, SnesMapMode::LoRom},
+            {0xFFC0, SnesMapMode::HiRom},
+        };
+        for (const Fallback& fb : fallbacks) {
+            if (data.size() < fb.offset + 0x40) continue;
+            const u16 stored = readLE16(data, fb.offset + 0x1E);
+            const u16 complement = readLE16(data, fb.offset + 0x1C);
+            if (static_cast<u16>(stored ^ complement) != 0xFFFF) continue;
+            const u8 sizeCode = data[fb.offset + 0x17];
+            if (sizeCode > 20) continue;
+            const u32 declared = 1u << (sizeCode + 10);
+            if (computeSnesChecksum(data, declared) != stored) continue;
+            candidates.push_back({fb.offset, fb.mode, data[fb.offset + 0x15]});
+            info.validationMessage += "invalid map-mode byte; layout inferred from matching checksum; ";
+            break;
+        }
+    }
+
+    if (candidates.empty()) {
         // ExLoROM/ExHiROM keep the header past the 4 MiB window; recognise the
         // mode so the message names it, but the container does not support it
         // yet. The header lives at file offset $0040FFC0, so the image must
@@ -182,6 +220,7 @@ bool SnesRom::loadFromMemory(std::vector<u8> bytes, const std::string& sourceNam
     info.sramSizeCode = data[h + 0x18];
     info.region = data[h + 0x19];
     info.regionName = snesRegionName(info.region);
+    info.pal = snesRegionIsPal(info.region);
     info.developer = data[h + 0x1A];
     info.version = data[h + 0x1B];
     info.checksumComplement = readLE16(data, h + 0x1C);

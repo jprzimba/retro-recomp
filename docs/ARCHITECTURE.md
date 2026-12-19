@@ -71,9 +71,9 @@ maintenance never touches it (and vice versa):
   `common/log`, `common/x64/emitter`).
 - The pipeline (65C816 → SNES IR → reference interpreter → native x64 JIT →
   experimental PPU/APU/DMA machine → `snesgame` host) is implemented as an
-  experimental baseline; SPC700/S-DSP audio is functional but not yet Snes9x-audio-validated, general HDMA destinations, modes
-  2-6, mosaic, exact mid-frame timing and gameplay/control validation remain
-  planned (`docs/SNES_ARCHITECTURE.md`, `docs/SNES.md`).
+  experimental baseline; SPC700/S-DSP audio is functional but not yet Snes9x-audio-validated, modes 2-6 are incomplete, mosaic and exact mid-frame timing remain planned,
+  and formal gameplay/control validation is in progress for five booting
+  titles (`docs/SNES_ARCHITECTURE.md`, `docs/SNES.md`, `docs/SNES_GAMES.md`).
 
 ## High-level components
 

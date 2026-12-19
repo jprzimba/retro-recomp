@@ -122,3 +122,22 @@ TEST(snes_apu_ipl_upload_starts_spc700_program_and_port_output) {
     // A short program still advances the DSP/timer clocks for the run.
     EXPECT_TRUE(apu.dspSamples() > 0);
 }
+
+TEST(snes_apu_control_input_reset_preserves_output_ports) {
+    SnesApu apu;
+    apu.reset();
+    // MOV A,#$5A ; MOV $F4,A ; MOV A,#$31 ; MOV $F1,A
+    // wait: MOV A,$FD ; BEQ wait ; MOV $F5,A ; BRA self
+    // The CONTROL write sets bits 4-5 (reset CPUIO input latches) while
+    // enabling timer 0. Hardware preserves the SPC->CPU output latch ($F4),
+    // so the marker written before the CONTROL write must remain readable;
+    // timer 0 must also start incrementing T0OUT.
+    const std::vector<u8> program = {
+        0xE8, 0x5A, 0xC4, 0xF4, 0xE8, 0x31, 0xC5, 0xF1, 0x00,
+        0xE4, 0xFD, 0xF0, 0xFC, 0xC4, 0xF5, 0x2F, 0xFE};
+    EXPECT_TRUE(uploadProgram(apu, 0x0200, program));
+    runCycles(apu, 60000);
+    EXPECT_EQ(apu.readPort(0), 0x5A);
+    EXPECT_TRUE(apu.readPort(1) != 0);
+    EXPECT_TRUE(apu.spc().pc() >= 0x0200 && apu.spc().pc() < 0x0220);
+}

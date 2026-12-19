@@ -29,6 +29,11 @@ struct SnesCompiledBlock {
     u32 irInstructions = 0;
     u32 codeSize = 0;
     bool ramCode = false;
+    // Guest bytes copied at compile time for RAM-resident blocks. Before a
+    // cached RAM block is reused, the JIT compares these with current WRAM so
+    // self-modifying trampolines (Chrono Trigger's NMI jump table at $0500)
+    // are recompiled instead of running stale native code.
+    std::vector<u8> sourceBytes;
     std::vector<u8> codeCopy; // retained for cache save/load
     void* code = nullptr;
     using Fn = void (*)(SnesCpuState*);

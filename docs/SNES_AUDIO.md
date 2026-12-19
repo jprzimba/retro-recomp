@@ -21,7 +21,11 @@ experimental/planned (`docs/SNES.md`).
 - **SPC700 I/O and timers** (`src/snes/apu.*`): `$F0` TEST, `$F1` CONTROL
   (timer enables, port clears, IPL ROM mapping), `$F2/$F3` DSP address/data,
   `$F4-$F7` CPUIO mailbox, `$F8/$F9` AUXIO, `$FA-$FC` timer dividers and
-  `$FD-$FF` timer outputs (8 kHz timers 0/1, 64 kHz timer 2).
+  `$FD-$FF` timer outputs (8 kHz timers 0/1, 64 kHz timer 2). CONTROL bits 4-5
+  reset the SPC-side CPUIO input latches (`$F4-$F7` as seen by the SPC700) and
+  preserve the SPC->main output latches; disabled timers reset TnOUT and the
+  divider. Fixing that latch direction removed long silent gaps in Contra III
+  and JIT/interpreter audio divergence in Castlevania IV.
 - **IPL boot/upload protocol**: the 64-byte IPL ROM behavior at `$FFC0` is
   emulated at instruction/port level: power-on `$AA/$BB` ready, `$CC` start,
   address/command block handshake, byte-index echo into ARAM, multi-block
@@ -67,7 +71,7 @@ experimental/planned (`docs/SNES.md`).
 - `tests/test_snes_jit.cpp`: Super Mario World 400-frame JIT vs reference
   interpreter differential — pixel-identical framebuffers, identical WRAM,
   11,974 IPL bytes, 0 compile failures, and active audio (peak 3,981, RMS
-  429.52 at that frame); 48 `snestests` pass.
+  429.52 at that frame); 56 `snestests` pass.
 - `snesretrotool frames ... --wav`: 1,200-frame Super Mario World capture
   produced 883,274 stereo 44.1 kHz frames with audio peak 6,854, RMS 728.86
   (653,375 non-zero frames) and no dropped frames when drained; the
@@ -77,6 +81,27 @@ experimental/planned (`docs/SNES.md`).
   `--hq` RMS 759.2 / peak 5,960; `--bass` RMS 1,051.1 / peak 11,958.
 - Packaged `snesgame` starts the WASAPI output at 44.1 kHz and logged
   `audio_underruns=0` over a live title-screen run.
+- The APU test suite covers the CONTROL input-latch reset direction
+  (`snes_apu_control_input_reset_preserves_output_ports`).
+- After the CONTROL latch/timer fixes, Contra III's 5,400-frame WAV
+  (90.13 s, Stage 1 reachable) produced 3,974,607 stereo frames with peak
+  25,137, RMS 2,145.33, 3,360,144 non-zero frames and 0 dropped; Stage 1
+  music/SFX are active instead of the earlier 15 s silent gap. Castlevania IV
+  (3,100 frames, 51.74 s, Stage 1 movement/whip script) produced 2,281,733
+  frames with peak 11,474, RMS 1,072.13, 1,689,632 non-zero frames and 0
+  dropped in JIT; the reference interpreter also produced active audio
+  (RMS ~1,075 in the comparison log) instead of the earlier JIT-only silence.
+- Current Chrono Trigger 16,100-frame opening-bedroom run produced 268.72 s
+  stereo 44.1 kHz WAV in JIT (peak 11,546, RMS 758.62, 7,054,240/11,850,362
+  non-zero sample frames, 0 clipping, 0 dropped; `--interp` peak 11,418, RMS
+  758.06, 0 dropped), with audio active from ~1 s through the intro and
+  bedroom scene; Snes9x audio comparison is still not done.
+- Current Super Metroid PAL 11,500-frame Ceres-station run produced 229.98 s
+  stereo 44.1 kHz WAV in JIT (peak L/R 9,061/8,476, RMS L/R 1,129.76/1,093.46,
+  9,466,730/10,142,074 non-zero frames, 0 clipping, 0 dropped; `--interp` peak
+  9,089/8,453, RMS 1,131.11/1,093.83, 0 dropped); audio starts after the
+  initial boot logos and stays active through title/select/intro/gameplay.
+  Snes9x audio comparison is still not done.
 
 ## Not implemented / approximate (planned)
 

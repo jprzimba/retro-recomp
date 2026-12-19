@@ -57,6 +57,25 @@ TEST(settings_roundtrip_and_minimum_window) {
     std::filesystem::remove(path, ec);
 }
 
+TEST(settings_windowed_size_clamps_to_work_area) {
+    // Default 1280x720 plus a typical 16x39 frame fits a 1080p work area.
+    WindowClientSize fit = clampWindowedClientSize(1280, 720, 16, 39, 1920, 1040);
+    EXPECT_EQ(fit.width, 1280);
+    EXPECT_EQ(fit.height, 720);
+    // A requested monitor-sized client area must still leave the caption and
+    // borders on-screen (preserving 16:9) instead of looking fullscreen.
+    fit = clampWindowedClientSize(1920, 1080, 16, 39, 1920, 1040);
+    EXPECT_TRUE(fit.width + 16 <= 1920);
+    EXPECT_TRUE(fit.height + 39 <= 1040);
+    EXPECT_TRUE(fit.width > 1500 && fit.height > 800);
+    const double aspect = static_cast<double>(fit.width) / static_cast<double>(fit.height);
+    EXPECT_TRUE(aspect > 1.70 && aspect < 1.85);
+    // Already-oversized requests shrink to the work area exactly.
+    fit = clampWindowedClientSize(3840, 2160, 16, 39, 1920, 1040);
+    EXPECT_TRUE(fit.width + 16 <= 1920);
+    EXPECT_TRUE(fit.height + 39 <= 1040);
+}
+
 TEST(settings_bindings_roundtrip_and_reset) {
     const auto path = std::filesystem::temp_directory_path() / "retrotests_settings_bindings.ini";
     std::error_code ec;

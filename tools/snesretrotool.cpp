@@ -9,9 +9,13 @@
 #include "snes/cpu/interp.h"
 #include "common/paths.h"
 #include "snes/machine.h"
+#include "snes/recompiler/recompiler.h"
+#include "snes/settings.h"
+#include "snes/release.h"
 #include "snes/rom.h"
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <string>
@@ -29,7 +33,9 @@ void printUsage() {
                 "  snesretrotool analyze <rom>\n"
                 "  snesretrotool disasm <rom> [bank:pc] [count]\n"
                 "  snesretrotool run <rom> [instructions]\n"
-                "  snesretrotool frames <rom> [frames] [--interp] [--shot file.ppm]\n");
+                "  snesretrotool frames <rom> [frames] [--interp] [--shot file.ppm] [--input script]\n"
+                "                      [--wav file.wav] [--music N] [--sfx N] [--hq] [--bass]\n"
+                "  snesretrotool convert <rom>\n");
 }
 
 void printInfo(const SnesRom& rom) {
@@ -105,6 +111,47 @@ int main(int argc, char** argv) {
         std::printf("%s: %s\n", rom.fileName.c_str(), rom.info.valid ? "VALID" : "INVALID");
         if (!rom.info.validationMessage.empty()) std::printf("%s\n", rom.info.validationMessage.c_str());
         return rom.info.valid ? 0 : 1;
+    }
+
+    if (cmd == "convert") {
+        const std::string root = findProjectRoot();
+        const std::string cacheDir = joinPath(root, "snes_cache");
+        const SnesRecompileReport report = snesRecompileRom(rom, cacheDir);
+        std::printf("Recompile:        %s\n", report.ok ? "OK" : "FAILED");
+        if (!report.error.empty()) std::printf("Error:            %s\n", report.error.c_str());
+        std::printf("Analysis:         %s (%u instructions, %u block entries, %u indirect, %zu issues)\n",
+                    report.analysis.complete ? "COMPLETE" : "INCOMPLETE",
+                    report.analysis.instructions, report.analysis.blockEntries,
+                    report.analysis.indirectSites, report.analysis.issues.size());
+        for (size_t i = 0; i < report.analysis.issues.size() && i < 16; ++i) {
+            std::printf("  issue at $%02X:%04X: %s\n", (report.analysis.issues[i].address >> 16) & 0xFF,
+                        report.analysis.issues[i].address & 0xFFFF,
+                        report.analysis.issues[i].message.c_str());
+        }
+        std::printf("Native code:      %u blocks precompiled, %u cache hits, %u failed, %llu bytes\n",
+                    report.blocksPrecompiled, report.blocksFromCache, report.blocksFailed,
+                    static_cast<unsigned long long>(report.nativeCodeBytes));
+        std::printf("Cache:            %s\n", report.cachePath.c_str());
+        if (!report.ok) return 1;
+        const std::string releaseDir = joinPath(root, "ReleaseSNES");
+        const std::string gameExe = joinPath(executableDirectory(), "snesgame.exe");
+        std::string buildError;
+        const bool packaged = writeSnesReleaseBuild(gameExe, releaseDir, romPath, rom.sha256,
+                                                    rom.data, report.cachePath, buildError);
+        if (!packaged) {
+            std::fprintf(stderr, "snesretrotool: release packaging failed: %s\n", buildError.c_str());
+            return 1;
+        }
+        const std::string releaseSettings = joinPath(releaseDir, "settings.ini");
+        if (!std::filesystem::exists(toWide(releaseSettings))) {
+            SnesSettings settings;
+            if (settings.save(releaseSettings))
+                std::printf("Release settings: %s (initial defaults)\n", releaseSettings.c_str());
+        }
+        const std::string exePath = snesReleaseExePath(romPath, releaseDir);
+        const bool matches = snesReleaseBuildMatches(releaseDir, romPath, rom.sha256);
+        std::printf("Release build:    %s (%s)\n", exePath.c_str(), matches ? "ready" : "MISMATCH");
+        return matches ? 0 : 1;
     }
 
     SnesBus bus;
@@ -205,6 +252,8 @@ int main(int argc, char** argv) {
                     cpu.pbr, cpu.pc, cpu.p, cpu.e, cpu.s, cpu.d, cpu.dbr);
         std::printf("                  A=$%04X X=$%04X Y=$%04X waiting=%u stopped=%u\n",
                     cpu.a, cpu.x, cpu.y, cpu.waiting, cpu.stopped);
+        std::printf("NMI:              nmitimen=$%02X vblank=%u nmi=%u\n",
+                    machine.nmiEn(), machine.vblankFlag() ? 1 : 0, machine.nmiFlag() ? 1 : 0);
         std::printf("APU:              iplDone=%u entry=$%04X uploaded=%u bytes\n",
                     machine.apu().iplDone() ? 1 : 0, machine.apu().entryPoint(), machine.apu().bytesUploaded());
         const Spc700& spc = machine.apu().spc();
