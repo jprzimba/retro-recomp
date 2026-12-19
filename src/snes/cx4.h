@@ -58,7 +58,7 @@ namespace RetroRecomp::snes {
 		void processSprites(const SnesBus &bus);
 		void loadMemory(const SnesBus &bus);
 
-		std::array<u8, kRamSize> ram_{};
+		std::array<u8, kRamSize> ram_ {};
 
 		// Cx4 working registers mirrored by the math/wireframe commands.
 		int16_t wfxVal_ = 0, wfyVal_ = 0, wfzVal_ = 0;

@@ -13,7 +13,7 @@ namespace RetroRecomp::snes {
 		// are generated once here instead of storing 2 KiB of constants.
 		const std::array<int16_t, 512> &sinTable() {
 			static const std::array<int16_t, 512> table = [] {
-				std::array<int16_t, 512> t{};
+				std::array<int16_t, 512> t {};
 				for (int i = 0; i < 512; ++i) {
 					const double v = 32768.0 * std::sin(static_cast<double>(i) * 2.0 * kPi / 512.0);
 					int iv = static_cast<int>(v);
@@ -27,7 +27,7 @@ namespace RetroRecomp::snes {
 
 		const std::array<int16_t, 512> &cosTable() {
 			static const std::array<int16_t, 512> table = [] {
-				std::array<int16_t, 512> t{};
+				std::array<int16_t, 512> t {};
 				for (int i = 0; i < 512; ++i) {
 					const double v = 32768.0 * std::cos(static_cast<double>(i) * 2.0 * kPi / 512.0);
 					int iv = static_cast<int>(v);
@@ -52,18 +52,54 @@ namespace RetroRecomp::snes {
 		}
 
 		constexpr u8 kTestPattern[12 * 4] = {
-			0x00, 0x00, 0x00, 0xFF,
-			0xFF, 0xFF, 0x00, 0xFF,
-			0x00, 0x00, 0x00, 0xFF,
-			0xFF, 0xFF, 0x00, 0x00,
-			0xFF, 0xFF, 0x00, 0x00,
-			0x80, 0xFF, 0xFF, 0x7F,
-			0x00, 0x80, 0x00, 0xFF,
-			0x7F, 0x00, 0xFF, 0x7F,
-			0xFF, 0x7F, 0xFF, 0xFF,
-			0x00, 0x00, 0x01, 0xFF,
-			0xFF, 0xFE, 0x00, 0x01,
-			0x00, 0xFF, 0xFE, 0x00,
+			0x00,
+			0x00,
+			0x00,
+			0xFF,
+			0xFF,
+			0xFF,
+			0x00,
+			0xFF,
+			0x00,
+			0x00,
+			0x00,
+			0xFF,
+			0xFF,
+			0xFF,
+			0x00,
+			0x00,
+			0xFF,
+			0xFF,
+			0x00,
+			0x00,
+			0x80,
+			0xFF,
+			0xFF,
+			0x7F,
+			0x00,
+			0x80,
+			0x00,
+			0xFF,
+			0x7F,
+			0x00,
+			0xFF,
+			0x7F,
+			0xFF,
+			0x7F,
+			0xFF,
+			0xFF,
+			0x00,
+			0x00,
+			0x01,
+			0xFF,
+			0xFF,
+			0xFE,
+			0x00,
+			0x01,
+			0x00,
+			0xFF,
+			0xFE,
+			0x00,
 		};
 	} // namespace
 
@@ -105,8 +141,7 @@ namespace RetroRecomp::snes {
 	}
 
 	u32 SnesCx4::read24(int offset) const {
-		return static_cast<u32>(ramByte(offset)) | (static_cast<u32>(ramByte(offset + 1)) << 8) |
-		       (static_cast<u32>(ramByte(offset + 2)) << 16);
+		return static_cast<u32>(ramByte(offset)) | (static_cast<u32>(ramByte(offset + 1)) << 8) | (static_cast<u32>(ramByte(offset + 2)) << 16);
 	}
 
 	void SnesCx4::write24(int offset, u32 value) {
@@ -207,8 +242,7 @@ namespace RetroRecomp::snes {
 	}
 
 	void SnesCx4::op0D() {
-		const double dist = std::sqrt(static_cast<double>(fyVal_) * static_cast<double>(fyVal_) +
-		                              static_cast<double>(fxVal_) * static_cast<double>(fxVal_));
+		const double dist = std::sqrt(static_cast<double>(fyVal_) * static_cast<double>(fyVal_) + static_cast<double>(fxVal_) * static_cast<double>(fxVal_));
 		if (dist == 0.0) {
 			return;
 		}
@@ -218,8 +252,7 @@ namespace RetroRecomp::snes {
 	}
 
 	void SnesCx4::op15() {
-		const double dist = std::sqrt(static_cast<double>(fyVal_) * static_cast<double>(fyVal_) +
-		                              static_cast<double>(fxVal_) * static_cast<double>(fxVal_));
+		const double dist = std::sqrt(static_cast<double>(fyVal_) * static_cast<double>(fyVal_) + static_cast<double>(fxVal_) * static_cast<double>(fxVal_));
 		fDist_ = clamp16(dist);
 	}
 
@@ -286,13 +319,9 @@ namespace RetroRecomp::snes {
 			}
 			case 0x13: {
 				const int angle = static_cast<int>(read16(0x1F80) & 0x1FF);
-				int32_t tmp = sar32(static_cast<int32_t>(read16(0x1F83)) *
-				                        static_cast<int32_t>(cosTable()[static_cast<size_t>(angle)]) * 2,
-				                    8);
+				int32_t tmp = sar32(static_cast<int32_t>(read16(0x1F83)) * static_cast<int32_t>(cosTable()[static_cast<size_t>(angle)]) * 2, 8);
 				write24(0x1F86, static_cast<u32>(tmp));
-				tmp = sar32(static_cast<int32_t>(read16(0x1F83)) *
-				                    static_cast<int32_t>(sinTable()[static_cast<size_t>(angle)]) * 2,
-				            8);
+				tmp = sar32(static_cast<int32_t>(read16(0x1F83)) * static_cast<int32_t>(sinTable()[static_cast<size_t>(angle)]) * 2, 8);
 				write24(0x1F89, static_cast<u32>(tmp));
 				break;
 			}
@@ -314,9 +343,9 @@ namespace RetroRecomp::snes {
 				const int32_t cos1 = cosTable()[static_cast<size_t>(angle1)];
 				const int32_t cos2 = cosTable()[static_cast<size_t>(angle2)];
 				const int32_t tan1 = cos1 != 0 ? ((static_cast<int32_t>(sinTable()[static_cast<size_t>(angle1)]) << 16) / cos1)
-				                               : static_cast<int32_t>(0x80000000u);
+											   : static_cast<int32_t>(0x80000000u);
 				const int32_t tan2 = cos2 != 0 ? ((static_cast<int32_t>(sinTable()[static_cast<size_t>(angle2)]) << 16) / cos2)
-				                               : static_cast<int32_t>(0x80000000u);
+											   : static_cast<int32_t>(0x80000000u);
 				int16_t y = static_cast<int16_t>(read16(0x1F83) - read16(0x1F89));
 				const int32_t base = static_cast<int32_t>(read16(0x1F80));
 				const int32_t leftBase = static_cast<int32_t>(read16(0x1F86));
@@ -646,8 +675,7 @@ namespace RetroRecomp::snes {
 			const u32 p1 = romLinear(point1Addr);
 			const u32 p2 = romLinear(point2Addr);
 			auto pointWord = [&](u32 base, u32 off) -> int16_t {
-				return static_cast<int16_t>((static_cast<u16>(romByte(bus, base + off)) << 8) |
-				                            static_cast<u16>(romByte(bus, base + off + 1)));
+				return static_cast<int16_t>((static_cast<u16>(romByte(bus, base + off)) << 8) | static_cast<u16>(romByte(bus, base + off + 1)));
 			};
 			const int16_t x1 = pointWord(p1, 0);
 			const int16_t y1 = pointWord(p1, 2);
@@ -698,11 +726,46 @@ namespace RetroRecomp::snes {
 
 	void SnesCx4::bitPlaneWave() {
 		static constexpr int kBitmapOffsets[40] = {
-			0x0000, 0x0002, 0x0004, 0x0006, 0x0008, 0x000A, 0x000C, 0x000E,
-			0x0200, 0x0202, 0x0204, 0x0206, 0x0208, 0x020A, 0x020C, 0x020E,
-			0x0400, 0x0402, 0x0404, 0x0406, 0x0408, 0x040A, 0x040C, 0x040E,
-			0x0600, 0x0602, 0x0604, 0x0606, 0x0608, 0x060A, 0x060C, 0x060E,
-			0x0800, 0x0802, 0x0804, 0x0806, 0x0808, 0x080A, 0x080C, 0x080E,
+			0x0000,
+			0x0002,
+			0x0004,
+			0x0006,
+			0x0008,
+			0x000A,
+			0x000C,
+			0x000E,
+			0x0200,
+			0x0202,
+			0x0204,
+			0x0206,
+			0x0208,
+			0x020A,
+			0x020C,
+			0x020E,
+			0x0400,
+			0x0402,
+			0x0404,
+			0x0406,
+			0x0408,
+			0x040A,
+			0x040C,
+			0x040E,
+			0x0600,
+			0x0602,
+			0x0604,
+			0x0606,
+			0x0608,
+			0x060A,
+			0x060C,
+			0x060E,
+			0x0800,
+			0x0802,
+			0x0804,
+			0x0806,
+			0x0808,
+			0x080A,
+			0x080C,
+			0x080E,
 		};
 
 		int dst = 0;
@@ -756,11 +819,9 @@ namespace RetroRecomp::snes {
 		for (int i = 0; i < height; ++i, y += static_cast<u32>(scaleY)) {
 			u32 x = startX;
 			for (int j = 0; j < width; ++j, x += static_cast<u32>(scaleX)) {
-				if ((x >> 8) < static_cast<u32>(width) && (y >> 8) < static_cast<u32>(height) &&
-				    (y >> 8) * static_cast<u32>(width) + (x >> 8) < 0x2000u) {
+				if ((x >> 8) < static_cast<u32>(width) && (y >> 8) < static_cast<u32>(height) && (y >> 8) * static_cast<u32>(width) + (x >> 8) < 0x2000u) {
 					const u8 pixel = (j & 1) ? static_cast<u8>(ramByte(src) >> 4) : ramByte(src);
-					const int idx = static_cast<int>((y >> 11) * static_cast<u32>(width) * 4u + (x >> 11) * 32u +
-					                                 ((y >> 8) & 7u) * 2u);
+					const int idx = static_cast<int>((y >> 11) * static_cast<u32>(width) * 4u + (x >> 11) * 32u + ((y >> 8) & 7u) * 2u);
 					const u8 mask = static_cast<u8>(0x80 >> ((x >> 8) & 7u));
 					if (pixel & 1) {
 						ramWrite(idx, static_cast<u8>(ramByte(idx) | mask));
