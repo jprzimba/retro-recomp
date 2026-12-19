@@ -7,7 +7,8 @@ Trigger, Super Metroid, Mega Man X, Mortal Kombat, Mortal Kombat II, Mortal
 Kombat 3 and Ultimate Mortal Kombat 3 (see `docs/SNES_GAMES.md`). Windows,
 colour math, per-line general HDMA register updates (direct/indirect tables,
 1/2/4-byte units, destinations across the PPU register file), per-scanline CPU
-register-write replay, HDMA frame-start snapshots, per-line COLDATA recompute,
+register-write replay, visible-frame PPU memory capture before the final HBlank,
+HDMA frame-start snapshots, per-line COLDATA recompute,
 per-scanline CGRAM snapshots for HDMA palette animation, BG3 offset-per-tile
 per-column scroll overrides for modes 2/4/6, Mode 7 13-bit affine transforms,
 VMAIN 8/9/10-bit address rotations and the PPU general multiply result, CGWSEL
@@ -128,23 +129,34 @@ top-strip rendering defect remains unresolved, so the platform is not validated
     visible CPU slice (VBlank starts at V=225 NTSC / 240 PAL, matching real
     VBlank length) and renders from the per-line snapshots before VBlank/NMI,
     so the framebuffer reflects the completed frame state rather than a partial
-    next-frame update. The CPU H/V timer IRQ (`$4200` bits 5-4, `$4207-$420A`,
-    `$4211` TIMEUP/ack cleared on read or IRQ-mode disable) fires on mapped
-    scanline/dot cycles once per frame, wakes `WAI` and is used by Midway titles
-    (MK2/MK3/UMK3) in place of NMI. Reading SLHV (`$2137`) latches the current
-    V/H counters (V=225/240 at the visible split) for OPVCT (`$213D`) and OPHCT
-    (`$213C`), enabling VBlank-window polling such as MK1's sound queue.
-    HVBJOY (`$4212`) returns bit7 VBlank and bit6 HBlank (dots ~274..340 of
-    each scanline); Midway V-IRQ handlers wait for HBlank to force blank the
-    last visible lines before VBlank (MK3/UMK3 bottom rows 215-223 match
-    Snes9x black). RDNMI and VBlank flags auto-clear at frame end.
+    next-frame update. PPU VRAM/CGRAM/OAM are captured after the last rendered
+    row's active pixels (V=224) and before the final HBlank, then the live
+    end-of-visible memories are restored after rendering. Midway titles
+    (MK3/UMK3) run their next-frame OAM DMA during that final HBlank while
+    VBlank uploads the matching VRAM/CGRAM; pairing next-frame OAM with
+    current tile data broke UMK3's menu icon animation, mode-selector border
+    transition and character-select preview. Writes in the final HBlank and
+    VBlank stay in the live state for the next frame. The CPU H/V timer IRQ
+    (`$4200` bits 5-4, `$4207-$420A`, `$4211` TIMEUP/ack cleared on read or
+    IRQ-mode disable) fires on mapped scanline/dot cycles once per frame, wakes
+    `WAI` and is used by Midway titles (MK2/MK3/UMK3) in place of NMI. Reading
+    SLHV (`$2137`) latches the current V/H counters (V=225/240 at the visible
+    split) for OPVCT (`$213D`) and OPHCT (`$213C`), enabling VBlank-window
+    polling such as MK1's sound queue. HVBJOY (`$4212`) returns bit7 VBlank
+    and bit6 HBlank (dots ~274..340 of each scanline); Midway V-IRQ handlers
+    wait for HBlank to force blank the last visible lines before VBlank
+    (MK3/UMK3 bottom rows 215-223 match Snes9x black). RDNMI and VBlank flags
+    auto-clear at frame end.
 
 ## Not implemented yet (planned)
 
 - **HDMA to OAM/VRAM storage ports / per-line OAM decode**: HDMA writes to
-  `$2104` and `$2118/$2119` remain ignored. Sprite decode is hoisted once per
-  frame and uses the first line's OBSEL; per-line OBSEL/OBJ tile-size changes
-  are not modelled. Per-line CGRAM palette snapshots are implemented.
+  `$2104` and `$2118/$2119` remain ignored. Visible-period CPU/VRAM/OAM/CGRAM
+  writes before the final HBlank are sampled once per frame rather than per
+  scanline; the final HBlank is excluded from the current frame and persists
+  to the next frame. Sprite decode is hoisted once per frame and uses the
+  first line's OBSEL; per-line OBSEL/OBJ tile-size changes are not modelled.
+  Per-line CGRAM palette snapshots are implemented.
 - **Mid-frame raster timing**: scanline-level replay of CPU PPU register writes
   and HDMA is implemented, but it is not dot/HBlank-accurate and frame timing
   maps CPU cycles linearly onto 262/312 scanlines; the last ~0.15% of one
@@ -164,7 +176,7 @@ top-strip rendering defect remains unresolved, so the platform is not validated
 
 ## Evidence today
 
-- `tests/test_snes_ppu.cpp` (24 tests): colour-math window gating, W12SEL/TMW
+- `tests/test_snes_ppu.cpp` (25 tests): colour-math window gating, W12SEL/TMW
   layer window masking, hidden scanline-0 sampling, OBJ equal-priority OAM
   tie-break order, full mode-0/2-7 priority interleaving (OBJ priority 0
   behind BG1), mode-2 BG3 offset-per-tile horizontal/vertical overrides,
@@ -176,8 +188,9 @@ top-strip rendering defect remains unresolved, so the platform is not validated
   snapshot, per-scanline HDMA CGRAM palette updates, reverse B-bus->CPU DMA
   zero-fill from MPYL, STAT78 PAL bit4, CGWSEL submode-half transparent
   rule, per-line COLDATA fixed colour, H/V timer IRQ once per frame, CPU PPU
-  register-write replay on its scanline, Snes9x-verified auto-joypad register
-  layout, HVBJOY HBlank/VBlank flags and SLHV H/V VBlank latch.
+  register-write replay on its scanline, last-HBlank OAM update deferred to
+  the next frame, Snes9x-verified auto-joypad register layout, HVBJOY
+  HBlank/VBlank flags and SLHV H/V VBlank latch.
 
 - Super Mario World reaches its title screen through the native JIT and the
   reference JIT/interpreter differential is pixel-identical over 400 frames
@@ -225,7 +238,10 @@ top-strip rendering defect remains unresolved, so the platform is not validated
   HDMA CGRAM snapshots, and the mode-2 BG3 offset-per-tile path that bends the
   Acclaim logo during Kintaro's secret-intro crush (aligned frames match Snes9x
   within RGB565 rounding: 0 px >16, max delta 2). MK3/UMK3 title and story frames match after
-  RGB565 quantisation;
+  RGB565 quantisation; UMK3's menu icon animation, mode-selector border move
+  and character-select cursor-move/large-preview frames also match Snes9x
+  (0 px >16 at aligned frames) after capturing PPU memories before the final
+  HBlank, instead of pairing next-frame OAM with current VRAM/CGRAM;
   their bottom rows 215-223 match Snes9x black after the HVBJOY HBlank flag
   fix, and both reach the first fight in JIT and (after the APU IPL timing
   fix) the reference interpreter. Mega Man X stage frame 8500's HUD now

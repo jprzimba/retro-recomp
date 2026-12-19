@@ -333,6 +333,14 @@ void SnesMachine::runFrame(u16 joypad, u16 joypad2) {
     ppu_.saveRegSnapshot(frameBaseRegs_);
     frameBaseHdmaen_ = hdmaen_;
     std::memcpy(frameBaseDmaRegs_, dmaRegs_, sizeof dmaRegs_);
+    if (renderVram_.size() != ppu_.vram().size()) {
+        renderVram_.resize(ppu_.vram().size());
+        visibleEndVram_.resize(ppu_.vram().size());
+        renderCgram_.resize(ppu_.cgram().size());
+        visibleEndCgram_.resize(ppu_.cgram().size());
+        renderOam_.resize(ppu_.oam().size());
+        visibleEndOam_.resize(ppu_.oam().size());
+    }
     frameApuMainCycles_ = 0;
     // Visible display period: the game prepares the current frame right
     // after the previous NMI (HDMA tables, palettes, scrolls) and then idles.
@@ -340,13 +348,30 @@ void SnesMachine::runFrame(u16 joypad, u16 joypad2) {
     // PPU scanned out instead of an in-progress next-frame update.
     const u32 visibleCycles = pal_ ? kSnesPalVisibleCpuCycles : kSnesVisibleCpuCycles;
     const u32 frameCycles = pal_ ? kSnesPalFrameCpuCycles : kSnesFrameCpuCycles;
+    const u32 totalLines = pal_ ? 312u : 262u;
+    // End of the active pixels of the last rendered row (V=224).
+    const u32 activeEndCycles = static_cast<u32>((static_cast<u64>(SnesFramebuffer::kHeight) *
+                                                 frameCycles) / totalLines);
+    runCpuTo(activeEndCycles);
+    std::memcpy(renderVram_.data(), ppu_.vram().data(), renderVram_.size());
+    std::memcpy(renderCgram_.data(), ppu_.cgram().data(), renderCgram_.size() * sizeof(u16));
+    std::memcpy(renderOam_.data(), ppu_.oam().data(), renderOam_.size());
     runCpuTo(visibleCycles);
+    std::memcpy(visibleEndVram_.data(), ppu_.vram().data(), visibleEndVram_.size());
+    std::memcpy(visibleEndCgram_.data(), ppu_.cgram().data(), visibleEndCgram_.size() * sizeof(u16));
+    std::memcpy(visibleEndOam_.data(), ppu_.oam().data(), visibleEndOam_.size());
+    std::memcpy(ppu_.vram().data(), renderVram_.data(), renderVram_.size());
+    std::memcpy(ppu_.cgram().data(), renderCgram_.data(), renderCgram_.size() * sizeof(u16));
+    std::memcpy(ppu_.oam().data(), renderOam_.data(), renderOam_.size());
     ppu_.setVBlank(false);
     prepareHdmaLineStates();
     if (hdmaLineCgram_.size() < static_cast<size_t>(SnesFramebuffer::kHeight) * 256) {
         hdmaLineCgram_.resize(static_cast<size_t>(SnesFramebuffer::kHeight) * 256, 0);
     }
     ppu_.render(framebuffer_, hdmaLineStates_, hdmaLineCgram_.data());
+    std::memcpy(ppu_.vram().data(), visibleEndVram_.data(), visibleEndVram_.size());
+    std::memcpy(ppu_.cgram().data(), visibleEndCgram_.data(), visibleEndCgram_.size() * sizeof(u16));
+    std::memcpy(ppu_.oam().data(), visibleEndOam_.data(), visibleEndOam_.size());
 
     // VBlank / NMI for the following frame.
     ppu_.setVBlank(true);

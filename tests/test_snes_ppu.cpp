@@ -615,6 +615,78 @@ TEST(snes_machine_vertical_irq_delivers_once_per_frame) {
     EXPECT_EQ(machine.jitStats().compileFailures, 0);
 }
 
+TEST(snes_machine_last_hblank_oam_update_waits_for_next_frame) {
+    // Midway titles run the next frame's OAM DMA during the last visible
+    // HBlank (after V=224 active pixels) before VBlank uploads the matching
+    // VRAM/CGRAM. A V-IRQ at V=224 writes OAMDATA in that HBlank: the current
+    // frame must still render the old OAM, and the write must persist into
+    // the next frame (UMK3's menu icon, mode selector and select preview).
+    std::vector<u8> rom(0x8000, 0);
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    const u8 code[] = {
+        0x78, 0x18, 0xFB,             // SEI; CLC; XCE
+        0xC2, 0x30,                   // REP #$30
+        0xE2, 0x20,                   // SEP #$20 (8-bit A)
+        0xA9, 0xE0,                   // LDA #$E0 (VTIME=224)
+        0x8D, 0x09, 0x42,             // STA $4209
+        0x9C, 0x0A, 0x42,             // STZ $420A
+        0x9C, 0x07, 0x42,             // STZ $4207
+        0x9C, 0x08, 0x42,             // STZ $4208
+        0xA9, 0x21,                   // LDA #$21 (V-IRQ mode 2 + joypad)
+        0x8D, 0x00, 0x42,             // STA $4200
+        0xC2, 0x20,                   // REP #$20
+        0x58,                         // CLI
+        0x80, 0xFE,                   // BRA $
+    };
+    std::memcpy(rom.data(), code, sizeof code);
+    rom[0x7FEE] = 0x00;
+    rom[0x7FEF] = 0xA0;
+    const u8 handler[] = {
+        0xE2, 0x20,                   // SEP #$20 (8-bit A)
+        0xA9, 0x00,                   // LDA #$00
+        0x8D, 0x02, 0x21,             // STA $2102 (OAMADDL = 0)
+        0x8D, 0x03, 0x21,             // STA $2103 (OAMADDH = 0)
+        0xA9, 0x1E,                   // LDA #$1E (new X = 30)
+        0x8D, 0x04, 0x21,             // STA $2104
+        0xA9, 0x00,                   // LDA #$00 (Y = 0)
+        0x8D, 0x04, 0x21,             // STA $2104
+        0x8D, 0x04, 0x21,             // STA $2104 (tile 0)
+        0x8D, 0x04, 0x21,             // STA $2104 (attr 0)
+        0xAD, 0x11, 0x42,             // LDA $4211 (ack)
+        0x40,                         // RTI
+    };
+    std::memcpy(rom.data() + 0x2000, handler, sizeof handler);
+
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+    SnesPpu& ppu = machine.ppu();
+    for (int py = 0; py < 8; ++py) ppu.vram()[py * 2] = 0xFF; // tile 0 colour 1
+    ppu.writeReg(0x00, 0x0F); // display on, brightness 15
+    ppu.writeReg(0x01, 0x00); // OBSEL: 8x8 OBJ, base 0
+    ppu.writeReg(0x05, 0x00); // mode 0
+    ppu.writeReg(0x2C, 0x10); // TM: OBJ
+    ppu.cgram()[0] = 0x0000;  // black backdrop
+    ppu.cgram()[128 + 1] = 0x001F; // OBJ palette 0 colour 1: red
+    for (int i = 0; i < 128; ++i) ppu.oam()[i * 4 + 1] = 0xE8; // hide sprites
+    ppu.oam()[0] = 10; // X=10
+    ppu.oam()[1] = 0;  // VPos 0 -> screen Y 1
+    ppu.oam()[2] = 0;  // tile 0
+    ppu.oam()[3] = 0;  // palette 0, priority 0
+    ppu.oam()[512] = 0;
+
+    machine.runFrame(0);
+    const SnesFramebuffer& fb = machine.framebuffer();
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 10], 0xFFFF0000u);
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 30], 0xFF000000u);
+    EXPECT_EQ(ppu.oam()[0], static_cast<u8>(30)); // persisted for next frame
+
+    machine.runFrame(0);
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 10], 0xFF000000u);
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 30], 0xFFFF0000u);
+    EXPECT_EQ(machine.jitStats().compileFailures, 0);
+}
+
 TEST(snes_machine_cpu_register_write_replays_on_scanline) {
     // Mid-frame CPU writes must land on their visible scanline: the V-IRQ at
     // line 112 disables BG1 (TM=0), so rows above stay blue and lower rows

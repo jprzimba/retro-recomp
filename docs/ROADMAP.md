@@ -96,7 +96,7 @@ folder untouched):
   binary and BCD ALU, all addressing modes, stack, `MVN`/`MVP`, NMI/IRQ/BRK/
   COP frames and `RTI`, `WAI`/`STP`); `src/snes/bus.*` maps LoROM/HiROM ROM,
   128 KiB WRAM and SRAM with placeholder `$2000-$5FFF` registers. Evidence:
-  76 `snestests` tests, including the real Super Mario World dump (analysis:
+  77 `snestests` tests, including the real Super Mario World dump (analysis:
   1369 instructions / 172 block entries / 1 indirect site / 0 issues, plus a
   2000-instruction boot slice executed in the reference interpreter).
   `snesretrotool` gained `analyze` and `disasm` commands (`docs/SNES_CPU.md`).
@@ -107,7 +107,8 @@ folder untouched):
   OAM, modes 0/1/3/7 + 4bpp sprites, windows, colour math (including the
   CGWSEL.1 half transparent-subscreen fixed-colour rule), hidden scanline 0,
   per-line general HDMA register updates (including Window/scroll/TM/BGMODE/
-  colour-math/COLDATA destinations), HDMA frame-start snapshots and CPU
+  colour-math/COLDATA destinations), HDMA frame-start snapshots, visible-frame
+  PPU memory capture before the final HBlank and CPU
   PPU-register write replay per scanline, H/V timer IRQ (`$4200` bits 5-4, `$4207-$420A`, `$4211`) and SLHV/OPVCT H/V counter latch), `snes/apu.*` + `snes/apu/spc700.*` +
   `snes/apu/dsp.*` (SPC700 CPU, IPL upload/echo/entry protocol including
   re-entry, hardware timers, 64 KiB ARAM, 8-voice S-DSP full-scale BRR/Gaussian/ADSR/noise/echo
@@ -156,14 +157,16 @@ folder untouched):
   H/V-timer IRQ, per-line HDMA/CPU replay, SLHV H/V-counter latch, CGWSEL.1
   half-math, per-line COLDATA, APU IPL port-write timing and HVBJOY HBlank
   fixes; MK3/UMK3 now also boot in the reference interpreter with 0-pixel title
-  differentials. Super Metroid's gameplay top-strip rendering defect remains
+  differentials, and UMK3's menu icon, mode-selector border and select-screen
+  large-preview transitions match Snes9x at aligned frames after capturing PPU
+  memories before the final HBlank. Super Metroid's gameplay top-strip rendering defect remains
   unresolved, and dynamic fight/attract timing phases plus waveform/resampler
   audio validation remain open.
-- **Tests:** `snestests` (76 tests: container/checksum/vectors including odd
+- **Tests:** `snestests` (77 tests: container/checksum/vectors including odd
   reset vectors, 65C816 decoder/interpreter/analysis, PPU windows/colour
   math/scanline timing/full BG-OBJ priority/mode-2 offset-per-tile/Mode7 affine/MPYL-VMAIN/negative OAM X/HDMA CGRAM palette
   snapshots/OBJ palette rule/HDMA late-disable snapshot/H-V timer IRQ/CPU
-  register replay/CGWSEL half/COLDATA/HV-counter latch/HVBJOY HBlank/
+  register replay/last-HBlank OAM update/CGWSEL half/COLDATA/HV-counter latch/HVBJOY HBlank/
   auto-joypad layout/OBJ equal-priority OAM order, SPC700/IPL/DSP synthetic audio including full-scale
   Gaussian loop-boundary/End+Mute and index-first IPL port-write timing, JIT differential/cache
   round-trip/machine 400-frame differential, embed round trip, release

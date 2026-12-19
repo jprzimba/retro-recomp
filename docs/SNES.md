@@ -15,7 +15,8 @@ full-scale BRR samples and hardware Gaussian interpolation (headless whole-run
 RMS within ~1-2% of Snes9x 1.63 on the current batch; resampler/pipeline
 timing and waveform-level accuracy remain open), the PPU is an experimental baseline (windows, colour math including the
 CGWSEL.1 half transparent-subscreen rule, per-line general HDMA plus
-frame-start snapshot and CPU register-write replay, per-line COLDATA, H/V timer
+frame-start snapshot and CPU register-write replay, visible-frame PPU memory
+capture before the final HBlank, per-line COLDATA, H/V timer
 IRQ, SLHV H/V counter latch, HVBJOY HBlank flag and APU IPL port-write
 handshake timing are implemented; modes 2-6 are incomplete,
 mosaic and dot-level raster timing are missing, and Super Metroid's gameplay
@@ -109,7 +110,8 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   0, 1, 3, 7, 4bpp sprites, 16x16 BG tiles, layer windows, colour math
   (including CGWSEL.1 half transparent-subscreen fixed colour), general
   per-line HDMA register updates with frame-start snapshots and per-scanline
-  CPU register-write replay, per-line COLDATA gradients, H/V timer IRQ and
+  CPU register-write replay, visible-frame PPU memory capture before the final
+  HBlank, per-line COLDATA gradients, H/V timer IRQ and
   SLHV/OPVCT H/V counter latch (`docs/SNES_PPU.md`). Mosaic, modes 2/4/5/6 and
   exact dot-level mid-frame raster timing are not implemented yet; PPU output
   is still described as experimental.
@@ -124,8 +126,10 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   `docs/SNES_AUDIO.md`.
 - `src/snes/machine.*` ? owns the CPU, JIT, bus, PPU and APU; runs one video
   frame at a time (NTSC 59.92 Hz or PAL 50 Hz per header region; visible
-  period, VBlank + NMI), renders the visible frame before VBlank/NMI so the
-  completed frame state is shown, replays general HDMA
+  period, VBlank + NMI), captures VRAM/CGRAM/OAM after the last visible row's
+  active pixels and renders the visible frame before VBlank/NMI so the
+  completed frame state is shown (Midway's final-HBlank next-frame OAM DMA
+  stays out of the current frame), replays general HDMA
   register transfers per scanline into per-row PPU snapshots, handles CPU hardware
   registers (`$4200-$421F`: NMI enable, multiply/divide, VBlank/NMI flags,
   HVBJOY including VBlank bit7/HBlank bit6, auto-joypad layout verified
@@ -288,7 +292,10 @@ Mortal Kombat (Round 1 and ROUND 2 reached with controls and draining sound
 queue), Mortal Kombat II (story/title and Round 1 fight reached, select fade,
 tower palette animation and secret-intro edge sprite fixed, movement control
 diff verified), Mortal Kombat 3 and Ultimate Mortal Kombat 3 (both
-converted and driven headlessly to first fight; see the game table). SPC700/
+converted and driven headlessly to first fight; see the game list). UMK3's
+menu icon animation, mode-selector border transition and character-select
+large-sprite preview now match Snes9x after the visible-frame PPU memory
+capture fix. SPC700/
 S-DSP audio is active in these runs with full-scale BRR/Gaussian DSP and
 headless RMS now within ~1-2% of Snes9x 1.63 on the current batch (including
 the Mega Man X charged-shot effect), but complete gameplay/control evidence,
