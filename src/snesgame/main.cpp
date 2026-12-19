@@ -84,6 +84,45 @@ int showError(const std::wstring& text) {
     return 1;
 }
 
+struct WindowedPlacement {
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+    int clientWidth = 0;
+    int clientHeight = 0;
+};
+
+RECT monitorWorkArea(HMONITOR monitor) {
+    MONITORINFO info{};
+    info.cbSize = sizeof(info);
+    if (monitor && GetMonitorInfoW(monitor, &info)) return info.rcWork;
+    return RECT{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+}
+
+// Computes an outer window rectangle for `Window` mode that fits the monitor
+// work area (including caption/borders) and keeps the requested aspect ratio.
+WindowedPlacement fitWindowedPlacement(int clientWidth, int clientHeight, DWORD exStyle,
+                                       const RECT& work) {
+    RECT probe{0, 0, clientWidth, clientHeight};
+    AdjustWindowRectEx(&probe, WS_OVERLAPPEDWINDOW, FALSE, exStyle);
+    const int frameWidth = (probe.right - probe.left) - clientWidth;
+    const int frameHeight = (probe.bottom - probe.top) - clientHeight;
+    const WindowClientSize fit = clampWindowedClientSize(
+        clientWidth, clientHeight, frameWidth, frameHeight,
+        work.right - work.left, work.bottom - work.top);
+    RECT outer{0, 0, fit.width, fit.height};
+    AdjustWindowRectEx(&outer, WS_OVERLAPPEDWINDOW, FALSE, exStyle);
+    WindowedPlacement p;
+    p.clientWidth = fit.width;
+    p.clientHeight = fit.height;
+    p.width = outer.right - outer.left;
+    p.height = outer.bottom - outer.top;
+    p.x = work.left + (work.right - work.left - p.width) / 2;
+    p.y = work.top + (work.bottom - work.top - p.height) / 2;
+    return p;
+}
+
 void setWindowMode(HWND hwnd, D3D11Renderer& renderer, PresentationSettings& settings,
                    WindowMode mode, WindowMode& currentMode) {
     if (currentMode == mode) return;
@@ -109,19 +148,11 @@ void setWindowMode(HWND hwnd, D3D11Renderer& renderer, PresentationSettings& set
     }
     case WindowMode::Window: {
         SetWindowLongPtrW(hwnd, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
-        RECT rect{0, 0, settings.windowWidth, settings.windowHeight};
-        AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
-        const int width = rect.right - rect.left;
-        const int height = rect.bottom - rect.top;
-        const HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-        MONITORINFO info{};
-        info.cbSize = sizeof(info);
-        int x = CW_USEDEFAULT, y = CW_USEDEFAULT;
-        if (GetMonitorInfoW(monitor, &info)) {
-            x = info.rcWork.left + (info.rcWork.right - info.rcWork.left - width) / 2;
-            y = info.rcWork.top + (info.rcWork.bottom - info.rcWork.top - height) / 2;
-        }
-        SetWindowPos(hwnd, nullptr, x, y, width, height,
+        const DWORD exStyle = static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_EXSTYLE));
+        const RECT work = monitorWorkArea(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
+        const WindowedPlacement p = fitWindowedPlacement(settings.windowWidth, settings.windowHeight,
+                                                         exStyle, work);
+        SetWindowPos(hwnd, nullptr, p.x, p.y, p.width, p.height,
                      SWP_NOZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
         break;
     }
@@ -166,11 +197,12 @@ void openExtras(HINSTANCE instance, HWND hwnd, D3D11Renderer& renderer, SnesMach
             edited.windowMode == WindowMode::Window &&
             (edited.windowWidth != before.windowWidth ||
              edited.windowHeight != before.windowHeight)) {
-            RECT r{0, 0, edited.windowWidth, edited.windowHeight};
-            AdjustWindowRectEx(&r, static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_STYLE)),
-                               FALSE, static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_EXSTYLE)));
-            SetWindowPos(hwnd, nullptr, 0, 0, r.right - r.left, r.bottom - r.top,
-                         SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            const DWORD exStyle = static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_EXSTYLE));
+            const RECT work = monitorWorkArea(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
+            const WindowedPlacement p = fitWindowedPlacement(
+                edited.windowWidth, edited.windowHeight, exStyle, work);
+            SetWindowPos(hwnd, nullptr, p.x, p.y, p.width, p.height,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
         }
         settings = edited;
         if (settings.windowMode != currentMode)
@@ -350,24 +382,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     RegisterClassExW(&wc);
 
     // Create the standard window first, centred on the primary work area.
-    RECT windowRect{0, 0, settings.windowWidth, settings.windowHeight};
-    AdjustWindowRect(&windowRect, WS_OVERLAPPEDWINDOW, FALSE);
-    const int windowW = windowRect.right - windowRect.left;
-    const int windowH = windowRect.bottom - windowRect.top;
-    int posX = CW_USEDEFAULT, posY = CW_USEDEFAULT;
-    {
-        const HMONITOR primary = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
-        MONITORINFO info{};
-        info.cbSize = sizeof(info);
-        if (GetMonitorInfoW(primary, &info)) {
-            posX = info.rcWork.left + (info.rcWork.right - info.rcWork.left - windowW) / 2;
-            posY = info.rcWork.top + (info.rcWork.bottom - info.rcWork.top - windowH) / 2;
-        }
-    }
+    const HMONITOR primaryMonitor =
+        MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    const WindowedPlacement initialPlacement = fitWindowedPlacement(
+        settings.windowWidth, settings.windowHeight, 0, monitorWorkArea(primaryMonitor));
     std::wstring baseTitle = toWide(rom.info.title.empty() ? "SNES" : rom.info.title) + L" - Retro Recomp (SNES)";
     HWND hwnd = CreateWindowExW(0, wc.lpszClassName, (baseTitle + L" | F2 Extras").c_str(),
                                 WS_OVERLAPPEDWINDOW | WS_VISIBLE,
-                                posX, posY, windowW, windowH, nullptr, nullptr, instance, nullptr);
+                                initialPlacement.x, initialPlacement.y,
+                                initialPlacement.width, initialPlacement.height,
+                                nullptr, nullptr, instance, nullptr);
     if (!hwnd) {
         CoUninitialize();
         return showError(L"Failed to create the game window.");
@@ -379,7 +403,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     }
 
     D3D11Renderer renderer;
-    if (!renderer.init(hwnd, settings.windowWidth, settings.windowHeight, settings.vsync)) {
+    if (!renderer.init(hwnd, initialPlacement.clientWidth, initialPlacement.clientHeight,
+                       settings.vsync)) {
         DestroyWindow(hwnd);
         CoUninitialize();
         return showError(L"Direct3D 11 initialization failed.");

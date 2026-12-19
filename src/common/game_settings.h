@@ -110,6 +110,33 @@ inline bool loadPresentationSetting(PresentationSettings& s, const std::string& 
     return true;
 }
 
+struct WindowClientSize {
+    int width = 0;
+    int height = 0;
+};
+
+// Fits a requested resizable-window client size inside a monitor work area.
+// The frame (borders + caption) is included, and the aspect ratio is kept
+// when clamping. Without this, selecting 1920x1080 on a 1080p monitor makes
+// "Window" mode create an oversized window whose caption sits off-screen,
+// indistinguishable from fullscreen. `frameWidth`/`frameHeight` are the
+// non-client dimensions (outer size minus client size).
+inline WindowClientSize clampWindowedClientSize(int clientWidth, int clientHeight,
+                                                int frameWidth, int frameHeight,
+                                                int workWidth, int workHeight) {
+    clientWidth = std::max(1, clientWidth);
+    clientHeight = std::max(1, clientHeight);
+    const int maxWidth = std::max(1, workWidth - std::max(0, frameWidth));
+    const int maxHeight = std::max(1, workHeight - std::max(0, frameHeight));
+    if (clientWidth <= maxWidth && clientHeight <= maxHeight)
+        return {clientWidth, clientHeight};
+    const double scale =
+        std::min(static_cast<double>(maxWidth) / static_cast<double>(clientWidth),
+                 static_cast<double>(maxHeight) / static_cast<double>(clientHeight));
+    return {std::max(1, static_cast<int>(clientWidth * scale)),
+            std::max(1, static_cast<int>(clientHeight * scale))};
+}
+
 // Clamps values after loading; the settings dialog only offers 960x540 and
 // above, but an older or hand-edited settings.ini must not produce an
 // undersized game window.

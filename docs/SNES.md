@@ -151,9 +151,11 @@ per-console filters in the Browse dialog), identifies the console on load
   the matching `.snc` cache, runs the machine at 59.92 Hz (frame pacing
   `1/59.92 s`; the earlier `262*341/21477272` expression was 4x too fast),
   hoists PPU sprite decode once per frame so gameplay frame time stays below
-  the 16.69 ms budget, centres its initial
-  window on the monitor work area and presents the 256x224 framebuffer through
-  D3D11. It reads `settings.ini` next to the executable:
+  the 16.69 ms budget, fits Window mode inside the monitor work area (including
+  the caption/borders and preserving aspect ratio, so a 1920x1080 request on a
+  1080p monitor still shows a real window) and centres its initial window there
+  before presenting the 256x224 framebuffer through D3D11. It reads
+  `settings.ini` next to the executable:
   - `windowWidth` / `windowHeight`, `windowMode` (Window/Borderless/
     Fullscreen), `vsync`, `integerScale`, `wideScreen`, `fillWindow`,
     `antiAliasing`, `showFps`;
