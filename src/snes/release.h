@@ -12,19 +12,15 @@
 
 namespace RetroRecomp::snes {
 
-std::string snesReleaseExePath(const std::string& romPath, const std::string& releaseDirectory);
+	std::string snesReleaseExePath(const std::string &romPath, const std::string &releaseDirectory);
 
-// Copies the SNES game host with the ROM embedded in its SNES trailer, copies
-// the native cache and writes the release README. Existing files are replaced
-// and legacy snes_game.ini metadata is removed.
-bool writeSnesReleaseBuild(const std::string& sourceGameExe, const std::string& releaseDirectory,
-                           const std::string& romPath, const std::string& sha256,
-                           const std::vector<u8>& romData, const std::string& cacheSource,
-                           std::string& error);
+	// Copies the SNES game host with the ROM embedded in its SNES trailer, copies
+	// the native cache and writes the release README. Existing files are replaced
+	// and legacy snes_game.ini metadata is removed.
+	bool writeSnesReleaseBuild(const std::string &sourceGameExe, const std::string &releaseDirectory, const std::string &romPath, const std::string &sha256, const std::vector<u8> &romData, const std::string &cacheSource, std::string &error);
 
-// True when a release executable carries the matching embedded SNES ROM hash
-// and the cached native code is present. No metadata file is required.
-bool snesReleaseBuildMatches(const std::string& releaseDirectory, const std::string& romPath,
-                             const std::string& sha256);
+	// True when a release executable carries the matching embedded SNES ROM hash
+	// and the cached native code is present. No metadata file is required.
+	bool snesReleaseBuildMatches(const std::string &releaseDirectory, const std::string &romPath, const std::string &sha256);
 
 } // namespace RetroRecomp::snes

@@ -181,8 +181,8 @@ Mega Drive addresses, timings, or device models.
   Drive platform's evidence today; a new platform's evidence goes in its own
   clearly labelled section/document, with the same evidence standard. The
   SNES core's documents are `docs/SNES.md`, `SNES_ARCHITECTURE.md`,
-  `SNES_CPU.md`, `SNES_PPU.md`, `SNES_AUDIO.md` and its game list is
-  `docs/SNES_GAMES.md`; they describe only the SNES platform.
+  `SNES_CPU.md`, `SNES_PPU.md`, `SNES_AUDIO.md`, `SNES_F_ZERO.md` and its game
+  list is `docs/SNES_GAMES.md`; they describe only the SNES platform.
 - Do not claim support without implementation and evidence (test, trace, or
   measured output). This applies to whole platforms as much as to single
   instructions: "planned" is the correct word until the pipeline in §5 runs
@@ -244,7 +244,7 @@ waveform/pipeline accuracy is not validated. PPU modes
 mosaic and exact mid-frame timing are missing, and Super Metroid's gameplay
 top-strip rendering defect is unresolved; no gameplay/control compatibility
 standard is complete yet, so the platform remains planned/unsupported for
-support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 77 `snestests`).
+support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 78 `snestests`).
 
 The current SNES validation batch (separate `snescore`, headless only) added
 five documented dumps to `docs/SNES_GAMES.md`: Mega Man X (E), Mortal Kombat
@@ -308,7 +308,18 @@ matches Snes9x. UMK3's menu icon animation, mode-selector border move and
 character-select large-sprite preview also match Snes9x at aligned frames
 after capturing VRAM/CGRAM/OAM before the final visible HBlank, so Midway's
 next-frame OAM DMA no longer pairs with the current frame's tile/palette data.
-Known open SNES issues remain: PPU modes 2-6
+F-Zero (E, PAL) additionally validates the Mode 7 race path: the converted
+`ReleaseSNES/F-ZERO (E).exe` boots through title/car/league select to the first
+Grand Prix race at Mute City, with 282 cache-hit blocks, 0 JIT failures, B/D-pad
+controls, active audio (3,100 frames: RMS 2,455.77 vs Snes9x 2,462.82, 0.997x,
+0 dropped) and aligned race frames matching Snes9x after two machine DMA fixes:
+A1T 16-bit offset wrapping inside the fixed A1B bank (F-Zero title OBJ tiles
+read 32 KiB too far after a DMA ending exactly at `$0C:10000`) and DMA CPU
+bus-halt cycle charging at 8 master clocks per byte (without it F-Zero's raster
+IRQ/camera-scroll timing desynchronized around race frame 2,955).
+`docs/SNES_F_ZERO.md` records the full validation, including the normal "YOU
+LOST" result screen at frame 5,000 and the remaining flickering shadow/HUD
+animation-phase differences. Known open SNES issues remain: PPU modes 2-6
 incomplete, mosaic and dot-level mid-frame timing missing, dynamic fight/attract
 AI/RNG and fade phases drift from Snes9x and between JIT/interpreter,
 Super Metroid's gameplay top-strip defect unresolved, and audio now uses
@@ -318,7 +329,7 @@ charged-shot timbre/level defect, and a global ~-4 to -7 dB RMS deficit) is
 fixed, with headless RMS within ~1-2% of Snes9x on Mega Man X/MK1/MK2/MK3/
 UMK3 (MK3 peaks at full scale like Snes9x) while host resampler/pipeline/
 waveform validation stays open. Every SNES title stays Planned and the
-platform remains experimental/unsupported; `snestests` now has 77 tests.
+platform remains experimental/unsupported; `snestests` now has 78 tests.
 
 Shinobi III boots, initializes the VDP and Z80, loads assets, renders its intro
 story screens, the title screen and attract-mode gameplay, and runs for 40,000+

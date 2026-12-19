@@ -96,7 +96,7 @@ folder untouched):
   binary and BCD ALU, all addressing modes, stack, `MVN`/`MVP`, NMI/IRQ/BRK/
   COP frames and `RTI`, `WAI`/`STP`); `src/snes/bus.*` maps LoROM/HiROM ROM,
   128 KiB WRAM and SRAM with placeholder `$2000-$5FFF` registers. Evidence:
-  77 `snestests` tests, including the real Super Mario World dump (analysis:
+  78 `snestests` tests, including the real Super Mario World dump (analysis:
   1369 instructions / 172 block entries / 1 indirect site / 0 issues, plus a
   2000-instruction boot slice executed in the reference interpreter).
   `snesretrotool` gained `analyze` and `disasm` commands (`docs/SNES_CPU.md`).
@@ -159,14 +159,17 @@ folder untouched):
   fixes; MK3/UMK3 now also boot in the reference interpreter with 0-pixel title
   differentials, and UMK3's menu icon, mode-selector border and select-screen
   large-preview transitions match Snes9x at aligned frames after capturing PPU
-  memories before the final HBlank. Super Metroid's gameplay top-strip rendering defect remains
+  memories before the final HBlank; F-Zero (E, PAL) reaches the first Grand
+  Prix race at Mute City with Mode 7 rendering and matching audio RMS after
+  fixing DMA A1T/A1B bank wrapping and missing DMA CPU-halt cycles
+  (`docs/SNES_F_ZERO.md`). Super Metroid's gameplay top-strip rendering defect remains
   unresolved, and dynamic fight/attract timing phases plus waveform/resampler
   audio validation remain open.
-- **Tests:** `snestests` (77 tests: container/checksum/vectors including odd
+- **Tests:** `snestests` (78 tests: container/checksum/vectors including odd
   reset vectors, 65C816 decoder/interpreter/analysis, PPU windows/colour
   math/scanline timing/full BG-OBJ priority/mode-2 offset-per-tile/Mode7 affine/MPYL-VMAIN/negative OAM X/HDMA CGRAM palette
   snapshots/OBJ palette rule/HDMA late-disable snapshot/H-V timer IRQ/CPU
-  register replay/last-HBlank OAM update/CGWSEL half/COLDATA/HV-counter latch/HVBJOY HBlank/
+  register replay/last-HBlank OAM update/DMA A1T-A1B bank wrap and CPU stall/CGWSEL half/COLDATA/HV-counter latch/HVBJOY HBlank/
   auto-joypad layout/OBJ equal-priority OAM order, SPC700/IPL/DSP synthetic audio including full-scale
   Gaussian loop-boundary/End+Mute and index-first IPL port-write timing, JIT differential/cache
   round-trip/machine 400-frame differential, embed round trip, release

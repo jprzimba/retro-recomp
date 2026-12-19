@@ -18,35 +18,34 @@
 
 namespace RetroRecomp::snes {
 
-class SnesBus;
+	class SnesBus;
 
-struct SnesIrInsn {
-    u32 address = 0; // 24-bit PBR:PC of the instruction
-    SnesInsn insn;
-};
+	struct SnesIrInsn {
+		u32 address = 0; // 24-bit PBR:PC of the instruction
+		SnesInsn insn;
+	};
 
-struct SnesIrBlock {
-    u32 start = 0;      // 24-bit PBR:PC
-    u8 pbr = 0;
-    u16 pc = 0;
-    bool e = false;
-    bool m16 = false;
-    bool x16 = false;
-    u32 cycles = 0;
-    u32 guestBytes = 0;
-    bool endsBlock = false; // last instruction ends the block (control/width)
-    std::vector<SnesIrInsn> code;
-};
+	struct SnesIrBlock {
+		u32 start = 0; // 24-bit PBR:PC
+		u8 pbr = 0;
+		u16 pc = 0;
+		bool e = false;
+		bool m16 = false;
+		bool x16 = false;
+		u32 cycles = 0;
+		u32 guestBytes = 0;
+		bool endsBlock = false; // last instruction ends the block (control/width)
+		std::vector<SnesIrInsn> code;
+	};
 
-// Decodes a basic block starting at PBR:PC for the given width state.
-bool buildSnesIrBlock(const SnesBus& bus, u8 pbr, u16 pc, bool e, bool m16, bool x16,
-                      SnesIrBlock& out, std::string* error = nullptr);
+	// Decodes a basic block starting at PBR:PC for the given width state.
+	bool buildSnesIrBlock(const SnesBus &bus, u8 pbr, u16 pc, bool e, bool m16, bool x16, SnesIrBlock &out, std::string* error = nullptr);
 
-// Human-readable IR/instruction listing (diagnostics).
-std::string dumpSnesIr(const SnesIrBlock& block);
+	// Human-readable IR/instruction listing (diagnostics).
+	std::string dumpSnesIr(const SnesIrBlock &block);
 
-// True when the instruction ends a block in the baseline JIT (control flow,
-// width change, wait/stop, block move).
-bool snesIrEndsBlock(const SnesInsn& insn);
+	// True when the instruction ends a block in the baseline JIT (control flow,
+	// width change, wait/stop, block move).
+	bool snesIrEndsBlock(const SnesInsn &insn);
 
 } // namespace RetroRecomp::snes
