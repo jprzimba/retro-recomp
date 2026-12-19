@@ -106,7 +106,10 @@ public:
     M68KState* cpuState() { return cpu_; }
 
 private:
-    enum class SramMode { None, Word, ByteEven, ByteOdd };
+    enum class SramMode { None,
+                          Word,
+                          ByteEven,
+                          ByteOdd };
     u8 romByte(u32 addr) const;
     // Current 68000 cycle count for the pad TH timeout (0 without a CPU).
     [[nodiscard]] u64 padCyclesNow() const;
@@ -117,7 +120,11 @@ private:
     bool sramOverlaps(u32 addr, u32 size) const;
     bool writeBankRegister(u32 addr, u8 value);
     void writeIo(u32 addr, u8 value);
-    enum class EepromState { Idle, Command, Ready, DataOut, DataIn };
+    enum class EepromState { Idle,
+                             Command,
+                             Ready,
+                             DataOut,
+                             DataIn };
     [[nodiscard]] u16 eepromWord(u32 addr) const;
     u8 eepromReadPort();
     void eepromWritePort(u8 value);
@@ -135,7 +142,7 @@ private:
     SramMode sramMode_ = SramMode::None;
     bool sramDirty_ = false;
     bool romBanking_ = false;
-    std::array<u8, 8> romBanks_{0, 1, 2, 3, 4, 5, 6, 7}; // window -> file bank
+    std::array<u8, 8> romBanks_{ 0, 1, 2, 3, 4, 5, 6, 7 }; // window -> file bank
     bool eepromMode_ = false;
     EepromState eepromState_ = EepromState::Idle;
     bool eepromPrevSk_ = true;
@@ -145,9 +152,9 @@ private:
     u32 eepromAddr_ = 0;
     bool eepromWriteOp_ = false;
     bool eepromReadyRead_ = false;
-    u32 eepromBitPos_ = 0;      // data-out bit position 0..16
+    u32 eepromBitPos_ = 0; // data-out bit position 0..16
     bool eepromSampled_ = false;
-    u32 eepromShiftReg_ = 0;    // data-in shift accumulator
+    u32 eepromShiftReg_ = 0; // data-in shift accumulator
     int eepromInBits_ = 0;
     u64 z80RamWrites_ = 0;
     u32 z80BankAddr_ = 0; // 24-bit base of the Z80 $8000-$FFFF window

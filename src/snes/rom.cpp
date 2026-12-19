@@ -75,9 +75,18 @@ const char* snesRegionName(u8 region) {
 
 bool snesRegionIsPal(u8 region) {
     switch (region) {
-    case 0x02: case 0x03: case 0x04: case 0x05: case 0x06:
-    case 0x07: case 0x08: case 0x09: case 0x0A: case 0x0B:
-    case 0x0C: case 0x11:
+    case 0x02:
+    case 0x03:
+    case 0x04:
+    case 0x05:
+    case 0x06:
+    case 0x07:
+    case 0x08:
+    case 0x09:
+    case 0x0A:
+    case 0x0B:
+    case 0x0C:
+    case 0x11:
         return true;
     default:
         return false;
@@ -146,9 +155,9 @@ bool SnesRom::loadFromMemory(std::vector<u8> bytes, const std::string& sourceNam
     // aliasing as LoROM.
     auto layoutNibble = [](u8 m) { return static_cast<u8>(m & 0x0F); };
     if (data.size() >= 0x8000 && (data[0x7FD5] & 0x20) != 0 && layoutNibble(data[0x7FD5]) == 0x0)
-        candidates.push_back({0x7FC0, SnesMapMode::LoRom, data[0x7FD5]});
+        candidates.push_back({ 0x7FC0, SnesMapMode::LoRom, data[0x7FD5] });
     if (data.size() >= 0x10000 && (data[0xFFD5] & 0x20) != 0 && layoutNibble(data[0xFFD5]) == 0x1)
-        candidates.push_back({0xFFC0, SnesMapMode::HiRom, data[0xFFD5]});
+        candidates.push_back({ 0xFFC0, SnesMapMode::HiRom, data[0xFFD5] });
 
     if (candidates.empty()) {
         // Some original cartridges carry a corrupt map-mode byte (Contra III's
@@ -157,10 +166,13 @@ bool SnesRom::loadFromMemory(std::vector<u8> bytes, const std::string& sourceNam
         // header location is structurally sound and its stored checksum matches
         // the image under that layout, infer the layout from the header offset
         // instead of rejecting the dump.
-        struct Fallback { u32 offset; SnesMapMode mode; };
+        struct Fallback {
+            u32 offset;
+            SnesMapMode mode;
+        };
         const Fallback fallbacks[] = {
-            {0x7FC0, SnesMapMode::LoRom},
-            {0xFFC0, SnesMapMode::HiRom},
+            { 0x7FC0, SnesMapMode::LoRom },
+            { 0xFFC0, SnesMapMode::HiRom },
         };
         for (const Fallback& fb : fallbacks) {
             if (data.size() < fb.offset + 0x40) continue;
@@ -171,7 +183,7 @@ bool SnesRom::loadFromMemory(std::vector<u8> bytes, const std::string& sourceNam
             if (sizeCode > 20) continue;
             const u32 declared = 1u << (sizeCode + 10);
             if (computeSnesChecksum(data, declared) != stored) continue;
-            candidates.push_back({fb.offset, fb.mode, data[fb.offset + 0x15]});
+            candidates.push_back({ fb.offset, fb.mode, data[fb.offset + 0x15] });
             info.validationMessage += "invalid map-mode byte; layout inferred from matching checksum; ";
             break;
         }
@@ -185,8 +197,7 @@ bool SnesRom::loadFromMemory(std::vector<u8> bytes, const std::string& sourceNam
         // a plain >= $50000 check and used to read out of bounds here).
         if (data.size() >= 0x410000 && (data[0x40FFD5] & 0x20) != 0 &&
             (layoutNibble(data[0x40FFD5]) == 0x2 || layoutNibble(data[0x40FFD5]) == 0x3)) {
-            info.mapMode = (layoutNibble(data[0x40FFD5]) == 0x2) ? SnesMapMode::ExLoRom
-                                                                 : SnesMapMode::ExHiRom;
+            info.mapMode = (layoutNibble(data[0x40FFD5]) == 0x2) ? SnesMapMode::ExLoRom : SnesMapMode::ExHiRom;
             info.headerOffset = 0x40FFC0;
             info.validationMessage =
                 std::string("unsupported map mode ") + snesMapModeName(info.mapMode) +
@@ -230,9 +241,12 @@ bool SnesRom::loadFromMemory(std::vector<u8> bytes, const std::string& sourceNam
 
     // Declared sizes: 1 << (code + 10). Code 0 for SRAM means "no SRAM".
     if (info.romSizeCode <= 20) info.romSize = 1u << (info.romSizeCode + 10);
-    if (info.sramSizeCode == 0) info.sramSize = 0;
-    else if (info.sramSizeCode <= 20) info.sramSize = 1u << (info.sramSizeCode + 10);
-    else info.validationMessage += "unusual SRAM size code; ";
+    if (info.sramSizeCode == 0)
+        info.sramSize = 0;
+    else if (info.sramSizeCode <= 20)
+        info.sramSize = 1u << (info.sramSizeCode + 10);
+    else
+        info.validationMessage += "unusual SRAM size code; ";
 
     info.checksumPairValid = ((info.checksum ^ info.checksumComplement) == 0xFFFF);
     if (info.romSize != 0 && info.romSize <= 64u * 1024u * 1024u) {

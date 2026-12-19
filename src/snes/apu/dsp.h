@@ -31,7 +31,10 @@ public:
     u8 voiceOutX(int voice) const { return outx_[voice & 7]; }
 
 private:
-    enum class EnvMode : u8 { Release, Attack, Decay, Sustain };
+    enum class EnvMode : u8 { Release,
+                              Attack,
+                              Decay,
+                              Sustain };
 
     struct Voice {
         bool active = false;

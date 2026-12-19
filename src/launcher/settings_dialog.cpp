@@ -154,21 +154,15 @@ std::wstring keyName(int vk) {
 
 std::wstring xboxMaskName(u16 mask) {
     static constexpr std::pair<u32, const wchar_t*> kNames[] = {
-        {0x0001, L"D-Up"}, {0x0002, L"D-Down"}, {0x0004, L"D-Left"}, {0x0008, L"D-Right"},
-        {0x0010, L"Start"}, {0x0020, L"Back"}, {0x0040, L"LS"}, {0x0080, L"RS"},
-        {0x0100, L"LB"}, {0x0200, L"RB"}, {0x1000, L"A"}, {0x2000, L"B"},
-        {0x4000, L"X"}, {0x8000, L"Y"}};
+        { 0x0001, L"D-Up" }, { 0x0002, L"D-Down" }, { 0x0004, L"D-Left" }, { 0x0008, L"D-Right" }, { 0x0010, L"Start" }, { 0x0020, L"Back" }, { 0x0040, L"LS" }, { 0x0080, L"RS" }, { 0x0100, L"LB" }, { 0x0200, L"RB" }, { 0x1000, L"A" }, { 0x2000, L"B" }, { 0x4000, L"X" }, { 0x8000, L"Y" }
+    };
     return maskNames(mask, kNames, std::size(kNames));
 }
 
 std::wstring sonyMaskName(u32 mask) {
     static constexpr std::pair<u32, const wchar_t*> kNames[] = {
-        {SonyDpadUp, L"D-Up"}, {SonyDpadDown, L"D-Down"}, {SonyDpadLeft, L"D-Left"},
-        {SonyDpadRight, L"D-Right"}, {SonyCross, L"Cross"}, {SonyCircle, L"Circle"},
-        {SonySquare, L"Square"}, {SonyTriangle, L"Triangle"}, {SonyL1, L"L1"},
-        {SonyR1, L"R1"}, {SonyL2, L"L2"}, {SonyR2, L"R2"}, {SonyShare, L"Share"},
-        {SonyOptions, L"Options"}, {SonyPs, L"PS"}, {SonyTouchpad, L"Touchpad"},
-        {SonyL3, L"L3"}, {SonyR3, L"R3"}, {SonyMute, L"Mute"}};
+        { SonyDpadUp, L"D-Up" }, { SonyDpadDown, L"D-Down" }, { SonyDpadLeft, L"D-Left" }, { SonyDpadRight, L"D-Right" }, { SonyCross, L"Cross" }, { SonyCircle, L"Circle" }, { SonySquare, L"Square" }, { SonyTriangle, L"Triangle" }, { SonyL1, L"L1" }, { SonyR1, L"R1" }, { SonyL2, L"L2" }, { SonyR2, L"R2" }, { SonyShare, L"Share" }, { SonyOptions, L"Options" }, { SonyPs, L"PS" }, { SonyTouchpad, L"Touchpad" }, { SonyL3, L"L3" }, { SonyR3, L"R3" }, { SonyMute, L"Mute" }
+    };
     return maskNames(mask, kNames, std::size(kNames));
 }
 
@@ -304,9 +298,7 @@ void showPage(SettingsDialog& dlg, int page) {
 }
 
 std::wstring platformDescription(ControllerPlatform platform) {
-    return platform == ControllerPlatform::Snes
-               ? L"Super Nintendo controller layout: D-Pad, A, B, X, Y, L, R, Start, Select"
-               : L"Mega Drive controller layout: D-Pad, A, B, C, X, Y, Z, Start, Mode";
+    return platform == ControllerPlatform::Snes ? L"Super Nintendo controller layout: D-Pad, A, B, X, Y, L, R, Start, Select" : L"Mega Drive controller layout: D-Pad, A, B, C, X, Y, Z, Start, Mode";
 }
 
 void readSettingsControls(SettingsDialog& dlg) {
@@ -332,8 +324,8 @@ void readSettingsControls(SettingsDialog& dlg) {
     dlg.settings->sfxVolume = std::clamp(static_cast<int>(wcstol(buf, nullptr, 10)), 0, 100);
     int aaSel = static_cast<int>(SendMessageW(dlg.antiAliasing, CB_GETCURSEL, 0, 0));
     dlg.settings->antiAliasing = static_cast<AntiAliasing>(std::clamp(aaSel, 0, 2));
-    const WindowMode windowModes[] = {WindowMode::Borderless, WindowMode::Fullscreen,
-                                      WindowMode::Window};
+    const WindowMode windowModes[] = { WindowMode::Borderless, WindowMode::Fullscreen,
+                                       WindowMode::Window };
     int modeSel = static_cast<int>(SendMessageW(dlg.windowMode, CB_GETCURSEL, 0, 0));
     dlg.settings->windowMode = windowModes[std::clamp(modeSel, 0, 2)];
     dlg.settings->vsync = SendMessageW(dlg.vsync, BM_GETCHECK, 0, 0) == BST_CHECKED;
@@ -569,7 +561,7 @@ void pollDialogController(SettingsDialog& dlg) {
         switchDialogPage(dlg, 1);
         return;
     }
-    static constexpr u32 kDirBits[4] = {NavUp, NavDown, NavLeft, NavRight};
+    static constexpr u32 kDirBits[4] = { NavUp, NavDown, NavLeft, NavRight };
     for (int i = 0; i < 4; ++i) {
         if (pressed & kDirBits[i]) {
             moveDialogFocus(dlg, i);
@@ -675,7 +667,7 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         // ---- Video & Audio page ------------------------------------------------
         text(0, L"Resolution", 24, 60, 170, 22);
         dlg->resolution = combo(0, 200, 56, 190, 200);
-        const wchar_t* modes[] = {L"960x540", L"1024x768", L"1280x720", L"1600x900", L"1920x1080"};
+        const wchar_t* modes[] = { L"960x540", L"1024x768", L"1280x720", L"1600x900", L"1920x1080" };
         for (auto* m : modes)
             SendMessageW(dlg->resolution, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(m));
         char current[32];
@@ -685,7 +677,10 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         for (int i = 0; i < 5; ++i) {
             wchar_t buf[32];
             SendMessageW(dlg->resolution, CB_GETLBTEXT, i, reinterpret_cast<LPARAM>(buf));
-            if (u(buf) == current) { sel = i; break; }
+            if (u(buf) == current) {
+                sel = i;
+                break;
+            }
         }
         if (sel < 0) {
             wchar_t buf[32]{};
@@ -715,7 +710,7 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
         text(0, L"Anti-aliasing", 24, 194, 170, 22);
         dlg->antiAliasing = combo(0, 200, 190, 190, 160);
-        const wchar_t* aaModes[] = {L"Off (pixel sharp)", L"FXAA", L"Smooth + sharp"};
+        const wchar_t* aaModes[] = { L"Off (pixel sharp)", L"FXAA", L"Smooth + sharp" };
         for (auto* m : aaModes)
             SendMessageW(dlg->antiAliasing, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(m));
         SendMessageW(dlg->antiAliasing, CB_SETCURSEL,
@@ -723,22 +718,24 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 
         text(0, L"Window mode", 24, 228, 170, 22);
         dlg->windowMode = combo(0, 200, 224, 190, 120);
-        const wchar_t* windowModes[] = {L"Borderless", L"Fullscreen", L"Window"};
+        const wchar_t* windowModes[] = { L"Borderless", L"Fullscreen", L"Window" };
         for (auto* m : windowModes)
             SendMessageW(dlg->windowMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(m));
-        const WindowMode modeOrder[] = {WindowMode::Borderless, WindowMode::Fullscreen,
-                                        WindowMode::Window};
+        const WindowMode modeOrder[] = { WindowMode::Borderless, WindowMode::Fullscreen,
+                                         WindowMode::Window };
         int modeSel = 2;
         for (int i = 0; i < 3; ++i) {
-            if (modeOrder[i] == dlg->settings->windowMode) { modeSel = i; break; }
+            if (modeOrder[i] == dlg->settings->windowMode) {
+                modeSel = i;
+                break;
+            }
         }
         SendMessageW(dlg->windowMode, CB_SETCURSEL, modeSel, 0);
 
         const ControllerPlatform platform =
             dlg->bindings ? dlg->bindings->platform : ControllerPlatform::MegaDrive;
         std::wstring platformText = L"Platform: ";
-        platformText += platform == ControllerPlatform::Snes ? L"Super Nintendo (SNES)"
-                                                             : L"Sega Mega Drive";
+        platformText += platform == ControllerPlatform::Snes ? L"Super Nintendo (SNES)" : L"Sega Mega Drive";
         text(0, platformText.c_str(), 24, 264, 370, 22);
 
         auto check = [&](int x, int y, int cw, const wchar_t* t, bool v) {
@@ -783,8 +780,8 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             text(1, L"XBOX CONTROLLER", 375, 82, 210, 22);
             text(1, L"PLAYSTATION CONTROLLER", 600, 82, 245, 22);
             const wchar_t* const* labels = controllerActionLabels(platform);
-            const int rowX[kControllerDeviceCount] = {195, 375, 600};
-            const int rowW[kControllerDeviceCount] = {170, 210, 245};
+            const int rowX[kControllerDeviceCount] = { 195, 375, 600 };
+            const int rowW[kControllerDeviceCount] = { 170, 210, 245 };
             for (int action = 0; action < kControllerActionCapacity; ++action) {
                 const int y = 104 + action * 31;
                 dlg->actionLabels[action] = text(1, labels[action], 24, y + 3, 160, 22);
@@ -792,8 +789,7 @@ LRESULT CALLBACK SettingsProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     if (!controllerDeviceShown(static_cast<ControllerDevice>(device))) continue;
                     const int id = kBindingButtonBase + action * kControllerDeviceCount + device;
                     HWND button = CreateWindowExW(
-                        0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPSIBLINGS |
-                                             BS_OWNERDRAW,
+                        0, L"BUTTON", L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPSIBLINGS | BS_OWNERDRAW,
                         rowX[device], y, rowW[device], 26, hwnd,
                         reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), nullptr, nullptr);
                     SendMessageW(button, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
@@ -912,7 +908,7 @@ void drawDarkButton(const DRAWITEMSTRUCT* dis) {
             return static_cast<int>(GetBValue(a) + (static_cast<int>(GetBValue(b)) - GetBValue(a)) * t + 0.5);
         };
         HBRUSH brush = CreateSolidBrush(RGB(ch(top, bottom), chg(top, bottom), chb(top, bottom)));
-        const RECT band{rc.left, rc.top + h * i / bands, rc.right, rc.top + h * (i + 1) / bands};
+        const RECT band{ rc.left, rc.top + h * i / bands, rc.right, rc.top + h * (i + 1) / bands };
         FillRect(dc, &band, brush);
         DeleteObject(brush);
     }
@@ -953,7 +949,7 @@ bool showSettings(HINSTANCE instance, HWND owner, PresentationSettings& settings
     SettingsDialog dlg;
     dlg.settings = &settings;
     dlg.bindings = bindings;
-    RECT r{0, 0, 880, 600};
+    RECT r{ 0, 0, 880, 600 };
     AdjustWindowRect(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, FALSE);
     HWND hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, L"MDLauncherSettings",
                                 title, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, CW_USEDEFAULT,

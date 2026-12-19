@@ -47,9 +47,9 @@ struct SnesRomInfo {
     bool pal = false; // PAL/SECAM 50 Hz region (see snesRegionIsPal)
     u8 developer = 0;
     u8 version = 0;
-    u16 checksum = 0;          // stored, little-endian
+    u16 checksum = 0; // stored, little-endian
     u16 checksumComplement = 0; // stored, little-endian
-    u16 checksumComputed = 0;   // byte sum over the declared power-of-two size
+    u16 checksumComputed = 0; // byte sum over the declared power-of-two size
     bool checksumPairValid = false;
     bool checksumMatches = false;
     u32 headerOffset = 0; // 0x7FC0 LoROM / 0xFFC0 HiROM
@@ -63,7 +63,7 @@ struct SnesRom {
     std::string path;
     std::string fileName;
     std::vector<u8> data; // raw image with any 512-byte copier header removed
-    std::string sha256;   // SHA-256 of the raw image (post-strip)
+    std::string sha256; // SHA-256 of the raw image (post-strip)
     bool hadCopierHeader = false;
     SnesRomInfo info;
 

@@ -10,7 +10,7 @@ namespace RetroRecomp::snes {
 namespace {
 // Distinct from the Mega Drive MDROM1 magic: a trailer is only recognised as
 // SNES when the eight bytes spell SNESROM1.
-constexpr char kMagic[8] = {'S', 'N', 'E', 'S', 'R', 'O', 'M', '1'};
+constexpr char kMagic[8] = { 'S', 'N', 'E', 'S', 'R', 'O', 'M', '1' };
 constexpr std::streamoff kTrailerSize =
     static_cast<std::streamoff>(sizeof(u64) + 64 + sizeof(kMagic));
 

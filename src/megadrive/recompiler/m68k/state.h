@@ -15,7 +15,7 @@ struct M68KState {
     u32 pc = 0;
     u32 usp = 0;
     u32 isp = 0;
-    u16 sr = 0x2700;       // system byte; CCR bits are stored separately
+    u16 sr = 0x2700; // system byte; CCR bits are stored separately
     u8 flagN = 0;
     u8 flagZ = 1;
     u8 flagV = 0;
@@ -23,8 +23,8 @@ struct M68KState {
     u8 flagX = 0;
     u8 stopped = 0;
     u8 halted = 0;
-    u8 exc = 0;            // pending exception vector (5=div0, 6=chk, 4=illegal)
-    u32 cycles = 0;        // cycles elapsed within the current frame/slice
+    u8 exc = 0; // pending exception vector (5=div0, 6=chk, 4=illegal)
+    u32 cycles = 0; // cycles elapsed within the current frame/slice
     u64 totalCycles = 0;
     Bus* bus = nullptr;
 };
@@ -87,7 +87,8 @@ u32 m68k_divu(M68KState* s, u32 dividend, u32 divisor);
 u32 m68k_divs(M68KState* s, u32 dividend, u32 divisor);
 u32 m68k_abcd(M68KState* s, u32 dst, u32 src, bool subtract);
 u32 m68k_nbcd(M68KState* s, u32 value);
-u32 m68k_tas(M68KState* s, u32 value);void m68k_mulu(M68KState* s, u16 src, u16 dst);
+u32 m68k_tas(M68KState* s, u32 value);
+void m68k_mulu(M68KState* s, u16 src, u16 dst);
 void m68k_muls(M68KState* s, u16 src, u16 dst);
 u32 m68k_mulu_value(M68KState* s, u32 src, u32 dst);
 u32 m68k_muls_value(M68KState* s, u32 src, u32 dst);

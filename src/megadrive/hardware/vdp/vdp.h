@@ -64,15 +64,27 @@ public:
     // Interrupt lines (level 6 VInt, 4 HInt). Reading the status clears them.
     bool vintPending() const { return vintPending_; }
     bool hintPending() const { return hintPending_; }
-    bool takeVint() { bool v = vintPending_; vintPending_ = false; return v; }
-    bool takeHint() { bool h = hintPending_; hintPending_ = false; return h; }
+    bool takeVint() {
+        bool v = vintPending_;
+        vintPending_ = false;
+        return v;
+    }
+    bool takeHint() {
+        bool h = hintPending_;
+        hintPending_ = false;
+        return h;
+    }
     // One-shot VBlank edge for the Z80 INT pin. On hardware the Z80
     // interrupt is driven by the VDP independently of the 68000
     // interrupt mask/register: tying it to 68k VInt acceptance
     // deadlocks drivers whose 68k side waits for a sound-command
     // reply with IRQ6 masked (Uncharted Waters boot wait).
     bool z80VintPending() const { return z80VintPending_; }
-    bool takeZ80Vint() { bool v = z80VintPending_; z80VintPending_ = false; return v; }
+    bool takeZ80Vint() {
+        bool v = z80VintPending_;
+        z80VintPending_ = false;
+        return v;
+    }
 
     u32 frameCount() const { return frameCount_; }
     u32 dmaTransfers() const { return dmaTransfers_; }
@@ -99,7 +111,10 @@ public:
     const u8* registers() const { return reg_.data(); }
 
 private:
-    enum class Code { VramRead = 0, VramWrite = 1, CramWrite = 2, VramWriteSpecial = 3 };
+    enum class Code { VramRead = 0,
+                      VramWrite = 1,
+                      CramWrite = 2,
+                      VramWriteSpecial = 3 };
 
     void writeRegister(u8 index, u8 value);
     void executeDma();

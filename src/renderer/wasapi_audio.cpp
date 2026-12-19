@@ -10,7 +10,12 @@
 namespace RetroRecomp {
 namespace {
 template <typename T>
-void safeRelease(T*& p) { if (p) { p->Release(); p = nullptr; } }
+void safeRelease(T*& p) {
+    if (p) {
+        p->Release();
+        p = nullptr;
+    }
+}
 }
 
 WasapiAudio::~WasapiAudio() { stop(); }
@@ -43,7 +48,10 @@ void WasapiAudio::stop() {
 
 void WasapiAudio::threadProc() {
     HRESULT hr = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-    if (FAILED(hr)) { error_ = "CoInitializeEx failed"; return; }
+    if (FAILED(hr)) {
+        error_ = "CoInitializeEx failed";
+        return;
+    }
 
     IMMDeviceEnumerator* enumerator = nullptr;
     IMMDevice* device = nullptr;
@@ -66,11 +74,20 @@ void WasapiAudio::threadProc() {
 
     hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
                           __uuidof(IMMDeviceEnumerator), reinterpret_cast<void**>(&enumerator));
-    if (FAILED(hr)) { fail("MMDeviceEnumerator creation failed", hr); return; }
+    if (FAILED(hr)) {
+        fail("MMDeviceEnumerator creation failed", hr);
+        return;
+    }
     hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
-    if (FAILED(hr)) { fail("No default audio endpoint", hr); return; }
+    if (FAILED(hr)) {
+        fail("No default audio endpoint", hr);
+        return;
+    }
     hr = device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, reinterpret_cast<void**>(&client));
-    if (FAILED(hr)) { fail("IAudioClient activation failed", hr); return; }
+    if (FAILED(hr)) {
+        fail("IAudioClient activation failed", hr);
+        return;
+    }
 
     WAVEFORMATEX wfx{};
     wfx.wFormatTag = WAVE_FORMAT_PCM;
@@ -85,14 +102,26 @@ void WasapiAudio::threadProc() {
                                 AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM |
                                 AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
                             1000000, 0, &wfx, nullptr);
-    if (FAILED(hr)) { fail("IAudioClient::Initialize failed", hr); return; }
+    if (FAILED(hr)) {
+        fail("IAudioClient::Initialize failed", hr);
+        return;
+    }
     hr = client->SetEventHandle(event);
-    if (FAILED(hr)) { fail("SetEventHandle failed", hr); return; }
+    if (FAILED(hr)) {
+        fail("SetEventHandle failed", hr);
+        return;
+    }
     hr = client->GetService(__uuidof(IAudioRenderClient), reinterpret_cast<void**>(&render));
-    if (FAILED(hr)) { fail("IAudioRenderClient service failed", hr); return; }
+    if (FAILED(hr)) {
+        fail("IAudioRenderClient service failed", hr);
+        return;
+    }
 
     UINT32 bufferFrames = 0;
-    if (FAILED(client->GetBufferSize(&bufferFrames))) { fail("GetBufferSize failed", E_FAIL); return; }
+    if (FAILED(client->GetBufferSize(&bufferFrames))) {
+        fail("GetBufferSize failed", E_FAIL);
+        return;
+    }
 
     // Prime with silence to avoid an immediate underrun.
     BYTE* data = nullptr;
@@ -100,7 +129,10 @@ void WasapiAudio::threadProc() {
         std::memset(data, 0, bufferFrames * wfx.nBlockAlign);
         render->ReleaseBuffer(bufferFrames, 0);
     }
-    if (FAILED(client->Start())) { fail("IAudioClient::Start failed", E_FAIL); return; }
+    if (FAILED(client->Start())) {
+        fail("IAudioClient::Start failed", E_FAIL);
+        return;
+    }
 
     running_.store(true);
     std::vector<s16> scratch(bufferFrames * 2);

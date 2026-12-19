@@ -51,16 +51,20 @@ struct Exec {
     // --- stack (always bank 0) -------------------------------------------
     void push8(u8 value) {
         write8(0, s.s, value);
-        if (s.e) s.s = static_cast<u16>(0x0100 | ((s.s - 1) & 0x00FF));
-        else s.s = static_cast<u16>(s.s - 1);
+        if (s.e)
+            s.s = static_cast<u16>(0x0100 | ((s.s - 1) & 0x00FF));
+        else
+            s.s = static_cast<u16>(s.s - 1);
     }
     void push16(u16 value) {
         push8(static_cast<u8>(value >> 8));
         push8(static_cast<u8>(value & 0xFF));
     }
     u8 pull8() {
-        if (s.e) s.s = static_cast<u16>(0x0100 | ((s.s + 1) & 0x00FF));
-        else s.s = static_cast<u16>(s.s + 1);
+        if (s.e)
+            s.s = static_cast<u16>(0x0100 | ((s.s + 1) & 0x00FF));
+        else
+            s.s = static_cast<u16>(s.s + 1);
         return read8(0, s.s);
     }
     u16 pull16() {
@@ -72,8 +76,10 @@ struct Exec {
     // --- flags -----------------------------------------------------------
     bool flag(u8 f) const { return (s.p & f) != 0; }
     void setFlag(u8 f, bool v) {
-        if (v) s.p |= f;
-        else s.p &= static_cast<u8>(~f);
+        if (v)
+            s.p |= f;
+        else
+            s.p &= static_cast<u8>(~f);
     }
     void setNZ(u16 value, bool wide) {
         if (wide) {
@@ -193,7 +199,7 @@ struct Exec {
         int borrow = carry ? 0 : 1;
         for (int i = 0; i < nibbles; ++i) {
             int d = static_cast<int>((a >> (4 * i)) & 0xF) -
-                    static_cast<int>((b >> (4 * i)) & 0xF) - borrow;
+                static_cast<int>((b >> (4 * i)) & 0xF) - borrow;
             if (d < 0) {
                 d += 10;
                 borrow = 1;
@@ -369,24 +375,30 @@ SnesStepResult snesExecuteInsn(SnesCpuState& cpu, const SnesInsn& decoded) {
     // --- loads / stores -------------------------------------------------
     case SnesMnemonic::Lda: {
         u16 value = 0;
-        if (insn.mode == SnesAddrMode::Immediate) value = static_cast<u16>(insn.operand & (m ? 0xFFFF : 0xFF));
-        else value = x.readData(x.effective(insn.mode), m);
+        if (insn.mode == SnesAddrMode::Immediate)
+            value = static_cast<u16>(insn.operand & (m ? 0xFFFF : 0xFF));
+        else
+            value = x.readData(x.effective(insn.mode), m);
         x.writeA(value, m);
         x.setNZ(value, m);
         break;
     }
     case SnesMnemonic::Ldx: {
         u16 value = 0;
-        if (insn.mode == SnesAddrMode::Immediate) value = static_cast<u16>(insn.operand & (xi ? 0xFFFF : 0xFF));
-        else value = x.readData(x.effective(insn.mode), xi);
+        if (insn.mode == SnesAddrMode::Immediate)
+            value = static_cast<u16>(insn.operand & (xi ? 0xFFFF : 0xFF));
+        else
+            value = x.readData(x.effective(insn.mode), xi);
         x.writeX(value, xi);
         x.setNZ(value, xi);
         break;
     }
     case SnesMnemonic::Ldy: {
         u16 value = 0;
-        if (insn.mode == SnesAddrMode::Immediate) value = static_cast<u16>(insn.operand & (xi ? 0xFFFF : 0xFF));
-        else value = x.readData(x.effective(insn.mode), xi);
+        if (insn.mode == SnesAddrMode::Immediate)
+            value = static_cast<u16>(insn.operand & (xi ? 0xFFFF : 0xFF));
+        else
+            value = x.readData(x.effective(insn.mode), xi);
         x.writeY(value, xi);
         x.setNZ(value, xi);
         break;
@@ -406,71 +418,53 @@ SnesStepResult snesExecuteInsn(SnesCpuState& cpu, const SnesInsn& decoded) {
 
     // --- ALU with accumulator ------------------------------------------
     case SnesMnemonic::Ora: {
-        const u16 value = insn.mode == SnesAddrMode::Immediate
-                              ? static_cast<u16>(insn.operand & (m ? 0xFFFF : 0xFF))
-                              : x.readData(x.effective(insn.mode), m);
+        const u16 value = insn.mode == SnesAddrMode::Immediate ? static_cast<u16>(insn.operand & (m ? 0xFFFF : 0xFF)) : x.readData(x.effective(insn.mode), m);
         const u16 res = static_cast<u16>((x.readA(m) | value) & (m ? 0xFFFF : 0xFF));
         x.writeA(res, m);
         x.setNZ(res, m);
         break;
     }
     case SnesMnemonic::And: {
-        const u16 value = insn.mode == SnesAddrMode::Immediate
-                              ? static_cast<u16>(insn.operand & (m ? 0xFFFF : 0xFF))
-                              : x.readData(x.effective(insn.mode), m);
+        const u16 value = insn.mode == SnesAddrMode::Immediate ? static_cast<u16>(insn.operand & (m ? 0xFFFF : 0xFF)) : x.readData(x.effective(insn.mode), m);
         const u16 res = static_cast<u16>((x.readA(m) & value) & (m ? 0xFFFF : 0xFF));
         x.writeA(res, m);
         x.setNZ(res, m);
         break;
     }
     case SnesMnemonic::Eor: {
-        const u16 value = insn.mode == SnesAddrMode::Immediate
-                              ? static_cast<u16>(insn.operand & (m ? 0xFFFF : 0xFF))
-                              : x.readData(x.effective(insn.mode), m);
+        const u16 value = insn.mode == SnesAddrMode::Immediate ? static_cast<u16>(insn.operand & (m ? 0xFFFF : 0xFF)) : x.readData(x.effective(insn.mode), m);
         const u16 res = static_cast<u16>((x.readA(m) ^ value) & (m ? 0xFFFF : 0xFF));
         x.writeA(res, m);
         x.setNZ(res, m);
         break;
     }
     case SnesMnemonic::Adc: {
-        const u16 value = insn.mode == SnesAddrMode::Immediate
-                              ? static_cast<u16>(insn.operand & (m ? 0xFFFF : 0xFF))
-                              : x.readData(x.effective(insn.mode), m);
+        const u16 value = insn.mode == SnesAddrMode::Immediate ? static_cast<u16>(insn.operand & (m ? 0xFFFF : 0xFF)) : x.readData(x.effective(insn.mode), m);
         x.doAdc(value, m);
         break;
     }
     case SnesMnemonic::Sbc: {
-        const u16 value = insn.mode == SnesAddrMode::Immediate
-                              ? static_cast<u16>(insn.operand & (m ? 0xFFFF : 0xFF))
-                              : x.readData(x.effective(insn.mode), m);
+        const u16 value = insn.mode == SnesAddrMode::Immediate ? static_cast<u16>(insn.operand & (m ? 0xFFFF : 0xFF)) : x.readData(x.effective(insn.mode), m);
         x.doSbc(value, m);
         break;
     }
     case SnesMnemonic::Cmp: {
-        const u16 value = insn.mode == SnesAddrMode::Immediate
-                              ? static_cast<u16>(insn.operand & (m ? 0xFFFF : 0xFF))
-                              : x.readData(x.effective(insn.mode), m);
+        const u16 value = insn.mode == SnesAddrMode::Immediate ? static_cast<u16>(insn.operand & (m ? 0xFFFF : 0xFF)) : x.readData(x.effective(insn.mode), m);
         x.doCompare(x.readA(m), value, m);
         break;
     }
     case SnesMnemonic::Cpx: {
-        const u16 value = insn.mode == SnesAddrMode::Immediate
-                              ? static_cast<u16>(insn.operand & (xi ? 0xFFFF : 0xFF))
-                              : x.readData(x.effective(insn.mode), xi);
+        const u16 value = insn.mode == SnesAddrMode::Immediate ? static_cast<u16>(insn.operand & (xi ? 0xFFFF : 0xFF)) : x.readData(x.effective(insn.mode), xi);
         x.doCompare(x.readX(xi), value, xi);
         break;
     }
     case SnesMnemonic::Cpy: {
-        const u16 value = insn.mode == SnesAddrMode::Immediate
-                              ? static_cast<u16>(insn.operand & (xi ? 0xFFFF : 0xFF))
-                              : x.readData(x.effective(insn.mode), xi);
+        const u16 value = insn.mode == SnesAddrMode::Immediate ? static_cast<u16>(insn.operand & (xi ? 0xFFFF : 0xFF)) : x.readData(x.effective(insn.mode), xi);
         x.doCompare(x.readY(xi), value, xi);
         break;
     }
     case SnesMnemonic::Bit: {
-        const u16 value = insn.mode == SnesAddrMode::Immediate
-                              ? static_cast<u16>(insn.operand & (m ? 0xFFFF : 0xFF))
-                              : x.readData(x.effective(insn.mode), m);
+        const u16 value = insn.mode == SnesAddrMode::Immediate ? static_cast<u16>(insn.operand & (m ? 0xFFFF : 0xFF)) : x.readData(x.effective(insn.mode), m);
         const u16 mask = m ? 0xFFFF : 0xFF;
         x.setFlag(kCpuFlagZ, (static_cast<u16>(x.readA(m) & value) & mask) == 0);
         if (insn.mode != SnesAddrMode::Immediate) {
@@ -486,9 +480,7 @@ SnesStepResult snesExecuteInsn(SnesCpuState& cpu, const SnesInsn& decoded) {
         const u16 mem = x.readData(e, m);
         const u16 a = static_cast<u16>(x.readA(m) & mask);
         x.setFlag(kCpuFlagZ, (a & mem) == 0);
-        const u16 res = (insn.mnemonic == SnesMnemonic::Tsb)
-                            ? static_cast<u16>(mem | a)
-                            : static_cast<u16>(mem & ~a);
+        const u16 res = (insn.mnemonic == SnesMnemonic::Tsb) ? static_cast<u16>(mem | a) : static_cast<u16>(mem & ~a);
         x.writeData(e, res, m);
         break;
     }
@@ -583,8 +575,10 @@ SnesStepResult snesExecuteInsn(SnesCpuState& cpu, const SnesInsn& decoded) {
         }
         x.setFlag(kCpuFlagC, newC);
         x.setNZ(res, m);
-        if (isAcc) x.writeA(res, m);
-        else x.writeData(e, res, m);
+        if (isAcc)
+            x.writeA(res, m);
+        else
+            x.writeData(e, res, m);
         break;
     }
 
@@ -672,8 +666,10 @@ SnesStepResult snesExecuteInsn(SnesCpuState& cpu, const SnesInsn& decoded) {
 
     // --- stack -------------------------------------------------------------
     case SnesMnemonic::Pha:
-        if (m) x.push16(cpu.a);
-        else x.push8(static_cast<u8>(cpu.a & 0xFF));
+        if (m)
+            x.push16(cpu.a);
+        else
+            x.push8(static_cast<u8>(cpu.a & 0xFF));
         break;
     case SnesMnemonic::Pla: {
         const u16 v = m ? x.pull16() : x.pull8();
@@ -682,8 +678,10 @@ SnesStepResult snesExecuteInsn(SnesCpuState& cpu, const SnesInsn& decoded) {
         break;
     }
     case SnesMnemonic::Phx:
-        if (xi) x.push16(cpu.x);
-        else x.push8(static_cast<u8>(cpu.x & 0xFF));
+        if (xi)
+            x.push16(cpu.x);
+        else
+            x.push8(static_cast<u8>(cpu.x & 0xFF));
         break;
     case SnesMnemonic::Plx: {
         const u16 v = xi ? x.pull16() : x.pull8();
@@ -692,8 +690,10 @@ SnesStepResult snesExecuteInsn(SnesCpuState& cpu, const SnesInsn& decoded) {
         break;
     }
     case SnesMnemonic::Phy:
-        if (xi) x.push16(cpu.y);
-        else x.push8(static_cast<u8>(cpu.y & 0xFF));
+        if (xi)
+            x.push16(cpu.y);
+        else
+            x.push8(static_cast<u8>(cpu.y & 0xFF));
         break;
     case SnesMnemonic::Ply: {
         const u16 v = xi ? x.pull16() : x.pull8();
@@ -757,8 +757,10 @@ SnesStepResult snesExecuteInsn(SnesCpuState& cpu, const SnesInsn& decoded) {
         x.setNZ(x.readX(xi), xi);
         break;
     case SnesMnemonic::Txs:
-        if (xi) cpu.s = cpu.x;
-        else cpu.s = static_cast<u16>((cpu.s & 0xFF00) | (cpu.x & 0x00FF));
+        if (xi)
+            cpu.s = cpu.x;
+        else
+            cpu.s = static_cast<u16>((cpu.s & 0xFF00) | (cpu.x & 0x00FF));
         if (cpu.e) cpu.s = static_cast<u16>(0x0100 | (cpu.s & 0x00FF));
         break;
     case SnesMnemonic::Tcd:
@@ -805,8 +807,10 @@ SnesStepResult snesExecuteInsn(SnesCpuState& cpu, const SnesInsn& decoded) {
         cpu.p = x.pull8();
         snesCpuEnforceEmulationFlags(cpu);
         cpu.pc = x.pull16();
-        if (!cpu.e) cpu.pbr = x.pull8();
-        else cpu.pbr = 0;
+        if (!cpu.e)
+            cpu.pbr = x.pull8();
+        else
+            cpu.pbr = 0;
         break;
     }
     case SnesMnemonic::Wai:
@@ -854,9 +858,14 @@ SnesStepResult snesExecuteInsn(SnesCpuState& cpu, const SnesInsn& decoded) {
     // this extra count is added there; the interpreter adds base + extra.
     u8 extraCycles = 0;
     switch (insn.mnemonic) {
-    case SnesMnemonic::Bpl: case SnesMnemonic::Bmi: case SnesMnemonic::Bvc:
-    case SnesMnemonic::Bvs: case SnesMnemonic::Bcc: case SnesMnemonic::Bcs:
-    case SnesMnemonic::Bne: case SnesMnemonic::Beq:
+    case SnesMnemonic::Bpl:
+    case SnesMnemonic::Bmi:
+    case SnesMnemonic::Bvc:
+    case SnesMnemonic::Bvs:
+    case SnesMnemonic::Bcc:
+    case SnesMnemonic::Bcs:
+    case SnesMnemonic::Bne:
+    case SnesMnemonic::Beq:
         if (branchTaken) {
             extraCycles = 1;
             if (((nextPc ^ cpu.pc) & 0xFF00u) != 0) ++extraCycles;

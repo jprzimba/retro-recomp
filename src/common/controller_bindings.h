@@ -35,11 +35,13 @@ struct EditableControllerBindings {
 
 inline constexpr const wchar_t* kMegaDriveActionLabels[kControllerActionCapacity] = {
     L"D-Pad Up", L"D-Pad Down", L"D-Pad Left", L"D-Pad Right",
-    L"B", L"C", L"A", L"Start", L"Z", L"Y", L"X", L"Mode"};
+    L"B", L"C", L"A", L"Start", L"Z", L"Y", L"X", L"Mode"
+};
 
 inline constexpr const wchar_t* kSnesActionLabels[kControllerActionCapacity] = {
     L"D-Pad Up", L"D-Pad Down", L"D-Pad Left", L"D-Pad Right",
-    L"A", L"B", L"X", L"Y", L"L", L"R", L"Start", L"Select"};
+    L"A", L"B", L"X", L"Y", L"L", L"R", L"Start", L"Select"
+};
 
 inline constexpr const wchar_t* const* controllerActionLabels(ControllerPlatform platform) {
     return platform == ControllerPlatform::Snes ? kSnesActionLabels : kMegaDriveActionLabels;

@@ -212,7 +212,7 @@ bool isSonyDevice(HANDLE device) {
     const std::wstring path(name.data(), size > 0 ? size - 1 : 0);
     const size_t at = path.find(L"VID_");
     return at != std::wstring::npos &&
-           std::wcstoul(path.c_str() + at + 4, nullptr, 16) == 0x054C;
+        std::wcstoul(path.c_str() + at + 4, nullptr, 16) == 0x054C;
 }
 
 // Shared action-indexed input polling for both platforms. Both action enums
@@ -223,7 +223,7 @@ template <typename Bindings, int Count>
 std::array<u16, 2> pollActionMasks(bool windowActive,
                                    const std::array<Bindings, 2>& bindings,
                                    bool& screenshot, bool& reset, bool& settings) {
-    std::array<u16, 2> masks{0, 0};
+    std::array<u16, 2> masks{ 0, 0 };
     auto down = [](int vk) { return vk != 0 && (GetAsyncKeyState(vk) & 0x8000) != 0; };
     if (down(VK_F12)) screenshot = true;
     if (down(VK_F5)) reset = true;
@@ -249,9 +249,9 @@ std::array<u16, 2> pollActionMasks(bool windowActive,
                 b = static_cast<u16>(b | (1u << i));
         // Left stick as a d-pad, with the standard XInput deadzone.
         if (xi.Gamepad.sThumbLX < -XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) b |= (1u << 2); // Left
-        if (xi.Gamepad.sThumbLX > XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) b |= (1u << 3);  // Right
+        if (xi.Gamepad.sThumbLX > XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) b |= (1u << 3); // Right
         if (xi.Gamepad.sThumbLY < -XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) b |= (1u << 1); // Down
-        if (xi.Gamepad.sThumbLY > XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) b |= (1u << 0);  // Up
+        if (xi.Gamepad.sThumbLY > XINPUT_GAMEPAD_LEFT_THUMB_DEADZONE) b |= (1u << 0); // Up
         // Back+Start or L3+R3 opens the in-game Extras panel; do not also send
         // Start to the emulated pad on that frame.
         constexpr u16 kXiL3 = 0x0040;
@@ -272,7 +272,7 @@ std::array<u16, 2> pollActionMasks(bool windowActive,
         const bool genericConnected = p < g_genericCount && g_generic[p].connected;
         if (!g_sonyConnected[p] && !genericConnected) continue;
         const u32 abstract = (g_sonyConnected[p] ? g_sony[p].abstract : 0) |
-                             (genericConnected ? g_generic[p].abstract : 0);
+            (genericConnected ? g_generic[p].abstract : 0);
         if (sonySettingsChord(abstract)) {
             // Share+Options or L3+R3: the Extras gesture, like Xbox
             // Back+Start / L3+R3.

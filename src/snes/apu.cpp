@@ -112,8 +112,10 @@ s16 SnesApu::BassBiquad::process(s16 x) {
     z1 = b1 * in - a1 * y + z2;
     z2 = b2 * in - a2 * y;
     double v = y;
-    if (v > 28000.0) v = 28000.0 + (v - 28000.0) * 0.25;
-    else if (v < -28000.0) v = -28000.0 + (v + 28000.0) * 0.25;
+    if (v > 28000.0)
+        v = 28000.0 + (v - 28000.0) * 0.25;
+    else if (v < -28000.0)
+        v = -28000.0 + (v + 28000.0) * 0.25;
     return static_cast<s16>(std::clamp<long>(std::lround(v), -32768, 32767));
 }
 
@@ -123,7 +125,7 @@ void SnesApu::configureBass() {
 }
 
 void SnesApu::stepTimers() {
-    static constexpr u32 kTimerFrequency[3] = {128, 128, 16};
+    static constexpr u32 kTimerFrequency[3] = { 128, 128, 16 };
     const bool globalEnable = (testReg_ & 0x08) != 0;
     const bool globalDisable = (testReg_ & 0x01) != 0;
     for (int i = 0; i < 3; ++i) {
@@ -193,9 +195,7 @@ void SnesApu::emitDspSample(s16 left, s16 right) {
         auto cubic = [](double p0, double p1, double p2, double p3, double t) {
             const double t2 = t * t;
             const double t3 = t2 * t;
-            return 0.5 * ((2.0 * p1) + (-p0 + p2) * t +
-                          (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 +
-                          (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3);
+            return 0.5 * ((2.0 * p1) + (-p0 + p2) * t + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t3);
         };
         while (resamplePhase_ < 1.0) {
             const double t = resamplePhase_;
@@ -222,9 +222,9 @@ void SnesApu::emitDspSample(s16 left, s16 right) {
     while (resamplePhase_ < 1.0) {
         const double t = resamplePhase_;
         const int l = static_cast<int>(std::lround(resamplePrevL_ +
-            (static_cast<double>(left) - resamplePrevL_) * t));
+                                                   (static_cast<double>(left) - resamplePrevL_) * t));
         const int r = static_cast<int>(std::lround(resamplePrevR_ +
-            (static_cast<double>(right) - resamplePrevR_) * t));
+                                                   (static_cast<double>(right) - resamplePrevR_) * t));
         emitOutputFrame(static_cast<s16>(std::clamp(l, -32768, 32767)),
                         static_cast<s16>(std::clamp(r, -32768, 32767)));
         resamplePhase_ += kPhaseStep;
@@ -374,7 +374,10 @@ u8 SnesApu::readIo(u16 address) {
         return dspAddr_;
     case 0xF3:
         return dsp_.readReg(dspAddr_);
-    case 0xF4: case 0xF5: case 0xF6: case 0xF7:
+    case 0xF4:
+    case 0xF5:
+    case 0xF6:
+    case 0xF7:
         return hostPort_[address & 3];
     case 0xF8: return aux4_;
     case 0xF9: return aux5_;
@@ -434,7 +437,10 @@ void SnesApu::writeIo(u16 address, u8 value) {
     case 0xF3:
         if (!(dspAddr_ & 0x80)) dsp_.writeReg(dspAddr_, value);
         break;
-    case 0xF4: case 0xF5: case 0xF6: case 0xF7:
+    case 0xF4:
+    case 0xF5:
+    case 0xF6:
+    case 0xF7:
         apuPort_[address & 3] = value;
         break;
     case 0xF8:

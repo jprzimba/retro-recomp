@@ -72,23 +72,26 @@ private:
     void doRet();
     void doCall(u16 addr);
     void blockOp(u8 op);
-    void resetPrefix() { prefix_ = 0; ixDisp_ = 0; }
+    void resetPrefix() {
+        prefix_ = 0;
+        ixDisp_ = 0;
+    }
 
     Bus* bus_ = nullptr;
-    u8 a_=0, f_=0, b_=0, c_=0, d_=0, e_=0, h_=0, l_=0;
-    u8 a2_=0, f2_=0, b2_=0, c2_=0, d2_=0, e2_=0, h2_=0, l2_=0;
-    u16 ix_=0, iy_=0, sp_=0xDFF0, pc_=0;
-    u8 i_=0, r_=0;
-    bool iff1_=false, iff2_=false;
-    u8 im_=1;
-    bool halted_=false;
-    bool irq_=false;
-    bool nmiPending_=false;
-    u64 cycles_=0;
-    u64 instructions_=0;
+    u8 a_ = 0, f_ = 0, b_ = 0, c_ = 0, d_ = 0, e_ = 0, h_ = 0, l_ = 0;
+    u8 a2_ = 0, f2_ = 0, b2_ = 0, c2_ = 0, d2_ = 0, e2_ = 0, h2_ = 0, l2_ = 0;
+    u16 ix_ = 0, iy_ = 0, sp_ = 0xDFF0, pc_ = 0;
+    u8 i_ = 0, r_ = 0;
+    bool iff1_ = false, iff2_ = false;
+    u8 im_ = 1;
+    bool halted_ = false;
+    bool irq_ = false;
+    bool nmiPending_ = false;
+    u64 cycles_ = 0;
+    u64 instructions_ = 0;
     const char* error_ = nullptr;
     int opCycles_ = 4;
-    u8 prefix_ = 0;     // 0xDD or 0xFD while executing an indexed instruction
+    u8 prefix_ = 0; // 0xDD or 0xFD while executing an indexed instruction
     u8 ixDisp_ = 0;
     bool blockRepeat_ = false;
     std::deque<u16> recentPc_;

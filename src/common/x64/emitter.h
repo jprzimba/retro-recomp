@@ -10,16 +10,47 @@
 namespace RetroRecomp::x64 {
 
 enum Reg : u8 {
-    RAX = 0, RCX = 1, RDX = 2, RBX = 3, RSP = 4, RBP = 5, RSI = 6, RDI = 7,
-    R8 = 8, R9 = 9, R10 = 10, R11 = 11, R12 = 12, R13 = 13, R14 = 14, R15 = 15
+    RAX = 0,
+    RCX = 1,
+    RDX = 2,
+    RBX = 3,
+    RSP = 4,
+    RBP = 5,
+    RSI = 6,
+    RDI = 7,
+    R8 = 8,
+    R9 = 9,
+    R10 = 10,
+    R11 = 11,
+    R12 = 12,
+    R13 = 13,
+    R14 = 14,
+    R15 = 15
 };
 
 enum class CC : u8 {
-    O = 0, NO = 1, B = 2, AE = 3, E = 4, NE = 5, BE = 6, A = 7,
-    S = 8, NS = 9, P = 10, NP = 11, L = 12, GE = 13, LE = 14, G = 15
+    O = 0,
+    NO = 1,
+    B = 2,
+    AE = 3,
+    E = 4,
+    NE = 5,
+    BE = 6,
+    A = 7,
+    S = 8,
+    NS = 9,
+    P = 10,
+    NP = 11,
+    L = 12,
+    GE = 13,
+    LE = 14,
+    G = 15
 };
 
-enum Size : u8 { B = 1, W = 2, D = 4, Q = 8 };
+enum Size : u8 { B = 1,
+                 W = 2,
+                 D = 4,
+                 Q = 8 };
 
 class Emitter {
 public:
@@ -31,9 +62,16 @@ public:
     std::vector<u8> code;
 
     void emit8(u8 v) { code.push_back(v); }
-    void emit16(u16 v) { emit8(static_cast<u8>(v)); emit8(static_cast<u8>(v >> 8)); }
-    void emit32(u32 v) { for (int i = 0; i < 4; ++i) emit8(static_cast<u8>(v >> (i * 8))); }
-    void emit64(u64 v) { for (int i = 0; i < 8; ++i) emit8(static_cast<u8>(v >> (i * 8))); }
+    void emit16(u16 v) {
+        emit8(static_cast<u8>(v));
+        emit8(static_cast<u8>(v >> 8));
+    }
+    void emit32(u32 v) {
+        for (int i = 0; i < 4; ++i) emit8(static_cast<u8>(v >> (i * 8)));
+    }
+    void emit64(u64 v) {
+        for (int i = 0; i < 8; ++i) emit8(static_cast<u8>(v >> (i * 8)));
+    }
 
     void movRegImm32(Reg dst, u32 imm);
     void movRegImm64(Reg dst, u64 imm);

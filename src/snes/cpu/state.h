@@ -24,16 +24,16 @@ inline constexpr u8 kCpuFlagN = 0x80;
 // Emulation mode is entered at reset: 8-bit A/X/Y, stack forced to page $01,
 // direct page forced to $0000. Clearing E enters native mode.
 struct SnesCpuState {
-    u16 a = 0;      // 16-bit accumulator: low byte = A, high byte = B
-    u16 x = 0;      // index X (high byte ignored/0 while X flag is set)
-    u16 y = 0;      // index Y (high byte ignored/0 while X flag is set)
+    u16 a = 0; // 16-bit accumulator: low byte = A, high byte = B
+    u16 x = 0; // index X (high byte ignored/0 while X flag is set)
+    u16 y = 0; // index Y (high byte ignored/0 while X flag is set)
     u16 s = 0x01FF; // stack pointer (offset within bank 0)
-    u16 d = 0;      // direct page base (ignored while E=1)
-    u16 pc = 0;     // program counter within PBR
-    u8 pbr = 0;     // program bank register
-    u8 dbr = 0;     // data bank register
+    u16 d = 0; // direct page base (ignored while E=1)
+    u16 pc = 0; // program counter within PBR
+    u8 pbr = 0; // program bank register
+    u8 dbr = 0; // data bank register
     u8 p = kCpuFlagI | kCpuFlagM | kCpuFlagX; // status register
-    u8 e = 1;       // emulation flag (1 = emulation mode)
+    u8 e = 1; // emulation flag (1 = emulation mode)
     u8 waiting = 0; // WAI executed, waiting for an interrupt
     u8 stopped = 0; // STP executed
     u8 pad0 = 0;
@@ -99,8 +99,10 @@ inline u8 snesCpuStatusForPush(const SnesCpuState& s, bool softwareBreak) {
     u8 p = s.p;
     if (s.e) {
         p |= kCpuFlagM;
-        if (softwareBreak) p |= kCpuFlagX;
-        else p &= static_cast<u8>(~kCpuFlagX);
+        if (softwareBreak)
+            p |= kCpuFlagX;
+        else
+            p &= static_cast<u8>(~kCpuFlagX);
     }
     return p;
 }

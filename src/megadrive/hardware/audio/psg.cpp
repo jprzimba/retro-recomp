@@ -35,12 +35,16 @@ void Psg::write(u8 value) {
         isNoise_ = latchedChannel_ == 3;
         isFreq_ = (value & 0x10) == 0;
         if (isNoise_) {
-            if (isFreq_) noiseControl_ = static_cast<u8>(value & 0x07);
-            else noise_.volume = static_cast<u8>(value & 0x0F);
+            if (isFreq_)
+                noiseControl_ = static_cast<u8>(value & 0x07);
+            else
+                noise_.volume = static_cast<u8>(value & 0x0F);
         } else {
             Tone& t = tones_[latchedChannel_];
-            if (isFreq_) t.period = static_cast<u16>((t.period & 0x3F0) | (value & 0x0F));
-            else t.volume = static_cast<u8>(value & 0x0F);
+            if (isFreq_)
+                t.period = static_cast<u16>((t.period & 0x3F0) | (value & 0x0F));
+            else
+                t.volume = static_cast<u8>(value & 0x0F);
         }
         return;
     }

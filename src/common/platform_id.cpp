@@ -35,14 +35,14 @@ bool snesHeaderProbe(const std::vector<u8>& data, std::string* detail) {
         const char* name;
     };
     const Candidate candidates[] = {
-        {0x7FC0, 0x0, "LoROM"},
-        {0xFFC0, 0x1, "HiROM"},
+        { 0x7FC0, 0x0, "LoROM" },
+        { 0xFFC0, 0x1, "HiROM" },
     };
 
     auto checksumMatches = [&](size_t offset) -> bool {
         const u8 code = data[base + offset + 0x17];
         if (code > 20) return false;
-        const u64 declared = u64{1} << (code + 10);
+        const u64 declared = u64{ 1 } << (code + 10);
         u64 sum = 0;
         for (u64 i = 0; i < declared; ++i)
             sum += data[base + static_cast<size_t>(i % usable)];
@@ -69,8 +69,8 @@ bool snesHeaderProbe(const std::vector<u8>& data, std::string* detail) {
         if (reset >= usable) continue;
         if (detail)
             *detail = std::string(c.name) + " internal header at $" +
-                      (c.offset == 0x7FC0 ? "007FC0" : "00FFC0") +
-                      (validMap ? "" : " (map byte repaired via checksum)");
+                (c.offset == 0x7FC0 ? "007FC0" : "00FFC0") +
+                (validMap ? "" : " (map byte repaired via checksum)");
         return true;
     }
     return false;

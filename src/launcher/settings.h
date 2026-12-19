@@ -16,18 +16,19 @@ namespace RetroRecomp {
 struct Settings : PresentationSettings {
     // Remappable pad bindings per player (keyboard / XInput /
     // PlayStation): index 0 is Player 1, index 1 is Player 2.
-    std::array<InputBindings, 2> playerBindings{defaultInputBindings(),
-                                                defaultPlayer2InputBindings()};
+    std::array<InputBindings, 2> playerBindings{ defaultInputBindings(),
+                                                 defaultPlayer2InputBindings() };
     std::array<snes::SnesInputBindings, 2> snesPlayerBindings{
-        snes::defaultSnesInputBindings(), snes::defaultSnesPlayer2InputBindings()};
+        snes::defaultSnesInputBindings(), snes::defaultSnesPlayer2InputBindings()
+    };
 
     void resetBindings() {
-        playerBindings = {defaultInputBindings(), defaultPlayer2InputBindings()};
+        playerBindings = { defaultInputBindings(), defaultPlayer2InputBindings() };
     }
 
     void resetSnesBindings() {
-        snesPlayerBindings = {snes::defaultSnesInputBindings(),
-                              snes::defaultSnesPlayer2InputBindings()};
+        snesPlayerBindings = { snes::defaultSnesInputBindings(),
+                               snes::defaultSnesPlayer2InputBindings() };
     }
 
     static std::string defaultPath() {
@@ -52,15 +53,22 @@ struct Settings : PresentationSettings {
             // a PadAction name. Settings files written before Player 2 existed
             // still load, with factory defaults for Player 2.
             static constexpr const char* kActionNames[PA_Count] = {
-                "Up", "Down", "Left", "Right", "B", "C", "A", "Start", "Z", "Y", "X", "Mode"};
+                "Up", "Down", "Left", "Right", "B", "C", "A", "Start", "Z", "Y", "X", "Mode"
+            };
             for (int i = 0; i < PA_Count; ++i) {
                 const std::string name = kActionNames[i];
-                if (k == "key" + name) playerBindings[0].keyboardVk[i] = value;
-                else if (k == "p2Key" + name) playerBindings[1].keyboardVk[i] = value;
-                else if (k == "padXbox" + name) playerBindings[0].xinputMask[i] = static_cast<u16>(value);
-                else if (k == "p2PadXbox" + name) playerBindings[1].xinputMask[i] = static_cast<u16>(value);
-                else if (k == "padSony" + name) playerBindings[0].sonyMask[i] = static_cast<u32>(value);
-                else if (k == "p2PadSony" + name) playerBindings[1].sonyMask[i] = static_cast<u32>(value);
+                if (k == "key" + name)
+                    playerBindings[0].keyboardVk[i] = value;
+                else if (k == "p2Key" + name)
+                    playerBindings[1].keyboardVk[i] = value;
+                else if (k == "padXbox" + name)
+                    playerBindings[0].xinputMask[i] = static_cast<u16>(value);
+                else if (k == "p2PadXbox" + name)
+                    playerBindings[1].xinputMask[i] = static_cast<u16>(value);
+                else if (k == "padSony" + name)
+                    playerBindings[0].sonyMask[i] = static_cast<u32>(value);
+                else if (k == "p2PadSony" + name)
+                    playerBindings[1].sonyMask[i] = static_cast<u32>(value);
             }
         }
         for (auto& binding : snesPlayerBindings) snes::migrateLegacySnesPadBindings(binding);
@@ -74,7 +82,8 @@ struct Settings : PresentationSettings {
         if (!f) return false;
         savePresentationSettings(f, *this);
         static constexpr const char* kActionNames[PA_Count] = {
-            "Up", "Down", "Left", "Right", "B", "C", "A", "Start", "Z", "Y", "X", "Mode"};
+            "Up", "Down", "Left", "Right", "B", "C", "A", "Start", "Z", "Y", "X", "Mode"
+        };
         for (int i = 0; i < PA_Count; ++i) {
             f << "key" << kActionNames[i] << "=" << playerBindings[0].keyboardVk[i] << "\n"
               << "padXbox" << kActionNames[i] << "=" << playerBindings[0].xinputMask[i] << "\n"

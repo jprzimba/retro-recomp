@@ -231,13 +231,22 @@ void SnesPpu::writeReg(u8 reg, u8 value) {
     case 0x04: writeOam(value); break;
     case 0x05: bgmode_ = value; break;
     case 0x06: mosaic_ = value; break;
-    case 0x07: case 0x08: case 0x09: case 0x0A:
+    case 0x07:
+    case 0x08:
+    case 0x09:
+    case 0x0A:
         bgsc_[reg - 0x07] = value;
         break;
     case 0x0B: bg12nba_ = value; break;
     case 0x0C: bg34nba_ = value; break;
-    case 0x0D: case 0x0E: case 0x0F: case 0x10:
-    case 0x11: case 0x12: case 0x13: case 0x14: {
+    case 0x0D:
+    case 0x0E:
+    case 0x0F:
+    case 0x10:
+    case 0x11:
+    case 0x12:
+    case 0x13:
+    case 0x14: {
         const int idx = reg - 0x0D;
         const bool horizontal = (idx & 1) == 0;
         if (horizontal) {
@@ -263,9 +272,15 @@ void SnesPpu::writeReg(u8 reg, u8 value) {
     case 0x15: vmain_ = value; break;
     case 0x16: vramAddr_ = static_cast<u16>((vramAddr_ & 0xFF00) | value); break;
     case 0x17: vramAddr_ = static_cast<u16>((vramAddr_ & 0x00FF) | (static_cast<u16>(value) << 8)); break;
-    case 0x18: case 0x19: writeVram(reg, value); break;
+    case 0x18:
+    case 0x19: writeVram(reg, value); break;
     case 0x1A: m7sel_ = value; break;
-    case 0x1B: case 0x1C: case 0x1D: case 0x1E: case 0x1F: case 0x20: {
+    case 0x1B:
+    case 0x1C:
+    case 0x1D:
+    case 0x1E:
+    case 0x1F:
+    case 0x20: {
         const int idx = reg - 0x1B;
         m7_[idx] = static_cast<u16>((static_cast<u16>(value) << 8) | m7Prev_);
         m7Prev_ = value;
@@ -276,12 +291,18 @@ void SnesPpu::writeReg(u8 reg, u8 value) {
         }
         break;
     }
-    case 0x21: cgramAddr_ = value; cgramHighLatch_ = false; break;
+    case 0x21:
+        cgramAddr_ = value;
+        cgramHighLatch_ = false;
+        break;
     case 0x22: writeCgram(value); break;
     case 0x23: w12sel_ = value; break;
     case 0x24: w34sel_ = value; break;
     case 0x25: wobjsel_ = value; break;
-    case 0x26: case 0x27: case 0x28: case 0x29: wh_[reg - 0x26] = value; break;
+    case 0x26:
+    case 0x27:
+    case 0x28:
+    case 0x29: wh_[reg - 0x26] = value; break;
     case 0x2A: wbglog_ = value; break;
     case 0x2B: wobjlog_ = value; break;
     case 0x2C: tm_ = value; break;
@@ -322,19 +343,20 @@ u8 SnesPpu::readReg(u8 reg) {
     case 0x3A: return readVram(0x3A);
     case 0x3B: return readCgram();
     case 0x3C: {
-        const u8 v = counterHigh_ ? static_cast<u8>((hCounter_ >> 8) & 1)
-                                  : static_cast<u8>(hCounter_ & 0xFF);
+        const u8 v = counterHigh_ ? static_cast<u8>((hCounter_ >> 8) & 1) : static_cast<u8>(hCounter_ & 0xFF);
         counterHigh_ = !counterHigh_;
         return v;
     }
     case 0x3D: {
-        const u8 v = counterHigh_ ? static_cast<u8>((vCounter_ >> 8) & 1)
-                                  : static_cast<u8>(vCounter_ & 0xFF);
+        const u8 v = counterHigh_ ? static_cast<u8>((vCounter_ >> 8) & 1) : static_cast<u8>(vCounter_ & 0xFF);
         counterHigh_ = !counterHigh_;
         return v;
     }
     case 0x3E: return stat77();
-    case 0x3F: field_ = !field_; counterHigh_ = false; return stat78();
+    case 0x3F:
+        field_ = !field_;
+        counterHigh_ = false;
+        return stat78();
     default: return 0;
     }
 }
@@ -361,14 +383,22 @@ u32 SnesPpu::colorToArgb(u16 bgr) const {
 bool SnesPpu::sampleBg(int bg, int x, int y, u16& colorOut, int& scoreOut) const {
     const int mode = bgmode_ & 7;
     int bpp = 0;
-    if (mode == 0) bpp = 2;
-    else if (mode == 1) bpp = bg < 2 ? 4 : (bg == 2 ? 2 : 0);
-    else if (mode == 2) bpp = bg < 2 ? 4 : 0;
-    else if (mode == 3) bpp = bg == 0 ? 8 : (bg == 1 ? 4 : 0);
-    else if (mode == 4) bpp = bg == 0 ? 8 : (bg == 1 ? 2 : 0);
-    else if (mode == 5) bpp = bg == 0 ? 4 : (bg == 1 ? 2 : 0);
-    else if (mode == 6) bpp = bg == 0 ? 4 : 0;
-    else if (mode == 7) bpp = bg == 0 ? 8 : 0;
+    if (mode == 0)
+        bpp = 2;
+    else if (mode == 1)
+        bpp = bg < 2 ? 4 : (bg == 2 ? 2 : 0);
+    else if (mode == 2)
+        bpp = bg < 2 ? 4 : 0;
+    else if (mode == 3)
+        bpp = bg == 0 ? 8 : (bg == 1 ? 4 : 0);
+    else if (mode == 4)
+        bpp = bg == 0 ? 8 : (bg == 1 ? 2 : 0);
+    else if (mode == 5)
+        bpp = bg == 0 ? 4 : (bg == 1 ? 2 : 0);
+    else if (mode == 6)
+        bpp = bg == 0 ? 4 : 0;
+    else if (mode == 7)
+        bpp = bg == 0 ? 8 : 0;
     if (bpp == 0) return false;
 
     u16 hofs = scroll_[bg * 2] & 0x3FF;
@@ -401,7 +431,8 @@ bool SnesPpu::sampleBg(int bg, int x, int y, u16& colorOut, int& scoreOut) const
                     static_cast<u32>(sx) * bg3ScreenByte +
                     static_cast<u32>(sy) * static_cast<u32>((bg3sc & 1) ? 0x1000 : 0x800);
                 const u32 addr = (bg3Base + screenOffset +
-                                  static_cast<u32>((ty & 31) * 32 + (tx & 31)) * 2) & 0xFFFF;
+                                  static_cast<u32>((ty & 31) * 32 + (tx & 31)) * 2) &
+                    0xFFFF;
                 return vramRead16(static_cast<u16>(addr));
             };
             const int bg3Hofs = scroll_[4];
@@ -411,8 +442,10 @@ bool SnesPpu::sampleBg(int bg, int x, int y, u16& colorOut, int& scoreOut) const
             const u16 validBit = static_cast<u16>(0x2000u << bg);
             if (mode == 4) {
                 if (hword & validBit) {
-                    if (hword & 0x8000) vofs = hword & 0x03FF; // vertical override
-                    else hofs = static_cast<u16>((hword & 0x03F8) | (hofs & 7));
+                    if (hword & 0x8000)
+                        vofs = hword & 0x03FF; // vertical override
+                    else
+                        hofs = static_cast<u16>((hword & 0x03F8) | (hofs & 7));
                 }
             } else {
                 if (hword & validBit)
@@ -451,9 +484,9 @@ bool SnesPpu::sampleBg(int bg, int x, int y, u16& colorOut, int& scoreOut) const
         const int hcDiff = clip13(hoffset - hcenter);
         const int vcDiff = clip13(voffset - vcenter);
         const int originX = ((A * hcDiff) & ~63) + ((B * vcDiff) & ~63) +
-                            ((B * sy) & ~63) + (hcenter << 8);
+            ((B * sy) & ~63) + (hcenter << 8);
         const int originY = ((C * hcDiff) & ~63) + ((D * vcDiff) & ~63) +
-                            ((D * sy) & ~63) + (vcenter << 8);
+            ((D * sy) & ~63) + (vcenter << 8);
         const int pixelX = (originX + A * sx) >> 8;
         const int pixelY = (originY + C * sx) >> 8;
         const int paletteAddr = ((pixelY & 7) << 3) | (pixelX & 7);
@@ -462,12 +495,8 @@ bool SnesPpu::sampleBg(int bg, int x, int y, u16& colorOut, int& scoreOut) const
         const int tileAddress = (tileY << 7) | tileX;
         const bool outOfBounds = ((pixelX | pixelY) & ~1023) != 0;
         const int repeat = (m7sel_ >> 6) & 3;
-        const u8 chr = (repeat == 3 && outOfBounds)
-                           ? static_cast<u8>(0)
-                           : vram_[static_cast<u32>(tileAddress * 2) & 0xFFFF];
-        const u8 color = (repeat == 2 && outOfBounds)
-                             ? static_cast<u8>(0)
-                             : vram_[static_cast<u32>(((chr << 6) | paletteAddr) * 2 + 1) & 0xFFFF];
+        const u8 chr = (repeat == 3 && outOfBounds) ? static_cast<u8>(0) : vram_[static_cast<u32>(tileAddress * 2) & 0xFFFF];
+        const u8 color = (repeat == 2 && outOfBounds) ? static_cast<u8>(0) : vram_[static_cast<u32>(((chr << 6) | paletteAddr) * 2 + 1) & 0xFFFF];
         if (color == 0) return false;
         colorOut = color;
         // Mode 7 BG1 sits between OBJ priority 1 and OBJ priority 0.
@@ -488,7 +517,7 @@ bool SnesPpu::sampleBg(int bg, int x, int y, u16& colorOut, int& scoreOut) const
     const u32 baseByte = static_cast<u32>(bgsc & 0xFC) << 9;
     const u32 screenByte = static_cast<u32>((bgsc & 1) ? 0x800 : 0);
     const u32 screenOffset = static_cast<u32>(sx) * screenByte +
-                             static_cast<u32>(sy) * static_cast<u32>((bgsc & 1) ? 0x1000 : 0x800);
+        static_cast<u32>(sy) * static_cast<u32>((bgsc & 1) ? 0x1000 : 0x800);
     const u32 entryAddr = (baseByte + screenOffset + static_cast<u32>((ty & 31) * 32 + (tx & 31)) * 2) & 0xFFFF;
     const u16 entry = vramRead16(static_cast<u16>(entryAddr));
     u16 tile = entry & 0x3FF;
@@ -504,10 +533,14 @@ bool SnesPpu::sampleBg(int bg, int x, int y, u16& colorOut, int& scoreOut) const
     const int px = lx & 7, py = ly & 7;
     if (large) tile = static_cast<u16>((tile + gx + gy * 0x10) & 0x3FF);
     u32 charBase = 0;
-    if (bg == 0) charBase = static_cast<u32>(bg12nba_ & 0x0F) << 13;
-    else if (bg == 1) charBase = static_cast<u32>(bg12nba_ >> 4) << 13;
-    else if (bg == 2) charBase = static_cast<u32>(bg34nba_ & 0x0F) << 13;
-    else charBase = static_cast<u32>(bg34nba_ >> 4) << 13;
+    if (bg == 0)
+        charBase = static_cast<u32>(bg12nba_ & 0x0F) << 13;
+    else if (bg == 1)
+        charBase = static_cast<u32>(bg12nba_ >> 4) << 13;
+    else if (bg == 2)
+        charBase = static_cast<u32>(bg34nba_ & 0x0F) << 13;
+    else
+        charBase = static_cast<u32>(bg34nba_ >> 4) << 13;
 
     u8 color = 0;
     const int bit = 7 - px;
@@ -549,10 +582,14 @@ bool SnesPpu::sampleBg(int bg, int x, int y, u16& colorOut, int& scoreOut) const
         //   e=0: 3AB2ab1C0c   e=1: C3AB2ab10c
         // digits = OBJ priority, uppercase/lowercase = tile priority 1/0.
         const bool bg3prio = (bgmode_ & 0x08) != 0;
-        if (bg == 0) scoreOut = prio ? 115 : 85;
-        else if (bg == 1) scoreOut = prio ? 110 : 80;
-        else if (bg == 2) scoreOut = bg3prio ? (prio ? 130 : 20) : (prio ? 50 : 20);
-        else scoreOut = 5;
+        if (bg == 0)
+            scoreOut = prio ? 115 : 85;
+        else if (bg == 1)
+            scoreOut = prio ? 110 : 80;
+        else if (bg == 2)
+            scoreOut = bg3prio ? (prio ? 130 : 20) : (prio ? 50 : 20);
+        else
+            scoreOut = 5;
     } else {
         // Priority order (front -> back) from Fullsnes for modes 0/2-7:
         //   OBJ3 > BG1.1 > BG2.1 > OBJ2 > BG1.0 > BG2.0 > OBJ1 >
@@ -560,10 +597,14 @@ bool SnesPpu::sampleBg(int bg, int x, int y, u16& colorOut, int& scoreOut) const
         // OBJ priority 0 therefore sits behind every BG layer (Mortal Kombat
         // II's select-screen fade uses OBJ0 as a grey subscreen mask that must
         // not cover the BG1 portrait on the main screen).
-        if (bg == 0) scoreOut = prio ? 110 : 80;
-        else if (bg == 1) scoreOut = prio ? 100 : 70;
-        else if (bg == 2) scoreOut = prio ? 50 : 20;
-        else scoreOut = prio ? 40 : 10;
+        if (bg == 0)
+            scoreOut = prio ? 110 : 80;
+        else if (bg == 1)
+            scoreOut = prio ? 100 : 70;
+        else if (bg == 2)
+            scoreOut = prio ? 50 : 20;
+        else
+            scoreOut = prio ? 40 : 10;
     }
     return true;
 }
@@ -599,8 +640,14 @@ void SnesPpu::render(SnesFramebuffer& fb, const SnesPpuRegSnapshot* lineStates,
     };
     std::array<DecodedSprite, 128> sprites{};
     static const u8 kSizes[8][4] = {
-        {8, 8, 16, 16}, {8, 8, 32, 32}, {8, 8, 64, 64}, {16, 16, 32, 32},
-        {16, 16, 64, 64}, {32, 32, 64, 64}, {16, 32, 32, 64}, {16, 32, 32, 32},
+        { 8, 8, 16, 16 },
+        { 8, 8, 32, 32 },
+        { 8, 8, 64, 64 },
+        { 16, 16, 32, 32 },
+        { 16, 16, 64, 64 },
+        { 32, 32, 64, 64 },
+        { 16, 32, 32, 64 },
+        { 16, 32, 32, 32 },
     };
     const u8 objSizeSel = static_cast<u8>((obsel_ >> 5) & 7);
     const int smallW = kSizes[objSizeSel][0], smallH = kSizes[objSizeSel][1];
@@ -608,7 +655,7 @@ void SnesPpu::render(SnesFramebuffer& fb, const SnesPpuRegSnapshot* lineStates,
     const u32 objBase = static_cast<u32>(obsel_ & 7) << 14;
     const u32 objGap = static_cast<u32>((obsel_ >> 3) & 3) << 13;
     // OBJ priority 0..3, interleaved with BG priority scores (see sampleBg).
-    static const int kObjScore[4] = {30, 60, 90, 120};
+    static const int kObjScore[4] = { 30, 60, 90, 120 };
     for (int i = 0; i < 128; ++i) {
         const u8 xl = oam_[i * 4 + 0];
         const u8 yl = oam_[i * 4 + 1];
@@ -654,7 +701,7 @@ void SnesPpu::render(SnesFramebuffer& fb, const SnesPpuRegSnapshot* lineStates,
             // OBJ tiles form a 16x32 grid: x wraps within the 16-tile row, y
             // wraps within the 16-tile half without carrying into the other half.
             const int tile = s.bank | (((s.baseY + gy) & 0x0F) << 4) |
-                             ((s.baseX + gx) & 0x0F);
+                ((s.baseX + gx) & 0x0F);
             u32 charAddr = objBase;
             // Tile index 0x100..0x1FF selects the second OBJ pattern table:
             // its 0x100 bit contributes 0x2000 bytes through the tile index
@@ -797,10 +844,10 @@ void SnesPpu::render(SnesFramebuffer& fb, const SnesPpuRegSnapshot* lineStates,
                                                    (wobjlog_ >> 2) & 3);
             const int mm = (cgwsel_ >> 4) & 3;
             const bool mathPrevented = (mm == 3) || (mm == 1 && !colorWindow) ||
-                                       (mm == 2 && colorWindow);
+                (mm == 2 && colorWindow);
             const int cc = (cgwsel_ >> 6) & 3;
             const bool clipToBlack = (cc == 3) || (cc == 1 && !colorWindow) ||
-                                     (cc == 2 && colorWindow);
+                (cc == 2 && colorWindow);
             bool mathEnabled = !mathPrevented && ((cgadsub_ & (1 << mainLayer)) != 0);
             // CGADSUB bit 4 only enables math for OBJ palettes 4-7; OBJ
             // palette 0-3 pixels always show raw main-screen colours.

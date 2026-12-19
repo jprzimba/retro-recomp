@@ -206,8 +206,10 @@ void Spc700::opAbsoluteBitModify(u8 mode) {
         break;
     case 6: // st addr:bit
         idle();
-        if (psw_ & kC) data |= static_cast<u8>(1u << bit);
-        else data &= static_cast<u8>(~(1u << bit));
+        if (psw_ & kC)
+            data |= static_cast<u8>(1u << bit);
+        else
+            data &= static_cast<u8>(~(1u << bit));
         write(address, data);
         break;
     case 7: // not addr:bit
@@ -222,8 +224,10 @@ void Spc700::opAbsoluteBitModify(u8 mode) {
 void Spc700::opAbsoluteBitSet(u8 bit, bool value) {
     const u8 address = fetch();
     u8 data = load(address);
-    if (value) data |= static_cast<u8>(1u << bit);
-    else data &= static_cast<u8>(~(1u << bit));
+    if (value)
+        data |= static_cast<u8>(1u << bit);
+    else
+        data &= static_cast<u8>(~(1u << bit));
     store(address, data);
 }
 
@@ -554,8 +558,10 @@ void Spc700::opExchangeNibble() {
 void Spc700::opFlagSet(u32 flagBit, bool value) {
     read(pc_);
     if (flagBit == kI) idle();
-    if (value) psw_ |= static_cast<u8>(flagBit);
-    else psw_ &= static_cast<u8>(~flagBit);
+    if (value)
+        psw_ |= static_cast<u8>(flagBit);
+    else
+        psw_ &= static_cast<u8>(~flagBit);
 }
 
 void Spc700::opImmediateRead(AluOp op, u8& target) {

@@ -97,21 +97,21 @@ RECT monitorWorkArea(HMONITOR monitor) {
     MONITORINFO info{};
     info.cbSize = sizeof(info);
     if (monitor && GetMonitorInfoW(monitor, &info)) return info.rcWork;
-    return RECT{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+    return RECT{ 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
 }
 
 // Computes an outer window rectangle for `Window` mode that fits the monitor
 // work area (including caption/borders) and keeps the requested aspect ratio.
 WindowedPlacement fitWindowedPlacement(int clientWidth, int clientHeight, DWORD exStyle,
                                        const RECT& work) {
-    RECT probe{0, 0, clientWidth, clientHeight};
+    RECT probe{ 0, 0, clientWidth, clientHeight };
     AdjustWindowRectEx(&probe, WS_OVERLAPPEDWINDOW, FALSE, exStyle);
     const int frameWidth = (probe.right - probe.left) - clientWidth;
     const int frameHeight = (probe.bottom - probe.top) - clientHeight;
     const WindowClientSize fit = clampWindowedClientSize(
         clientWidth, clientHeight, frameWidth, frameHeight,
         work.right - work.left, work.bottom - work.top);
-    RECT outer{0, 0, fit.width, fit.height};
+    RECT outer{ 0, 0, fit.width, fit.height };
     AdjustWindowRectEx(&outer, WS_OVERLAPPEDWINDOW, FALSE, exStyle);
     WindowedPlacement p;
     p.clientWidth = fit.width;
@@ -245,7 +245,7 @@ LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_GETMINMAXINFO: {
         auto* mmi = reinterpret_cast<MINMAXINFO*>(lp);
-        RECT r{0, 0, kMinWindowWidth, kMinWindowHeight};
+        RECT r{ 0, 0, kMinWindowWidth, kMinWindowHeight };
         AdjustWindowRectEx(&r, static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_STYLE)), FALSE,
                            static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_EXSTYLE)));
         mmi->ptMinTrackSize.x = r.right - r.left;
@@ -383,7 +383,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 
     // Create the standard window first, centred on the primary work area.
     const HMONITOR primaryMonitor =
-        MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+        MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
     const WindowedPlacement initialPlacement = fitWindowedPlacement(
         settings.windowWidth, settings.windowHeight, 0, monitorWorkArea(primaryMonitor));
     std::wstring baseTitle = toWide(rom.info.title.empty() ? "SNES" : rom.info.title) + L" - Retro Recomp (SNES)";
@@ -451,7 +451,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     while (!quit) {
         MSG msg;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
-            if (msg.message == WM_QUIT) { quit = true; break; }
+            if (msg.message == WM_QUIT) {
+                quit = true;
+                break;
+            }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
@@ -468,11 +471,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         }
         if (g_windowModeToggle) {
             g_windowModeToggle = false;
-            const WindowMode next = currentMode == WindowMode::Window
-                                        ? WindowMode::Borderless
-                                        : currentMode == WindowMode::Borderless
-                                              ? WindowMode::Fullscreen
-                                              : WindowMode::Window;
+            const WindowMode next = currentMode == WindowMode::Window ? WindowMode::Borderless : currentMode == WindowMode::Borderless ? WindowMode::Fullscreen :
+                                                                                                                                         WindowMode::Window;
             setWindowMode(hwnd, renderer, settings, next, currentMode);
             settings.save(settingsPath);
         }
@@ -497,7 +497,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 
         QueryPerformanceCounter(&now);
         const double elapsed = static_cast<double>(now.QuadPart - start.QuadPart) /
-                               static_cast<double>(freq.QuadPart);
+            static_cast<double>(freq.QuadPart);
         ++titleFrames;
         if (elapsed - lastTitleTime >= 1.0) {
             const double fps = titleFrames / (elapsed - lastTitleTime);

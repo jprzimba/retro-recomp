@@ -37,7 +37,7 @@ SnesAnalysisResult analyzeSnesRom(const SnesBus& bus, u32 maxInstructions) {
 
     auto enqueue = [&](u32 address, bool m16, bool x16, bool isEntry) {
         address &= 0xFFFFu | (0xFFu << 16);
-        work.push_back({address, m16, x16, isEntry});
+        work.push_back({ address, m16, x16, isEntry });
     };
 
     auto readVector = [&](u8 vectorLow) -> u16 { return bus.readRom16(0x00FF00u | vectorLow); };
@@ -47,7 +47,7 @@ SnesAnalysisResult analyzeSnesRom(const SnesBus& bus, u32 maxInstructions) {
     };
 
     // Seeds. Vector slots: native COP/BRK/NMI/IRQ and emulation COP/NMI/RESET/IRQ.
-    const u8 vectors[] = {0xE4, 0xE6, 0xEA, 0xEE, 0xF4, 0xFA, 0xFC, 0xFE};
+    const u8 vectors[] = { 0xE4, 0xE6, 0xEA, 0xEE, 0xF4, 0xFA, 0xFC, 0xFE };
     for (u8 v : vectors) {
         const u16 target = readVector(v);
         u32 offset = 0;
@@ -78,7 +78,7 @@ SnesAnalysisResult analyzeSnesRom(const SnesBus& bus, u32 maxInstructions) {
             const u64 key = widthKey(address, m16, x16);
             if (decodedWidths.count(key)) break;
             if (uniqueInstructions.size() >= maxInstructions) {
-                result.issues.push_back({address, "analysis instruction cap reached"});
+                result.issues.push_back({ address, "analysis instruction cap reached" });
                 result.complete = false;
                 goto done;
             }
@@ -88,7 +88,7 @@ SnesAnalysisResult analyzeSnesRom(const SnesBus& bus, u32 maxInstructions) {
             const u16 pc = static_cast<u16>(address & 0xFFFF);
             const SnesDecodeOutcome dec = decodeSnesAt(bus, pbr, pc, m16, x16);
             if (!dec.ok) {
-                result.issues.push_back({address, dec.error});
+                result.issues.push_back({ address, dec.error });
                 break;
             }
             const SnesInsn& insn = dec.insn;
@@ -99,7 +99,7 @@ SnesAnalysisResult analyzeSnesRom(const SnesBus& bus, u32 maxInstructions) {
 
             const u32 next = (static_cast<u32>(pbr) << 16) | static_cast<u16>(pc + insn.length);
             const u32 branchTarget = (static_cast<u32>(pbr) << 16) |
-                                     static_cast<u16>(pc + insn.length + insn.displacement);
+                static_cast<u16>(pc + insn.length + insn.displacement);
 
             switch (insn.mnemonic) {
             case SnesMnemonic::Rep:

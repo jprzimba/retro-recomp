@@ -74,7 +74,7 @@ SnesRecompileReport snesRecompileRom(const SnesRom& rom, const std::string& cach
     const u32 total = static_cast<u32>(entries.size());
     u32 done = 0;
     for (u32 addr : entries) {
-        for (u8 widthBits : {static_cast<u8>(0), static_cast<u8>(1)}) {
+        for (u8 widthBits : { static_cast<u8>(0), static_cast<u8>(1) }) {
             if (jit.find(addr, widthBits)) continue;
             std::string err;
             if (jit.compile(addr, widthBits, &err)) {

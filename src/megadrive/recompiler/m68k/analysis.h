@@ -17,9 +17,9 @@ struct AnalysisIssue {
 struct AnalysisResult {
     bool ok = false;
     std::string error;
-    std::vector<u8> byteKinds;            // 0 unknown, 1 instruction start, 2 instruction body
-    std::vector<u32> blockStarts;         // sorted basic-block entry points
-    std::vector<u32> indirectJumpSites;   // JMP/JSR with computed target
+    std::vector<u8> byteKinds; // 0 unknown, 1 instruction start, 2 instruction body
+    std::vector<u32> blockStarts; // sorted basic-block entry points
+    std::vector<u32> indirectJumpSites; // JMP/JSR with computed target
     std::vector<AnalysisIssue> issues;
     std::map<std::string, u32> mnemonicCounts;
     u32 instructions = 0;

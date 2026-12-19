@@ -10,7 +10,8 @@ namespace RetroRecomp {
 bool FrameBuffer::savePpm(const std::string& path) const {
     std::ofstream f(toWide(path), std::ios::binary);
     if (!f) return false;
-    f << "P6\n" << Width << " " << Height << "\n255\n";
+    f << "P6\n"
+      << Width << " " << Height << "\n255\n";
     for (u32 c : pixels) {
         u8 rgb[3] = {
             static_cast<u8>((c >> 16) & 0xFF),
@@ -32,7 +33,8 @@ bool FrameBuffer::saveBmp(const std::string& path) const {
     const u32 rowBytes = (Width * 3 + 3) & ~3u;
     const u32 imageBytes = rowBytes * Height;
     u8 header[54]{};
-    header[0] = 'B'; header[1] = 'M';
+    header[0] = 'B';
+    header[1] = 'M';
     const u32 fileSize = 54 + imageBytes;
     std::memcpy(header + 2, &fileSize, 4);
     const u32 pixelOffset = 54;

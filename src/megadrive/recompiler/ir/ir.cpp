@@ -90,9 +90,12 @@ static std::string operandText(const Operand& o, u8 size) {
     case Operand::Kind::Dn: return "D" + std::to_string(o.reg);
     case Operand::Kind::An: return "A" + std::to_string(o.reg);
     case Operand::Kind::Imm:
-        if (size == 1) std::snprintf(buf, sizeof buf, "#$%02X", o.imm & 0xFF);
-        else if (size == 2) std::snprintf(buf, sizeof buf, "#$%04X", o.imm & 0xFFFF);
-        else std::snprintf(buf, sizeof buf, "#$%08X", o.imm);
+        if (size == 1)
+            std::snprintf(buf, sizeof buf, "#$%02X", o.imm & 0xFF);
+        else if (size == 2)
+            std::snprintf(buf, sizeof buf, "#$%04X", o.imm & 0xFFFF);
+        else
+            std::snprintf(buf, sizeof buf, "#$%08X", o.imm);
         return buf;
     case Operand::Kind::Mem: {
         std::string s;
@@ -108,7 +111,7 @@ static std::string operandText(const Operand& o, u8 size) {
             s = "(" + s;
             if (o.mem.indexReg != 0xFF) {
                 s += ", " + std::string(o.mem.indexIsAn ? "A" : "D") +
-                     std::to_string(o.mem.indexReg) + "*" + std::to_string(o.mem.scale);
+                    std::to_string(o.mem.indexReg) + "*" + std::to_string(o.mem.scale);
             }
             s += ")";
         }

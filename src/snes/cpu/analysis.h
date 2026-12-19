@@ -20,14 +20,14 @@ struct SnesAnalysisIssue {
 };
 
 struct SnesAnalysisResult {
-    u32 instructions = 0;   // unique instruction addresses decoded
-    u32 blockEntries = 0;   // seeds + branch/jump/call targets
-    u32 codeBytes = 0;      // sum of unique instruction lengths
-    u32 indirectSites = 0;  // JMP/JML/JSR indirect instructions
-    bool complete = false;  // no issues and no cap reached
-    std::vector<u32> entries;       // 24-bit block entry addresses
+    u32 instructions = 0; // unique instruction addresses decoded
+    u32 blockEntries = 0; // seeds + branch/jump/call targets
+    u32 codeBytes = 0; // sum of unique instruction lengths
+    u32 indirectSites = 0; // JMP/JML/JSR indirect instructions
+    bool complete = false; // no issues and no cap reached
+    std::vector<u32> entries; // 24-bit block entry addresses
     std::vector<SnesAnalysisIssue> issues;
-    std::vector<u32> indirect;      // 24-bit addresses of indirect sites
+    std::vector<u32> indirect; // 24-bit addresses of indirect sites
 };
 
 // Analyzes the ROM mapped by `bus`. Capped at `maxInstructions` unique

@@ -23,17 +23,17 @@ constexpr u16 kXiY = 0x8000;
 
 InputBindings defaultInputBindings() {
     InputBindings b;
-    b.keyboardVk = {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT,
-                    'X', 'C', 'Z', VK_RETURN,
-                    0, 0, 0, 0};
-    b.xinputMask = {kXiDpadUp, kXiDpadDown, kXiDpadLeft, kXiDpadRight,
-                    kXiB, kXiX, kXiA, static_cast<u16>(kXiStart | kXiBack),
-                    kXiRightShoulder, kXiLeftShoulder, kXiY, 0};
-    b.sonyMask = {SonyDpadUp, SonyDpadDown, SonyDpadLeft, SonyDpadRight,
-                  SonyCircle, SonySquare, SonyCross,
-                  static_cast<u32>(SonyOptions | SonyShare),
-                  SonyR1, SonyL1, SonyTriangle,
-                  static_cast<u32>(SonyL2 | SonyR2)};
+    b.keyboardVk = { VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT,
+                     'X', 'C', 'Z', VK_RETURN,
+                     0, 0, 0, 0 };
+    b.xinputMask = { kXiDpadUp, kXiDpadDown, kXiDpadLeft, kXiDpadRight,
+                     kXiB, kXiX, kXiA, static_cast<u16>(kXiStart | kXiBack),
+                     kXiRightShoulder, kXiLeftShoulder, kXiY, 0 };
+    b.sonyMask = { SonyDpadUp, SonyDpadDown, SonyDpadLeft, SonyDpadRight,
+                   SonyCircle, SonySquare, SonyCross,
+                   static_cast<u32>(SonyOptions | SonyShare),
+                   SonyR1, SonyL1, SonyTriangle,
+                   static_cast<u32>(SonyL2 | SonyR2) };
     return b;
 }
 
@@ -53,9 +53,9 @@ InputBindings defaultPlayer2InputBindings() {
     // Keyboard: WASD directions, F/G/H buttons (A/B/C actions), Space as
     // Start. Deliberately disjoint from Player 1's arrows/Z/X/C/Enter so
     // two players can share one keyboard.
-    b.keyboardVk = {'W', 'S', 'A', 'D',
-                    'G', 'H', 'F', VK_SPACE,
-                    0, 0, 0, 0};
+    b.keyboardVk = { 'W', 'S', 'A', 'D',
+                     'G', 'H', 'F', VK_SPACE,
+                     0, 0, 0, 0 };
     return b;
 }
 

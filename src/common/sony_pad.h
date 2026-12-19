@@ -38,7 +38,7 @@ enum SonyButton : u32 {
     SonyR1 = 1u << 9,
     SonyL2 = 1u << 10,
     SonyR2 = 1u << 11,
-    SonyShare = 1u << 12,   // Share (DS4) / Create (DS5)
+    SonyShare = 1u << 12, // Share (DS4) / Create (DS5)
     SonyOptions = 1u << 13,
     SonyPs = 1u << 14,
     SonyTouchpad = 1u << 15,
@@ -47,7 +47,8 @@ enum SonyButton : u32 {
     SonyMute = 1u << 18, // DualSense only
 };
 
-enum class SonyPadType { DualShock4, DualSense };
+enum class SonyPadType { DualShock4,
+                         DualSense };
 
 struct SonyPadState {
     // Abstract SonyButton bits. D-pad directions already include the
@@ -65,7 +66,7 @@ struct SonyPadState {
 // default game action.
 [[nodiscard]] constexpr bool sonySettingsChord(u32 abstract) {
     return (abstract & (SonyShare | SonyOptions)) == (SonyShare | SonyOptions) ||
-           (abstract & (SonyL3 | SonyR3)) == (SonyL3 | SonyR3);
+        (abstract & (SonyL3 | SonyR3)) == (SonyL3 | SonyR3);
 }
 
 } // namespace RetroRecomp

@@ -33,8 +33,7 @@ constexpr u8 kDtTable[4 * 32] = {
 };
 
 // fnum top four bits -> keycode low two bits (MAME opn_fktable).
-constexpr u8 kFkTable[16] = {0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 3, 3, 3, 3, 3, 3};
-
+constexpr u8 kFkTable[16] = { 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 3, 3, 3, 3, 3, 3 };
 
 // Hardware envelope-generator tables, transcribed from Genesis Plus GX /
 // MAME (verified against the discrete YM2612). The envelope counter advances
@@ -67,25 +66,265 @@ constexpr u8 kEgInc[19 * 8] = {
 };
 
 constexpr u8 kEgRateSelect[128] = {
-    144, 144, 144, 144, 144, 144, 144, 144, 144, 144, 144, 144, 144, 144, 144, 144,
-    144, 144, 144, 144, 144, 144, 144, 144, 144, 144, 144, 144, 144, 144, 144, 144,
-    144, 144, 16, 24, 0, 8, 16, 24, 0, 8, 16, 24, 0, 8, 16, 24,
-    0, 8, 16, 24, 0, 8, 16, 24, 0, 8, 16, 24, 0, 8, 16, 24,
-    0, 8, 16, 24, 0, 8, 16, 24, 0, 8, 16, 24, 0, 8, 16, 24,
-    32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 128, 128, 128,
-    128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128,
-    128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    144,
+    16,
+    24,
+    0,
+    8,
+    16,
+    24,
+    0,
+    8,
+    16,
+    24,
+    0,
+    8,
+    16,
+    24,
+    0,
+    8,
+    16,
+    24,
+    0,
+    8,
+    16,
+    24,
+    0,
+    8,
+    16,
+    24,
+    0,
+    8,
+    16,
+    24,
+    0,
+    8,
+    16,
+    24,
+    0,
+    8,
+    16,
+    24,
+    0,
+    8,
+    16,
+    24,
+    0,
+    8,
+    16,
+    24,
+    32,
+    40,
+    48,
+    56,
+    64,
+    72,
+    80,
+    88,
+    96,
+    104,
+    112,
+    120,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
+    128,
 };
 
 constexpr u8 kEgRateShift[128] = {
-    11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11,
-    11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11, 11,
-    11, 11, 11, 11, 10, 10, 10, 10, 9, 9, 9, 9, 8, 8, 8, 8,
-    7, 7, 7, 7, 6, 6, 6, 6, 5, 5, 5, 5, 4, 4, 4, 4,
-    3, 3, 3, 3, 2, 2, 2, 2, 1, 1, 1, 1, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    11,
+    10,
+    10,
+    10,
+    10,
+    9,
+    9,
+    9,
+    9,
+    8,
+    8,
+    8,
+    8,
+    7,
+    7,
+    7,
+    7,
+    6,
+    6,
+    6,
+    6,
+    5,
+    5,
+    5,
+    5,
+    4,
+    4,
+    4,
+    4,
+    3,
+    3,
+    3,
+    3,
+    2,
+    2,
+    2,
+    2,
+    1,
+    1,
+    1,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
 };
 
 // Register rate field to internal rate. Note that a zero field disables the
@@ -115,16 +354,16 @@ inline s32 attToGain(int att) {
 // 0: 1->2->3->4   1: (1+2)->3->4   2: (1+(2->3))->4   3: ((1->2)+3)->4
 // 4: (1->2)+(3->4)   5: 1->2,3,4   6: (1->2)+3+4   7: 1+2+3+4
 // Verified against ymfm's s_algorithm_ops and Genesis Plus GX setup_connection.
-constexpr u8 kMod1[8] = {0x2, 0x4, 0x8, 0x2, 0x2, 0xE, 0x2, 0x0};
-constexpr u8 kMod2[8] = {0x4, 0x4, 0x4, 0x8, 0x0, 0x0, 0x0, 0x0};
+constexpr u8 kMod1[8] = { 0x2, 0x4, 0x8, 0x2, 0x2, 0xE, 0x2, 0x0 };
+constexpr u8 kMod2[8] = { 0x4, 0x4, 0x4, 0x8, 0x0, 0x0, 0x0, 0x0 };
 // Algorithm 4 is (O1->O2)+(O3->O4) with carriers O2+O4; O3 modulates O4 and is
 // not itself a carrier. The previous table routed O3 into O4 but also summed it
 // as a carrier, which added a spurious third carrier. Algorithm 6 is
 // (O1->O2)+O3+O4: O1 modulates only O2, so its extra O1->O3 path was wrong.
-constexpr u8 kMod3[8] = {0x8, 0x8, 0x8, 0x8, 0x8, 0x0, 0x0, 0x0};
-constexpr u8 kCarry1[8] = {0, 0, 0, 0, 0, 0, 0, 1};
-constexpr u8 kCarry2[8] = {0, 0, 0, 0, 1, 1, 1, 1};
-constexpr u8 kCarry3[8] = {0, 0, 0, 0, 0, 1, 1, 1};
+constexpr u8 kMod3[8] = { 0x8, 0x8, 0x8, 0x8, 0x8, 0x0, 0x0, 0x0 };
+constexpr u8 kCarry1[8] = { 0, 0, 0, 0, 0, 0, 0, 1 };
+constexpr u8 kCarry2[8] = { 0, 0, 0, 0, 1, 1, 1, 1 };
+constexpr u8 kCarry3[8] = { 0, 0, 0, 0, 0, 1, 1, 1 };
 // Modulation depth. On the chip a full-scale modulator (TL 0, no envelope)
 // advances the carrier phase by ~4 sine cycles. In the 24-bit phase units used
 // here (one cycle = 2^24) and a 14-bit operator output (+/-8191) that is
@@ -139,8 +378,10 @@ constexpr s32 kModScale = 8192;
 // clipping (which is audible as "estouro" on dense FM chords).
 inline s16 softLimit(s32 x) {
     constexpr s32 knee = 20000;
-    if (x > knee) x = knee + (x - knee) / 3;
-    else if (x < -knee) x = -knee + (x + knee) / 3;
+    if (x > knee)
+        x = knee + (x - knee) / 3;
+    else if (x < -knee)
+        x = -knee + (x + knee) / 3;
     return static_cast<s16>(std::clamp(x, -32767, 32767));
 }
 }
@@ -189,7 +430,7 @@ void Ym2612::prepareHqFilter() {
     hqRate_ = sampleRate_;
     const double fs2 = 2.0 * static_cast<double>(sampleRate_ ? sampleRate_ : 48000);
     const double cutoff = 0.42 * static_cast<double>(sampleRate_ ? sampleRate_ : 48000);
-    const double fc = cutoff / fs2;  // cycles per 2x-rate sample
+    const double fc = cutoff / fs2; // cycles per 2x-rate sample
     const int m = kHqTaps - 1;
     const double beta = 8.0;
     auto besselI0 = [](double x) {
@@ -204,16 +445,13 @@ void Ym2612::prepareHqFilter() {
     double sum = 0.0;
     for (int n = 0; n <= m; ++n) {
         const double x = static_cast<double>(n) - m / 2.0;
-        const double sinc = (std::abs(x) < 1e-9)
-                                ? 2.0 * fc
-                                : std::sin(2.0 * 3.14159265358979323846 * fc * x) /
-                                      (3.14159265358979323846 * x);
+        const double sinc = (std::abs(x) < 1e-9) ? 2.0 * fc : std::sin(2.0 * 3.14159265358979323846 * fc * x) / (3.14159265358979323846 * x);
         const double r = 2.0 * static_cast<double>(n) / m - 1.0;
         const double window = besselI0(beta * std::sqrt(std::max(0.0, 1.0 - r * r))) / denom;
         hqCoeffs_[static_cast<size_t>(n)] = sinc * window;
         sum += hqCoeffs_[static_cast<size_t>(n)];
     }
-    for (double& c : hqCoeffs_) c /= sum;  // unity gain at DC
+    for (double& c : hqCoeffs_) c /= sum; // unity gain at DC
 }
 
 u8 Ym2612::opReg(u32 channel, u32 op, u8 base) const {
@@ -288,9 +526,12 @@ void Ym2612::write(u32 port, u8 value) {
         // shifts every upper channel by one and drops channel 6 entirely.
         const u32 code = value & 0x07;
         u32 channel;
-        if (code < 3) channel = code;
-        else if (code >= 4 && code <= 6) channel = code - 1;
-        else break;
+        if (code < 3)
+            channel = code;
+        else if (code >= 4 && code <= 6)
+            channel = code - 1;
+        else
+            break;
         keyOn(channel, static_cast<u8>((value >> 4) & 0x0F));
         break;
     }
@@ -307,11 +548,16 @@ void Ym2612::write(u32 port, u8 value) {
     // DT1/MUL registers ($30-$3F) also affect the phase increment, so a write
     // must refresh the per-operator detune.
     int channel = -1;
-    if (addr >= 0x30 && addr <= 0x3F) channel = static_cast<int>(bank) * 3 + (addr & 0x03);
-    else if (addr >= 0xA0 && addr <= 0xA2) channel = static_cast<int>(bank) * 3 + (addr - 0xA0);
-    else if (addr >= 0xA4 && addr <= 0xA6) channel = static_cast<int>(bank) * 3 + (addr - 0xA4);
-    else if (addr >= 0xB0 && addr <= 0xB2) channel = static_cast<int>(bank) * 3 + (addr - 0xB0);
-    else if (addr >= 0xB4 && addr <= 0xB6) channel = static_cast<int>(bank) * 3 + (addr - 0xB4);
+    if (addr >= 0x30 && addr <= 0x3F)
+        channel = static_cast<int>(bank) * 3 + (addr & 0x03);
+    else if (addr >= 0xA0 && addr <= 0xA2)
+        channel = static_cast<int>(bank) * 3 + (addr - 0xA0);
+    else if (addr >= 0xA4 && addr <= 0xA6)
+        channel = static_cast<int>(bank) * 3 + (addr - 0xA4);
+    else if (addr >= 0xB0 && addr <= 0xB2)
+        channel = static_cast<int>(bank) * 3 + (addr - 0xB0);
+    else if (addr >= 0xB4 && addr <= 0xB6)
+        channel = static_cast<int>(bank) * 3 + (addr - 0xB4);
     if (channel >= 0) updateChannel(static_cast<u32>(channel));
 }
 
@@ -326,7 +572,8 @@ u8 Ym2612::read(u32) {
 
 int Ym2612::activeChannels() const {
     int n = 0;
-    for (const auto& c : ch_) if (c.keyOn) ++n;
+    for (const auto& c : ch_)
+        if (c.keyOn) ++n;
     return n;
 }
 
@@ -360,7 +607,7 @@ void Ym2612::updateChannel(u32 channel) {
     // hardware. MAME's fn_table derivation ("increment = fnum * 2^(block-1)")
     // gives the same 2^(21-block) denominator.
     const double freq = static_cast<double>(c.fnum) * clock /
-                        (144.0 * std::pow(2.0, 21.0 - static_cast<double>(c.block)));
+        (144.0 * std::pow(2.0, 21.0 - static_cast<double>(c.block)));
     c.baseInc = static_cast<u32>(std::max(0.0, freq) * 16777216.0 /
                                  static_cast<double>(sampleRate_ ? sampleRate_ : 48000));
 
@@ -370,7 +617,7 @@ void Ym2612::updateChannel(u32 channel) {
     // multiplier. One DT unit is clock/(144*2^20) Hz; in 24-bit phase units
     // per output sample that is dt * clock / (9 * sampleRate).
     const double detuneUnit = clock /
-                              (9.0 * static_cast<double>(sampleRate_ ? sampleRate_ : 48000));
+        (9.0 * static_cast<double>(sampleRate_ ? sampleRate_ : 48000));
     for (u32 o = 0; o < 4; ++o) {
         Operator& op = ops_[opIndex(channel, o)];
         const u8 dt1 = static_cast<u8>((opReg(channel, o, 0x30) >> 4) & 0x07);
@@ -433,7 +680,7 @@ s32 Ym2612::renderOperator(u32 channel, u32 opIndexValue, s32 phaseMod) {
     // phase increment). Clamp at zero: a negative detune on a zero-frequency
     // note must not run the phase backwards.
     const double inc = (static_cast<double>(ch_[channel].baseInc) + op.detune) *
-                       static_cast<double>(kMul[mul]);
+        static_cast<double>(kMul[mul]);
     op.phase += static_cast<u32>(std::max(0.0, inc) / phaseDiv_);
     const int tl = opReg(channel, opIndexValue, 0x40) & 0x7F;
     // Total attenuation: envelope (1/1024 of 96 dB) plus total level
@@ -441,8 +688,8 @@ s32 Ym2612::renderOperator(u32 channel, u32 opIndexValue, s32 phaseMod) {
     int att = op.env + tl * 8;
     if (att > 1023) att = 1023;
     const s32 phase = static_cast<s32>(op.phase) + phaseMod;
-    const s32 sine14 = sine(phase) >> 2;               // ~14-bit operator
-    const s32 wave = (sine14 * attToGain(att)) >> 15;   // exponential output
+    const s32 sine14 = sine(phase) >> 2; // ~14-bit operator
+    const s32 wave = (sine14 * attToGain(att)) >> 15; // exponential output
     op.out = wave;
     return wave;
 }
@@ -538,14 +785,20 @@ void Ym2612::tickTimers() {
     if (timerALoad_) {
         if (timerACounter_ > 0) --timerACounter_;
         if (timerACounter_ <= 0) {
-            if (timerAIrq_) { status_ |= 0x01; irq_ = true; }
+            if (timerAIrq_) {
+                status_ |= 0x01;
+                irq_ = true;
+            }
             timerACounter_ = timerAReload_;
         }
     }
     if (timerBLoad_) {
         timerBCounter_ -= 1;
         if (timerBCounter_ <= 0) {
-            if (timerBIrq_) { status_ |= 0x02; irq_ = true; }
+            if (timerBIrq_) {
+                status_ |= 0x02;
+                irq_ = true;
+            }
             do {
                 timerBCounter_ += timerBReload_;
             } while (timerBCounter_ <= 0);
@@ -565,9 +818,9 @@ void Ym2612::generate(s16* outStereo, int frames) {
     // (clock/144/3), independent of the output sample rate. Accumulate the
     // fractional number of EG ticks owed per output sample.
     const double egStep = (static_cast<double>(clock_) / 432.0) /
-                          static_cast<double>(sampleRate_ ? sampleRate_ : 48000);
+        static_cast<double>(sampleRate_ ? sampleRate_ : 48000);
     const double chipStep = (static_cast<double>(clock_) / 144.0) /
-                            static_cast<double>(sampleRate_ ? sampleRate_ : 48000);
+        static_cast<double>(sampleRate_ ? sampleRate_ : 48000);
     auto dacAt = [&](int index) -> u8 {
         if (dacWrites == 0) return dacLast_;
         u32 idx = static_cast<u32>((static_cast<u64>(static_cast<u32>(index)) * dacWrites) /
@@ -579,8 +832,7 @@ void Ym2612::generate(s16* outStereo, int frames) {
     // held last sample (driver stopped streaming) must decay to silence
     // instead of sitting at a constant offset (audible hum/distortion).
     // One-pole high-pass at ~10 Hz tracks the DAC level in dacDc_.
-    const double dacHpAlpha = 1.0 - std::exp(-2.0 * 3.141592653589793 *
-                                             10.0 / static_cast<double>(sampleRate_ ? sampleRate_ : 48000));
+    const double dacHpAlpha = 1.0 - std::exp(-2.0 * 3.141592653589793 * 10.0 / static_cast<double>(sampleRate_ ? sampleRate_ : 48000));
     const int subSamples = highQuality_ ? 2 : 1;
     phaseDiv_ = static_cast<u32>(subSamples);
     for (int i = 0; i < frames; ++i) {
@@ -597,8 +849,8 @@ void Ym2612::generate(s16* outStereo, int frames) {
         const double dacRaw = static_cast<double>(dacAt(i));
         dacDc_ += (dacRaw - dacDc_) * dacHpAlpha;
         const s32 dacNow = static_cast<s32>((dacRaw - dacDc_) * 64.0) * sfxGain_ / 100;
-        s32 subL[2] = {0, 0};
-        s32 subR[2] = {0, 0};
+        s32 subL[2] = { 0, 0 };
+        s32 subR[2] = { 0, 0 };
         for (int sub = 0; sub < subSamples; ++sub) {
             s32 mixL = 0, mixR = 0;
             for (u32 c = 0; c < 6; ++c) {
@@ -628,13 +880,16 @@ void Ym2612::generate(s16* outStereo, int frames) {
                 bool anyActive = ch.keyOn != 0;
                 if (!anyActive) {
                     for (u32 o = 0; o < 4; ++o) {
-                        if (ops_[opIndex(c, o)].state != 0) { anyActive = true; break; }
+                        if (ops_[opIndex(c, o)].state != 0) {
+                            anyActive = true;
+                            break;
+                        }
                     }
                 }
                 if (!anyActive) continue;
 
                 const u32 alg = ch.algorithm & 0x07;
-                s32 modIn[4] = {0, 0, 0, 0};
+                s32 modIn[4] = { 0, 0, 0, 0 };
                 s32 carrier = 0;
 
                 // Operator 1 (with self-feedback) and the algorithm routing.

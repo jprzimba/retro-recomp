@@ -27,7 +27,8 @@ constexpr int offStopped = static_cast<int>(offsetof(M68KState, stopped));
 constexpr int offExc = static_cast<int>(offsetof(M68KState, exc));
 constexpr int offCycles = static_cast<int>(offsetof(M68KState, cycles));
 
-Size sz(u8 s) { return s == 1 ? B : s == 2 ? W : D; }
+Size sz(u8 s) { return s == 1 ? B : s == 2 ? W :
+                                             D; }
 
 class Codegen {
 public:
@@ -51,11 +52,21 @@ public:
             const ir::Insn& last = b_.code.back();
             bool writesPc = false;
             switch (last.op) {
-            case ir::Op::Bcc: case ir::Op::Bra: case ir::Op::Jmp: case ir::Op::Jsr:
-            case ir::Op::Rts: case ir::Op::Rte: case ir::Op::Rtr: case ir::Op::DBcc:
-            case ir::Op::Trap: case ir::Op::TrapV: case ir::Op::Stop: case ir::Op::Illegal:
+            case ir::Op::Bcc:
+            case ir::Op::Bra:
+            case ir::Op::Jmp:
+            case ir::Op::Jsr:
+            case ir::Op::Rts:
+            case ir::Op::Rte:
+            case ir::Op::Rtr:
+            case ir::Op::DBcc:
+            case ir::Op::Trap:
+            case ir::Op::TrapV:
+            case ir::Op::Stop:
+            case ir::Op::Illegal:
             case ir::Op::LineException:
-                writesPc = true; break;
+                writesPc = true;
+                break;
             default: break;
             }
             if (!writesPc && b_.fallsThrough) {
@@ -98,7 +109,7 @@ private:
         // RDX contains the address.
         using ReadFn = u32 (*)(M68KState*, u32);
         ReadFn fn = size == 1 ? static_cast<ReadFn>(&m68k_read8) :
-                    size == 2 ? static_cast<ReadFn>(&m68k_read16) :
+            size == 2         ? static_cast<ReadFn>(&m68k_read16) :
                                 static_cast<ReadFn>(&m68k_read32);
         emitHelper(reinterpret_cast<void*>(fn));
     }
@@ -108,7 +119,7 @@ private:
         // RDX address, R8D value.
         using WriteFn = void (*)(M68KState*, u32, u32);
         WriteFn fn = size == 1 ? static_cast<WriteFn>(&m68k_write8) :
-                     size == 2 ? static_cast<WriteFn>(&m68k_write16) :
+            size == 2          ? static_cast<WriteFn>(&m68k_write16) :
                                  static_cast<WriteFn>(&m68k_write32);
         emitHelper(reinterpret_cast<void*>(fn));
     }
@@ -146,14 +157,20 @@ private:
     void load(const ir::Operand& o, u8 size, Reg reg) {
         switch (o.kind) {
         case ir::Operand::Kind::Dn:
-            if (size == 1) e_.movzxRegMem(reg, R15, offD(o.reg), B);
-            else if (size == 2) e_.movzxRegMem(reg, R15, offD(o.reg), W);
-            else e_.movRegMem(reg, R15, offD(o.reg), D);
+            if (size == 1)
+                e_.movzxRegMem(reg, R15, offD(o.reg), B);
+            else if (size == 2)
+                e_.movzxRegMem(reg, R15, offD(o.reg), W);
+            else
+                e_.movRegMem(reg, R15, offD(o.reg), D);
             break;
         case ir::Operand::Kind::An:
-            if (size == 1) e_.movzxRegMem(reg, R15, offA(o.reg), B);
-            else if (size == 2) e_.movzxRegMem(reg, R15, offA(o.reg), W);
-            else e_.movRegMem(reg, R15, offA(o.reg), D);
+            if (size == 1)
+                e_.movzxRegMem(reg, R15, offA(o.reg), B);
+            else if (size == 2)
+                e_.movzxRegMem(reg, R15, offA(o.reg), W);
+            else
+                e_.movRegMem(reg, R15, offA(o.reg), D);
             break;
         case ir::Operand::Kind::Imm:
             e_.movRegImm32(reg, o.imm);
@@ -199,7 +216,10 @@ private:
     // defers the postincrement; storeRmw() recomputes the raw address from
     // the not-yet-advanced base and applies the postincrement once.
     void loadRmw(const ir::Operand& o, u8 size, Reg reg) {
-        if (o.kind != ir::Operand::Kind::Mem) { load(o, size, reg); return; }
+        if (o.kind != ir::Operand::Kind::Mem) {
+            load(o, size, reg);
+            return;
+        }
         if (o.mem.preDec) updateAn(o.mem, -static_cast<int>(o.mem.accessSize ? o.mem.accessSize : 1));
         emitAddressRaw(o.mem, R10);
         e_.movRegReg(RDX, R10, D);
@@ -208,7 +228,10 @@ private:
     }
 
     void storeRmw(const ir::Operand& o, u8 size, Reg reg) {
-        if (o.kind != ir::Operand::Kind::Mem) { store(o, size, reg); return; }
+        if (o.kind != ir::Operand::Kind::Mem) {
+            store(o, size, reg);
+            return;
+        }
         emitAddressRaw(o.mem, R10);
         e_.movRegReg(R8, reg, D);
         e_.movRegReg(RDX, R10, D);
@@ -309,8 +332,10 @@ private:
                 for (int bit = 15; bit >= 0; --bit) {
                     if (!(in.mask & (1u << bit))) continue;
                     int regIndex = 15 - bit;
-                    if (regIndex < 8) e_.movRegMem(RAX, R15, offD(regIndex), D);
-                    else e_.movRegMem(RAX, R15, offA(regIndex - 8), D);
+                    if (regIndex < 8)
+                        e_.movRegMem(RAX, R15, offD(regIndex), D);
+                    else
+                        e_.movRegMem(RAX, R15, offA(regIndex - 8), D);
                     addressFor(slot * size, RDX);
                     e_.movRegReg(R8, RAX, D);
                     emitWrite(size);
@@ -319,8 +344,10 @@ private:
             } else {
                 for (int bit = 0; bit < 16; ++bit) {
                     if (!(in.mask & (1u << bit))) continue;
-                    if (bit < 8) e_.movRegMem(RAX, R15, offD(bit), D);
-                    else e_.movRegMem(RAX, R15, offA(bit - 8), D);
+                    if (bit < 8)
+                        e_.movRegMem(RAX, R15, offD(bit), D);
+                    else
+                        e_.movRegMem(RAX, R15, offA(bit - 8), D);
                     addressFor(slot * size, RDX);
                     e_.movRegReg(R8, RAX, D);
                     emitWrite(size);
@@ -341,7 +368,7 @@ private:
             // address in the base register (hardware behavior; needed for the
             // stack-walk fix on A7 in the mask).
             const bool baseInList = in.a.mem.baseReg != 0xFF &&
-                                    (in.mask & (1u << (8 + in.a.mem.baseReg))) != 0;
+                (in.mask & (1u << (8 + in.a.mem.baseReg))) != 0;
             if (baseInList) {
                 emitAddressRaw(in.a.mem, R12);
                 if (in.a.mem.preDec) e_.aluRegImm(5, R12, predecAdjust, D);
@@ -382,9 +409,12 @@ private:
             // Final address-register update, recomputed from the state because
             // helper calls may clobber caller-saved registers.
             e_.movRegMem(RAX, R15, offA(in.a.mem.baseReg), D);
-            if (in.a.mem.preDec) e_.aluRegImm(5, RAX, predecAdjust, D);
-            else if (in.a.mem.postInc) e_.aluRegImm(0, RAX, count * size, D);
-            else return;
+            if (in.a.mem.preDec)
+                e_.aluRegImm(5, RAX, predecAdjust, D);
+            else if (in.a.mem.postInc)
+                e_.aluRegImm(0, RAX, count * size, D);
+            else
+                return;
             e_.movMemReg(R15, offA(in.a.mem.baseReg), RAX, D);
         }
     }
@@ -415,14 +445,21 @@ private:
         case ir::Op::Or:
         case ir::Op::Eor: {
             load(in.a, size, R12);
-            if (in.op == ir::Op::Cmp) load(in.b, size, R13);
-            else loadRmw(in.b, size, R13);
+            if (in.op == ir::Op::Cmp)
+                load(in.b, size, R13);
+            else
+                loadRmw(in.b, size, R13);
             u8 alu = 0;
-            if (in.op == ir::Op::Add) alu = 0;
-            else if (in.op == ir::Op::Sub || in.op == ir::Op::Cmp) alu = 5;
-            else if (in.op == ir::Op::And) alu = 4;
-            else if (in.op == ir::Op::Or) alu = 1;
-            else alu = 6;
+            if (in.op == ir::Op::Add)
+                alu = 0;
+            else if (in.op == ir::Op::Sub || in.op == ir::Op::Cmp)
+                alu = 5;
+            else if (in.op == ir::Op::And)
+                alu = 4;
+            else if (in.op == ir::Op::Or)
+                alu = 1;
+            else
+                alu = 6;
             e_.aluRegReg(alu, R13, R12, sz(size));
             if (in.op == ir::Op::Add || in.op == ir::Op::Sub) {
                 if (!in.suppressFlags) flagsArith(size, true);
@@ -510,7 +547,10 @@ private:
             e_.movRegImm32(RAX, 0);
             store(in.b, size, RAX);
             if (!in.suppressFlags) {
-                flagClear(offN); flagSet(offZ); flagClear(offV); flagClear(offC);
+                flagClear(offN);
+                flagSet(offZ);
+                flagClear(offV);
+                flagClear(offC);
             }
             break;
         }
@@ -522,8 +562,10 @@ private:
         }
         case ir::Op::Ext: {
             load(in.b, in.srcSize, R13);
-            if (in.srcSize == 1) signExtendLow8(R13);
-            else signExtendLow16(R13);
+            if (in.srcSize == 1)
+                signExtendLow8(R13);
+            else
+                signExtendLow16(R13);
             testReg(R13, size);
             if (!in.suppressFlags) flagsNZClearVC(size);
             e_.movMemReg(R15, offD(in.b.reg), R13, sz(size));
@@ -591,12 +633,21 @@ private:
             e_.movMemReg(R15, offD(in.b.reg), RAX, D);
             break;
         }
-        case ir::Op::Asl: case ir::Op::Asr: case ir::Op::Lsl: case ir::Op::Lsr:
-        case ir::Op::Rol: case ir::Op::Ror: case ir::Op::Roxl: case ir::Op::Roxr: {
+        case ir::Op::Asl:
+        case ir::Op::Asr:
+        case ir::Op::Lsl:
+        case ir::Op::Lsr:
+        case ir::Op::Rol:
+        case ir::Op::Ror:
+        case ir::Op::Roxl:
+        case ir::Op::Roxr: {
             u32 opt = in.op == ir::Op::Asl ? 0 : in.op == ir::Op::Asr ? 1 :
-                      in.op == ir::Op::Lsl ? 2 : in.op == ir::Op::Lsr ? 3 :
-                      in.op == ir::Op::Rol ? 4 : in.op == ir::Op::Ror ? 5 :
-                      in.op == ir::Op::Roxl ? 6 : 7;
+                in.op == ir::Op::Lsl                                  ? 2 :
+                in.op == ir::Op::Lsr                                  ? 3 :
+                in.op == ir::Op::Rol                                  ? 4 :
+                in.op == ir::Op::Ror                                  ? 5 :
+                in.op == ir::Op::Roxl                                 ? 6 :
+                                                                        7;
             u32 packed = opt | (static_cast<u32>(size) << 8);
             loadRmw(in.b, size, R13);
             if (in.a.kind == ir::Operand::Kind::Dn) {
@@ -614,12 +665,18 @@ private:
             storeRmw(in.b, size, RAX);
             break;
         }
-        case ir::Op::Btst: case ir::Op::Bset: case ir::Op::Bclr: case ir::Op::Bchg: {
+        case ir::Op::Btst:
+        case ir::Op::Bset:
+        case ir::Op::Bclr:
+        case ir::Op::Bchg: {
             u32 opt = in.op == ir::Op::Btst ? 0 : in.op == ir::Op::Bset ? 1 :
-                      in.op == ir::Op::Bclr ? 2 : 3;
+                in.op == ir::Op::Bclr                                   ? 2 :
+                                                                          3;
             u32 packed = opt | (static_cast<u32>(size) << 8);
-            if (in.op == ir::Op::Btst) load(in.b, size, R13);
-            else loadRmw(in.b, size, R13);
+            if (in.op == ir::Op::Btst)
+                load(in.b, size, R13);
+            else
+                loadRmw(in.b, size, R13);
             if (in.a.kind == ir::Operand::Kind::Dn) {
                 e_.movRegMem(RDX, R15, offD(in.a.reg), D);
                 e_.aluRegImm(4, RDX, 0xFF, D);
@@ -666,11 +723,13 @@ private:
             jumpEpilogue();
             break;
         case ir::Op::Jmp: {
-            if (in.a.kind == ir::Operand::Kind::Imm) e_.movRegImm32(RDX, in.a.imm);
+            if (in.a.kind == ir::Operand::Kind::Imm)
+                e_.movRegImm32(RDX, in.a.imm);
             else if (in.a.kind == ir::Operand::Kind::Mem) {
                 emitAddressRaw(in.a.mem, R10);
                 e_.movRegReg(RDX, R10, D);
-            } else if (in.a.kind == ir::Operand::Kind::An) e_.movRegMem(RDX, R15, offA(in.a.reg), D);
+            } else if (in.a.kind == ir::Operand::Kind::An)
+                e_.movRegMem(RDX, R15, offA(in.a.reg), D);
             e_.movMemReg(R15, offPC, RDX, D);
             jumpEpilogue();
             break;
@@ -679,20 +738,27 @@ private:
             e_.movRegImm32(RDX, b_.fallthrough);
             emitStateArg();
             emitHelper(reinterpret_cast<void*>(&m68k_push32));
-            if (in.a.kind == ir::Operand::Kind::Imm) e_.movRegImm32(RDX, in.a.imm);
+            if (in.a.kind == ir::Operand::Kind::Imm)
+                e_.movRegImm32(RDX, in.a.imm);
             else if (in.a.kind == ir::Operand::Kind::Mem) {
                 emitAddressRaw(in.a.mem, R10);
                 e_.movRegReg(RDX, R10, D);
-            } else if (in.a.kind == ir::Operand::Kind::An) e_.movRegMem(RDX, R15, offA(in.a.reg), D);
+            } else if (in.a.kind == ir::Operand::Kind::An)
+                e_.movRegMem(RDX, R15, offA(in.a.reg), D);
             e_.movMemReg(R15, offPC, RDX, D);
             jumpEpilogue();
             break;
         }
-        case ir::Op::Rts: case ir::Op::Rte: case ir::Op::Rtr: {
+        case ir::Op::Rts:
+        case ir::Op::Rte:
+        case ir::Op::Rtr: {
             emitStateArg();
-            if (in.op == ir::Op::Rts) emitHelper(reinterpret_cast<void*>(&m68k_rts));
-            else if (in.op == ir::Op::Rte) emitHelper(reinterpret_cast<void*>(&m68k_rte));
-            else emitHelper(reinterpret_cast<void*>(&m68k_rtr));
+            if (in.op == ir::Op::Rts)
+                emitHelper(reinterpret_cast<void*>(&m68k_rts));
+            else if (in.op == ir::Op::Rte)
+                emitHelper(reinterpret_cast<void*>(&m68k_rte));
+            else
+                emitHelper(reinterpret_cast<void*>(&m68k_rtr));
             jumpEpilogue();
             break;
         }
@@ -806,14 +872,22 @@ private:
             break;
         }
         case ir::Op::Exg: {
-            if (in.a.kind == ir::Operand::Kind::An) e_.movRegMem(RDX, R15, offA(in.a.reg), D);
-            else e_.movRegMem(RDX, R15, offD(in.a.reg), D);
-            if (in.b.kind == ir::Operand::Kind::An) e_.movRegMem(RAX, R15, offA(in.b.reg), D);
-            else e_.movRegMem(RAX, R15, offD(in.b.reg), D);
-            if (in.a.kind == ir::Operand::Kind::An) e_.movMemReg(R15, offA(in.a.reg), RAX, D);
-            else e_.movMemReg(R15, offD(in.a.reg), RAX, D);
-            if (in.b.kind == ir::Operand::Kind::An) e_.movMemReg(R15, offA(in.b.reg), RDX, D);
-            else e_.movMemReg(R15, offD(in.b.reg), RDX, D);
+            if (in.a.kind == ir::Operand::Kind::An)
+                e_.movRegMem(RDX, R15, offA(in.a.reg), D);
+            else
+                e_.movRegMem(RDX, R15, offD(in.a.reg), D);
+            if (in.b.kind == ir::Operand::Kind::An)
+                e_.movRegMem(RAX, R15, offA(in.b.reg), D);
+            else
+                e_.movRegMem(RAX, R15, offD(in.b.reg), D);
+            if (in.a.kind == ir::Operand::Kind::An)
+                e_.movMemReg(R15, offA(in.a.reg), RAX, D);
+            else
+                e_.movMemReg(R15, offD(in.a.reg), RAX, D);
+            if (in.b.kind == ir::Operand::Kind::An)
+                e_.movMemReg(R15, offA(in.b.reg), RDX, D);
+            else
+                e_.movMemReg(R15, offD(in.b.reg), RDX, D);
             break;
         }
         case ir::Op::Chk: {

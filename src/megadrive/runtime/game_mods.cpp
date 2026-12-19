@@ -14,26 +14,26 @@ namespace RetroRecomp {
 namespace {
 // Shinobi III title-menu addresses (68k side, all verified by tracing the
 // running ROM; see the header comment in game_mods.h).
-constexpr u32 kStateVariable = 0xFF0032;  // 0x0C intro, 0x10 menu, 0x14 Start dispatch
-constexpr u32 kMenuCursor = 0xFF00FA;     // 0 = GAME START, 1 = OPTIONS, 2 = EXTRAS
-constexpr u32 kMenuDeltaV = 0xFFF4E6;     // signed vertical D-pad delta
-constexpr u32 kMenuDeltaH = 0xFFF4E8;     // signed horizontal D-pad delta
-constexpr u32 kButtonEdge = 0xFFF4E1;     // pressed edges: 10 B, 20 C, 40 A, 80 Start
-constexpr u32 kCursorUpdate = 0x79E6;     // entry of the game's two-item cursor logic
-constexpr u32 kCursorDone = 0x7A18;       // RTS after writing the cursor sprite
-constexpr u32 kMenuScreen = 0x79AE;       // interactive menu state routine (state $10)
-constexpr u32 kStartDispatch = 0x7A26;    // Start-dispatch state routine (state $14)
-constexpr u32 kMenuReturn = 0x78C2;       // RTS of the title state routine
-constexpr u32 kTitleTick = 0x7954;        // intro/attract state routine (state $0C)
-constexpr u32 kMainLoopWait = 0x0512;     // vblank wait loop, runs before every frame
-constexpr u32 kMainRoutine = 0xFF002A;    // pointer called every frame by the main loop
+constexpr u32 kStateVariable = 0xFF0032; // 0x0C intro, 0x10 menu, 0x14 Start dispatch
+constexpr u32 kMenuCursor = 0xFF00FA; // 0 = GAME START, 1 = OPTIONS, 2 = EXTRAS
+constexpr u32 kMenuDeltaV = 0xFFF4E6; // signed vertical D-pad delta
+constexpr u32 kMenuDeltaH = 0xFFF4E8; // signed horizontal D-pad delta
+constexpr u32 kButtonEdge = 0xFFF4E1; // pressed edges: 10 B, 20 C, 40 A, 80 Start
+constexpr u32 kCursorUpdate = 0x79E6; // entry of the game's two-item cursor logic
+constexpr u32 kCursorDone = 0x7A18; // RTS after writing the cursor sprite
+constexpr u32 kMenuScreen = 0x79AE; // interactive menu state routine (state $10)
+constexpr u32 kStartDispatch = 0x7A26; // Start-dispatch state routine (state $14)
+constexpr u32 kMenuReturn = 0x78C2; // RTS of the title state routine
+constexpr u32 kTitleTick = 0x7954; // intro/attract state routine (state $0C)
+constexpr u32 kMainLoopWait = 0x0512; // vblank wait loop, runs before every frame
+constexpr u32 kMainRoutine = 0xFF002A; // pointer called every frame by the main loop
 constexpr u32 kFrameCounter = 0xFF0022;
-constexpr u32 kSatCursor = 0xFFF500;      // sprite table entry 0 (cursor)
-constexpr u32 kFontTable = 0x48E2;        // ASCII -> tile index
-constexpr u32 kFontTileBase = 0x8000;     // VRAM tile base used by the title text
-constexpr u32 kExtrasVram = 0xCA86;       // plane A row 21 column 3 (below OPTIONS)
-constexpr u16 kCursorY = 0x109;           // SAT Y word of the first entry
-constexpr u16 kCursorLine = 16;           // pixels between menu entries
+constexpr u32 kSatCursor = 0xFFF500; // sprite table entry 0 (cursor)
+constexpr u32 kFontTable = 0x48E2; // ASCII -> tile index
+constexpr u32 kFontTileBase = 0x8000; // VRAM tile base used by the title text
+constexpr u32 kExtrasVram = 0xCA86; // plane A row 21 column 3 (below OPTIONS)
+constexpr u16 kCursorY = 0x109; // SAT Y word of the first entry
+constexpr u16 kCursorLine = 16; // pixels between menu entries
 constexpr int kMenuItems = 3;
 constexpr int kSatEntries = 80;
 
@@ -268,17 +268,17 @@ void placeCursor(M68KState& s, int entry) {
 // the cursor against the OPTIONS index held in D3.
 // ---------------------------------------------------------------------------
 constexpr u32 kGa2Cursor = 0xFF07BB;
-constexpr u32 kGa2ModeFlag = 0xFF0789;     // bit 1: three-item menu variant
-constexpr u32 kGa2PadHeld = 0xFF0773;      // 01 U, 02 D, 04 L, 08 R, 10 B, 20 C, 40 A, 80 Start
-constexpr u32 kGa2PadButtons = 0xFF0774;   // high nibble polled by the confirm dispatch
-constexpr u32 kGa2SatRam = 0xFF2734;       // work-RAM copy of the sprite table
-constexpr u32 kGa2MenuTick = 0xC816;       // state $0C per-frame routine (BSR $D36E)
-constexpr u32 kGa2MenuTickDone = 0xC820;   // JMP $44, the normal exit of that routine
-constexpr u32 kGa2CursorUpdate = 0xD3FE;   // cursor update sub (D3 = item count, return $D3AE from $D36E)
-constexpr u32 kGa2ArrowStore = 0xD3AE;     // MOVE.B D2,1(A1) after the update (D2 = new cursor)
-constexpr u32 kGa2ConfirmCheck = 0xC3CA;   // MOVE.B $FF0774,D1 in the dispatch loop
-constexpr u32 kGa2DispatchCmp = 0xC3E8;    // MOVEQ #2,D3 reached only in menu state $0C
-constexpr u32 kGa2DispatchLoop = 0xC3D6;   // BSR $C3A0, continue the menu wait loop
+constexpr u32 kGa2ModeFlag = 0xFF0789; // bit 1: three-item menu variant
+constexpr u32 kGa2PadHeld = 0xFF0773; // 01 U, 02 D, 04 L, 08 R, 10 B, 20 C, 40 A, 80 Start
+constexpr u32 kGa2PadButtons = 0xFF0774; // high nibble polled by the confirm dispatch
+constexpr u32 kGa2SatRam = 0xFF2734; // work-RAM copy of the sprite table
+constexpr u32 kGa2MenuTick = 0xC816; // state $0C per-frame routine (BSR $D36E)
+constexpr u32 kGa2MenuTickDone = 0xC820; // JMP $44, the normal exit of that routine
+constexpr u32 kGa2CursorUpdate = 0xD3FE; // cursor update sub (D3 = item count, return $D3AE from $D36E)
+constexpr u32 kGa2ArrowStore = 0xD3AE; // MOVE.B D2,1(A1) after the update (D2 = new cursor)
+constexpr u32 kGa2ConfirmCheck = 0xC3CA; // MOVE.B $FF0774,D1 in the dispatch loop
+constexpr u32 kGa2DispatchCmp = 0xC3E8; // MOVEQ #2,D3 reached only in menu state $0C
+constexpr u32 kGa2DispatchLoop = 0xC3D6; // BSR $C3A0, continue the menu wait loop
 constexpr u32 kGa2PlaneA = 0xC000;
 constexpr u32 kGa2PlaneB = 0xE000;
 constexpr u32 kGa2SatBase = 0xBC00;
@@ -468,7 +468,7 @@ void ga2HandleInput(M68KState& s, Ga2ModState& st) {
 
     const int total = ga2DoneIndex(st) + 1;
     bool dirty = true;
-    if (edge & 0x02) st.selected = (st.selected + 1) % total;        // Down
+    if (edge & 0x02) st.selected = (st.selected + 1) % total; // Down
     if (edge & 0x01) st.selected = (st.selected + total - 1) % total; // Up
     if (st.selected == ga2DoneIndex(st)) {
         if (edge & 0x40 || edge & 0x80) { // A or Start confirms DONE
@@ -477,8 +477,8 @@ void ga2HandleInput(M68KState& s, Ga2ModState& st) {
         }
     } else {
         if ((edge & 0x04) && st.menu.adjust) st.menu.adjust(st.selected, -1); // Left
-        if ((edge & 0x08) && st.menu.adjust) st.menu.adjust(st.selected, 1);  // Right
-        if ((edge & 0x40) && st.menu.adjust) st.menu.adjust(st.selected, 1);  // A cycles
+        if ((edge & 0x08) && st.menu.adjust) st.menu.adjust(st.selected, 1); // Right
+        if ((edge & 0x40) && st.menu.adjust) st.menu.adjust(st.selected, 1); // A cycles
     }
     if (edge & 0x10) { // B: back to the menu
         ga2LeaveScreen(s, st);
@@ -497,18 +497,18 @@ void ga2HandleInput(M68KState& s, Ga2ModState& st) {
 // entry 18 of the $A800 sprite table (RAM copy at $FFCB00).
 // ---------------------------------------------------------------------------
 constexpr u32 kGa1Cursor = 0xFFC1A1;
-constexpr u32 kGa1Pad = 0xFFC177;          // edge byte: 01 U, 02 D, 04 L, 08 R, 10 B, 20 C, 40 A, 80 Start
-constexpr u32 kGa1MenuTick = 0x39E6;       // state $08 routine entry
-constexpr u32 kGa1MenuNext = 0x3A14;       // attract timer decrement, after the cursor move
-constexpr u32 kGa1MenuExit = 0x3A24;       // JMP $B638, the routine's normal exit
-constexpr u32 kGa1Dispatch = 0x3A2A;       // confirm-button dispatch (cursor jump table)
+constexpr u32 kGa1Pad = 0xFFC177; // edge byte: 01 U, 02 D, 04 L, 08 R, 10 B, 20 C, 40 A, 80 Start
+constexpr u32 kGa1MenuTick = 0x39E6; // state $08 routine entry
+constexpr u32 kGa1MenuNext = 0x3A14; // attract timer decrement, after the cursor move
+constexpr u32 kGa1MenuExit = 0x3A24; // JMP $B638, the routine's normal exit
+constexpr u32 kGa1Dispatch = 0x3A2A; // confirm-button dispatch (cursor jump table)
 constexpr u32 kGa1PlaneA = 0xC000;
 constexpr u32 kGa1PlaneB = 0xE000;
 constexpr u32 kGa1SatBase = 0xA800;
 constexpr u32 kGa1SatRam = 0xFFCB00;
 constexpr u32 kGa1ExtrasRow = 23;
 constexpr u32 kGa1ExtrasCol = 12;
-constexpr int kGa1MenuItems = 5;           // ARCADE, BEGINNER, THE DUEL, OPTIONS, EXTRAS
+constexpr int kGa1MenuItems = 5; // ARCADE, BEGINNER, THE DUEL, OPTIONS, EXTRAS
 
 struct Ga1ModState {
     ExtrasMenu menu;
@@ -691,15 +691,15 @@ void ga1HandleInput(M68KState& s, Ga1ModState& st) {
 // copy in RAM is at $FFF900 (VRAM $B800).
 // ---------------------------------------------------------------------------
 constexpr u32 kGa3CursorWord = 0xFFF160;
-constexpr u8 kGa3ModeDefault = 0x0D;         // $FFF089 value that keeps index 1
+constexpr u8 kGa3ModeDefault = 0x0D; // $FFF089 value that keeps index 1
 constexpr u32 kGa3ModeByte = 0xFFF089;
-constexpr u32 kGa3PadEdge = 0xFFF081;        // edge byte: 01 U, 02 D, 04 L, 08 R, 10 B, 20 C, 40 A, 80 Start
-constexpr u32 kGa3MenuTick = 0x14FBE;        // per-frame menu routine entry
-constexpr u32 kGa3MenuTickRts = 0x14FE4;     // its no-button RTS exit
-constexpr u32 kGa3CursorAdd = 0x15010;       // ADD.W D1,$F160 (D1 = -1/+1)
-constexpr u32 kGa3CursorWrap = 0x15028;      // ANDI.W #3,$F160
-constexpr u32 kGa3AfterWrap = 0x1502E;       // arrow clear/draw follows
-constexpr u32 kGa3Dispatch = 0x14FE6;        // confirm dispatch entry
+constexpr u32 kGa3PadEdge = 0xFFF081; // edge byte: 01 U, 02 D, 04 L, 08 R, 10 B, 20 C, 40 A, 80 Start
+constexpr u32 kGa3MenuTick = 0x14FBE; // per-frame menu routine entry
+constexpr u32 kGa3MenuTickRts = 0x14FE4; // its no-button RTS exit
+constexpr u32 kGa3CursorAdd = 0x15010; // ADD.W D1,$F160 (D1 = -1/+1)
+constexpr u32 kGa3CursorWrap = 0x15028; // ANDI.W #3,$F160
+constexpr u32 kGa3AfterWrap = 0x1502E; // arrow clear/draw follows
+constexpr u32 kGa3Dispatch = 0x14FE6; // confirm dispatch entry
 constexpr u32 kGa3PlaneA = 0xC000;
 constexpr u32 kGa3PlaneB = 0xE000;
 constexpr u32 kGa3SatBase = 0xB800;
@@ -707,7 +707,7 @@ constexpr u32 kGa3SatRam = 0xFFF900;
 constexpr int kGa3ExtrasRow = 25;
 constexpr int kGa3ExtrasCol = 16;
 constexpr u32 kGa3ArrowAddr = kGa3PlaneA + kGa3ExtrasRow * 128 + 15 * 2;
-constexpr int kGa3MenuItems = 5;             // 1P PLAY, 2P PLAY, VS MODE, OPTIONS, EXTRAS
+constexpr int kGa3MenuItems = 5; // 1P PLAY, 2P PLAY, VS MODE, OPTIONS, EXTRAS
 
 struct Ga3ModState {
     ExtrasMenu menu;
@@ -856,7 +856,7 @@ void ga3HandleInput(M68KState& s, Ga3ModState& st) {
     if (!edge) return;
 
     const int total = ga3DoneIndex(st) + 1;
-    if (edge & 0x02) st.selected = (st.selected + 1) % total;        // Down
+    if (edge & 0x02) st.selected = (st.selected + 1) % total; // Down
     if (edge & 0x01) st.selected = (st.selected + total - 1) % total; // Up
     if (st.selected == ga3DoneIndex(st)) {
         if (edge & 0x40 || edge & 0x80) { // A or Start confirms DONE
@@ -865,8 +865,8 @@ void ga3HandleInput(M68KState& s, Ga3ModState& st) {
         }
     } else {
         if ((edge & 0x04) && st.menu.adjust) st.menu.adjust(st.selected, -1); // Left
-        if ((edge & 0x08) && st.menu.adjust) st.menu.adjust(st.selected, 1);  // Right
-        if ((edge & 0x40) && st.menu.adjust) st.menu.adjust(st.selected, 1);  // A cycles
+        if ((edge & 0x08) && st.menu.adjust) st.menu.adjust(st.selected, 1); // Right
+        if ((edge & 0x40) && st.menu.adjust) st.menu.adjust(st.selected, 1); // A cycles
     }
     if (edge & 0x10) { // B: back to the menu
         ga3LeaveScreen(s, st);
@@ -897,17 +897,17 @@ void ga3HandleInput(M68KState& s, Ga3ModState& st) {
 constexpr u32 kNinjaItem0 = 0x92D44;
 constexpr u32 kNinjaItem1 = 0x92DAE;
 constexpr u32 kNinjaItem2 = 0x92E0E;
-constexpr u32 kNinjaItem0Prev = 0x92D84;   // 1 PLAYER "previous" handler (wrap)
-constexpr u32 kNinjaItem2Next = 0x92E6C;   // OPTIONS "next" handler (wrap)
-constexpr u32 kNinjaItem0Done = 0x92D78;   // RTS after the item-0 cursor draw
-constexpr u32 kNinjaItem1Done = 0x92DE2;   // RTS after the item-1 cursor draw
-constexpr u32 kNinjaItem2Done = 0x92E46;   // RTS after the item-2 cursor draw
+constexpr u32 kNinjaItem0Prev = 0x92D84; // 1 PLAYER "previous" handler (wrap)
+constexpr u32 kNinjaItem2Next = 0x92E6C; // OPTIONS "next" handler (wrap)
+constexpr u32 kNinjaItem0Done = 0x92D78; // RTS after the item-0 cursor draw
+constexpr u32 kNinjaItem1Done = 0x92DE2; // RTS after the item-1 cursor draw
+constexpr u32 kNinjaItem2Done = 0x92E46; // RTS after the item-2 cursor draw
 constexpr u32 kNinjaItem0PrevDone = 0x92D92; // RTS at the end of the prev handler
 constexpr u32 kNinjaItem2NextDone = 0x92E7A; // RTS at the end of the next handler
-constexpr u32 kNinjaFadeOut = 0x92CC8;     // menu fade-out (all exit paths)
-constexpr u32 kNinjaFontTable = 0x93B3C;   // char -> glyph index table
-constexpr int kNinjaFontTableLen = 43;     // A-Z, . ? - ! , ' :, 0-9
-constexpr u32 kNinjaPlaneA = 0xE000;       // title plane A base (reg2 = $38)
+constexpr u32 kNinjaFadeOut = 0x92CC8; // menu fade-out (all exit paths)
+constexpr u32 kNinjaFontTable = 0x93B3C; // char -> glyph index table
+constexpr int kNinjaFontTableLen = 43; // A-Z, . ? - ! , ' :, 0-9
+constexpr u32 kNinjaPlaneA = 0xE000; // title plane A base (reg2 = $38)
 constexpr u32 kNinjaSatShadowBytes = 0x200;
 constexpr int kNinjaExtrasRow = 48;
 constexpr int kNinjaExtrasCol = 6;
@@ -1120,7 +1120,7 @@ void ninjaHandleInput(M68KState& s, NinjaModState& st) {
     if (!edge) return;
 
     const int total = ninjaDoneIndex(st) + 1;
-    if (edge & 0x02) st.selected = (st.selected + 1) % total;        // Down
+    if (edge & 0x02) st.selected = (st.selected + 1) % total; // Down
     if (edge & 0x01) st.selected = (st.selected + total - 1) % total; // Up
     if (st.selected == ninjaDoneIndex(st)) {
         if (edge & 0xC0) { // A or Start confirms DONE
@@ -1129,8 +1129,8 @@ void ninjaHandleInput(M68KState& s, NinjaModState& st) {
         }
     } else {
         if ((edge & 0x04) && st.menu.adjust) st.menu.adjust(st.selected, -1); // Left
-        if ((edge & 0x08) && st.menu.adjust) st.menu.adjust(st.selected, 1);  // Right
-        if ((edge & 0x40) && st.menu.adjust) st.menu.adjust(st.selected, 1);  // A cycles
+        if ((edge & 0x08) && st.menu.adjust) st.menu.adjust(st.selected, 1); // Right
+        if ((edge & 0x40) && st.menu.adjust) st.menu.adjust(st.selected, 1); // A cycles
     }
     if (edge & 0x10) { // B: back to the menu
         ninjaLeaveScreen(s, st);
@@ -1147,12 +1147,12 @@ void ninjaHandleInput(M68KState& s, NinjaModState& st) {
 constexpr u32 kSor2Cursor = 0xFFFC18;
 constexpr u32 kSor2PadP1Edge = 0xFFFC09;
 constexpr u32 kSor2PadP2Edge = 0xFFFC0B;
-constexpr u32 kSor2TickEntry = 0x670A;    // menu tick entry (before the text redraw)
-constexpr u32 kSor2PostWait = 0x6778;     // tick entry after the one-frame wait
-constexpr u32 kSor2TickRts = 0x6876;      // tick RTS (after the cursor-sprite write)
-constexpr u32 kSor2SpriteWrite = 0x683E;  // cursor-sprite write from the cursor word
-constexpr u32 kSor2Dispatch = 0x6878;     // confirm dispatch entry
-constexpr u32 kSor2CursorGuard = 0x6726;  // CMPI #3,cursor (the $FC6D reset path)
+constexpr u32 kSor2TickEntry = 0x670A; // menu tick entry (before the text redraw)
+constexpr u32 kSor2PostWait = 0x6778; // tick entry after the one-frame wait
+constexpr u32 kSor2TickRts = 0x6876; // tick RTS (after the cursor-sprite write)
+constexpr u32 kSor2SpriteWrite = 0x683E; // cursor-sprite write from the cursor word
+constexpr u32 kSor2Dispatch = 0x6878; // confirm dispatch entry
+constexpr u32 kSor2CursorGuard = 0x6726; // CMPI #3,cursor (the $FC6D reset path)
 constexpr u32 kSor2CursorGuardDone = 0x6732;
 constexpr u32 kSor2PlaneA = 0xC000;
 constexpr u32 kSor2PlaneB = 0xE000;
@@ -1347,13 +1347,13 @@ constexpr u32 kSor1Cursor = 0xFFB840;
 constexpr u32 kSor1PrevCursor = 0xFFB842;
 constexpr u32 kSor1PadEdge = 0xFFFFFC05;
 constexpr u32 kSor1PadType = 0xFFFA09;
-constexpr u32 kSor1StepHandler = 0x1104;  // menu step ($FB0E == 2), once per frame
-constexpr u32 kSor1TickRts = 0x1620;      // menu tick RTS
-constexpr u32 kSor1CursorMove = 0x1598;   // after the move-sound JSR, before prev-save/move
-constexpr u32 kSor1DownDone = 0x15C4;     // blink/draw entry after the wrap
-constexpr u32 kSor1CursorY = 0x1608;      // ADD.W D1,D1 before the SAT Y table load
+constexpr u32 kSor1StepHandler = 0x1104; // menu step ($FB0E == 2), once per frame
+constexpr u32 kSor1TickRts = 0x1620; // menu tick RTS
+constexpr u32 kSor1CursorMove = 0x1598; // after the move-sound JSR, before prev-save/move
+constexpr u32 kSor1DownDone = 0x15C4; // blink/draw entry after the wrap
+constexpr u32 kSor1CursorY = 0x1608; // ADD.W D1,D1 before the SAT Y table load
 constexpr u32 kSor1CursorYDone = 0x1610;
-constexpr u32 kSor1Dispatch = 0x114A;     // confirm dispatch compare (label cleanup)
+constexpr u32 kSor1Dispatch = 0x114A; // confirm dispatch compare (label cleanup)
 constexpr u32 kSor1PlaneA = 0xC000;
 constexpr u32 kSor1PlaneB = 0xE000;
 constexpr u32 kSor1Sat = 0xF000;
@@ -1565,13 +1565,13 @@ void sor1HandleInput(M68KState& s, Sor1ModState& st) {
 constexpr u32 kSor3Cursor = 0xFFF61E;
 constexpr u32 kSor3PadP1Edge = 0xFFF705;
 constexpr u32 kSor3PadP2Edge = 0xFFF709;
-constexpr u32 kSor3TickHook = 0x13D30;    // after the pad-parse JSR at tick entry
-constexpr u32 kSor3TickRts = 0x13F7C;     // tick RTS (after cursor placement)
-constexpr u32 kSor3P2Down = 0x13EE6;      // ADDQ.W #2,cursor (after move sound)
-constexpr u32 kSor3P2Up = 0x13F06;        // SUBQ.W #2,cursor
-constexpr u32 kSor3P1Down = 0x13F20;      // ADDQ.W #2,cursor
-constexpr u32 kSor3P1Up = 0x13F3E;        // SUBQ.W #2,cursor
-constexpr u32 kSor3PlaceEntry = 0x13F64;  // cursor placement entry (Y table load)
+constexpr u32 kSor3TickHook = 0x13D30; // after the pad-parse JSR at tick entry
+constexpr u32 kSor3TickRts = 0x13F7C; // tick RTS (after cursor placement)
+constexpr u32 kSor3P2Down = 0x13EE6; // ADDQ.W #2,cursor (after move sound)
+constexpr u32 kSor3P2Up = 0x13F06; // SUBQ.W #2,cursor
+constexpr u32 kSor3P1Down = 0x13F20; // ADDQ.W #2,cursor
+constexpr u32 kSor3P1Up = 0x13F3E; // SUBQ.W #2,cursor
+constexpr u32 kSor3PlaceEntry = 0x13F64; // cursor placement entry (Y table load)
 constexpr u32 kSor3PlaceSprite = 0x13F6E; // cursor tile/X write in placement
 constexpr u32 kSor3PlaneA = 0xC000;
 constexpr u32 kSor3PlaneB = 0xE000;
@@ -1608,16 +1608,26 @@ u16 sor3Cell(char c, int palette) {
     // 'A'-'Z' $CE-$E7; '>' uses the arrow glyph $BB; ':' and '%' have no
     // glyph and fall back to blank.
     u16 low;
-    if (c >= 'A' && c <= 'Z') low = static_cast<u16>(0xCE + (c - 'A'));
-    else if (c >= '0' && c <= '9') low = static_cast<u16>(0xC0 + (c - '0'));
-    else if (c == '>') low = 0xBB;
-    else if (c == '-') low = 0xBD;
-    else if (c == '.') low = 0xBE;
-    else if (c == '/') low = 0xBF;
-    else if (c == ',') low = 0xBC;
-    else if (c == '?') low = 0xCC;
-    else if (c == '*') low = 0xCA;
-    else low = 0xB5;
+    if (c >= 'A' && c <= 'Z')
+        low = static_cast<u16>(0xCE + (c - 'A'));
+    else if (c >= '0' && c <= '9')
+        low = static_cast<u16>(0xC0 + (c - '0'));
+    else if (c == '>')
+        low = 0xBB;
+    else if (c == '-')
+        low = 0xBD;
+    else if (c == '.')
+        low = 0xBE;
+    else if (c == '/')
+        low = 0xBF;
+    else if (c == ',')
+        low = 0xBC;
+    else if (c == '?')
+        low = 0xCC;
+    else if (c == '*')
+        low = 0xCA;
+    else
+        low = 0xB5;
     return static_cast<u16>(0x8000 | (palette << 13) | (0x600 + low));
 }
 
@@ -1785,7 +1795,7 @@ void installExtrasMod(Machine& machine, ExtrasMenu menu) {
     machine.setHook(kCursorUpdate, [state](M68KState& s) {
         const int old = read16(s, kMenuCursor);
         const int delta = static_cast<s16>(read16(s, kMenuDeltaV)) +
-                          static_cast<s16>(read16(s, kMenuDeltaH));
+            static_cast<s16>(read16(s, kMenuDeltaH));
         int entry = (old + delta) % kMenuItems;
         if (entry < 0) entry += kMenuItems;
         write16(s, kMenuCursor, static_cast<u16>(entry));
@@ -1895,9 +1905,12 @@ void installGa1ExtrasMod(Machine& machine, ExtrasMenu menu) {
         if (pad & 0xF0) return; // confirm dispatch below handles buttons
         const int cursor = s.bus->read8(kGa1Cursor);
         int next = cursor;
-        if (pad & 0x01) next = (cursor + kGa1MenuItems - 1) % kGa1MenuItems;
-        else if (pad & 0x02) next = (cursor + 1) % kGa1MenuItems;
-        else return;
+        if (pad & 0x01)
+            next = (cursor + kGa1MenuItems - 1) % kGa1MenuItems;
+        else if (pad & 0x02)
+            next = (cursor + 1) % kGa1MenuItems;
+        else
+            return;
         s.bus->write8(kGa1Cursor, static_cast<u8>(next));
         s.d[0] = static_cast<u32>(next);
         s.pc = kGa1MenuNext;
@@ -2039,7 +2052,7 @@ void installNinjaExtrasMod(Machine& machine, ExtrasMenu menu) {
             // The buffer erase for the previous item's cursor does not
             // reliably reach VRAM (the upload queue lands it elsewhere),
             // so clear the stale cursor cells in VRAM directly.
-            for (int r : {42, 46}) {
+            for (int r : { 42, 46 }) {
                 for (int i = 0; i < 2; ++i) {
                     ninjaPokeCell(s, kNinjaPlaneA + static_cast<u32>(r) * 64 + 8 + i * 2, 0);
                     ninjaPokeCell(s, kNinjaPlaneA + static_cast<u32>(r + 1) * 64 + 8 + i * 2, 0);
@@ -2169,10 +2182,22 @@ void installSor2ExtrasMod(Machine& machine, ExtrasMenu menu) {
         int cursor = read16(s, kSor2Cursor);
         const int before = cursor;
         // P2 block first (game order), range 1..4; then P1, range 0..4.
-        if (p2 & 0x02) { ++cursor; if (cursor > kSor2ExtrasIndex) cursor = 1; }
-        if (p2 & 0x01) { --cursor; if (cursor < 1) cursor = kSor2ExtrasIndex; }
-        if (p1 & 0x02) { ++cursor; if (cursor > kSor2ExtrasIndex) cursor = 0; }
-        if (p1 & 0x01) { --cursor; if (cursor < 0) cursor = kSor2ExtrasIndex; }
+        if (p2 & 0x02) {
+            ++cursor;
+            if (cursor > kSor2ExtrasIndex) cursor = 1;
+        }
+        if (p2 & 0x01) {
+            --cursor;
+            if (cursor < 1) cursor = kSor2ExtrasIndex;
+        }
+        if (p1 & 0x02) {
+            ++cursor;
+            if (cursor > kSor2ExtrasIndex) cursor = 0;
+        }
+        if (p1 & 0x01) {
+            --cursor;
+            if (cursor < 0) cursor = kSor2ExtrasIndex;
+        }
         if (cursor != before) {
             write16(s, kSor2Cursor, static_cast<u16>(cursor));
             s.pc = kSor2SpriteWrite;
@@ -2274,7 +2299,8 @@ void installSor3ExtrasMod(Machine& machine, ExtrasMenu menu) {
         }
         sor3DrawLabel(s, *state);
         const u8 confirm = static_cast<u8>(s.bus->read8(kSor3PadP1Edge) |
-                                           s.bus->read8(kSor3PadP2Edge)) & 0xE0;
+                                           s.bus->read8(kSor3PadP2Edge)) &
+            0xE0;
         if (!confirm) return;
         if (read16(s, kSor3Cursor) == kSor3ExtrasWord) {
             sor3EnterScreen(s, *state);

@@ -67,10 +67,10 @@ public:
 private:
     struct Operator {
         u32 phase = 0;
-        int env = 1023;   // attenuation: 0 = loud, 1023 = -96 dB (silent)
-        int state = 0;    // 0 off, 1 release, 2 sustain, 3 decay, 4 attack
+        int env = 1023; // attenuation: 0 = loud, 1023 = -96 dB (silent)
+        int state = 0; // 0 off, 1 release, 2 sustain, 3 decay, 4 attack
         u8 key = 0;
-        s32 out = 0;      // last output, used by FM modulation/feedback
+        s32 out = 0; // last output, used by FM modulation/feedback
         // DT1 detune: absolute phase-increment offset (24-bit phase units per
         // sample) for multiplier 1.0, added before the multiplier like the
         // hardware. Recomputed on frequency/DT1 register writes.
@@ -78,14 +78,14 @@ private:
     };
     struct Channel {
         u32 fnum = 0;
-        u32 baseInc = 0;  // phase increment for multiplier 1.0
+        u32 baseInc = 0; // phase increment for multiplier 1.0
         u8 block = 0;
-        u8 kcode = 0;     // keycode (block*4 + fnum key fraction), DT1 index
+        u8 kcode = 0; // keycode (block*4 + fnum key fraction), DT1 index
         u8 algorithm = 0;
         u8 feedback = 0;
         u8 panL = 0, panR = 0;
         u8 keyOn = 0;
-        s32 fbPrev[2] = {0, 0};
+        s32 fbPrev[2] = { 0, 0 };
     };
     void keyOn(u32 channel, u8 opMask);
     void updateChannel(u32 channel);
@@ -139,11 +139,11 @@ private:
     bool irq_ = false;
     u32 sampleCounter_ = 0;
     unsigned long long genSamples_ = 0; // output frames generated (diagnostics)
-    u32 egCounter_ = 0;    // shared 12-bit envelope-generator counter (skips 0)
+    u32 egCounter_ = 0; // shared 12-bit envelope-generator counter (skips 0)
     double egAccum_ = 0.0; // fractional EG ticks owed at the output rate
     double timerAccum_ = 0.0; // fractional chip samples owed at the output rate
     bool highQuality_ = false;
-    u32 phaseDiv_ = 1;     // phase increment divisor (2 in high-quality mode)
+    u32 phaseDiv_ = 1; // phase increment divisor (2 in high-quality mode)
     // Half-band-ish anti-alias FIR used to decimate the 2x oversampled stream
     // back to the output rate (63 taps, Kaiser window).
     static constexpr int kHqTaps = 63;
@@ -151,7 +151,7 @@ private:
     std::array<s32, 64> hqRingL_{};
     std::array<s32, 64> hqRingR_{};
     u32 hqPos_ = 0;
-    u32 hqRate_ = 0;       // sample rate the coefficients were designed for
+    u32 hqRate_ = 0; // sample rate the coefficients were designed for
     void prepareHqFilter();
 };
 

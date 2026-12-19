@@ -17,7 +17,9 @@ std::string eaText(const Insn& in, const Ea& ea) {
         return buf;
     case EaKind::Index: {
         std::snprintf(buf, sizeof buf, "%d(A%d,%c%d.%c)", ea.disp, ea.reg,
-                      ea.indexIsAn ? 'A' : 'D', ea.indexReg, ea.scale >= 8 ? '8' : ea.scale >= 4 ? '4' : ea.scale >= 2 ? '2' : '1');
+                      ea.indexIsAn ? 'A' : 'D', ea.indexReg, ea.scale >= 8 ? '8' : ea.scale >= 4 ? '4' :
+                          ea.scale >= 2                                                          ? '2' :
+                                                                                                   '1');
         return buf;
     }
     case EaKind::AbsW:
@@ -34,9 +36,12 @@ std::string eaText(const Insn& in, const Ea& ea) {
                       ea.indexIsAn ? 'A' : 'D', ea.indexReg, ea.scale >= 8 ? '8' : '1');
         return buf;
     case EaKind::Imm:
-        if (in.size == 1) std::snprintf(buf, sizeof buf, "#$%02X", ea.value & 0xFF);
-        else if (in.size == 2) std::snprintf(buf, sizeof buf, "#$%04X", ea.value & 0xFFFF);
-        else std::snprintf(buf, sizeof buf, "#$%08X", ea.value);
+        if (in.size == 1)
+            std::snprintf(buf, sizeof buf, "#$%02X", ea.value & 0xFF);
+        else if (in.size == 2)
+            std::snprintf(buf, sizeof buf, "#$%04X", ea.value & 0xFFFF);
+        else
+            std::snprintf(buf, sizeof buf, "#$%08X", ea.value);
         return buf;
     default: return "?";
     }
@@ -50,10 +55,12 @@ std::string disassemble(const u8* rom, size_t size, u32 addr, u8* lengthOut, u32
         return o.status == DecodeStatus::Truncated ? "(truncated)" : "(unknown)";
     const Insn& in = o.insn;
     std::string s = mnemonicName(in.mnemonic);
-    if (in.sized && sizeSuffix(in.size)) { s += '.'; s += sizeSuffix(in.size); }
+    if (in.sized && sizeSuffix(in.size)) {
+        s += '.';
+        s += sizeSuffix(in.size);
+    }
     if (in.mnemonic == Mnemonic::Bcc || in.mnemonic == Mnemonic::Bra || in.mnemonic == Mnemonic::Bsr) {
-        s = in.mnemonic == Mnemonic::Bcc ? std::string("B") + conditionName(in.cond)
-                                          : mnemonicName(in.mnemonic);
+        s = in.mnemonic == Mnemonic::Bcc ? std::string("B") + conditionName(in.cond) : mnemonicName(in.mnemonic);
         s += (in.size == 1 ? ".S" : ".W");
         char buf[32];
         std::snprintf(buf, sizeof buf, " $%08X", in.target);
@@ -83,10 +90,10 @@ std::string disassemble(const u8* rom, size_t size, u32 addr, u8* lengthOut, u32
     }
     if (in.mnemonic == Mnemonic::Unlk) return s + " A" + std::to_string(in.reg);
     if (in.mnemonic == Mnemonic::MoveUSP)
-        return in.toMemory ? ("MOVE A" + std::to_string(in.reg) + ",USP")
-                           : ("MOVE USP,A" + std::to_string(in.reg));
+        return in.toMemory ? ("MOVE A" + std::to_string(in.reg) + ",USP") : ("MOVE USP,A" + std::to_string(in.reg));
     if (in.mnemonic == Mnemonic::Stop) {
-        char buf[24]; std::snprintf(buf, sizeof buf, " #$%04X", in.immediate & 0xFFFF);
+        char buf[24];
+        std::snprintf(buf, sizeof buf, " #$%04X", in.immediate & 0xFFFF);
         return s + buf;
     }
     if (in.mnemonic == Mnemonic::MoveQ) {
@@ -95,7 +102,8 @@ std::string disassemble(const u8* rom, size_t size, u32 addr, u8* lengthOut, u32
         return s + buf;
     }
     if (in.mnemonic == Mnemonic::MoveM) {
-        char buf[16]; std::snprintf(buf, sizeof buf, "#$%04X", in.regMask);
+        char buf[16];
+        std::snprintf(buf, sizeof buf, "#$%04X", in.regMask);
         if (in.toMemory) return s + " " + buf + "," + eaText(in, in.a);
         return s + " " + eaText(in, in.a) + "," + buf;
     }
@@ -109,23 +117,36 @@ std::string disassemble(const u8* rom, size_t size, u32 addr, u8* lengthOut, u32
     }
     // Generic two-operand forms.
     switch (in.mnemonic) {
-    case Mnemonic::Move: case Mnemonic::MoveA:
+    case Mnemonic::Move:
+    case Mnemonic::MoveA:
         return s + " " + eaText(in, in.a) + "," + eaText(in, in.b);
-    case Mnemonic::Add: case Mnemonic::Sub: case Mnemonic::And: case Mnemonic::Or:
-    case Mnemonic::Eor: case Mnemonic::Cmp:
+    case Mnemonic::Add:
+    case Mnemonic::Sub:
+    case Mnemonic::And:
+    case Mnemonic::Or:
+    case Mnemonic::Eor:
+    case Mnemonic::Cmp:
         return s + " " + eaText(in, in.a) + "," + eaText(in, in.b);
-    case Mnemonic::AddI: case Mnemonic::SubI: case Mnemonic::AndI:
-    case Mnemonic::OrI: case Mnemonic::EorI: case Mnemonic::CmpI: {
+    case Mnemonic::AddI:
+    case Mnemonic::SubI:
+    case Mnemonic::AndI:
+    case Mnemonic::OrI:
+    case Mnemonic::EorI:
+    case Mnemonic::CmpI: {
         char buf[32];
-        if (in.size == 1) std::snprintf(buf, sizeof buf, "#$%02X,", in.immediate & 0xFF);
-        else if (in.size == 2) std::snprintf(buf, sizeof buf, "#$%04X,", in.immediate & 0xFFFF);
-        else std::snprintf(buf, sizeof buf, "#$%08X,", in.immediate);
+        if (in.size == 1)
+            std::snprintf(buf, sizeof buf, "#$%02X,", in.immediate & 0xFF);
+        else if (in.size == 2)
+            std::snprintf(buf, sizeof buf, "#$%04X,", in.immediate & 0xFFFF);
+        else
+            std::snprintf(buf, sizeof buf, "#$%08X,", in.immediate);
         return s + " " + buf + eaText(in, in.a);
     }
     default: break;
     }
     if (in.mnemonic == Mnemonic::AddQ || in.mnemonic == Mnemonic::SubQ) {
-        char buf[32]; std::snprintf(buf, sizeof buf, " #%u,", in.immediate);
+        char buf[32];
+        std::snprintf(buf, sizeof buf, " #%u,", in.immediate);
         return s + buf + eaText(in, in.a);
     }
     if (in.mnemonic == Mnemonic::AddX || in.mnemonic == Mnemonic::SubX ||
@@ -135,7 +156,8 @@ std::string disassemble(const u8* rom, size_t size, u32 addr, u8* lengthOut, u32
     if (in.mnemonic == Mnemonic::Btst || in.mnemonic == Mnemonic::Bset ||
         in.mnemonic == Mnemonic::Bclr || in.mnemonic == Mnemonic::Bchg) {
         if (in.opcode & 0x0100) return s + " D" + std::to_string((in.opcode >> 9) & 7) + "," + eaText(in, in.a);
-        char buf[24]; std::snprintf(buf, sizeof buf, " #%u,", in.immediate & 0xFF);
+        char buf[24];
+        std::snprintf(buf, sizeof buf, " #%u,", in.immediate & 0xFF);
         return s + buf + eaText(in, in.a);
     }
     if (in.mnemonic == Mnemonic::Lea || in.mnemonic == Mnemonic::Pea)

@@ -20,9 +20,9 @@ private:
     void threadProc();
     AudioMixer* mixer_ = nullptr;
     std::thread thread_;
-    std::atomic<bool> stop_{false};
-    std::atomic<bool> running_{false};
-    std::atomic<unsigned long long> underrunFrames_{0};
+    std::atomic<bool> stop_{ false };
+    std::atomic<bool> running_{ false };
+    std::atomic<unsigned long long> underrunFrames_{ 0 };
     std::string error_;
 };
 

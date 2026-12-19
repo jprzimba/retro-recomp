@@ -11,9 +11,9 @@ namespace RetroRecomp {
 
 struct GenericGamepadState {
     u32 buttons = 0; // DirectInput rgbButtons[0..31], bit 0 = first button
-    int pov = -1;    // hundredths of a degree (0 = up) or -1 when centred
-    int lx = 0;      // left stick X, -1000..1000
-    int ly = 0;      // left stick Y, -1000..1000 (negative = up)
+    int pov = -1; // hundredths of a degree (0 = up) or -1 when centred
+    int lx = 0; // left stick X, -1000..1000
+    int ly = 0; // left stick Y, -1000..1000 (negative = up)
 };
 
 // Some cheap generic PS3-style pads had their first two face buttons handled
@@ -28,10 +28,21 @@ struct GenericGamepadState {
 // L3, R3, PS/Guide, Touchpad, Mute. Extra buttons are ignored.
 inline u32 genericGamepadToSonyAbstract(const GenericGamepadState& s) {
     static constexpr u32 kButtonBits[15] = {
-        SonySquare, SonyCross, SonyCircle, SonyTriangle,
-        SonyL1, SonyR1, SonyL2, SonyR2,
-        SonyShare, SonyOptions, SonyL3, SonyR3,
-        SonyPs, SonyTouchpad, SonyMute,
+        SonySquare,
+        SonyCross,
+        SonyCircle,
+        SonyTriangle,
+        SonyL1,
+        SonyR1,
+        SonyL2,
+        SonyR2,
+        SonyShare,
+        SonyOptions,
+        SonyL3,
+        SonyR3,
+        SonyPs,
+        SonyTouchpad,
+        SonyMute,
     };
     u32 a = 0;
     for (int i = 0; i < 15; ++i) {
