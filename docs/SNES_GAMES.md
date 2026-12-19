@@ -19,6 +19,9 @@ is supported today — see `docs/SNES.md`.
 References for the current batch rows 6-14 were captured with the official
 Snes9x 1.63 libretro core (`1.63 af870e0`) driven headlessly (no GUI/desktop
 automation); rows 1-5 retain the evidence recorded in their original batches.
+Rows 15-16 (Mega Man X2/X3) use the Capcom Cx4 coprocessor and were compiled
+and validated separately by the maintainer on the Cx4-enabled core; row 14
+(Donkey Kong Country 3) was likewise validated separately by the maintainer.
 RGB565 output from the reference means unchanged RGB888 frames can differ by
 1-2 in expanded channels; static-scene "pixel-identical" notes use that
 rounding (or report no pixels differ by >4).
@@ -41,6 +44,8 @@ measurements are marked in rows 6-14 and `docs/SNES_AUDIO.md`.
 12 - Donkey Kong Country
 13 - Donkey Kong Country 2
 14 - Donkey Kong Country 3: Dixie Kong's Double Trouble
+15 - Mega Man X2
+16 - Mega Man X3
 
 ## Evidence expected before an entry becomes "Validated"
 

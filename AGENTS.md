@@ -213,7 +213,7 @@ baseline native x64 JIT and `.snc` cache, experimental PPU/APU/DMA machine
 PAL/NTSC timing, reverse B-bus DMA and self-modifying-WRAM block
 invalidation), `snesgame` host (settings.ini, centered/resizable window,
 F2 Extras settings panel, separate SNES controller bindings and game IDs,
-icon, `--headless` smoke mode) and `ReleaseSNES/` packaging (tested by 84
+icon, `--headless` smoke mode) and `ReleaseSNES/` packaging (tested by 86
 `snestests`), with an experimental SPC700/S-DSP audio baseline (music/SFX
 work and full-scale BRR/Gaussian DSP RMS now matches Snes9x 1.63 within ~1-2%
 on the current batch, though exact pipeline timing, resampler quality and
@@ -245,7 +245,7 @@ waveform/pipeline accuracy is not validated. PPU modes
 mosaic and exact mid-frame timing are missing, and Super Metroid's gameplay
 top-strip rendering defect is unresolved; no gameplay/control compatibility
 standard is complete yet, so the platform remains planned/unsupported for
-support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 84 `snestests`).
+support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 86 `snestests`).
 
 The current SNES validation batch (separate `snescore`, headless only) added
 five documented dumps to `docs/SNES_GAMES.md`: Mega Man X (E), Mortal Kombat
@@ -338,7 +338,12 @@ that box), OAM matches the WRAM shadow and 4,500-frame audio RMS is 1,962.03 vs
 address reload and 8-bit sprite VPos wrap across the top edge
 (`docs/SNES_DKC2_NOTES.md`, 3 new `snestests`). Donkey Kong Country 3 is listed
 in `docs/SNES_GAMES.md` and was validated separately by the maintainer (not
-re-run in this branch). Known open SNES issues remain: PPU modes 2-6
+re-run in this branch). Mega Man X2/X3 add the experimental Capcom Cx4
+coprocessor baseline (`src/snes/cx4.*`, cartridge type `$F3` mapped at
+`$6000-$7FFF` with 8 KiB RAM, math/wireframe/line/sprite/OAM/scale-rotate
+commands and `$7F47` ROM loads); the former Cx4 self-test error screen is
+resolved, both boot to the Capcom copyright screen and are listed in
+`docs/SNES_GAMES.md` following maintainer compile/gameplay validation. Known open SNES issues remain: PPU modes 2-6
 incomplete, mosaic and dot-level mid-frame timing missing, dynamic fight/attract
 AI/RNG and fade phases drift from Snes9x and between JIT/interpreter,
 Super Metroid's gameplay top-strip defect unresolved, and audio now uses
@@ -348,7 +353,7 @@ charged-shot timbre/level defect, and a global ~-4 to -7 dB RMS deficit) is
 fixed, with headless RMS within ~1-2% of Snes9x on Mega Man X/MK1/MK2/MK3/
 UMK3 (MK3 peaks at full scale like Snes9x) while host resampler/pipeline/
 waveform validation stays open. Every SNES title stays Planned and the
-platform remains experimental/unsupported; `snestests` now has 84 tests.
+platform remains experimental/unsupported; `snestests` now has 86 tests.
 
 Shinobi III boots, initializes the VDP and Z80, loads assets, renders its intro
 story screens, the title screen and attract-mode gameplay, and runs for 40,000+

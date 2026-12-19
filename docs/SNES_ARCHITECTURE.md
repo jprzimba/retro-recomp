@@ -12,10 +12,11 @@ SPC700/S-DSP audio baseline works (full-scale BRR/Gaussian DSP; headless RMS
 within ~1-2% of Snes9x 1.63 on the current batch; host resampler and exact
 pipeline/waveform accuracy remain open), the PPU has an experimental window/colour-math/general-HDMA/
 per-scanline-CPU-replay model with H/V timer IRQ and SLHV counter latch,
-incomplete modes 2-6, no mosaic and approximate dot-level mid-frame timing; ten
-titles are documented with experimental reachability evidence, but no SNES
-game has completed the compatibility evidence standard yet (`docs/SNES.md`,
-`docs/SNES_GAMES.md`).
+incomplete modes 2-6, no mosaic and approximate dot-level mid-frame timing, and
+an experimental Capcom Cx4 coprocessor serves Mega Man X2/X3. Sixteen titles
+are listed in `docs/SNES_GAMES.md` (Donkey Kong Country 3 and Mega Man X2/X3
+were validated separately by the maintainer), but no SNES game has completed
+the compatibility evidence standard yet (`docs/SNES.md`).
 
 ## Core separation
 
@@ -57,6 +58,7 @@ src/snes/cache.h|.cpp            SNES cache keying/version (.snc)
 src/snes/embedded_rom.h|.cpp     SNESROM1 trailer reader/writer
 src/snes/release.h|.cpp          ReleaseSNES packaging (embed + cache)
 src/snes/bus.h|.cpp              LoROM/HiROM/WRAM/SRAM map + SnesIo hook
+src/snes/cx4.h|.cpp              Capcom Cx4 coprocessor (Mega Man X2/X3)
 src/snes/cpu/state.h             SnesCpuState + flags (ABI field order)
 src/snes/cpu/decoder.h|.cpp      65C816 decoder (all 256 opcodes)
 src/snes/cpu/disasm.h|.cpp       65C816 disassembler
@@ -79,6 +81,7 @@ tools/snesretrotool.cpp          diagnostics (info/validate/analyze/disasm/frame
 tests/test_snes_rom.cpp          container tests (incl. the real SMW dump)
 tests/test_snes_cpu.cpp          65C816 decoder/interpreter/analysis tests
 tests/test_snes_ppu.cpp          PPU windows, colour math, HDMA/CPU replay, H/V IRQ/counter, joypad
+tests/test_snes_cx4.cpp          Cx4 commands, bus mapping and ROM-load tests
 tests/test_snes_jit.cpp          JIT differential, cache round-trip, SMW boot/audio
 tests/test_snes_audio.cpp        synthetic SPC700/IPL/DSP audio tests
 tests/test_snes_platform.cpp     embed + release + cache-key + game-id + SNES settings tests
@@ -114,7 +117,10 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    against their current WRAM bytes before every reuse and recompiled when
    self-modifying code changes them (RAM blocks are never saved). Inlining hot
    operations natively is planned.
-7. **Hardware model** (done baseline): `bus.*` (ROM/WRAM/SRAM/MMIO), `ppu.*`
+7. **Hardware model** (done baseline): `bus.*` (ROM/WRAM/SRAM/MMIO),
+   `cx4.*` (Capcom Cx4 coprocessor for LoROM cart type `$F3`: 8 KiB RAM at
+   `$6000-$7FFF` in system banks, ROM reader, math/wireframe/sprite/OAM
+   commands including the `$0E` self-test commands), `ppu.*`
    (registers, VRAM/CGRAM/OAM, modes 0/1/3/7, 16x16 BG tiles, 4bpp sprites,
    VMAIN remap/increment, windows, colour math including the CGWSEL.1 half
    transparent-subscreen fixed-colour rule, hidden scanline 0, general per-line

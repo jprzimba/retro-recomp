@@ -3,12 +3,14 @@
 **Status: experimental / in development - not validated.** The SNES core is
 implemented and the launcher can convert a SNES ROM into a self-contained
 `ReleaseSNES/<ROM>.exe` (embedded `SNESROM1` ROM, persistent `.snc` native
-cache, native 65C816 JIT). Thirteen SNES titles are documented with experimental
+cache, native 65C816 JIT). Sixteen SNES titles are listed with experimental
 evidence in `docs/SNES_GAMES.md`: Super Mario World, Contra III, Super
 Castlevania IV, Chrono Trigger, Super Metroid, Mega Man X, Mortal Kombat,
 Mortal Kombat II, Mortal Kombat 3, Ultimate Mortal Kombat 3, F-Zero,
-Donkey Kong Country and Donkey Kong Country 2 (Donkey Kong Country 3 is also
-listed there and was validated separately by the maintainer). The
+Donkey Kong Country, Donkey Kong Country 2, Donkey Kong Country 3, Mega Man X2
+and Mega Man X3 (Donkey Kong Country 3 and Mega Man X2/X3 were compiled and
+validated separately by the maintainer; Mega Man X2/X3 use the new experimental
+Capcom Cx4 coprocessor). The
 current validation batch (Mega Man X, Mortal Kombat 1/2/3, Ultimate MK3,
 F-Zero, Donkey Kong Country, Donkey Kong Country 2 plus Super Mario World
 regression) converted headlessly and reached first stages/fights
@@ -107,7 +109,15 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   `.snc` cache). `snes_cache/<snes-cpu65c816-v1-x64-v3-sha256>.snc`
   (`kSnesCacheVersion = 3`).
 - `src/snes/bus.*` — LoROM/HiROM ROM map with mirroring, 128 KiB WRAM and
-  cartridge SRAM; hardware registers routed through `SnesIo`.
+  cartridge SRAM; hardware registers routed through `SnesIo`. LoROM cartridges
+  with header cartridge type `$F3` route `$6000-$7FFF` in the system banks to
+  the Cx4 coprocessor.
+- `src/snes/cx4.*` — Capcom Cx4 coprocessor used by Mega Man X2/X3: 8 KiB
+  internal RAM, `$7F4F` command dispatch (including the `$0E` test-command
+  family), `$7F47` ROM-to-RAM load, 24-bit LoROM pointer resolution, math
+  (polar/atan/Pythagorean/trapezoid/multiply/square/sum), wireframe and line
+  transforms, sprite OAM conversion, scale/rotate bitplane output and
+  disintegrate/wave effects.
 - `src/snes/ppu.*` — 64 KiB VRAM, CGRAM (256 colours), OAM (544 bytes),
   register file, DMA-writable ports and a scanline software renderer for modes
   0, 1, 3, 7, 4bpp sprites, 16x16 BG tiles, layer windows, colour math
@@ -297,9 +307,12 @@ detailed audio waveform/resampler validation, modes 2-6, mosaic and exact
 dot-level mid-frame timing remain open (`docs/SNES_GAMES.md`).
 ## Game list
 
-`docs/SNES_GAMES.md` lists fourteen SNES dumps; thirteen have experimental
-evidence recorded here (Donkey Kong Country 3 was validated separately by the
-maintainer):
+`docs/SNES_GAMES.md` lists sixteen SNES dumps. Donkey Kong Country 3 and
+Mega Man X2/X3 were validated separately by the maintainer on the current
+experimental core; Mega Man X2/X3 run on the new Capcom Cx4 coprocessor
+(cartridge type `$F3` mapped at `$6000-$7FFF`, 8 KiB RAM, math/wireframe/
+sprite/OAM/scale-rotate commands and `$7F47` ROM loads). The thirteen titles
+with in-repo evidence recorded here are:
 Super Mario World (title, overworld map and Yoshi's Island 1, pixel-identical
 JIT/interpreter over 400 frames; title matches Snes9x 1.63), Contra III
 (Stage 1 reachable, title matches Snes9x apart from the selected-row blink),
