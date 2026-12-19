@@ -189,8 +189,12 @@ per-console filters in the Browse dialog), identifies the console on load
     keeps them separate from the Mega Drive `key*`/`p2*` keys. `snesgame` polls
     both players
     through `renderer/input_device.cpp` (keyboard, XInput, Sony Raw Input for
-  DualShock 4/DualSense, and a DirectInput fallback for generic/parallel
-  PlayStation-style HID pads mapped into the same abstract button bits) and
+    DualShock 4/DualSense, and a DirectInput fallback for generic/parallel
+    PlayStation-style HID pads mapped into the same abstract button bits). The
+    DirectInput fallback keeps the standard Square/Cross/Circle/Triangle order
+    for generic pads, so with the physical-position defaults the bottom/right
+    buttons produce SNES B/A (Mega Man X jump B / dash A, Mortal Kombat II low
+    punch B / low kick A) without any device-specific swap. It
     passes both auto-joypad masks to `SnesMachine::runFrame`;
   - **F2 Extras panel**: F2, Xbox Back+Start / L3+R3, PlayStation Share+Options /
     L3+R3 or the
@@ -257,8 +261,12 @@ RGB565 rounding (frame 2700 pixel-identical after the CGWSEL.1 half fix);
 Mortal Kombat's title red HDMA COLDATA gradient matches after the per-line
 fixed-colour fix (remaining differences are highlight palette phase) and Round
 1 now progresses to Round 2 with sound; Mortal Kombat II story frames 2400 and
-3000 match within RGB565 rounding (0 pixels differ by >4) and the first fight is
-reached. Dynamic fight AI/RNG/fade phases, detailed audio waveform/resampler validation, modes
+3000 match within RGB565 rounding (0 pixels differ by >4), the select-screen
+fade's first portrait matches after the full layer-priority fix, tower/Battle
+Plan portraits render through per-line HDMA CGRAM snapshots, secret-intro Shao
+Kahn's negative-X sprite is visible at the left edge, Kintaro bends/crushes the
+Acclaim logo through the mode-2 offset-per-tile path (aligned frames within
+RGB565 rounding), and the first fight is reached. Dynamic fight AI/RNG/fade phases, detailed audio waveform/resampler validation, modes
 2-6, mosaic and exact dot-level mid-frame timing remain open
 (`docs/SNES_GAMES.md`).
 ## Game list
@@ -274,8 +282,9 @@ with movement in all four directions), Super Metroid (PAL boot to controllable
 Ceres station), Mega Man X (boot/spec/title pixel-identical within RGB565
 rounding, highway intro stage reached with menu controls/movement/jump/shoot),
 Mortal Kombat (Round 1 and ROUND 2 reached with controls and draining sound
-queue), Mortal Kombat II (story/title and Round 1 fight reached, movement
-control diff verified), Mortal Kombat 3 and Ultimate Mortal Kombat 3 (both
+queue), Mortal Kombat II (story/title and Round 1 fight reached, select fade,
+tower palette animation and secret-intro edge sprite fixed, movement control
+diff verified), Mortal Kombat 3 and Ultimate Mortal Kombat 3 (both
 converted and driven headlessly to first fight; see the game table). SPC700/
 S-DSP audio is active in these runs with full-scale BRR/Gaussian DSP and
 headless RMS now within ~1-2% of Snes9x 1.63 on the current batch (including

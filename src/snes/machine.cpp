@@ -343,7 +343,10 @@ void SnesMachine::runFrame(u16 joypad, u16 joypad2) {
     runCpuTo(visibleCycles);
     ppu_.setVBlank(false);
     prepareHdmaLineStates();
-    ppu_.render(framebuffer_, hdmaLineStates_);
+    if (hdmaLineCgram_.size() < static_cast<size_t>(SnesFramebuffer::kHeight) * 256) {
+        hdmaLineCgram_.resize(static_cast<size_t>(SnesFramebuffer::kHeight) * 256, 0);
+    }
+    ppu_.render(framebuffer_, hdmaLineStates_, hdmaLineCgram_.data());
 
     // VBlank / NMI for the following frame.
     ppu_.setVBlank(true);
@@ -370,9 +373,10 @@ void SnesMachine::prepareHdmaLineStates() {
     // HDMA is evaluated per visible scanline. Snapshot the register file once
     // as the base, replay each enabled channel's transfers for every line into
     // the real PPU registers (so write-twice scroll latches behave normally),
-    // snapshot the line, then restore the base state. PPU storage ports
-    // (VRAM/CGRAM/OAM data) are excluded because memories are not part of the
-    // per-line register snapshot.
+    // snapshot the line, then restore the base state. VRAM/OAM storage ports
+    // are excluded because those memories are not part of the per-line register
+    // snapshot; CGRAM data writes are replayed and snapshotted per line below
+    // (Mortal Kombat II's HDMA-animated portrait palettes).
     SnesPpuRegSnapshot live{};
     ppu_.saveRegSnapshot(live);
     ppu_.restoreRegSnapshot(frameBaseRegs_);
@@ -437,8 +441,14 @@ void SnesMachine::prepareHdmaLineStates() {
         c.dataBankFixed = dmaRegs[ch][7];
         c.dataBank = c.dataBankFixed;
     }
+    // OAM/VRAM data ports are storage FIFOs rather than scalar register
+    // state and are excluded from per-line replay. CGRAM data ($2122) is
+    // preserved through per-line CGRAM snapshots below, because games such as
+    // Mortal Kombat II upload/animate OBJ palette entries via HDMA during the
+    // visible frame (writing the CGRAM address $2121 followed by two $2122
+    // data bytes).
     auto isMemoryPort = [](u8 reg) {
-        return reg == 0x04 || reg == 0x18 || reg == 0x19 || reg == 0x22;
+        return reg == 0x04 || reg == 0x18 || reg == 0x19;
     };
     for (int y = 0; y < SnesFramebuffer::kHeight; ++y) {
         if (y != 0) applyDmaWrites(rowEndCycle(y));
@@ -501,6 +511,11 @@ void SnesMachine::prepareHdmaLineStates() {
             ppu_.writeReg(w.reg, w.value);
         }
         ppu_.saveRegSnapshot(hdmaLineStates_[y]);
+        if (hdmaLineCgram_.size() < static_cast<size_t>(SnesFramebuffer::kHeight) * 256) {
+            hdmaLineCgram_.resize(static_cast<size_t>(SnesFramebuffer::kHeight) * 256, 0);
+        }
+        std::memcpy(&hdmaLineCgram_[static_cast<size_t>(y) * 256], ppu_.cgram().data(),
+                    256 * sizeof(u16));
     }
     ppu_.restoreRegSnapshot(live);
 }

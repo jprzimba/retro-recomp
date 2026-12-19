@@ -141,6 +141,8 @@ private:
     // Per-scanline PPU register snapshots produced by HDMA for the current
     // frame. Reused every frame (no per-frame allocation).
     SnesPpuRegSnapshot hdmaLineStates_[SnesFramebuffer::kHeight]{};
+    // Per-scanline CGRAM snapshots after HDMA CGRAM updates (resized once).
+    std::vector<u16> hdmaLineCgram_;
     // Visible-frame rendering base (state after the previous VBlank/NMI) and
     // CPU PPU-register writes made during the visible period. The renderer
     // replays these per scanline together with HDMA so raster splits, forced

@@ -66,8 +66,11 @@ public:
 
     // Renders 256x224. `lineStates`, when non-null, provides the PPU register
     // state produced by HDMA for each visible row (0..223); otherwise the
-    // current registers are used for every row.
-    void render(SnesFramebuffer& fb, const SnesPpuRegSnapshot* lineStates = nullptr);
+    // current registers are used for every row. `lineCgram`, when non-null,
+    // provides a 256-colour CGRAM snapshot for each visible row (HDMA palette
+    // updates such as Mortal Kombat II's tower portraits).
+    void render(SnesFramebuffer& fb, const SnesPpuRegSnapshot* lineStates = nullptr,
+                const u16* lineCgram = nullptr);
 
     void saveRegSnapshot(SnesPpuRegSnapshot& out) const;
     void restoreRegSnapshot(const SnesPpuRegSnapshot& in);

@@ -137,6 +137,103 @@ TEST(snes_ppu_equal_priority_sprites_use_lower_oam_index_on_top) {
     EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 10], 0xFFFF0000u);
 }
 
+TEST(snes_ppu_obj_priority0_stays_behind_bg_layers) {
+    // SNES mode-0 priority order is OBJ3 > BG1.1 > BG2.1 > OBJ2 > BG1.0 >
+    // BG2.0 > OBJ1 > BG3.1 > BG4.1 > OBJ0 > BG3.0 > BG4.0. Mortal Kombat II's
+    // select-screen fade uses OBJ priority 0 as a grey subscreen mask that
+    // must stay behind the BG1 portrait on the main screen. The old non-mode-1
+    // scores put every OBJ priority above every BG layer, replacing the
+    // portrait with a flat grey rectangle.
+    SnesPpu ppu;
+    setupSolidBg1(ppu);
+    ppu.cgram()[128 + 1] = 0x001F; // OBJ palette 0 colour 1: red
+    ppu.oam()[0] = 10; ppu.oam()[1] = 0; ppu.oam()[2] = 0; ppu.oam()[3] = 0x00; // priority 0
+    ppu.oam()[4] = 30; ppu.oam()[5] = 0; ppu.oam()[6] = 0; ppu.oam()[7] = 0x30; // priority 3
+    ppu.writeReg(0x2C, 0x11); // TM: BG1 + OBJ main screen
+    SnesFramebuffer fb;
+    ppu.render(fb);
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 10], 0xFF0000FFu); // BG1 blue over OBJ0
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 30], 0xFFFF0000u); // OBJ3 red in front
+}
+
+TEST(snes_ppu_negative_oam_x_wraps_at_left_edge) {
+    // 9-bit OAM X values 0x100..0x1FF are negative positions. 0x1FC is -4, so
+    // columns 0..3 of an 8x8 sprite remain visible at the left edge. Mortal
+    // Kombat II's secret-intro Shao Kahn walk-in uses this; treating the raw
+    // 9-bit value as positive 508 discarded the partially visible sprite.
+    SnesPpu ppu;
+    ppu.reset();
+    ppu.writeReg(0x00, 0x0F); // display on, brightness 15
+    ppu.writeReg(0x01, 0x00); // OBSEL: 8x8 small OBJ, base 0
+    ppu.writeReg(0x05, 0x00); // BGMODE 0
+    for (int py = 0; py < 8; ++py) ppu.vram()[py * 2] = 0xFF; // tile 0 colour 1
+    // Hide every OAM entry, then place sprite 0 at raw X 0x1FC (-4).
+    for (int i = 0; i < 128; ++i) ppu.oam()[i * 4 + 1] = 232;
+    ppu.oam()[0] = 0xFC; // X low byte 0xFC
+    ppu.oam()[1] = 0;    // VPos 0 -> screen Y 1
+    ppu.oam()[2] = 0;    // tile 0
+    ppu.oam()[3] = 0;    // palette 0, priority 0
+    ppu.oam()[512] = 0x01; // sprite 0 X high bit = 1 -> raw 0x1FC (-4)
+    ppu.cgram()[128 + 1] = 0x001F; // OBJ palette 0 colour 1: red
+    ppu.writeReg(0x2C, 0x10); // TM: OBJ main screen
+    SnesFramebuffer fb;
+    ppu.render(fb);
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 0], 0xFFFF0000u);
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 3], 0xFFFF0000u);
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 4], 0xFF000000u);
+}
+
+TEST(snes_ppu_mode2_offset_per_tile) {
+    // Mode 2 repurposes BG3's tilemap as per-column scroll overrides. Row 0
+    // holds horizontal entries and row 1 (+32 words) vertical entries; an
+    // entry applies to BG1 when bit 13 is set, and the leftmost visible tile
+    // column is exempt. Mortal Kombat II's secret-intro Kintaro crushes the
+    // Acclaim logo with this effect.
+    SnesPpu ppu;
+    ppu.reset();
+    ppu.writeReg(0x00, 0x0F); // display on, brightness 15
+    ppu.writeReg(0x05, 0x02); // BGMODE 2 (BG1/BG2 4bpp, BG3 offset table)
+    ppu.writeReg(0x07, 0x04); // BG1SC map base $0800
+    ppu.writeReg(0x09, 0x08); // BG3SC offset table base $1000
+    ppu.writeReg(0x0B, 0x00); // BG12NBA char base 0
+    ppu.writeReg(0x2C, 0x01); // TM: BG1 main screen
+    ppu.cgram()[1] = 0x001F;  // red
+    ppu.cgram()[2] = 0x03E0;  // green
+    ppu.cgram()[3] = 0x7C00;  // blue
+    ppu.cgram()[4] = 0x03FF;  // yellow (red+green)
+
+    // 4bpp tiles 0..3 in colour indices 1..4.
+    for (int py = 0; py < 8; ++py) {
+        ppu.vram()[0 * 32 + py * 2] = 0xFF;      // tile 0: colour 1 (red)
+        ppu.vram()[1 * 32 + py * 2 + 1] = 0xFF;  // tile 1: colour 2 (green)
+        ppu.vram()[2 * 32 + py * 2] = 0xFF;      // tile 2: colour 3 (blue)
+        ppu.vram()[2 * 32 + py * 2 + 1] = 0xFF;
+        ppu.vram()[3 * 32 + 16 + py * 2] = 0xFF; // tile 3: colour 4 (yellow)
+    }
+    auto setMap = [&](u32 base, int tx, int ty, u16 tile) {
+        const u32 addr = base + static_cast<u32>((ty * 32 + tx) * 2);
+        ppu.vram()[addr] = static_cast<u8>(tile & 0xFF);
+        ppu.vram()[addr + 1] = static_cast<u8>(tile >> 8);
+    };
+    setMap(0x0800, 0, 0, 0); // normal: col 0 red
+    setMap(0x0800, 1, 0, 1); // normal col 1 would be green
+    setMap(0x0800, 2, 0, 0);
+    setMap(0x0800, 3, 0, 2); // blue at layer col 3
+    setMap(0x0800, 3, 1, 3); // yellow at layer row 1 col 3
+    // BG3 entry 0: H override for BG1 = 16, V override for BG1 = 8.
+    ppu.vram()[0x1000] = static_cast<u8>((0x2000 | 16) & 0xFF);
+    ppu.vram()[0x1001] = static_cast<u8>((0x2000 | 16) >> 8);
+    ppu.vram()[0x1040] = static_cast<u8>((0x2000 | 8) & 0xFF);
+    ppu.vram()[0x1041] = static_cast<u8>((0x2000 | 8) >> 8);
+
+    SnesFramebuffer fb;
+    ppu.render(fb);
+    // Output row 0 samples PPU V=1; V override 8 lands on BG1 map row 1.
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 0], 0xFFFF0000u);  // first column exempt: red
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 8], 0xFFFFFF00u);  // H16+V8 -> row1 col3 yellow
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 16], 0xFFFF0000u); // entry 1 absent -> normal col2 red
+}
+
 TEST(snes_ppu_obj_palette_0_3_skips_colour_math) {
     SnesPpu ppu;
     ppu.reset();
@@ -230,6 +327,58 @@ TEST(snes_machine_general_hdma_updates_non_window_register_per_line) {
 }
 
 
+
+TEST(snes_machine_hdma_cgram_palette_changes_per_scanline) {
+    // Synthetic LoROM: HDMA channel 4 in direct mode 3 with BBAD=$21 writes
+    // [$2121,$2121,$2122,$2122] per line (CGRAM address followed by a 16-bit
+    // colour). Mortal Kombat II uses this to rotate OBJ palette entries on its
+    // tower / Battle Plan portraits. The HDMA replay must allow CGRAM data
+    // ($2122) and preserve a per-scanline CGRAM snapshot for the renderer.
+    std::vector<u8> rom(0x8000, 0);
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    const u8 table[] = {
+        0x84,                         // repeat 4 lines, one 4-byte unit per line
+        0x01, 0x01, 0x1F, 0x00,       // line 0: CGRAM[1] = red   (0x001F)
+        0x01, 0x01, 0xE0, 0x03,       // line 1: CGRAM[1] = green (0x03E0)
+        0x01, 0x01, 0x00, 0x7C,       // line 2: CGRAM[1] = blue  (0x7C00)
+        0x01, 0x01, 0xFF, 0x7F,       // line 3: CGRAM[1] = white (0x7FFF)
+        0x00,                         // terminate
+    };
+    std::memcpy(rom.data() + 0x1000, table, sizeof table);
+    const u8 code[] = {
+        0x78, 0x18, 0xFB,             // SEI; CLC; XCE
+        0xE2, 0x30,                   // SEP #$30
+        0xA9, 0x03, 0x8D, 0x40, 0x43, // DMAP4 = direct mode 3 (4 bytes/line)
+        0xA9, 0x21, 0x8D, 0x41, 0x43, // BBAD4 = $21 -> $2121/$2122 pattern
+        0xA9, 0x00, 0x8D, 0x42, 0x43, // A1TL4 = $00
+        0xA9, 0x90, 0x8D, 0x43, 0x43, // A1TH4 = $90
+        0xA9, 0x00, 0x8D, 0x44, 0x43, // A1B4 = $00
+        0xA9, 0x10, 0x8D, 0x0C, 0x42, // HDMAEN = channel 4
+        0x80, 0xFE,                   // BRA $ (idle)
+    };
+    std::memcpy(rom.data(), code, sizeof code);
+
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+    SnesPpu& ppu = machine.ppu();
+    for (int py = 0; py < 8; ++py) {
+        ppu.vram()[py * 2] = 0xFF;     // tile 0 colour index 1
+        ppu.vram()[py * 2 + 1] = 0x00;
+    }
+    ppu.writeReg(0x00, 0x0F); // display on, brightness 15
+    ppu.writeReg(0x05, 0x00); // mode 0
+    ppu.writeReg(0x07, 0x04); // BG1 tilemap base $0800
+    ppu.writeReg(0x0B, 0x00); // BG1 char base 0
+    ppu.writeReg(0x2C, 0x01); // TM: BG1
+    ppu.cgram()[1] = 0x7C00;  // baseline blue before HDMA replay
+    machine.runFrame(0);
+    const SnesFramebuffer& fb = machine.framebuffer();
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth], 0xFFFF0000u); // red
+    EXPECT_EQ(fb.pixels[1 * SnesFramebuffer::kWidth], 0xFF00FF00u); // green
+    EXPECT_EQ(fb.pixels[2 * SnesFramebuffer::kWidth], 0xFF0000FFu); // blue
+    EXPECT_EQ(fb.pixels[3 * SnesFramebuffer::kWidth], 0xFFFFFFFFu); // white
+}
 
 TEST(snes_machine_auto_joypad_registers_match_snes9x_layout) {
     // Snes9x 1.63 libretro reference (synthetic 65C816 ROM reading $4218 and

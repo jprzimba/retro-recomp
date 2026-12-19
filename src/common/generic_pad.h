@@ -19,8 +19,9 @@ struct GenericGamepadState {
 // Some cheap generic PS3-style pads had their first two face buttons handled
 // by the old label-based SNES mapping; with the physical-position defaults
 // above, the standard DirectInput/SDL face order (Square, Cross, Circle,
-// Triangle) already places jump/dash/run/shoot on the expected buttons without
-// any device-specific Cross/Circle quirk.
+// Triangle) already places jump/dash/run/shoot on the expected buttons (for
+// example Mega Man X jump on B/Cross and dash on A/Circle, MK2 low punch on
+// B/Cross and low kick on A/Circle) without any device-specific quirk.
 
 // DirectInput/HID button order on common PlayStation-style pads:
 // Square, Cross, Circle, Triangle, L1, R1, L2, R2, Share/Select, Options/Start,

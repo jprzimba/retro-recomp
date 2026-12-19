@@ -244,7 +244,7 @@ waveform/pipeline accuracy is not validated. PPU modes
 mosaic and exact mid-frame timing are missing, and Super Metroid's gameplay
 top-strip rendering defect is unresolved; no gameplay/control compatibility
 standard is complete yet, so the platform remains planned/unsupported for
-support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 69 `snestests`).
+support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 73 `snestests`).
 
 The current SNES validation batch (separate `snescore`, headless only) added
 five documented dumps to `docs/SNES_GAMES.md`: Mega Man X (E), Mortal Kombat
@@ -282,8 +282,21 @@ idle 0) and kept as the contract. Default SNES gamepad bindings follow physical
 positions (B bottom -> Cross/Xbox A, A right -> Circle/Xbox B, Y left ->
 Square/Xbox X shoot/run, X top -> Triangle/Xbox Y) instead of label order, with
 legacy settings.ini migration and removal of the old generic-pad Cross/Circle
-swap quirk; this fixes Mega Man X shoot on PlayStation Square while keeping
-Super Mario World run on Square. The Mega Man X HUD life-gauge top-half defect
+swap quirk; this fixes Mega Man X shoot on PlayStation Square and keeps jump
+on B (Cross) / dash on A (Circle) while keeping Super Mario World run on
+Square and matching Mortal Kombat II's B low punch / A low kick defaults.
+A follow-up MK2 bug pass fixed PPU defects: full BG/OBJ layer priority
+interleaving (OBJ priority 0 must stay behind BG1
+on the main screen; MK2's select-screen fade uses OBJ0 as a grey subscreen
+colour-math mask, previously replacing the first portrait with flat grey),
+9-bit two's-complement OAM X so negative positions such as -4 wrap partially
+onto the left edge (MK2 secret-intro Shao Kahn), HDMA CGRAM data writes
+(`$2122`) with 256-entry per-scanline CGRAM snapshots (MK2 tower/Battle Plan
+portrait palettes), and mode-2/4/6 BG3 offset-per-tile per-column scroll
+overrides (Kintaro crushing the Acclaim logo in the secret intro). The
+select-fade frame matches Snes9x 1.63 within RGB565
+rounding (0 px >16, max delta 2), and aligned Kintaro crush frames are also
+0 px >16 / max delta 2. The Mega Man X HUD life-gauge top-half defect
 was an equal-priority OAM sprite tie-break (higher index was winning; lower
 OAM index now wins, matching Snes9x/hardware) and the frame-8500 HUD now
 matches Snes9x. Known open SNES issues remain: PPU modes 2-6
@@ -296,7 +309,7 @@ charged-shot timbre/level defect, and a global ~-4 to -7 dB RMS deficit) is
 fixed, with headless RMS within ~1-2% of Snes9x on Mega Man X/MK1/MK2/MK3/
 UMK3 (MK3 peaks at full scale like Snes9x) while host resampler/pipeline/
 waveform validation stays open. Every SNES title stays Planned and the
-platform remains experimental/unsupported; `snestests` now has 69 tests.
+platform remains experimental/unsupported; `snestests` now has 73 tests.
 
 Shinobi III boots, initializes the VDP and Z80, loads assets, renders its intro
 story screens, the title screen and attract-mode gameplay, and runs for 40,000+

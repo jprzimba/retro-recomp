@@ -193,8 +193,10 @@ TEST(generic_directinput_pad_maps_buttons_pov_and_stick) {
 TEST(generic_gamepad_matches_snes_physical_positions) {
     // Generic DirectInput pads expose the standard face order Square, Cross,
     // Circle, Triangle. With the physical-position SNES defaults, pressing the
-    // physical bottom/right/left/top face buttons produces SNES B/A/Y/X
-    // (jump/dash or spin/run or shoot/unused-X) without a device quirk.
+    // physical bottom/right/left/top face buttons produces SNES B/A/Y/X:
+    // Mega Man X jump on B (Cross) and dash on A (Circle), shoot on Y (Square);
+    // MK2 low punch on B (Cross), low kick on A (Circle), high punch on Y
+    // (Square) and high kick on X (Triangle).
     GenericGamepadState s;
     s.buttons = 1u << 0; // physical Square (left)
     EXPECT_EQ(genericGamepadToSonyAbstract(s), SonySquare);
