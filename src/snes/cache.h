@@ -9,14 +9,13 @@
 
 namespace RetroRecomp::snes {
 
-inline constexpr u32 kSnesCacheVersion = 3;
-inline constexpr const char* kSnesCacheDirName = "snes_cache";
-inline constexpr const char* kSnesCacheExtension = ".snc";
+	inline constexpr u32 kSnesCacheVersion = 3;
+	inline constexpr const char* kSnesCacheDirName = "snes_cache";
+	inline constexpr const char* kSnesCacheExtension = ".snc";
 
-// guestStateLayout: stable identifier of the 65C816 architectural state
-// layout, e.g. "cpu65c816-v1". hostBackend: e.g. "x64".
-// Result: snes-<guestStateLayout>-<hostBackend>-v<version>-<rom sha256>.
-std::string snesCacheKey(const std::string& romSha256, const char* guestStateLayout,
-                         const char* hostBackend);
+	// guestStateLayout: stable identifier of the 65C816 architectural state
+	// layout, e.g. "cpu65c816-v1". hostBackend: e.g. "x64".
+	// Result: snes-<guestStateLayout>-<hostBackend>-v<version>-<rom sha256>.
+	std::string snesCacheKey(const std::string &romSha256, const char* guestStateLayout, const char* hostBackend);
 
 } // namespace RetroRecomp::snes

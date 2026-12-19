@@ -25,48 +25,47 @@
 
 namespace RetroRecomp {
 
-enum SonyButton : u32 {
-    SonyDpadUp = 1u << 0,
-    SonyDpadDown = 1u << 1,
-    SonyDpadLeft = 1u << 2,
-    SonyDpadRight = 1u << 3,
-    SonyCross = 1u << 4,
-    SonyCircle = 1u << 5,
-    SonySquare = 1u << 6,
-    SonyTriangle = 1u << 7,
-    SonyL1 = 1u << 8,
-    SonyR1 = 1u << 9,
-    SonyL2 = 1u << 10,
-    SonyR2 = 1u << 11,
-    SonyShare = 1u << 12, // Share (DS4) / Create (DS5)
-    SonyOptions = 1u << 13,
-    SonyPs = 1u << 14,
-    SonyTouchpad = 1u << 15,
-    SonyL3 = 1u << 16,
-    SonyR3 = 1u << 17,
-    SonyMute = 1u << 18, // DualSense only
-};
+	enum SonyButton : u32 {
+		SonyDpadUp = 1u << 0,
+		SonyDpadDown = 1u << 1,
+		SonyDpadLeft = 1u << 2,
+		SonyDpadRight = 1u << 3,
+		SonyCross = 1u << 4,
+		SonyCircle = 1u << 5,
+		SonySquare = 1u << 6,
+		SonyTriangle = 1u << 7,
+		SonyL1 = 1u << 8,
+		SonyR1 = 1u << 9,
+		SonyL2 = 1u << 10,
+		SonyR2 = 1u << 11,
+		SonyShare = 1u << 12, // Share (DS4) / Create (DS5)
+		SonyOptions = 1u << 13,
+		SonyPs = 1u << 14,
+		SonyTouchpad = 1u << 15,
+		SonyL3 = 1u << 16,
+		SonyR3 = 1u << 17,
+		SonyMute = 1u << 18, // DualSense only
+	};
 
-enum class SonyPadType { DualShock4,
-                         DualSense };
+	enum class SonyPadType { DualShock4,
+		                     DualSense };
 
-struct SonyPadState {
-    // Abstract SonyButton bits. D-pad directions already include the
-    // left-stick deadzone directions, merged.
-    u32 abstract = 0;
-    // False when the report ID/size is not a recognised layout for the
-    // type; callers keep the previous state in that case.
-    bool valid = false;
-};
+	struct SonyPadState {
+		// Abstract SonyButton bits. D-pad directions already include the
+		// left-stick deadzone directions, merged.
+		u32 abstract = 0;
+		// False when the report ID/size is not a recognised layout for the
+		// type; callers keep the previous state in that case.
+		bool valid = false;
+	};
 
-[[nodiscard]] SonyPadState parseSonyReport(SonyPadType type, const u8* data, size_t size);
+	[[nodiscard]] SonyPadState parseSonyReport(SonyPadType type, const u8* data, size_t size);
 
-// The Extras gesture: Share+Options together (like Xbox Back+Start), or
-// clicking both sticks together (L3+R3), which is free because L3/R3 have no
-// default game action.
-[[nodiscard]] constexpr bool sonySettingsChord(u32 abstract) {
-    return (abstract & (SonyShare | SonyOptions)) == (SonyShare | SonyOptions) ||
-        (abstract & (SonyL3 | SonyR3)) == (SonyL3 | SonyR3);
-}
+	// The Extras gesture: Share+Options together (like Xbox Back+Start), or
+	// clicking both sticks together (L3+R3), which is free because L3/R3 have no
+	// default game action.
+	[[nodiscard]] constexpr bool sonySettingsChord(u32 abstract) {
+		return (abstract & (SonyShare | SonyOptions)) == (SonyShare | SonyOptions) || (abstract & (SonyL3 | SonyR3)) == (SonyL3 | SonyR3);
+	}
 
 } // namespace RetroRecomp

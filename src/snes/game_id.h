@@ -7,20 +7,20 @@
 
 namespace RetroRecomp::snes {
 
-enum class SnesGameId {
-    Unknown,
-    SuperMarioWorld,
-    ChronoTrigger,
-    ContraIII,
-    SuperCastlevaniaIV,
-    SuperMetroid,
-};
+	enum class SnesGameId {
+		Unknown,
+		SuperMarioWorld,
+		ChronoTrigger,
+		ContraIII,
+		SuperCastlevaniaIV,
+		SuperMetroid,
+	};
 
-// Returns the known SNES game matching `sha256` (64 lowercase hex chars), or
-// SnesGameId::Unknown.
-[[nodiscard]] SnesGameId identifySnesGame(const std::string& sha256);
+	// Returns the known SNES game matching `sha256` (64 lowercase hex chars), or
+	// SnesGameId::Unknown.
+	[[nodiscard]] SnesGameId identifySnesGame(const std::string &sha256);
 
-// Human-readable name, "Unknown" for unrecognised ROMs.
-[[nodiscard]] const char* snesGameIdName(SnesGameId id);
+	// Human-readable name, "Unknown" for unrecognised ROMs.
+	[[nodiscard]] const char* snesGameIdName(SnesGameId id);
 
 } // namespace RetroRecomp::snes
