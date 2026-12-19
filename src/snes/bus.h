@@ -15,6 +15,8 @@
 
 namespace RetroRecomp::snes {
 
+	class SnesCx4;
+
 	// Hardware-register bus (PPU/APU/CPU/DMA) hooked at $2000-$5FFF of the
 	// system banks. Without an attached SnesIo the bus returns 0 and ignores
 	// writes (useful for isolated CPU tests).
@@ -29,6 +31,11 @@ namespace RetroRecomp::snes {
 	public:
 		void setIo(SnesIo* io) {
 			io_ = io;
+		}
+		// Attach a Cx4 coprocessor for $6000-$7FFF in the system banks.
+		// Without one this range keeps its normal SRAM/expansion behavior.
+		void setCx4(SnesCx4* cx4) {
+			cx4_ = cx4;
 		}
 		// Maps the ROM image and allocates WRAM/SRAM. Returns false when the
 		// image is empty or the map mode is not LoROM/HiROM.
@@ -103,6 +110,7 @@ namespace RetroRecomp::snes {
 		bool hiRom_ = false;
 		bool fastRom_ = false;
 		SnesIo* io_ = nullptr;
+		SnesCx4* cx4_ = nullptr;
 	};
 
 } // namespace RetroRecomp::snes

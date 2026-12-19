@@ -1,4 +1,5 @@
 #include "snes/bus.h"
+#include "snes/cx4.h"
 #include <utility>
 
 namespace RetroRecomp::snes {
@@ -136,6 +137,9 @@ namespace RetroRecomp::snes {
 				return value;
 			}
 			if (off < 0x8000) {
+				if (cx4_) {
+					return cx4_->read(off);
+				}
 				u32 sramOff = 0;
 				if (sramOffset(addr, sramOff)) {
 					return sram_[sramOff];
@@ -183,6 +187,10 @@ namespace RetroRecomp::snes {
 				return;
 			}
 			if (off < 0x8000) {
+				if (cx4_) {
+					cx4_->write(off, value, *this);
+					return;
+				}
 				u32 sramOff = 0;
 				if (sramOffset(addr, sramOff)) {
 					sram_[sramOff] = value;

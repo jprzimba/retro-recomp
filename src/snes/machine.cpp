@@ -23,8 +23,11 @@ namespace RetroRecomp::snes {
 		rom_ = rom;
 		pal_ = rom.info.pal;
 		if (!bus_.load(rom)) {
+			bus_.setCx4(nullptr);
 			return false;
 		}
+		// Cartridge type $F3 is Capcom's Cx4 (Mega Man X2/X3).
+		bus_.setCx4(rom.info.cartType == 0xF3 && rom.info.mapMode == SnesMapMode::LoRom ? &cx4_ : nullptr);
 		bus_.setIo(this);
 		reset();
 		return true;
@@ -38,8 +41,10 @@ namespace RetroRecomp::snes {
 		rom_.info.mapMode = hiRom ? SnesMapMode::HiRom : SnesMapMode::LoRom;
 		rom_.info.valid = true;
 		if (!bus_.loadRaw(std::move(rawImage), hiRom, sramSize)) {
+			bus_.setCx4(nullptr);
 			return false;
 		}
+		bus_.setCx4(nullptr);
 		bus_.setIo(this);
 		reset();
 		return true;
@@ -48,6 +53,7 @@ namespace RetroRecomp::snes {
 	void SnesMachine::reset() {
 		ppu_.reset();
 		ppu_.setPal(pal_);
+		cx4_.reset();
 		audioMixer_.reset();
 		apu_.setAudioMixer(&audioMixer_);
 		apu_.reset();
