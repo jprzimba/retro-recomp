@@ -1,0 +1,35 @@
+---
+name: Build
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-build:
+    name: Windows x64 (MSVC, Release)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure CMake
+        run: cmake -S . -B build -A x64
+
+      - name: Build Release
+        run: cmake --build build --config Release --parallel
+
+      - name: Run Mega Drive tests
+        run: ./build/Release/retrotests.exe
+
+      - name: Run SNES tests
+        run: ./build/Release/snestests.exe
+
+      - name: Run CTest
+        run: ctest --test-dir build -C Release --output-on-failure
