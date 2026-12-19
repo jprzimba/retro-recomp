@@ -64,7 +64,9 @@ bool snesHeaderProbe(const std::vector<u8>& data, std::string* detail) {
         // Mega Drive image as SNES.
         if ((le16(c.offset + 0x1E) ^ le16(c.offset + 0x1C)) != 0xFFFF) continue;
         const u16 reset = le16(c.offset + 0x3C);
-        if ((reset & 1u) != 0 || reset >= usable) continue;
+        // 65C816 instructions may start at odd addresses; MK3/UMK3 reset to
+        // the odd vector $83D7. Only an out-of-image vector is invalid.
+        if (reset >= usable) continue;
         if (detail)
             *detail = std::string(c.name) + " internal header at $" +
                       (c.offset == 0x7FC0 ? "007FC0" : "00FFC0") +

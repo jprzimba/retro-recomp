@@ -79,6 +79,12 @@ public:
     bool pal() const { return pal_; }
     void setScanline(int line) { scanline_ = line; }
     int scanline() const { return scanline_; }
+    // SLHV latch: capture the current H/V counter into OPHCT/OPVCT.
+    void latchHvCounters(u16 h, u16 v) {
+        hCounter_ = h;
+        vCounter_ = v;
+        counterHigh_ = false;
+    }
     u8 stat77() const { return 0x01; } // PPU1 version 1
     u8 stat78() const;
 
@@ -108,6 +114,7 @@ public:
     u8 inidisp() const { return inidisp_; }
     u8 obsel() const { return obsel_; }
     u16 scroll(int idx) const { return scroll_[idx & 7]; }
+    u8 fixedRed() const { return fixedR_; }
 
     std::vector<u8>& vram() { return vram_; }
     std::vector<u16>& cgram() { return cgram_; }

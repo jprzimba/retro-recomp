@@ -297,8 +297,9 @@ u8 SnesPpu::readReg(u8 reg) {
     case 0x35: return static_cast<u8>((mpyResult_ >> 8) & 0xFF);
     case 0x36: return static_cast<u8>((mpyResult_ >> 16) & 0xFF);
     case 0x37:
-        hCounter_ = 0;
-        vCounter_ = static_cast<u8>(scanline_);
+        // SnesMachine supplies the current raster H/V on SLHV via
+        // latchHvCounters() before calling readReg(); reading SLHV only
+        // resets the low/high read toggle and returns 0.
         counterHigh_ = false;
         return 0;
     case 0x38: return readOam();
@@ -488,7 +489,7 @@ void SnesPpu::render(SnesFramebuffer& fb, const SnesPpuRegSnapshot* lineStates) 
         return;
     }
     const int mode = bgmode_ & 7;
-    const u16 fixedBgr = static_cast<u16>((fixedB_ << 10) | (fixedG_ << 5) | fixedR_);
+    u16 fixedBgr = static_cast<u16>((fixedB_ << 10) | (fixedG_ << 5) | fixedR_);
     const bool useSubscreen = (cgwsel_ & 0x02) != 0;
 
     // Decode OAM once per frame instead of re-reading all 128 entries for
@@ -614,6 +615,9 @@ void SnesPpu::render(SnesFramebuffer& fb, const SnesPpuRegSnapshot* lineStates) 
         // visible output rows correspond to PPU V-counter lines 1..224.
         const int srcY = y + 1;
         if (lineStates) restoreRegSnapshot(lineStates[y]);
+        // COLDATA ($2132) can be updated per scanline by HDMA, so recompute
+        // the fixed colour from the restored per-line registers.
+        fixedBgr = static_cast<u16>((fixedB_ << 10) | (fixedG_ << 5) | fixedR_);
         if (forcedBlank() || brightness() == 0 || (bgmode_ & 7) > 7) {
             u32* blankRow = fb.pixels.data() + static_cast<size_t>(y * SnesFramebuffer::kWidth);
             std::fill(blankRow, blankRow + SnesFramebuffer::kWidth, 0xFF000000u);
@@ -701,6 +705,7 @@ void SnesPpu::render(SnesFramebuffer& fb, const SnesPpuRegSnapshot* lineStates) 
             if (mathEnabled) {
                 if (clipToBlack) bgr = 0;
                 u16 operand = fixedBgr;
+                bool subWasPixel = false;
                 if (useSubscreen) {
                     int subScore = -1;
                     u16 subCg = 0;
@@ -723,10 +728,17 @@ void SnesPpu::render(SnesFramebuffer& fb, const SnesPpuRegSnapshot* lineStates) 
                         }
                     }
                     // Subscreen backdrop is the COLDATA fixed colour.
-                    operand = subScore >= 0 ? cgramAt(subCg) : fixedBgr;
+                    subWasPixel = subScore >= 0;
+                    operand = subWasPixel ? cgramAt(subCg) : fixedBgr;
                 }
                 const bool subtract = (cgadsub_ & 0x80) != 0;
                 const bool half = (cgadsub_ & 0x40) != 0;
+                // With CGWSEL.1 (subscreen mode) + half, hardware halves
+                // (Main +/- Sub) only where a real subscreen pixel exists.
+                // When the subscreen is transparent it falls back to
+                // Main +/- FixedColour WITHOUT halving (Snes9x MATHS1_2).
+                // Without CGWSEL.1, half always halves Main +/- FixedColour.
+                const bool halfMath = half && (!useSubscreen || subWasPixel);
                 const int mr = bgr & 0x1F, mg = (bgr >> 5) & 0x1F, mb = (bgr >> 10) & 0x1F;
                 const int sr = operand & 0x1F, sg = (operand >> 5) & 0x1F, sb = (operand >> 10) & 0x1F;
                 int rr, rg, rb;
@@ -734,7 +746,7 @@ void SnesPpu::render(SnesFramebuffer& fb, const SnesPpuRegSnapshot* lineStates) 
                     rr = mr + sr;
                     rg = mg + sg;
                     rb = mb + sb;
-                    if (half) {
+                    if (halfMath) {
                         rr >>= 1;
                         rg >>= 1;
                         rb >>= 1;
@@ -747,7 +759,7 @@ void SnesPpu::render(SnesFramebuffer& fb, const SnesPpuRegSnapshot* lineStates) 
                     rr = mr - sr;
                     rg = mg - sg;
                     rb = mb - sb;
-                    if (half) {
+                    if (halfMath) {
                         rr >>= 1;
                         rg >>= 1;
                         rb >>= 1;

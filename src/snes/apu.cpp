@@ -12,7 +12,10 @@ void SnesApu::reset() {
     for (int i = 0; i < 4; ++i) {
         hostPort_[i] = 0;
         apuPort_[i] = 0;
+        portWriteSeq_[i] = 0;
     }
+    transferConsumedSeq0_ = 0;
+    transferConsumedSeq1_ = 0;
     dspAddr_ = 0xFF;
     control_ = 0xB0;
     testReg_ = 0x0A;
@@ -46,7 +49,11 @@ void SnesApu::reset() {
 
 u8 SnesApu::readPort(int index) const { return apuPort_[index & 3]; }
 
-void SnesApu::writePort(int index, u8 value) { hostPort_[index & 3] = value; }
+void SnesApu::writePort(int index, u8 value) {
+    const int port = index & 3;
+    hostPort_[port] = value;
+    ++portWriteSeq_[port];
+}
 
 double SnesApu::audioRms() const {
     if (audioFrames_ == 0) return 0.0;
@@ -281,6 +288,10 @@ void SnesApu::stepIpl() {
         }
         transferAddr_ = target;
         transferY_ = 0;
+        // Baseline after the header/control writes; the first byte's progress
+        // and data writes must both happen after this point.
+        transferConsumedSeq0_ = portWriteSeq_[0];
+        transferConsumedSeq1_ = portWriteSeq_[1];
         iplState_ = IplState::WaitZero;
         return;
     }
@@ -294,9 +305,20 @@ void SnesApu::stepIpl() {
     case IplState::Transfer: {
         const u8 port = hostPort_[0];
         if (port == transferY_) {
+            // CPU uploaders may write data first then index (test ROM/SMW)
+            // or index first then data (MK3/UMK3), with APU cycles advancing
+            // between the two stores. Only capture once both port writes for
+            // this byte have occurred since the previous byte was consumed.
+            if (portWriteSeq_[0] <= transferConsumedSeq0_ ||
+                portWriteSeq_[1] <= transferConsumedSeq1_) {
+                for (int i = 0; i < 4; ++i) spcCycle();
+                return;
+            }
             for (int i = 0; i < 4; ++i) spcCycle();
             const u8 data = hostPort_[1];
             apuPort_[0] = transferY_;
+            transferConsumedSeq0_ = portWriteSeq_[0];
+            transferConsumedSeq1_ = portWriteSeq_[1];
             const u16 addr = static_cast<u16>(transferAddr_ + transferY_);
             if ((testReg_ & 0x06) == 0x02) aram_[addr] = data;
             ++bytesUploaded_;

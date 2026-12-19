@@ -212,7 +212,7 @@ baseline native x64 JIT and `.snc` cache, experimental PPU/APU/DMA machine
 PAL/NTSC timing, reverse B-bus DMA and self-modifying-WRAM block
 invalidation), `snesgame` host (settings.ini, centered/resizable window,
 F2 Extras settings panel, separate SNES controller bindings and game IDs,
-icon, `--headless` smoke mode) and `ReleaseSNES/` packaging (tested by 56
+icon, `--headless` smoke mode) and `ReleaseSNES/` packaging (tested by 64
 `snestests`), with an experimental SPC700/S-DSP audio baseline (music/SFX
 work, but audio accuracy is not yet Snes9x-validated) and lacking complete
 modes 2-6/mosaic support, so it remains planned/unsupported (`docs/SNES.md`,
@@ -240,7 +240,48 @@ apply; audio accuracy has not yet been compared against Snes9x. PPU modes
 mosaic and exact mid-frame timing are missing, and Super Metroid's gameplay
 top-strip rendering defect is unresolved; no gameplay/control compatibility
 standard is complete yet, so the platform remains planned/unsupported for
-support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 56 `snestests`).
+support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 66 `snestests`).
+
+The current SNES validation batch (separate `snescore`, headless only) added
+five documented dumps to `docs/SNES_GAMES.md`: Mega Man X (E), Mortal Kombat
+(U) [!], Mortal Kombat II (U) (V1.1), Mortal Kombat 3 (U) [!] and Ultimate
+Mortal Kombat 3 (U), alongside Super Mario World regression. The reference is
+the official Snes9x 1.63 libretro core (`1.63 af870e0`) driven headlessly by
+`build/val_snes/s9x_headless.py` (no GUI/desktop input), using RGB565 output
+(unchanged scenes differ by 1-2 in RGB888 expansion). All five new titles
+convert/analyze with 0 JIT compile failures and reach a first stage/fight
+headlessly; canonically: Mega Man X reaches the highway intro stage at frame
+8400 with game menu controls (static boot/spec/title pages pixel-identical to
+Snes9x after fixes); Mortal Kombat reaches Round 1 and progresses to Round 2
+with controls/sound; Mortal Kombat II reaches the story/gradient title and
+first Round 1 fight (story frames 2400/3000 match within RGB565 rounding; Right
+movement control diff verified); MK3/UMK3 evidence is recorded in
+`docs/SNES_GAMES.md`. Core defects found and fixed for the batch: 65C816 odd
+reset vectors accepted (`$83D7`); CPU H/V timer IRQ (`$4200` bits 5-4,
+`$4207-$420A`, `$4211` TIMEUP/ack/WAI wake, VBlank split at real V=225/240);
+per-scanline CPU PPU-register replay and HDMA frame-start snapshots (games that
+disable HDMA after visible no longer drop a frame's HDMA; MK2 story/scroll now
+matches Snes9x); HVBJOY `$4212` HBlank flag bit 6 timing (Midway V-IRQ handlers
+force-blank the last visible rows; MK3/UMK3 bottom rows 215-223 now match
+Snes9x); APU IPL transfer waits for both `$2140` progress and `$2141` data
+writes using per-port write sequence counters, fixing index-first uploaders on
+the per-instruction interpreter path (MK3/UMK3 interpreter now boots to the
+live fight with active audio; title frames 1200 are 0-pixel JIT-vs-interpreter
+identical); PPU CGWSEL.1 submode half math uses unhalved Main + FixedColour
+when the subscreen is transparent (Mega Man X pages fixed); per-line HDMA
+COLDATA fixed colour recompute (MK1 title/Goro gradients); SLHV/OPVCT H/V
+counter latch from the machine scanline mapping (MK1 sound queue drains,
+ROUND 1->FIGHT/Round 2 progress); relative-branch taken/page-cross cycle
+penalties; cache version bumped to 3. Autopad layout was verified empirically
+against Snes9x (`$4218` = A/X/L/R bits, `$4219` = B/Y/Select/Start/directions,
+idle 0) and kept as the contract. Known open SNES issues remain: PPU modes 2-6
+incomplete, mosaic and dot-level mid-frame timing missing, dynamic fight/attract
+AI/RNG and fade phases drift from Snes9x and between JIT/interpreter,
+Super Metroid's gameplay top-strip defect unresolved, and audio is active and
+non-clipping across the batch but runs ~-4 to -7 dB RMS versus Snes9x with
+linear interpolation/resampling (not yet calibrated/validated), so every SNES
+title stays Planned and the platform remains experimental/unsupported; `snestests`
+now has 66 tests.
 
 Shinobi III boots, initializes the VDP and Z80, loads assets, renders its intro
 story screens, the title screen and attract-mode gameplay, and runs for 40,000+

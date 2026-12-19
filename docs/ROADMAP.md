@@ -96,22 +96,27 @@ folder untouched):
   binary and BCD ALU, all addressing modes, stack, `MVN`/`MVP`, NMI/IRQ/BRK/
   COP frames and `RTI`, `WAI`/`STP`); `src/snes/bus.*` maps LoROM/HiROM ROM,
   128 KiB WRAM and SRAM with placeholder `$2000-$5FFF` registers. Evidence:
-  56 `snestests` tests, including the real Super Mario World dump (analysis:
+  66 `snestests` tests, including the real Super Mario World dump (analysis:
   1369 instructions / 172 block entries / 1 indirect site / 0 issues, plus a
   2000-instruction boot slice executed in the reference interpreter).
   `snesretrotool` gained `analyze` and `disasm` commands (`docs/SNES_CPU.md`).
 - **SNES IR, native JIT, cache and machine (baseline):** `snes/recompiler/`
-  (IR, x64 block compiler with native PC/branch code + helper calls,
+  (IR, x64 block compiler with native PC updates + helper calls for instruction/branch semantics,
   `snesRecompileRom`, `.snc` cache round-trip/validation),
   `snes/bus.*` (MMIO routing), `snes/ppu.*` (registers, 64 KiB VRAM, CGRAM,
-  OAM, modes 0/1/3/7 + 4bpp sprites, windows, colour math, hidden scanline 0,
-  per-line general HDMA register updates (including Window/scroll/TM/BGMODE/colour-math destinations)), `snes/apu.*` + `snes/apu/spc700.*` +
+  OAM, modes 0/1/3/7 + 4bpp sprites, windows, colour math (including the
+  CGWSEL.1 half transparent-subscreen fixed-colour rule), hidden scanline 0,
+  per-line general HDMA register updates (including Window/scroll/TM/BGMODE/
+  colour-math/COLDATA destinations), HDMA frame-start snapshots and CPU
+  PPU-register write replay per scanline, H/V timer IRQ (`$4200` bits 5-4, `$4207-$420A`, `$4211`) and SLHV/OPVCT H/V counter latch), `snes/apu.*` + `snes/apu/spc700.*` +
   `snes/apu/dsp.*` (SPC700 CPU, IPL upload/echo/entry protocol including
   re-entry, hardware timers, 64 KiB ARAM, 8-voice S-DSP BRR/ADSR/noise/echo
   audio, 32 kHz->44.1 kHz resampling and host audio options), `snes/machine.*`
-  (frame loop, VBlank/NMI, multiply/divide, 8 DMA channels including reverse
-  B-bus->CPU DMAP bit7 transfers, WRAM ports, joypad, NTSC/PAL frame timing,
-  APU CONTROL input-latch/timer fixes). The JIT validates RAM-resident blocks
+  (frame loop, VBlank/NMI, HVBJOY VBlank/HBlank flags, multiply/divide, 8 DMA
+  channels including reverse B-bus->CPU DMAP bit7 transfers, WRAM ports,
+  auto-joypad layout verified against Snes9x, NTSC/PAL frame timing with real
+  VBlank lengths, H/V timer IRQ, APU CONTROL input-latch/timer fixes and IPL
+  port-write handshake timing). The JIT validates RAM-resident blocks
   against current WRAM bytes before reuse, so self-modifying trampolines such
   as Chrono Trigger's `$0500` NMI jump table recompile instead of running stale
   native code; RAM blocks are not persisted in `.snc` caches.
@@ -131,8 +136,8 @@ folder untouched):
   smoke-tests packaged builds without touching the desktop. Super Mario World
   reaches its title screen, overworld map and Yoshi's Island 1 at ~60 fps; the
   65C816 JIT and reference interpreter are pixel-identical over 400 frames
-  (53,641 non-black pixels, 11,974 IPL bytes, 0 compile failures, active audio
-  peak 3,981 / RMS 429.52 at the frame cut), and title rendering matches
+  (53,636 non-black pixels, 11,974 IPL bytes, 0 compile failures, active audio
+  peak 3,971 / RMS 429.45 at the frame cut), and title rendering matches
   Snes9x 1.63 (stable frame pixel-identical, intro iris frame 99.85% with
   mid-frame CPU/HDMA timing on 88 edge pixels). Contra III and Super
   Castlevania IV reach Stage 1 with the current JIT; Castlevania's menu is
@@ -140,11 +145,25 @@ folder untouched):
   row blink. Chrono Trigger boots through its intro to the controllable
   opening bedroom (reverse DMA fixed its boot fill and self-modifying-WRAM
   JIT invalidation fixed its NMI trampoline), and Super Metroid (PAL) boots to
-  controllable Ceres station (PAL region support and STAT78 bit4). Super
-  Metroid's gameplay top-strip rendering defect remains unresolved.
-- **Tests:** `snestests` (56 tests: container/checksum/vectors, 65C816
-  decoder/interpreter/analysis, PPU windows/colour math/scanline timing/OBJ
-  palette rule, SPC700/IPL/DSP synthetic audio, JIT differential/cache
+  controllable Ceres station (PAL region support and STAT78 bit4). For the
+  current batch, Mega Man X, Mortal Kombat, Mortal Kombat II, Mortal Kombat 3
+  and Ultimate Mortal Kombat 3 convert and reach their first stage/fight with
+  active audio and 0 JIT failures; Mega Man X/MK2 static frames match Snes9x
+  1.63 within RGB565 rounding, MK1's title gradient matches, MK3/UMK3 title and
+  story frames match after RGB565 quantisation with bottom HBlank-blanked rows
+  matching Snes9x, and MK1/MK2/MK3/UMK3 fight progression works after the
+  H/V-timer IRQ, per-line HDMA/CPU replay, SLHV H/V-counter latch, CGWSEL.1
+  half-math, per-line COLDATA, APU IPL port-write timing and HVBJOY HBlank
+  fixes; MK3/UMK3 now also boot in the reference interpreter with 0-pixel title
+  differentials. Super Metroid's gameplay top-strip rendering defect remains
+  unresolved, and dynamic fight/attract timing phases plus audio gain
+  calibration remain open.
+- **Tests:** `snestests` (66 tests: container/checksum/vectors including odd
+  reset vectors, 65C816 decoder/interpreter/analysis, PPU windows/colour
+  math/scanline timing/OBJ palette rule/HDMA late-disable snapshot/H-V timer
+  IRQ/CPU register replay/CGWSEL half/COLDATA/HV-counter latch/HVBJOY HBlank/
+  auto-joypad layout, SPC700/IPL/DSP synthetic audio including index-first IPL
+  port-write timing, JIT differential/cache
   round-trip/machine 400-frame differential, embed round trip, release
   packaging, cache key, separate SNES game id, SNES settings/bindings
   round-trip) plus the Mega Drive-side test that the `MDROM1` reader ignores

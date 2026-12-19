@@ -1,18 +1,25 @@
 # Super Nintendo (SNES) platform
 
-**Status: experimental / in development — not validated.** The SNES core is
+**Status: experimental / in development - not validated.** The SNES core is
 implemented and the launcher can convert a SNES ROM into a self-contained
 `ReleaseSNES/<ROM>.exe` (embedded `SNESROM1` ROM, persistent `.snc` native
-cache, native 65C816 JIT). Super Mario World converts and boots to its title
-screen in the standalone host, but the platform is not "supported" yet: the
-SPC700/S-DSP audio baseline is functional (music/SFX and all host audio
-options work, but accuracy/echo/interpolation are not yet Snes9x-validated),
-the PPU model is an experimental baseline (windows, colour math and per-line
-general HDMA register updates are implemented; modes 2-6 are incomplete,
-mosaic/exact dot-level raster timing are missing, and Super Metroid's gameplay
+cache, native 65C816 JIT). Ten SNES titles are documented with experimental
+evidence in `docs/SNES_GAMES.md`: Super Mario World, Contra III, Super
+Castlevania IV, Chrono Trigger, Super Metroid, Mega Man X, Mortal Kombat,
+Mortal Kombat II, Mortal Kombat 3 and Ultimate Mortal Kombat 3. The current
+validation batch (Mega Man X, Mortal Kombat 1/2/3, Ultimate MK3 plus Super
+Mario World regression) converted headlessly and reached first stages/fights
+with active SPC700/S-DSP audio, 0 JIT failures and Snes9x 1.63 headless
+comparisons, but the platform is not "supported" yet: audio is functional yet
+uncalibrated against Snes9x (~-4 to -7 dB RMS, linear interpolation/resampler),
+the PPU is an experimental baseline (windows, colour math including the
+CGWSEL.1 half transparent-subscreen rule, per-line general HDMA plus
+frame-start snapshot and CPU register-write replay, per-line COLDATA, H/V timer
+IRQ, SLHV H/V counter latch, HVBJOY HBlank flag and APU IPL port-write
+handshake timing are implemented; modes 2-6 are incomplete,
+mosaic and dot-level raster timing are missing, and Super Metroid's gameplay
 top-strip defect is unresolved), and no SNES game has completed the formal
-compatibility evidence standard. Five titles now boot and reach a first
-playable screen on the experimental core (see `docs/SNES_GAMES.md`).
+compatibility evidence standard.
 
 This document describes the SNES core only. The Mega Drive platform has its
 own documents (`docs/MEGA_DRIVE_HARDWARE.md`, `docs/M68K.md`, `docs/VDP.md`,
@@ -34,8 +41,9 @@ never re-scoped to SNES.
   power-of-two size; the four checksum/complement bytes add `0x1FE`; the pair
   must XOR to `$FFFF`; a mismatch with the computed sum is a warning, not a
   rejection.
-- Validation: image >= 32 KiB, LoROM/HiROM map mode, even in-range emulation
-  reset vector. A corrupt map-mode byte is accepted when the header's
+- Validation: image >= 32 KiB, LoROM/HiROM map mode, in-range emulation reset
+  vector (odd vectors are valid 65C816 instruction addresses; Mortal Kombat 3
+  and Ultimate Mortal Kombat 3 reset to `$83D7`). A corrupt map-mode byte is accepted when the header's
   checksum/complement pair and computed checksum match the image at that
   header offset; the layout is inferred from the offset and reported as a
   warning. Contra III's 22-character title overwrites `$7FD5` with `S` (`$53`),
@@ -91,15 +99,19 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   native blocks with native PC/branch code, helper calls for instruction
   semantics, relocatable via `SnesCpuState::execHelper`, width variants) and
   the conversion workflow (`recompiler.*`: analysis → compile → persistent
-  `.snc` cache). `snes_cache/<snes-cpu65c816-v1-x64-v2-sha256>.snc`.
+  `.snc` cache). `snes_cache/<snes-cpu65c816-v1-x64-v3-sha256>.snc`
+  (`kSnesCacheVersion = 3`).
 - `src/snes/bus.*` — LoROM/HiROM ROM map with mirroring, 128 KiB WRAM and
   cartridge SRAM; hardware registers routed through `SnesIo`.
 - `src/snes/ppu.*` — 64 KiB VRAM, CGRAM (256 colours), OAM (544 bytes),
   register file, DMA-writable ports and a scanline software renderer for modes
-  0, 1, 3, 7, 4bpp sprites, 16x16 BG tiles, layer windows, colour math and
-  general per-line HDMA register updates (`docs/SNES_PPU.md`). Mosaic, modes
-  2/4/5/6 and exact dot-level mid-frame raster timing are not implemented yet;
-  PPU output is still described as experimental.
+  0, 1, 3, 7, 4bpp sprites, 16x16 BG tiles, layer windows, colour math
+  (including CGWSEL.1 half transparent-subscreen fixed colour), general
+  per-line HDMA register updates with frame-start snapshots and per-scanline
+  CPU register-write replay, per-line COLDATA gradients, H/V timer IRQ and
+  SLHV/OPVCT H/V counter latch (`docs/SNES_PPU.md`). Mosaic, modes 2/4/5/6 and
+  exact dot-level mid-frame raster timing are not implemented yet; PPU output
+  is still described as experimental.
 - `src/snes/apu.*`, `src/snes/apu/spc700.*`, `src/snes/apu/dsp.*` - the
   SPC700 CPU executes uploaded sound drivers from 64 KiB ARAM with hardware
   timers, the 4-byte mailbox and the IPL boot/upload protocol (ready
@@ -114,7 +126,8 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   completed frame state is shown, replays general HDMA
   register transfers per scanline into per-row PPU snapshots, handles CPU hardware
   registers (`$4200-$421F`: NMI enable, multiply/divide, VBlank/NMI flags,
-  HVBJOY, auto-joypad), 8 DMA channels (`$420B`, modes 0-7, source/destination
+  HVBJOY including VBlank bit7/HBlank bit6, auto-joypad layout verified
+  against Snes9x, H/V timer IRQ modes), 8 DMA channels (`$420B`, modes 0-7, source/destination
   step fixed/inc/dec and DMAP bit7 direction B-bus->CPU memory for reverse
   fills such as Chrono Trigger's Dma_ZeroFill from MPYL), WRAM ports and the
   serial joypad. PAL-region cartridges select PAL STAT78 bit4 and a 50 Hz
@@ -222,39 +235,53 @@ and vice versa (tests in both directions).
 
 ## Reference emulator
 
-Comparisons use **Snes9x** at `C:\Games\Emuladores\snes9x` (the Mega Drive
-pipeline uses Kega Fusion 3.64). Super Mario World title-screen captures were
-compared pixel-for-pixel during development: the stable title frame is
-identical to Snes9x 1.63 (57,344/57,344 pixels) and an intro iris-opening frame
-matches 99.85% of pixels, with the remaining 88 edge pixels attributable to
-mid-frame CPU/HDMA write timing rather than window logic (`docs/SNES_PPU.md`).
-The PPU still lacks modes 2-6, mosaic and exact dot-level raster timing, and
-broader gameplay/control comparisons remain pending.
-
+Comparisons use **Snes9x 1.63**. Earlier captures used the installed GUI at
+`C:\Games\Emuladores\snes9x`; the current validation batch uses the official
+Snes9x 1.63 libretro core (`1.63 af870e0`) headlessly through
+`build/val_snes/s9x_headless.py` (no window, desktop input or audio device) so
+reference frames, WRAM/VRAM and 32,040 Hz WAVs are deterministic. Super Mario
+World's stable title frame is pixel-identical to Snes9x 1.63 (57,344/57,344
+pixels) and an intro iris-opening frame matches 99.85% (the remaining 88 edge
+pixels are mid-frame CPU/HDMA write-timing, `docs/SNES_PPU.md`). Current-batch
+comparisons: Mega Man X static boot/spec/title pages match within Snes9x's
+RGB565 rounding (frame 2700 pixel-identical after the CGWSEL.1 half fix);
+Mortal Kombat's title red HDMA COLDATA gradient matches after the per-line
+fixed-colour fix (remaining differences are highlight palette phase) and Round
+1 now progresses to Round 2 with sound; Mortal Kombat II story frames 2400 and
+3000 match within RGB565 rounding (0 pixels differ by >4) and the first fight is
+reached. Dynamic fight AI/RNG/fade phases, detailed audio gain/timbre, modes
+2-6, mosaic and exact dot-level mid-frame timing remain open
+(`docs/SNES_GAMES.md`).
 ## Game list
 
 `docs/SNES_GAMES.md` lists every SNES dump known to the project with its
-validation status. Five titles have experimental evidence on the current core:
+validation status. Ten titles have experimental evidence on the current core:
 Super Mario World (title, overworld map and Yoshi's Island 1, pixel-identical
 JIT/interpreter over 400 frames; title matches Snes9x 1.63), Contra III
 (Stage 1 reachable, title matches Snes9x apart from the selected-row blink),
 Super Castlevania IV (Stage 1 reachable, menu pixel-identical to Snes9x),
 Chrono Trigger (boots through the intro to the controllable opening bedroom
-with movement in all four directions) and Super Metroid (PAL boot to
-controllable Ceres station). SPC700/S-DSP audio is active in these runs, but
-audio accuracy, complete gameplay/control evidence and broader Snes9x
-comparisons are still pending, so every title stays **Planned** and no SNES
-game or the platform is claimed supported.
-
+with movement in all four directions), Super Metroid (PAL boot to controllable
+Ceres station), Mega Man X (boot/spec/title pixel-identical within RGB565
+rounding, highway intro stage reached with menu controls/movement/jump/shoot),
+Mortal Kombat (Round 1 and ROUND 2 reached with controls and draining sound
+queue), Mortal Kombat II (story/title and Round 1 fight reached, movement
+control diff verified), Mortal Kombat 3 and Ultimate Mortal Kombat 3 (both
+converted and driven headlessly to first fight; see the game table). SPC700/
+S-DSP audio is active in these runs, but audio gain calibration, complete
+gameplay/control evidence and broader Snes9x comparisons are still pending, so
+every title stays **Planned** and no SNES game or the platform is claimed
+supported.
 ## Remaining work
 
-1. SPC700/S-DSP audio accuracy: Gaussian interpolation, exact DSP pipeline
+1. SPC700/S-DSP audio accuracy: output gain calibration (~-5 dB RMS vs
+   Snes9x), Gaussian interpolation, resampler quality, exact DSP pipeline
    timing, echo/FIR and KON quirks, and Snes9x audio waveform comparison
    (`docs/SNES_AUDIO.md`).
 2. PPU accuracy: modes 2-6 completeness, mosaic, sprite limits/status flags
-   and exact mid-frame raster timing; resolve Super Metroid's gameplay
-   top-strip defect and extend Snes9x comparisons beyond the title/menu
-   captures (`docs/SNES_PPU.md`).
+   and dot-level mid-frame raster timing; resolve Super Metroid's gameplay
+   top-strip defect and extend Snes9x comparisons beyond static/story/title
+   scenes (`docs/SNES_PPU.md`).
 3. JIT optimization: inline hot operations natively (the baseline backend
    currently calls semantic helpers per instruction from native blocks).
 4. Controls/input validation and SRAM persistence (`ReleaseSNES` `.srm`).

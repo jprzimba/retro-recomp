@@ -9,7 +9,7 @@
 
 namespace RetroRecomp::snes {
 
-inline constexpr u32 kSnesCacheVersion = 2;
+inline constexpr u32 kSnesCacheVersion = 3;
 inline constexpr const char* kSnesCacheDirName = "snes_cache";
 inline constexpr const char* kSnesCacheExtension = ".snc";
 

@@ -123,6 +123,47 @@ TEST(snes_apu_ipl_upload_starts_spc700_program_and_port_output) {
     EXPECT_TRUE(apu.dspSamples() > 0);
 }
 
+TEST(snes_apu_ipl_upload_handles_index_first_writes_with_apu_sync_between) {
+    // MK3/UMK3 write the progress index to $2140 first, then the data byte
+    // to $2141 a few CPU instructions later. With per-instruction APU sync
+    // the previous capture path latched the old $2141 byte before the data
+    // store (JIT block timing masked it). The high-level IPL protocol must
+    // wait for both port writes before consuming the byte.
+    SnesApu apu;
+    apu.reset();
+    const std::vector<u8> program = {0xE8, 0x5A, 0xC4, 0xF4, 0x2F, 0xFE}; // MOV A,#$5A; MOV $F4,A; BRA -2
+    for (u32 spent = 0; spent < 200000; spent += 16) {
+        if (apu.readPort(0) == 0xAA && apu.readPort(1) == 0xBB) break;
+        runCycles(apu, 16);
+    }
+    EXPECT_EQ(apu.readPort(0), 0xAA);
+    EXPECT_EQ(apu.readPort(1), 0xBB);
+    apu.writePort(2, 0x00);
+    apu.writePort(3, 0x02);
+    apu.writePort(1, 0x01);
+    apu.writePort(0, 0xCC);
+    EXPECT_TRUE(waitPort(apu, 0, 0xCC));
+    for (size_t i = 0; i < program.size(); ++i) {
+        const u8 index = static_cast<u8>(i);
+        apu.writePort(0, index);   // index first
+        runCycles(apu, 64);        // SPC polls while $2141 still holds the old byte
+        apu.writePort(1, program[i]);
+        EXPECT_TRUE(waitPort(apu, 0, index));
+    }
+    const u8 term = static_cast<u8>(program.size() + 2);
+    apu.writePort(2, 0x00);
+    apu.writePort(3, 0x02);
+    apu.writePort(1, 0x00);
+    apu.writePort(0, term);
+    EXPECT_TRUE(waitPort(apu, 0, term));
+    EXPECT_TRUE(apu.iplDone());
+    EXPECT_EQ(apu.entryPoint(), 0x0200);
+    EXPECT_EQ(apu.bytesUploaded(), static_cast<u32>(program.size()));
+    runCycles(apu, 2000);
+    EXPECT_EQ(apu.readPort(0), 0x5A);
+    EXPECT_EQ(apu.spc().pc() >= 0x0200 && apu.spc().pc() < 0x0210, true);
+}
+
 TEST(snes_apu_control_input_reset_preserves_output_ports) {
     SnesApu apu;
     apu.reset();

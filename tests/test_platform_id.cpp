@@ -90,6 +90,26 @@ TEST(platform_id_accepts_corrupt_map_byte_with_matching_checksum) {
     EXPECT_TRUE(RetroRecomp::hasSnesInternalHeader(raw));
 }
 
+TEST(platform_id_accepts_odd_snes_reset_vector) {
+    // MK3/UMK3 use the odd reset vector $83D7; the platform probe must still
+    // identify the image as SNES (65C816 permits odd instruction addresses).
+    std::vector<u8> raw = makeSnesLoRom();
+    raw.resize(0x10000, 0); // image must contain the odd $83D7 reset target
+    raw[0x7FDC] = raw[0x7FDD] = raw[0x7FDE] = raw[0x7FDF] = 0;
+    raw[0x7FFC] = 0xD7;
+    raw[0x7FFD] = 0x83;
+    RetroRecomp::u16 sum = 0;
+    for (RetroRecomp::u8 b : raw) sum = static_cast<RetroRecomp::u16>(sum + b);
+    const RetroRecomp::u16 stored = static_cast<RetroRecomp::u16>(sum + 0x1FE);
+    raw[0x7FDE] = static_cast<u8>(stored & 0xFF);
+    raw[0x7FDF] = static_cast<u8>(stored >> 8);
+    raw[0x7FDC] = static_cast<u8>((stored ^ 0xFFFF) & 0xFF);
+    raw[0x7FDD] = static_cast<u8>(((stored ^ 0xFFFF) >> 8) & 0xFF);
+    const auto info = identifyRomPlatform(raw, "mk3.smc");
+    EXPECT_EQ(static_cast<int>(info.platform), static_cast<int>(RomPlatform::Snes));
+    EXPECT_TRUE(info.detail.find("LoROM") != std::string::npos);
+}
+
 TEST(platform_id_falls_back_to_extension_for_headerless_dumps) {
     const std::vector<u8> zeros(0x1000, 0);
     const auto snes = identifyRomPlatform(zeros, "headerless.smc");

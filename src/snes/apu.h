@@ -92,6 +92,12 @@ private:
 
     u8 hostPort_[4]{}; // main CPU -> SPC700 ($F4-$F7 inputs)
     u8 apuPort_[4]{};  // SPC700 -> main CPU ($2140-$2143 outputs)
+    // Per-port write sequence counters let the high-level IPL protocol wait
+    // for both the progress index ($2140) and data byte ($2141) writes even
+    // when the main CPU advances the APU between the two stores (interpreter
+    // per-instruction sync exposed a stale-data capture that the JIT block
+    // timing masked).
+    u32 portWriteSeq_[4]{};
     u8 dspAddr_ = 0xFF;
     u8 control_ = 0xB0; // $F1: IPL ROM enabled, ports reset
     u8 testReg_ = 0x0A; // $F0 default: RAM writes + timers enabled
@@ -110,6 +116,8 @@ private:
     u8 iplClearIndex_ = 0xEF;
     u16 transferAddr_ = 0;
     u8 transferY_ = 0;
+    u32 transferConsumedSeq0_ = 0;
+    u32 transferConsumedSeq1_ = 0;
 
     // 32 kHz -> 44.1 kHz resampler (linear default, 4-point cubic when High
     // Quality Audio is enabled) and output staging.
