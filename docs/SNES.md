@@ -258,9 +258,12 @@ pixels) and an intro iris-opening frame matches 99.85% (the remaining 88 edge
 pixels are mid-frame CPU/HDMA write-timing, `docs/SNES_PPU.md`). Current-batch
 comparisons: Mega Man X static boot/spec/title pages match within Snes9x's
 RGB565 rounding (frame 2700 pixel-identical after the CGWSEL.1 half fix);
-Mortal Kombat's title red HDMA COLDATA gradient matches after the per-line
-fixed-colour fix (remaining differences are highlight palette phase) and Round
-1 now progresses to Round 2 with sound; Mortal Kombat II story frames 2400 and
+Mortal Kombat's title/menu frames match within RGB565 rounding (0 px >16,
+max delta 2) after the per-line COLDATA fix, the MPYL signed-high-byte general
+multiply fix (TOURNAMENT/OPTIONS highlight) and VMAIN 9/10-bit rotation masks;
+Goro's Acclaim-logo Mode 7 warp/fling frames match Snes9x at aligned animation
+states (logo region 0 px >16), and Round 1 now progresses to Round 2 with
+sound; Mortal Kombat II story frames 2400 and
 3000 match within RGB565 rounding (0 pixels differ by >4), the select-screen
 fade's first portrait matches after the full layer-priority fix, tower/Battle
 Plan portraits render through per-line HDMA CGRAM snapshots, secret-intro Shao

@@ -25,6 +25,7 @@ void SnesPpu::reset() {
     ofsPrev1_ = ofsPrev2_ = 0;
     m7sel_ = 0;
     std::memset(m7_, 0, sizeof m7_);
+    m7Hofs_ = m7Vofs_ = 0;
     m7Prev_ = 0;
     vmain_ = 0;
     vramAddr_ = 0;
@@ -62,6 +63,8 @@ void SnesPpu::saveRegSnapshot(SnesPpuRegSnapshot& s) const {
     s.ofsPrev2 = ofsPrev2_;
     s.m7sel = m7sel_;
     std::memcpy(s.m7, m7_, sizeof m7_);
+    s.m7Hofs = m7Hofs_;
+    s.m7Vofs = m7Vofs_;
     s.m7Prev = m7Prev_;
     s.w12sel = w12sel_;
     s.w34sel = w34sel_;
@@ -95,6 +98,8 @@ void SnesPpu::restoreRegSnapshot(const SnesPpuRegSnapshot& s) {
     ofsPrev2_ = s.ofsPrev2;
     m7sel_ = s.m7sel;
     std::memcpy(m7_, s.m7, sizeof m7_);
+    m7Hofs_ = s.m7Hofs;
+    m7Vofs_ = s.m7Vofs;
     m7Prev_ = s.m7Prev;
     w12sel_ = s.w12sel;
     w34sel_ = s.w34sel;
@@ -120,8 +125,8 @@ u16 SnesPpu::mapVramWord(u16 w) const {
     // rotate); bits 1-0 select the increment step.
     switch ((vmain_ >> 2) & 3) {
     case 1: return static_cast<u16>((w & 0xFF00) | ((w & 0x001F) << 3) | ((w >> 5) & 0x0007));
-    case 2: return static_cast<u16>((w & 0xFE00) | ((w & 0x003E) << 3) | ((w >> 6) & 0x0007));
-    case 3: return static_cast<u16>((w & 0xFC00) | ((w & 0x007C) << 3) | ((w >> 7) & 0x0007));
+    case 2: return static_cast<u16>((w & 0xFE00) | ((w & 0x003F) << 3) | ((w >> 6) & 0x0007));
+    case 3: return static_cast<u16>((w & 0xFC00) | ((w & 0x007F) << 3) | ((w >> 7) & 0x0007));
     default: return w;
     }
 }
@@ -243,6 +248,16 @@ void SnesPpu::writeReg(u8 reg, u8 value) {
             scroll_[idx] = static_cast<u16>((static_cast<u16>(value) << 8) | ofsPrev1_);
             ofsPrev1_ = value;
         }
+        // $210D/$210E also feed the independent Mode7 offset registers
+        // through the shared M7_old latch (uses the previous byte across
+        // $210D/$210E and $211B-$2120).
+        if (reg == 0x0D) {
+            m7Hofs_ = static_cast<u16>((static_cast<u16>(value) << 8) | m7Prev_);
+            m7Prev_ = value;
+        } else if (reg == 0x0E) {
+            m7Vofs_ = static_cast<u16>((static_cast<u16>(value) << 8) | m7Prev_);
+            m7Prev_ = value;
+        }
         break;
     }
     case 0x15: vmain_ = value; break;
@@ -256,7 +271,7 @@ void SnesPpu::writeReg(u8 reg, u8 value) {
         m7Prev_ = value;
         if (idx == 0 || idx == 1) {
             const s16 a = static_cast<s16>(m7_[0]);
-            const s16 b = static_cast<s16>(m7_[1] & 0xFF); // signed 8-bit multiplier
+            const s16 b = static_cast<s8>((m7_[1] >> 8) & 0xFF); // signed high byte of M7B
             mpyResult_ = static_cast<u32>(static_cast<s32>(a) * static_cast<s32>(b));
         }
         break;
@@ -410,35 +425,53 @@ bool SnesPpu::sampleBg(int bg, int x, int y, u16& colorOut, int& scoreOut) const
 
     if (mode == 7) {
         // Mode 7: 128x128 tilemap at even VRAM bytes (low byte = tile
-        // number, the high byte region doubles as tile pixel data); 8bpp
-        // tiles occupy the odd bytes of a 128-byte region.
+        // number, the odd high byte region doubles as 8bpp tile pixel data).
+        // Matrix centers/offsets are signed 13-bit pixel coordinates; the
+        // hardware strips the low 6 bits before summing the matrix terms
+        // (bsnes/ares runMode7 reference, used by Goro's intro logo in MK1).
         const int A = static_cast<s16>(m7_[0]);
         const int B = static_cast<s16>(m7_[1]);
         const int C = static_cast<s16>(m7_[2]);
         const int D = static_cast<s16>(m7_[3]);
-        const int cx = (static_cast<int>(m7_[4]) << 3) >> 8;
-        const int cy = (static_cast<int>(m7_[5]) << 3) >> 8;
-        const int m7h = (static_cast<s16>(scroll_[0]) << 3) >> 8;
-        const int m7v = (static_cast<s16>(scroll_[1]) << 3) >> 8;
-        const int sx = x + m7h - cx;
-        const int sy = y + m7v - cy;
-        const int vx = ((A * sx + B * sy) & ~63) + (cx << 8);
-        const int vy = ((C * sx + D * sy) & ~63) + (cy << 8);
-        int tx = (vx >> 8) & 0x3FF;
-        int ty = (vy >> 8) & 0x3FF;
-        if ((m7sel_ & 0xC0) == 0x80 && (tx >= 1024 || ty >= 1024)) return false;
-        if (m7sel_ & 1) tx = 1023 - tx;
-        if (m7sel_ & 2) ty = 1023 - ty;
-        tx &= 1023;
-        ty &= 1023;
-        const int mapIndex = ((ty >> 3) & 127) * 128 + ((tx >> 3) & 127);
-        const u8 chr = vram_[(mapIndex * 2) & 0xFFFF];
-        const int px = tx & 7, py = ty & 7;
-        const u32 pixelAddr = static_cast<u32>(chr) * 128 + (py * 8 + px) * 2 + 1;
-        const u8 color = vram_[pixelAddr & 0xFFFF];
+        auto sign13 = [](int v) -> int {
+            v &= 0x1FFF;
+            return (v & 0x1000) ? (v - 0x2000) : v;
+        };
+        auto clip13 = [](int n) -> int {
+            return (n & 0x2000) ? (n | ~1023) : (n & 1023);
+        };
+        const int hcenter = sign13(m7_[4]);
+        const int vcenter = sign13(m7_[5]);
+        const int hoffset = sign13(m7Hofs_);
+        const int voffset = sign13(m7Vofs_);
+        int sx = x;
+        int sy = y;
+        if (m7sel_ & 1) sx = 255 - sx;
+        if (m7sel_ & 2) sy = 255 - sy;
+        const int hcDiff = clip13(hoffset - hcenter);
+        const int vcDiff = clip13(voffset - vcenter);
+        const int originX = ((A * hcDiff) & ~63) + ((B * vcDiff) & ~63) +
+                            ((B * sy) & ~63) + (hcenter << 8);
+        const int originY = ((C * hcDiff) & ~63) + ((D * vcDiff) & ~63) +
+                            ((D * sy) & ~63) + (vcenter << 8);
+        const int pixelX = (originX + A * sx) >> 8;
+        const int pixelY = (originY + C * sx) >> 8;
+        const int paletteAddr = ((pixelY & 7) << 3) | (pixelX & 7);
+        const int tileX = (pixelX >> 3) & 0x7F;
+        const int tileY = (pixelY >> 3) & 0x7F;
+        const int tileAddress = (tileY << 7) | tileX;
+        const bool outOfBounds = ((pixelX | pixelY) & ~1023) != 0;
+        const int repeat = (m7sel_ >> 6) & 3;
+        const u8 chr = (repeat == 3 && outOfBounds)
+                           ? static_cast<u8>(0)
+                           : vram_[static_cast<u32>(tileAddress * 2) & 0xFFFF];
+        const u8 color = (repeat == 2 && outOfBounds)
+                             ? static_cast<u8>(0)
+                             : vram_[static_cast<u32>(((chr << 6) | paletteAddr) * 2 + 1) & 0xFFFF];
         if (color == 0) return false;
         colorOut = color;
-        scoreOut = 5;
+        // Mode 7 BG1 sits between OBJ priority 1 and OBJ priority 0.
+        scoreOut = 45;
         return true;
     }
 

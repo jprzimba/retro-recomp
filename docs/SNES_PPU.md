@@ -9,8 +9,10 @@ colour math, per-line general HDMA register updates (direct/indirect tables,
 1/2/4-byte units, destinations across the PPU register file), per-scanline CPU
 register-write replay, HDMA frame-start snapshots, per-line COLDATA recompute,
 per-scanline CGRAM snapshots for HDMA palette animation, BG3 offset-per-tile
-per-column scroll overrides for modes 2/4/6, CGWSEL submode-half
-rules, SLHV H/V counter latches and HVBJOY HBlank/VBlank flags are implemented;
+per-column scroll overrides for modes 2/4/6, Mode 7 13-bit affine transforms,
+VMAIN 8/9/10-bit address rotations and the PPU general multiply result, CGWSEL
+submode-half rules, SLHV H/V counter latches and HVBJOY HBlank/VBlank flags are
+implemented;
 modes 2-6 remain incomplete beyond the validated paths (hires Mode 5/6,
 direct colour, mosaic, HDMA to OAM/VRAM storage ports and exact dot-level
 mid-frame timing are still planned or partial), and Super Metroid's gameplay
@@ -27,8 +29,14 @@ top-strip rendering defect remains unresolved, so the platform is not validated
   CGDATA read, H/V counters, STAT77 (version 1), STAT78 (PAL bit4 from the
   cartridge region, version 2).
 - **VRAM 64 KiB**: word-addressed `$2116/$2117`, VMAIN increment timing
-  (bit 7 high/low), increment steps 1/32/128 (bits 1-0) and 8/9/10-bit address
-  rotation remapping (bits 3-2) per the Fullsnes register documentation.
+  (bit 7 high/low), increment steps 1/32/128 (bits 1-0) and exact 8/9/10-bit
+  address rotation remapping (bits 3-2) per Fullsnes: the 9-bit rotation keeps
+  bit0 (P) into bit3 and the 10-bit rotation keeps bits0-1 (PP) into bits3-4.
+- **PPU multiply result (`MPYL/M/H`)**: outside Mode 7 drawing the general
+  multiply is signed 16-bit M7A times the signed high byte of M7B (`M7A *
+  (M7B >> 8)`), shared M7_old latch included. MK1's menu setup reads MPYL to
+  choose its tilemap row for the selection highlight; using M7B's low byte
+  moved the highlight to the hidden map half.
 - **CGRAM** 256 x 15-bit BGR with write-twice latch and auto-increment; 5-bit
   to 8-bit colour expansion replicates the top bits like Snes9x; **OAM** 544
   bytes (128 sprites x 4 bytes + 32-byte high table) with the word-addressed
@@ -38,8 +46,11 @@ top-strip rendering defect remains unresolved, so the platform is not validated
     to PPU V-counter lines 1..224 (vertical sampling uses `y + 1`).
   - Backdrop from CGRAM[0] and INIDISP brightness scaling.
   - Backgrounds: Mode 0 (2bpp x4), Mode 1 (BG1/BG2 4bpp, BG3 2bpp), Mode 3
-    (BG1 8bpp, BG2 4bpp), Mode 7 (8bpp affine transform with M7 matrix/scroll/
-    centre and flip bits), plus basic 2/4/8-bpp tile fetch for modes 2/4/6.
+    (BG1 8bpp, BG2 4bpp), Mode 7 (8bpp affine transform using the hardware
+    decoded 16-bit M7A-D matrix, signed 13-bit M7X/M7Y centers and M7HOFS/VOFS
+    offsets with the shared M7_old latch, low-6-bit truncation before matrix
+    sums, M7SEL H/V flip and repeat modes 0/1 wrap, 2 transparent, 3 tile-0),
+    plus basic 2/4/8-bpp tile fetch for modes 2/4/6.
     For modes 2/4/6 the BG3 tilemap is repurposed as an offset-per-tile table:
     BG1/BG2 per-column horizontal overrides replace the BGnHOFS upper bits
     (fine 3 bits retained) and vertical overrides replace the VOFS value.
@@ -142,8 +153,8 @@ top-strip rendering defect remains unresolved, so the platform is not validated
 
 - **Mosaic** (stored only), pseudo-hires/interlace, hires Mode 5/6, complete
   mode 2-6 features (direct colour, exact priority/palette behaviour in every
-  mode, 16x16 BG3 offset-table corner cases), EXTBG,
-  Mode 7 exact fixed-point clipping formula and `M7SEL` outside behavior.
+  mode, 16x16 BG3 offset-table corner cases), EXTBG (Mode 7 BG2 per-pixel
+  priority) and Mode 7 mosaic.
 - Sprite overflow/time-over status flags; sprite priority rotation; exact
   OAM/VRAM read prefetch semantics and open-bus behaviour; exact H/V timer edge
   timing (line/dot approximation is implemented and sufficient for the
@@ -153,11 +164,13 @@ top-strip rendering defect remains unresolved, so the platform is not validated
 
 ## Evidence today
 
-- `tests/test_snes_ppu.cpp` (21 tests): colour-math window gating, W12SEL/TMW
+- `tests/test_snes_ppu.cpp` (24 tests): colour-math window gating, W12SEL/TMW
   layer window masking, hidden scanline-0 sampling, OBJ equal-priority OAM
   tie-break order, full mode-0/2-7 priority interleaving (OBJ priority 0
   behind BG1), mode-2 BG3 offset-per-tile horizontal/vertical overrides,
-  negative 9-bit OAM X wrapping at the left edge, OBJ palette
+  VMAIN 9/10-bit rotation masks, MPYL signed-high-byte general multiply,
+  Mode 7 centered/scrolled affine sampling, negative 9-bit OAM X wrapping at
+  the left edge, OBJ palette
   0-3 colour-math bypass, general HDMA non-window destination updates
   (including the `80h` non-repeat header) and late-disable frame-start
   snapshot, per-scanline HDMA CGRAM palette updates, reverse B-bus->CPU DMA
@@ -198,10 +211,13 @@ top-strip rendering defect remains unresolved, so the platform is not validated
   obtained (desktop-safety constraint).
 - Current-batch headless Snes9x 1.63 comparisons (official libretro core
   `1.63 af870e0`): Mega Man X static pages (including frame 2700 after the
-  CGWSEL.1 half fix) are pixel-identical; MK1 title red HDMA COLDATA gradient
-  matches Snes9x after the per-line fixed-colour fix (remaining 3,142 px are
-  MIDWAY/TOURNAMENT highlight palette phase), and the Round 1->FIGHT/ROUND 2
-  transition now runs after SLHV V-counter latching; MK2 story frames 2400/3000
+  CGWSEL.1 half fix) are pixel-identical; MK1 title/menu frames match Snes9x
+  within RGB565 rounding (0 px >16, max delta 2) after the per-line COLDATA
+  fix, MPYL signed-high-byte general multiply fix (TOURNAMENT/OPTIONS selection
+  highlight) and VMAIN 9/10-bit rotation masks; Goro's Acclaim-logo Mode7
+  warp/fling frames match Snes9x at aligned animation states (logo region
+  0 px >16), and the Round 1->FIGHT/ROUND 2 transition now runs after SLHV
+  V-counter latching; MK2 story frames 2400/3000
   match within the reference RGB565 rounding (0 px >4), the first fight is
   reached, the select-screen fade's OBJ0 grey-mask portrait (after the full
   priority interleaving fix) matches Snes9x within RGB565 rounding (0 px >16,

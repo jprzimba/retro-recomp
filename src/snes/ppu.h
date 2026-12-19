@@ -37,6 +37,7 @@ struct SnesPpuRegSnapshot {
     u8 ofsPrev1 = 0, ofsPrev2 = 0;
     u8 m7sel = 0;
     u16 m7[6]{};
+    u16 m7Hofs = 0, m7Vofs = 0;
     u8 m7Prev = 0;
     u8 w12sel = 0, w34sel = 0, wobjsel = 0;
     u8 wh[4]{};
@@ -156,6 +157,7 @@ private:
     u8 ofsPrev1_ = 0, ofsPrev2_ = 0;
     u8 m7sel_ = 0;
     u16 m7_[6]{}; // A,B,C,D,X,Y
+    u16 m7Hofs_ = 0, m7Vofs_ = 0; // M7HOFS/M7VOFS (shared M7_old latch)
     u8 m7Prev_ = 0;
 
     u8 vmain_ = 0;

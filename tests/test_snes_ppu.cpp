@@ -183,6 +183,108 @@ TEST(snes_ppu_negative_oam_x_wraps_at_left_edge) {
     EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 4], 0xFF000000u);
 }
 
+TEST(snes_ppu_vmain_9_10bit_address_translation) {
+    // VMAIN 9/10-bit rotations rotate the low bits of the VRAM word address.
+    // The 9-bit form keeps the bit-plane bit0 (P) and shifts it to bit3; the
+    // 10-bit form keeps bits0-1 (PP) and shifts them to bits3-4. Dropping
+    // those bits placed tilemap writes in the wrong half of the map (MK1
+    // menu highlight palette attributes).
+    auto writeWord = [](SnesPpu& ppu, u16 wordAddr, u8 lo, u8 hi) {
+        ppu.writeReg(0x16, static_cast<u8>(wordAddr & 0xFF));
+        ppu.writeReg(0x17, static_cast<u8>(wordAddr >> 8));
+        ppu.writeReg(0x18, lo);
+        ppu.writeReg(0x19, hi);
+    };
+    SnesPpu ppu;
+    ppu.reset();
+    ppu.writeReg(0x15, 0x88); // 9-bit rotation, increment after high byte
+    writeWord(ppu, 0x0001, 0x11, 0x22); // P=1 -> mapped word 0x0008
+    EXPECT_EQ(ppu.vram()[0x0010], static_cast<u8>(0x11));
+    EXPECT_EQ(ppu.vram()[0x0011], static_cast<u8>(0x22));
+    EXPECT_EQ(ppu.vram()[0x0000], static_cast<u8>(0x00));
+
+    ppu.reset();
+    ppu.writeReg(0x15, 0x8C); // 10-bit rotation, increment after high byte
+    writeWord(ppu, 0x0002, 0x33, 0x44); // PP=2 -> mapped word 0x0010
+    EXPECT_EQ(ppu.vram()[0x0020], static_cast<u8>(0x33));
+    EXPECT_EQ(ppu.vram()[0x0021], static_cast<u8>(0x44));
+    EXPECT_EQ(ppu.vram()[0x0000], static_cast<u8>(0x00));
+}
+
+TEST(snes_ppu_mpyl_general_multiply_uses_m7b_high_byte) {
+    // Outside Mode7 drawing (e.g. VBlank/forced blank), MPYL/M/H is
+    // M7A * (M7B >> 8) with signed operands. MK1's menu setup reads MPYL to
+    // compute its tilemap row pointer; using M7B's low byte instead of the
+    // signed high byte shifted the selection highlight into the hidden map.
+    auto writeTwice = [](SnesPpu& ppu, u8 reg, u16 value) {
+        ppu.writeReg(reg, static_cast<u8>(value & 0xFF));
+        ppu.writeReg(reg, static_cast<u8>(value >> 8));
+    };
+    SnesPpu ppu;
+    ppu.reset();
+    writeTwice(ppu, 0x1B, 5);      // M7A = 5
+    writeTwice(ppu, 0x1C, 0x0100); // M7B high byte signed +1, low byte 0
+    EXPECT_EQ(ppu.readReg(0x34), static_cast<u8>(0x05));
+    EXPECT_EQ(ppu.readReg(0x35), static_cast<u8>(0x00));
+    EXPECT_EQ(ppu.readReg(0x36), static_cast<u8>(0x00));
+    writeTwice(ppu, 0x1C, 0x01FF); // low byte ignored by the multiply
+    EXPECT_EQ(ppu.readReg(0x34), static_cast<u8>(0x05));
+    writeTwice(ppu, 0x1B, static_cast<u16>(0xFFFE)); // M7A = -2
+    writeTwice(ppu, 0x1C, 0x0100);                   // product = -2
+    EXPECT_EQ(ppu.readReg(0x34), static_cast<u8>(0xFE));
+    EXPECT_EQ(ppu.readReg(0x35), static_cast<u8>(0xFF));
+    EXPECT_EQ(ppu.readReg(0x36), static_cast<u8>(0xFF));
+}
+
+TEST(snes_ppu_mode7_center_scroll_transform) {
+    // Mode7 uses signed 13-bit M7X/M7Y centers and M7HOFS/M7VOFS offsets with
+    // 8.8 fixed-point matrix terms; identity scale with offset=center=8 must
+    // sample layer (x+8, y+8). MK1's intro logo matrix relies on this (the old
+    // implementation shifted centers/offsets by >>5 and sent the logo flying
+    // to the top of the screen).
+    auto writeTwice = [](SnesPpu& ppu, u8 reg, u16 value) {
+        ppu.writeReg(reg, static_cast<u8>(value & 0xFF));
+        ppu.writeReg(reg, static_cast<u8>(value >> 8));
+    };
+    SnesPpu ppu;
+    ppu.reset();
+    ppu.writeReg(0x00, 0x0F); // display on, brightness 15
+    ppu.writeReg(0x05, 0x07); // Mode 7
+    ppu.writeReg(0x2C, 0x01); // TM: BG1 main screen
+    ppu.writeReg(0x1A, 0x00); // M7SEL: no flip, wrap
+    for (u32 tile = 0; tile < 4; ++tile) {
+        for (u32 i = 0; i < 64; ++i) {
+            const u32 word = tile * 64 + i;
+            ppu.vram()[word * 2 + 1] = static_cast<u8>(tile + 1); // 8bpp pixels
+        }
+    }
+    auto setMapTile = [&](int tx, int ty, u8 tile) {
+        ppu.vram()[static_cast<u32>((ty * 128 + tx) * 2)] = tile;
+    };
+    setMapTile(0, 0, 0);
+    setMapTile(1, 0, 1);
+    setMapTile(0, 1, 2);
+    setMapTile(1, 1, 3);
+    ppu.cgram()[1] = 0x001F; // red
+    ppu.cgram()[2] = 0x03E0; // green
+    ppu.cgram()[3] = 0x7C00; // blue
+    ppu.cgram()[4] = 0x03FF; // yellow
+    writeTwice(ppu, 0x1B, 0x0100); // M7A = 1.0
+    writeTwice(ppu, 0x1C, 0x0000); // M7B = 0
+    writeTwice(ppu, 0x1D, 0x0000); // M7C = 0
+    writeTwice(ppu, 0x1E, 0x0100); // M7D = 1.0
+    writeTwice(ppu, 0x1F, 8);      // M7X = 8
+    writeTwice(ppu, 0x20, 8);      // M7Y = 8
+    writeTwice(ppu, 0x0D, 8);      // M7HOFS = 8
+    writeTwice(ppu, 0x0E, 8);      // M7VOFS = 8
+    SnesFramebuffer fb;
+    ppu.render(fb);
+    // Row 0 samples PPU V=1 -> layer (8, 9), tile (1,1) = tile 3 yellow.
+    EXPECT_EQ(fb.pixels[0], 0xFFFFFF00u);
+    // x=128 samples layer x=136 -> tile col 17 (default map tile 0 = red).
+    EXPECT_EQ(fb.pixels[128], 0xFFFF0000u);
+}
+
 TEST(snes_ppu_mode2_offset_per_tile) {
     // Mode 2 repurposes BG3's tilemap as per-column scroll overrides. Row 0
     // holds horizontal entries and row 1 (+32 words) vertical entries; an
