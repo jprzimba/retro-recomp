@@ -181,8 +181,9 @@ Mega Drive addresses, timings, or device models.
   Drive platform's evidence today; a new platform's evidence goes in its own
   clearly labelled section/document, with the same evidence standard. The
   SNES core's documents are `docs/SNES.md`, `SNES_ARCHITECTURE.md`,
-  `SNES_CPU.md`, `SNES_PPU.md`, `SNES_AUDIO.md`, `SNES_F_ZERO.md` and its game
-  list is `docs/SNES_GAMES.md`; they describe only the SNES platform.
+  `SNES_CPU.md`, `SNES_PPU.md`, `SNES_AUDIO.md`, `SNES_F_ZERO.md`,
+  `SNES_DKC1_NOTES.md`, `SNES_DKC2_NOTES.md` and its game list is
+  `docs/SNES_GAMES.md`; they describe only the SNES platform.
 - Do not claim support without implementation and evidence (test, trace, or
   measured output). This applies to whole platforms as much as to single
   instructions: "planned" is the correct word until the pipeline in §5 runs
@@ -212,7 +213,7 @@ baseline native x64 JIT and `.snc` cache, experimental PPU/APU/DMA machine
 PAL/NTSC timing, reverse B-bus DMA and self-modifying-WRAM block
 invalidation), `snesgame` host (settings.ini, centered/resizable window,
 F2 Extras settings panel, separate SNES controller bindings and game IDs,
-icon, `--headless` smoke mode) and `ReleaseSNES/` packaging (tested by 68
+icon, `--headless` smoke mode) and `ReleaseSNES/` packaging (tested by 84
 `snestests`), with an experimental SPC700/S-DSP audio baseline (music/SFX
 work and full-scale BRR/Gaussian DSP RMS now matches Snes9x 1.63 within ~1-2%
 on the current batch, though exact pipeline timing, resampler quality and
@@ -244,7 +245,7 @@ waveform/pipeline accuracy is not validated. PPU modes
 mosaic and exact mid-frame timing are missing, and Super Metroid's gameplay
 top-strip rendering defect is unresolved; no gameplay/control compatibility
 standard is complete yet, so the platform remains planned/unsupported for
-support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 78 `snestests`).
+support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 84 `snestests`).
 
 The current SNES validation batch (separate `snescore`, headless only) added
 five documented dumps to `docs/SNES_GAMES.md`: Mega Man X (E), Mortal Kombat
@@ -319,7 +320,25 @@ bus-halt cycle charging at 8 master clocks per byte (without it F-Zero's raster
 IRQ/camera-scroll timing desynchronized around race frame 2,955).
 `docs/SNES_F_ZERO.md` records the full validation, including the normal "YOU
 LOST" result screen at frame 5,000 and the remaining flickering shadow/HUD
-animation-phase differences. Known open SNES issues remain: PPU modes 2-6
+animation-phase differences. Donkey Kong Country (U) (V1.2) converts (218
+blocks, 0 failures) and reaches the Kongo Jungle map and first playable
+Jungle Hijinxs scene with controls and active audio; aligned Snes9x 1.63
+title/map/level frames match within RGB565 rounding (0 px >16, 0 px >4, max
+delta 4, VRAM identical at the stable scene, WRAM 45 bytes different), JIT
+vs interpreter is pixel-identical at frame 6800 and 7,600-frame audio RMS is
+2,119.87 vs 2,121.18 (0.999x, 0 dropped). Fixing it added the hardware OAM
+byte-address model with OAMADDL/H VBlank reload, subtract-half colour-math
+negative-channel clamping and `$2139`/`$213A` VRAM read-prefetch semantics
+(`docs/SNES_DKC1_NOTES.md`, 3 new `snestests`). Donkey Kong Country 2 (U) [!]
+converts (58 blocks, 0 failures) and reaches the first playable Pirate Panic
+deck scene with controls and active audio; its aligned Snes9x 1.63 deck frame
+matches outside Diddy's idle-pose box (0 px >4, max delta 2; 519 px >4 inside
+that box), OAM matches the WRAM shadow and 4,500-frame audio RMS is 1,962.03 vs
+1,960.72 (1.0007x, 0 dropped). Fixing it added start-of-VBlank/force-blank OAM
+address reload and 8-bit sprite VPos wrap across the top edge
+(`docs/SNES_DKC2_NOTES.md`, 3 new `snestests`). Donkey Kong Country 3 is listed
+in `docs/SNES_GAMES.md` and was validated separately by the maintainer (not
+re-run in this branch). Known open SNES issues remain: PPU modes 2-6
 incomplete, mosaic and dot-level mid-frame timing missing, dynamic fight/attract
 AI/RNG and fade phases drift from Snes9x and between JIT/interpreter,
 Super Metroid's gameplay top-strip defect unresolved, and audio now uses
@@ -329,7 +348,7 @@ charged-shot timbre/level defect, and a global ~-4 to -7 dB RMS deficit) is
 fixed, with headless RMS within ~1-2% of Snes9x on Mega Man X/MK1/MK2/MK3/
 UMK3 (MK3 peaks at full scale like Snes9x) while host resampler/pipeline/
 waveform validation stays open. Every SNES title stays Planned and the
-platform remains experimental/unsupported; `snestests` now has 78 tests.
+platform remains experimental/unsupported; `snestests` now has 84 tests.
 
 Shinobi III boots, initializes the VDP and Z80, loads assets, renders its intro
 story screens, the title screen and attract-mode gameplay, and runs for 40,000+

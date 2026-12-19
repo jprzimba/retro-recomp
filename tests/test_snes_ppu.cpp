@@ -930,3 +930,265 @@ TEST(snes_machine_dma_wrap_preserves_a1b_and_charges_cpu_cycles) {
     EXPECT_EQ(machine.cpu().cycles, static_cast<u32>(342));
     EXPECT_EQ(machine.cpu().totalCycles, static_cast<u64>(342));
 }
+
+TEST(snes_ppu_oam_byte_address_and_vblank_reload) {
+    // Donkey Kong Country writes OAMADDL/H once at boot and then issues a
+    // 544-byte OAM DMA every VBlank without rewriting the address register.
+    // Hardware reloads the internal 10-bit byte address from the OAMADDL/H
+    // reload value at the start of VBlank; without the reload every frame
+    // after the first wrote into the mirrored high-table alias and left the
+    // main 512-byte table stale (stale garbage sprites plus missing DK and
+    // bananas).
+    SnesPpu ppu;
+    ppu.reset();
+    ppu.writeReg(0x00, 0x0F); // display on (not forced blank) so VBlank reload applies
+    for (int i = 0; i < 544; ++i) {
+        ppu.writeReg(0x04, static_cast<u8>((i * 37 + 5) & 0xFF));
+    }
+    for (int i = 0; i < 544; ++i) {
+        EXPECT_EQ(ppu.oam()[i], static_cast<u8>((i * 37 + 5) & 0xFF));
+    }
+    // Start another VBlank: OAMADDR reloads from OAMADDL/H (still zero), so a
+    // second full 544-byte upload must overwrite the main table again.
+    ppu.setVBlank(false);
+    ppu.setVBlank(true);
+    for (int i = 0; i < 544; ++i) {
+        ppu.writeReg(0x04, static_cast<u8>((i * 53 + 9) & 0xFF));
+    }
+    for (int i = 0; i < 544; ++i) {
+        EXPECT_EQ(ppu.oam()[i], static_cast<u8>((i * 53 + 9) & 0xFF));
+    }
+    // A 545th byte stays in the high-table mirror (byte address $220 mirrors
+    // $200) instead of touching the main table.
+    ppu.writeReg(0x04, 0x5A);
+    EXPECT_EQ(ppu.oam()[512], static_cast<u8>(0x5A));
+    EXPECT_EQ(ppu.oam()[0], static_cast<u8>(9));
+}
+
+TEST(snes_ppu_subtract_half_clamps_negative_channels) {
+    // DKC's jungle background enables subtract-half colour math on BG2 with a
+    // small fixed colour (4/4/4). Dark green BG2 channels below 4 must clamp
+    // to 0; the old code right-shifted the negative channel and packed it into
+    // the BGR word, wrapping dark leaves into white/blue pixels.
+    SnesPpu ppu;
+    setupSolidBg1(ppu);
+    ppu.cgram()[1] = 0x0002; // BG1 colour 1: red 5-bit value 2 (< fixed 4)
+    ppu.writeReg(0x32, 0x20u | 4u); // fixed red = 4
+    ppu.writeReg(0x32, 0x40u | 4u); // fixed green = 4
+    ppu.writeReg(0x32, 0x80u | 4u); // fixed blue = 4
+    ppu.writeReg(0x30, 0x00);       // math always, fixed colour
+    ppu.writeReg(0x31, 0xC1);       // subtract + half, BG1 enabled
+    ppu.writeReg(0x2C, 0x01);       // TM: BG1
+    SnesFramebuffer fb;
+    ppu.render(fb);
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 10], 0xFF000000u);
+
+    // A bright channel still subtracts and halves normally: red 30 -> 13.
+    ppu.cgram()[1] = 0x001E;
+    ppu.render(fb);
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 10], 0xFF6B0000u);
+}
+
+TEST(snes_ppu_vram_read_prefetch_matches_hardware_sequence) {
+    // DKC copies its BG2 tilemap with a dummy 16-bit read of $2139 followed
+    // by a 16-bit LDA $2139/STA $7E2000,X loop. Hardware prefetches the word
+    // at the current address before incrementing on the high read, so the
+    // dummy read leaves the first loop iteration returning word 0 instead of
+    // shifting the map copy by one word.
+    SnesPpu ppu;
+    ppu.reset();
+    ppu.writeReg(0x15, 0x80); // VMAIN: increment after high byte, step 1
+    ppu.writeReg(0x16, 0x00);
+    ppu.writeReg(0x17, 0x01); // VMADD = $0100
+    ppu.writeReg(0x18, 0x34); ppu.writeReg(0x19, 0x12);
+    ppu.writeReg(0x18, 0x78); ppu.writeReg(0x19, 0x56);
+    ppu.writeReg(0x18, 0xBC); ppu.writeReg(0x19, 0x9A);
+    ppu.writeReg(0x16, 0x00);
+    ppu.writeReg(0x17, 0x01); // reset read pointer to $0100 (prefetch word 0)
+    auto readWord = [&ppu]() -> u16 {
+        const u8 lo = ppu.readReg(0x39);
+        const u8 hi = ppu.readReg(0x3A);
+        return static_cast<u16>(lo | (static_cast<u16>(hi) << 8));
+    };
+    EXPECT_EQ(readWord(), static_cast<u16>(0x1234)); // dummy prime
+    EXPECT_EQ(readWord(), static_cast<u16>(0x1234)); // first loop iteration
+    EXPECT_EQ(readWord(), static_cast<u16>(0x5678));
+    EXPECT_EQ(readWord(), static_cast<u16>(0x9ABC));
+}
+
+TEST(snes_ppu_oam_address_reset_reloads_latched_address) {
+    // Fullsnes/Anomie OAM address reset: the internal OAM pointer reloads from
+    // the last values written to $2102/$2103. A full 544-byte OAM stream ends
+    // parked in the high table, so a reset must bring it back to the latched
+    // word address (Donkey Kong Country 2 streams 544 bytes per VBlank without
+    // rewriting OAMADDL/H and otherwise only refreshes the 32-byte high table).
+    SnesPpu ppu;
+    ppu.reset();
+    ppu.writeReg(0x02, 0x00);
+    ppu.writeReg(0x03, 0x00);
+    for (int i = 0; i < 544; ++i) {
+        ppu.writeReg(0x04, static_cast<u8>(i * 3 + 1));
+    }
+    EXPECT_EQ(ppu.oam()[0], static_cast<u8>(1));
+    EXPECT_EQ(ppu.oam()[511], static_cast<u8>((511 * 3 + 1) & 0xFF));
+    EXPECT_EQ(ppu.oam()[512], static_cast<u8>((512 * 3 + 1) & 0xFF));
+
+    ppu.reloadOamAddress();
+    ppu.writeReg(0x04, 0xAA);
+    ppu.writeReg(0x04, 0xBB);
+    ppu.writeReg(0x04, 0xCC);
+    ppu.writeReg(0x04, 0xDD);
+    EXPECT_EQ(ppu.oam()[0], static_cast<u8>(0xAA));
+    EXPECT_EQ(ppu.oam()[1], static_cast<u8>(0xBB));
+    EXPECT_EQ(ppu.oam()[2], static_cast<u8>(0xCC));
+    EXPECT_EQ(ppu.oam()[3], static_cast<u8>(0xDD));
+
+    // A non-zero latched word address must be restored as well: word 4 is
+    // sprite 1's record at OAM[8..11].
+    ppu.writeReg(0x02, 0x04);
+    ppu.writeReg(0x03, 0x00);
+    ppu.reloadOamAddress();
+    ppu.writeReg(0x04, 0x11);
+    ppu.writeReg(0x04, 0x22);
+    ppu.writeReg(0x04, 0x33);
+    ppu.writeReg(0x04, 0x44);
+    EXPECT_EQ(ppu.oam()[8], static_cast<u8>(0x11));
+    EXPECT_EQ(ppu.oam()[9], static_cast<u8>(0x22));
+    EXPECT_EQ(ppu.oam()[10], static_cast<u8>(0x33));
+    EXPECT_EQ(ppu.oam()[11], static_cast<u8>(0x44));
+
+    // Clearing force-blank ($2100 bit7 1->0) also performs the reload.
+    ppu.writeReg(0x02, 0x00);
+    ppu.writeReg(0x03, 0x00);
+    ppu.writeReg(0x00, 0x80);
+    for (int i = 0; i < 544; ++i) {
+        ppu.writeReg(0x04, static_cast<u8>(i * 5 + 7));
+    }
+    ppu.writeReg(0x00, 0x0F);
+    ppu.writeReg(0x04, 0x5A);
+    ppu.writeReg(0x04, 0xA5);
+    EXPECT_EQ(ppu.oam()[0], static_cast<u8>(0x5A));
+    EXPECT_EQ(ppu.oam()[1], static_cast<u8>(0xA5));
+}
+
+TEST(snes_machine_vblank_oam_address_reset_supports_544_byte_dma_stream) {
+    // DKC2-style NMI handler DMAs a 544-byte OAM shadow buffer from WRAM to
+    // $2104 every VBlank and sets $2102/$2103 to 0 only once at boot. The
+    // start-of-VBlank OAM address reset must return the pointer to word 0 so
+    // every frame's full low+high OAM tables are refreshed.
+    std::vector<u8> rom(0x8000, 0);
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    const u8 code[] = {
+        0x78,                         // SEI
+        0x18, 0xFB,                   // CLC; XCE (native mode)
+        0xC2, 0x30,                   // REP #$30
+        0xE2, 0x20,                   // SEP #$20 (8-bit A)
+        0xA9, 0x00,                   // LDA #$00
+        0x8D, 0x02, 0x21,             // STA $2102 (OAMADDL = 0)
+        0x8D, 0x03, 0x21,             // STA $2103 (OAMADDH = 0)
+        0xA9, 0x0F,                   // LDA #$0F
+        0x8D, 0x00, 0x21,             // STA $2100 (display on, force-blank off)
+        0xA9, 0x00,                   // LDA #$00
+        0x8D, 0x00, 0x43,             // STA $4300 (DMAP0: A->B, mode 0, inc)
+        0xA9, 0x04,                   // LDA #$04
+        0x8D, 0x01, 0x43,             // STA $4301 (BBAD0 = $2104 OAMDATA)
+        0xC2, 0x20,                   // REP #$20 (16-bit A)
+        0xA9, 0x00, 0x02,             // LDA #$0200
+        0x8D, 0x02, 0x43,             // STA $4302 (A1T0 = WRAM $0200)
+        0xA9, 0x20, 0x02,             // LDA #$0220 (544 bytes)
+        0x8D, 0x05, 0x43,             // STA $4305 (DAS0)
+        0xE2, 0x20,                   // SEP #$20 (8-bit A)
+        0xA9, 0x7E,                   // LDA #$7E
+        0x8D, 0x04, 0x43,             // STA $4304 (A1B0 = $7E)
+        0xA9, 0x80,                   // LDA #$80 (NMI enable)
+        0x8D, 0x00, 0x42,             // STA $4200
+        0x80, 0xFE,                   // BRA $
+    };
+    std::memcpy(rom.data(), code, sizeof code);
+    rom[0x7FEA] = 0x00; // native NMI vector -> $00:A000
+    rom[0x7FEB] = 0xA0;
+    const u8 handler[] = {
+        0xE2, 0x20,                   // SEP #$20 (8-bit A)
+        0xA9, 0x00,                   // LDA #$00
+        0x8D, 0x02, 0x43,             // STA $4302 (A1T0 low = $00)
+        0xA9, 0x02,                   // LDA #$02
+        0x8D, 0x03, 0x43,             // STA $4303 (A1T0 high = $02)
+        0xA9, 0x7E,                   // LDA #$7E
+        0x8D, 0x04, 0x43,             // STA $4304 (A1B0)
+        0xA9, 0x20,                   // LDA #$20
+        0x8D, 0x05, 0x43,             // STA $4305 (DAS0 low = $20)
+        0xA9, 0x02,                   // LDA #$02
+        0x8D, 0x06, 0x43,             // STA $4306 (DAS0 high = $02 -> 544 bytes)
+        0xA9, 0x01,                   // LDA #$01
+        0x8D, 0x0B, 0x42,             // STA $420B (start DMA channel 0)
+        0x40,                         // RTI
+    };
+    std::memcpy(rom.data() + 0x2000, handler, sizeof handler);
+
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+    auto& wram = machine.bus().wram();
+    for (int i = 0; i < 544; ++i) {
+        wram[0x200 + i] = static_cast<u8>(i * 7 + 3);
+    }
+    machine.runFrame(0);
+    for (int i = 0; i < 544; ++i) {
+        EXPECT_EQ(machine.ppu().oam()[static_cast<size_t>(i)], static_cast<u8>(i * 7 + 3));
+    }
+
+    // Next frame: the game only updates the WRAM shadow buffer. Without the
+    // VBlank OAM address reload this second stream lands in the high table and
+    // the low 512 bytes stay stale.
+    for (int i = 0; i < 544; ++i) {
+        wram[0x200 + i] = static_cast<u8>(i * 11 + 0x5A);
+    }
+    machine.runFrame(0);
+    for (int i = 0; i < 544; ++i) {
+        EXPECT_EQ(machine.ppu().oam()[static_cast<size_t>(i)], static_cast<u8>(i * 11 + 0x5A));
+    }
+    EXPECT_EQ(machine.jitStats().compileFailures, 0);
+}
+
+TEST(snes_ppu_sprite_y_wraps_across_top_edge) {
+    // OAM VPos is 8-bit and wraps across the top: VPos 255 places the sprite's
+    // top at the hidden line 0 so rows 1..7 appear in output rows 0..6, and
+    // VPos 251 starts at line 252 (-4) so only rows 1..3 appear. DKC2's
+    // top-row banana sprites use Y=251..255.
+    SnesPpu ppu;
+    ppu.reset();
+    for (int py = 0; py < 8; ++py) {
+        ppu.vram()[py * 2] = 0xFF;
+        ppu.vram()[py * 2 + 1] = 0x00;
+    }
+    ppu.writeReg(0x00, 0x0F); // display on, brightness 15
+    ppu.writeReg(0x05, 0x00); // BG mode 0
+    ppu.writeReg(0x01, 0x00); // OBSEL: 8x8 OBJ, base 0
+    ppu.writeReg(0x2C, 0x10); // TM: OBJ
+    ppu.cgram()[0] = 0x0000;
+    ppu.cgram()[128 + 1] = 0x001F; // OBJ palette 0 colour 1: red
+    for (int i = 0; i < 128; ++i) {
+        ppu.oam()[i * 4 + 1] = 0xE8; // off-screen bottom
+    }
+    ppu.oam()[512] = 0x00;
+    ppu.oam()[0] = 10;
+    ppu.oam()[1] = 255;
+    ppu.oam()[2] = 0;
+    ppu.oam()[3] = 0;
+
+    SnesFramebuffer fb;
+    ppu.render(fb);
+    for (int y = 0; y < 7; ++y) {
+        EXPECT_EQ(fb.pixels[static_cast<size_t>(y * SnesFramebuffer::kWidth + 10)], 0xFFFF0000u);
+    }
+    EXPECT_EQ(fb.pixels[static_cast<size_t>(7 * SnesFramebuffer::kWidth + 10)], 0xFF000000u);
+
+    ppu.oam()[1] = 251;
+    ppu.render(fb);
+    for (int y = 0; y < 3; ++y) {
+        EXPECT_EQ(fb.pixels[static_cast<size_t>(y * SnesFramebuffer::kWidth + 10)], 0xFFFF0000u);
+    }
+    for (int y = 3; y < 8; ++y) {
+        EXPECT_EQ(fb.pixels[static_cast<size_t>(y * SnesFramebuffer::kWidth + 10)], 0xFF000000u);
+    }
+}
