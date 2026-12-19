@@ -930,3 +930,88 @@ TEST(snes_machine_dma_wrap_preserves_a1b_and_charges_cpu_cycles) {
     EXPECT_EQ(machine.cpu().cycles, static_cast<u32>(342));
     EXPECT_EQ(machine.cpu().totalCycles, static_cast<u64>(342));
 }
+
+TEST(snes_ppu_oam_byte_address_and_vblank_reload) {
+    // Donkey Kong Country writes OAMADDL/H once at boot and then issues a
+    // 544-byte OAM DMA every VBlank without rewriting the address register.
+    // Hardware reloads the internal 10-bit byte address from the OAMADDL/H
+    // reload value at the start of VBlank; without the reload every frame
+    // after the first wrote into the mirrored high-table alias and left the
+    // main 512-byte table stale (stale garbage sprites plus missing DK and
+    // bananas).
+    SnesPpu ppu;
+    ppu.reset();
+    ppu.writeReg(0x00, 0x0F); // leave forced blank so VBlank reload applies
+    for (int i = 0; i < 544; ++i) {
+        ppu.writeReg(0x04, static_cast<u8>((i * 37 + 5) & 0xFF));
+    }
+    for (int i = 0; i < 544; ++i) {
+        EXPECT_EQ(ppu.oam()[i], static_cast<u8>((i * 37 + 5) & 0xFF));
+    }
+    // Start another VBlank: OAMADDR reloads from OAMADDL/H (still zero), so a
+    // second full 544-byte upload must overwrite the main table again.
+    ppu.setVBlank(false);
+    ppu.setVBlank(true);
+    for (int i = 0; i < 544; ++i) {
+        ppu.writeReg(0x04, static_cast<u8>((i * 53 + 9) & 0xFF));
+    }
+    for (int i = 0; i < 544; ++i) {
+        EXPECT_EQ(ppu.oam()[i], static_cast<u8>((i * 53 + 9) & 0xFF));
+    }
+    // A 545th byte stays in the high-table mirror (byte address $220 mirrors
+    // $200) instead of touching the main table.
+    ppu.writeReg(0x04, 0x5A);
+    EXPECT_EQ(ppu.oam()[512], static_cast<u8>(0x5A));
+    EXPECT_EQ(ppu.oam()[0], static_cast<u8>(9));
+}
+
+TEST(snes_ppu_subtract_half_clamps_negative_channels) {
+    // DKC's jungle background enables subtract-half colour math on BG2 with a
+    // small fixed colour (4/4/4). Dark green BG2 channels below 4 must clamp
+    // to 0; the old code right-shifted the negative channel and packed it into
+    // the BGR word, wrapping dark leaves into white/blue pixels.
+    SnesPpu ppu;
+    setupSolidBg1(ppu);
+    ppu.cgram()[1] = 0x0002; // BG1 colour 1: red 5-bit value 2 (< fixed 4)
+    ppu.writeReg(0x32, 0x20u | 4u); // fixed red = 4
+    ppu.writeReg(0x32, 0x40u | 4u); // fixed green = 4
+    ppu.writeReg(0x32, 0x80u | 4u); // fixed blue = 4
+    ppu.writeReg(0x30, 0x00);       // math always, fixed colour
+    ppu.writeReg(0x31, 0xC1);       // subtract + half, BG1 enabled
+    ppu.writeReg(0x2C, 0x01);       // TM: BG1
+    SnesFramebuffer fb;
+    ppu.render(fb);
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 10], 0xFF000000u);
+
+    // A bright channel still subtracts and halves normally: red 30 -> 13.
+    ppu.cgram()[1] = 0x001E;
+    ppu.render(fb);
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 10], 0xFF6B0000u);
+}
+
+TEST(snes_ppu_vram_read_prefetch_matches_hardware_sequence) {
+    // DKC copies its BG2 tilemap with a dummy 16-bit read of $2139 followed
+    // by a 16-bit LDA $2139/STA $7E2000,X loop. Hardware prefetches the word
+    // at the current address before incrementing on the high read, so the
+    // dummy read leaves the first loop iteration returning word 0 instead of
+    // shifting the map copy by one word.
+    SnesPpu ppu;
+    ppu.reset();
+    ppu.writeReg(0x15, 0x80); // VMAIN: increment after high byte, step 1
+    ppu.writeReg(0x16, 0x00);
+    ppu.writeReg(0x17, 0x01); // VMADD = $0100
+    ppu.writeReg(0x18, 0x34); ppu.writeReg(0x19, 0x12);
+    ppu.writeReg(0x18, 0x78); ppu.writeReg(0x19, 0x56);
+    ppu.writeReg(0x18, 0xBC); ppu.writeReg(0x19, 0x9A);
+    ppu.writeReg(0x16, 0x00);
+    ppu.writeReg(0x17, 0x01); // reset read pointer to $0100 (prefetch word 0)
+    auto readWord = [&ppu]() -> u16 {
+        const u8 lo = ppu.readReg(0x39);
+        const u8 hi = ppu.readReg(0x3A);
+        return static_cast<u16>(lo | (static_cast<u16>(hi) << 8));
+    };
+    EXPECT_EQ(readWord(), static_cast<u16>(0x1234)); // dummy prime
+    EXPECT_EQ(readWord(), static_cast<u16>(0x1234)); // first loop iteration
+    EXPECT_EQ(readWord(), static_cast<u16>(0x5678));
+    EXPECT_EQ(readWord(), static_cast<u16>(0x9ABC));
+}

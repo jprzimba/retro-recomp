@@ -38,6 +38,7 @@ measurements are marked in rows 6-10 and `docs/SNES_AUDIO.md`.
 9 - Mortal Kombat 3
 10 - Ultimate Mortal Kombat 3
 11 - F-Zero
+12 - Donkey Kong Country
 
 ## Evidence expected before an entry becomes "Validated"
 

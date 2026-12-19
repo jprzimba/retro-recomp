@@ -68,9 +68,11 @@ namespace RetroRecomp::snes {
 		// VRAM/CGRAM/OAM ports (shared by CPU writes and DMA).
 		void writeVram(u8 reg, u8 value); // reg $2118 or $2119
 		u8 readVram(u8 reg); // reg $2139 or $213A
+		void updateVramReadBuffer();
 		void writeCgram(u8 value);
 		u8 readCgram();
 		void writeOam(u8 value);
+		void reloadOamAddress();
 		u8 readOam();
 
 		// Renders 256x224. `lineStates`, when non-null, provides the PPU register
@@ -83,7 +85,15 @@ namespace RetroRecomp::snes {
 		void saveRegSnapshot(SnesPpuRegSnapshot &out) const;
 		void restoreRegSnapshot(const SnesPpuRegSnapshot &in);
 
+		// At the start of VBlank the PPU reloads the internal OAM byte
+		// address from the OAMADDL/H reload value (shifted left one bit,
+		// even byte). Games such as Donkey Kong Country write OAMADDL/H
+		// once at boot and issue a 544-byte OAM DMA every VBlank, relying
+		// on this reload to put the address back at zero each frame.
 		void setVBlank(bool v) {
+			if (v && !inVBlank_ && !forcedBlank()) {
+				reloadOamAddress();
+			}
 			inVBlank_ = v;
 		}
 		bool inVBlank() const {
@@ -232,8 +242,7 @@ namespace RetroRecomp::snes {
 		u8 inidisp_ = 0x80;
 		u8 obsel_ = 0;
 		u8 oamAddrLow_ = 0, oamAddrHigh_ = 0;
-		u16 oamWord_ = 0;
-		bool oamHighLatch_ = false;
+		u16 oamAddr_ = 0; // 10-bit byte address (bit0 = even/odd access phase)
 		u8 oamLatch_ = 0;
 
 		u8 bgmode_ = 0;
@@ -249,7 +258,7 @@ namespace RetroRecomp::snes {
 
 		u8 vmain_ = 0;
 		u16 vramAddr_ = 0;
-		u8 vramReadLatch_ = 0;
+		u16 vramReadBuffer_ = 0;
 
 		u8 cgramAddr_ = 0;
 		bool cgramHighLatch_ = false;

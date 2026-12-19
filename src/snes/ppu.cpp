@@ -16,8 +16,7 @@ namespace RetroRecomp::snes {
 		inidisp_ = 0x80;
 		obsel_ = 0;
 		oamAddrLow_ = oamAddrHigh_ = 0;
-		oamWord_ = 0;
-		oamHighLatch_ = false;
+		oamAddr_ = 0;
 		oamLatch_ = 0;
 		bgmode_ = 0;
 		mosaic_ = 0;
@@ -31,7 +30,7 @@ namespace RetroRecomp::snes {
 		m7Prev_ = 0;
 		vmain_ = 0;
 		vramAddr_ = 0;
-		vramReadLatch_ = 0;
+		vramReadBuffer_ = 0;
 		cgramAddr_ = 0;
 		cgramHighLatch_ = false;
 		cgramLatch_ = 0;
@@ -155,15 +154,25 @@ namespace RetroRecomp::snes {
 	}
 
 	u8 SnesPpu::readVram(u8 reg) {
-		const u16 mapped = mapVramWord(vramAddr_);
-		const u16 byteAddr = static_cast<u16>(mapped << 1);
 		const bool high = reg == 0x3A;
-		const u8 value = vram_[(byteAddr + (high ? 1 : 0)) & 0xFFFF];
+		const u8 value = static_cast<u8>(high ? (vramReadBuffer_ >> 8) : (vramReadBuffer_ & 0xFF));
 		const bool incrementAfterHigh = (vmain_ & 0x80) != 0;
 		if (high == incrementAfterHigh) {
+			// Hardware prefetches the word at the CURRENT address before
+			// incrementing, so the next low/high pair reads the next word while
+			// this pair still returned the previous prefetch buffer. Games such
+			// as Donkey Kong Country prime this with a dummy 16-bit read of
+			// $2139 before copying VRAM to WRAM.
+			updateVramReadBuffer();
 			incrementVram();
 		}
 		return value;
+	}
+
+	void SnesPpu::updateVramReadBuffer() {
+		const u16 mapped = mapVramWord(vramAddr_);
+		const u16 byteAddr = static_cast<u16>(mapped << 1);
+		vramReadBuffer_ = static_cast<u16>(vram_[byteAddr] | (static_cast<u16>(vram_[(byteAddr + 1) & 0xFFFF]) << 8));
 	}
 
 	void SnesPpu::writeCgram(u8 value) {
@@ -188,59 +197,59 @@ namespace RetroRecomp::snes {
 		return static_cast<u8>(color >> 8);
 	}
 
+	void SnesPpu::reloadOamAddress() {
+		// OAMADDL/H hold the 9-bit word reload value; the internal 10-bit byte
+		// address is loaded with the value shifted left one bit (even byte).
+		// Address bits 9..5 above the main table mirror the 32-byte high table
+		// (OAM byte addresses 0x220..0x3FF mirror 0x200..0x21F).
+		oamAddr_ = static_cast<u16>((((static_cast<u16>(oamAddrHigh_ & 1) << 8) | oamAddrLow_) << 1) & 0x3FF);
+	}
+
 	void SnesPpu::writeOam(u8 value) {
-		if (oamWord_ < 256) {
-			if (!oamHighLatch_) {
-				oamLatch_ = value;
-				oamHighLatch_ = true;
-			} else {
-				oam_[(oamWord_ * 2) & 0x1FF] = oamLatch_;
-				oam_[(oamWord_ * 2 + 1) & 0x1FF] = value;
-				oamWord_ = static_cast<u16>((oamWord_ + 1) & 0x1FF);
-				oamHighLatch_ = false;
-			}
+		// Fullsnes OAMDATA byte-addressed semantics: even addresses below
+		// 0x200 latch the low byte, odd addresses below 0x200 commit the word,
+		// and any address >= 0x200 writes the mirrored high-table byte directly.
+		if (oamAddr_ >= 0x200) {
+			oam_[0x200 + (oamAddr_ & 0x1F)] = value;
+		} else if ((oamAddr_ & 1) == 0) {
+			oamLatch_ = value;
 		} else {
-			// High table: 16 words (32 bytes) at OAM[512..543], written immediately.
-			const u16 idx = static_cast<u16>(512 + ((oamWord_ - 256) & 15) * 2 + (oamHighLatch_ ? 1 : 0));
-			oam_[idx] = value;
-			if (oamHighLatch_) {
-				oamHighLatch_ = false;
-				oamWord_ = static_cast<u16>(256 + ((oamWord_ - 256 + 1) & 15));
-			} else {
-				oamHighLatch_ = true;
-			}
+			oam_[static_cast<size_t>(oamAddr_) & 0x1FE] = oamLatch_;
+			oam_[static_cast<size_t>(oamAddr_) & 0x1FF] = value;
 		}
+		oamAddr_ = static_cast<u16>((oamAddr_ + 1) & 0x3FF);
 	}
 
 	u8 SnesPpu::readOam() {
-		const u16 idx = static_cast<u16>((oamWord_ * 2 + (oamHighLatch_ ? 1 : 0)) & 0x1FF);
+		const u16 idx = (oamAddr_ >= 0x200) ? static_cast<u16>(0x200 + (oamAddr_ & 0x1F))
+		                                    : static_cast<u16>(oamAddr_ & 0x1FF);
 		const u8 value = oam_[idx];
-		if (oamHighLatch_) {
-			oamHighLatch_ = false;
-			oamWord_ = static_cast<u16>((oamWord_ + 1) & 0x1FF);
-		} else {
-			oamHighLatch_ = true;
-		}
+		oamAddr_ = static_cast<u16>((oamAddr_ + 1) & 0x3FF);
 		return value;
 	}
 
 	void SnesPpu::writeReg(u8 reg, u8 value) {
 		switch (reg) {
-			case 0x00:
+			case 0x00: {
+				const bool wasForced = forcedBlank();
 				inidisp_ = value;
+				// Leaving forced blank during the first scanline of VBlank
+				// also reloads the OAM byte address from OAMADDL/H.
+				if (wasForced && !forcedBlank() && inVBlank_) {
+					reloadOamAddress();
+				}
 				break;
+			}
 			case 0x01:
 				obsel_ = value;
 				break;
 			case 0x02:
 				oamAddrLow_ = value;
-				oamWord_ = static_cast<u16>(((oamAddrHigh_ & 1) << 8) | oamAddrLow_);
-				oamHighLatch_ = false;
+				reloadOamAddress();
 				break;
 			case 0x03:
 				oamAddrHigh_ = value;
-				oamWord_ = static_cast<u16>(((value & 1) << 8) | oamAddrLow_);
-				oamHighLatch_ = false;
+				reloadOamAddress();
 				break;
 			case 0x04:
 				writeOam(value);
@@ -298,9 +307,11 @@ namespace RetroRecomp::snes {
 				break;
 			case 0x16:
 				vramAddr_ = static_cast<u16>((vramAddr_ & 0xFF00) | value);
+				updateVramReadBuffer();
 				break;
 			case 0x17:
 				vramAddr_ = static_cast<u16>((vramAddr_ & 0x00FF) | (static_cast<u16>(value) << 8));
+				updateVramReadBuffer();
 				break;
 			case 0x18:
 			case 0x19:
@@ -1036,9 +1047,14 @@ namespace RetroRecomp::snes {
 						rg = mg - sg;
 						rb = mb - sb;
 						if (halfMath) {
-							rr >>= 1;
-							rg >>= 1;
-							rb >>= 1;
+							// Hardware clamps each channel at 0 before/after the
+							// half divide: a negative subtraction result must not
+							// wrap into the high bits of the packed colour (DKC's
+							// BG2 trees are darkened with subtract-half fixed
+							// colour, and low green values went white/blue).
+							rr = std::max(0, rr) >> 1;
+							rg = std::max(0, rg) >> 1;
+							rb = std::max(0, rb) >> 1;
 						} else {
 							rr = std::max(0, rr);
 							rg = std::max(0, rg);

@@ -3,12 +3,13 @@
 **Status: experimental / in development - not validated.** The SNES core is
 implemented and the launcher can convert a SNES ROM into a self-contained
 `ReleaseSNES/<ROM>.exe` (embedded `SNESROM1` ROM, persistent `.snc` native
-cache, native 65C816 JIT). Eleven SNES titles are documented with experimental
+cache, native 65C816 JIT). Twelve SNES titles are documented with experimental
 evidence in `docs/SNES_GAMES.md`: Super Mario World, Contra III, Super
 Castlevania IV, Chrono Trigger, Super Metroid, Mega Man X, Mortal Kombat,
-Mortal Kombat II, Mortal Kombat 3, Ultimate Mortal Kombat 3 and F-Zero. The
+Mortal Kombat II, Mortal Kombat 3, Ultimate Mortal Kombat 3, F-Zero and
+Donkey Kong Country. The
 current validation batch (Mega Man X, Mortal Kombat 1/2/3, Ultimate MK3,
-F-Zero plus Super Mario World regression) converted headlessly and reached first stages/fights
+F-Zero, Donkey Kong Country plus Super Mario World regression) converted headlessly and reached first stages/fights
 with active SPC700/S-DSP audio, 0 JIT failures and Snes9x 1.63 headless
 comparisons, but the platform is not "supported" yet: audio now uses
 full-scale BRR samples and hardware Gaussian interpolation (headless whole-run
@@ -112,7 +113,11 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   per-line HDMA register updates with frame-start snapshots and per-scanline
   CPU register-write replay, visible-frame PPU memory capture before the final
   HBlank, per-line COLDATA gradients, H/V timer IRQ and
-  SLHV/OPVCT H/V counter latch (`docs/SNES_PPU.md`). Mosaic, modes 2/4/5/6 and
+  SLHV/OPVCT H/V counter latch (`docs/SNES_PPU.md`). The PPU also models the
+  hardware 10-bit OAM byte address with OAMADDL/H VBlank reload (and release
+  from forced blank during VBlank), the `$2139`/`$213A` VRAM read prefetch
+  register, and clamps subtract-half colour-math channels at 0 (Donkey Kong
+  Country BG2 map/sprite/colour-math regressions). Mosaic, modes 2/4/5/6 and
   exact dot-level mid-frame raster timing are not implemented yet; PPU output
   is still described as experimental.
 - `src/snes/apu.*`, `src/snes/apu/spc700.*`, `src/snes/apu/dsp.*` - the
@@ -285,7 +290,7 @@ dot-level mid-frame timing remain open (`docs/SNES_GAMES.md`).
 ## Game list
 
 `docs/SNES_GAMES.md` lists every SNES dump known to the project with its
-validation status. Eleven titles have experimental evidence on the current core:
+validation status. Twelve titles have experimental evidence on the current core:
 Super Mario World (title, overworld map and Yoshi's Island 1, pixel-identical
 JIT/interpreter over 400 frames; title matches Snes9x 1.63), Contra III
 (Stage 1 reachable, title matches Snes9x apart from the selected-row blink),
@@ -304,7 +309,12 @@ large-sprite preview now match Snes9x after the visible-frame PPU memory
 capture fix. F-Zero (PAL) reached the first Grand Prix race at Mute City with
 Mode 7 rendering, controls, aligned race comparisons and matching audio RMS;
 the two DMA defects found and fixed for this title are documented in
-`docs/SNES_F_ZERO.md`. SPC700/
+`docs/SNES_F_ZERO.md`. Donkey Kong Country reached the Kongo Jungle map and
+the first playable Jungle Hijinxs scene with controls and active audio;
+aligned title/map/level frames match Snes9x 1.63 with 0 pixels >16 (VRAM
+identical at the stable scene, audio RMS 0.999x) after fixing OAM byte-address
+VBlank reload, subtract-half colour-math clamping and VRAM read-prefetch
+semantics (`docs/SNES_DKC1_NOTES.md`). SPC700/
 S-DSP audio is active in these runs with full-scale BRR/Gaussian DSP and
 headless RMS now within ~1-2% of Snes9x 1.63 on the current batch (including
 the Mega Man X charged-shot effect), but complete gameplay/control evidence,

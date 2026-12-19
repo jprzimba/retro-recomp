@@ -96,7 +96,7 @@ folder untouched):
   binary and BCD ALU, all addressing modes, stack, `MVN`/`MVP`, NMI/IRQ/BRK/
   COP frames and `RTI`, `WAI`/`STP`); `src/snes/bus.*` maps LoROM/HiROM ROM,
   128 KiB WRAM and SRAM with placeholder `$2000-$5FFF` registers. Evidence:
-  78 `snestests` tests, including the real Super Mario World dump (analysis:
+  81 `snestests` tests, including the real Super Mario World dump (analysis:
   1369 instructions / 172 block entries / 1 indirect site / 0 issues, plus a
   2000-instruction boot slice executed in the reference interpreter).
   `snesretrotool` gained `analyze` and `disasm` commands (`docs/SNES_CPU.md`).
@@ -162,10 +162,13 @@ folder untouched):
   memories before the final HBlank; F-Zero (E, PAL) reaches the first Grand
   Prix race at Mute City with Mode 7 rendering and matching audio RMS after
   fixing DMA A1T/A1B bank wrapping and missing DMA CPU-halt cycles
-  (`docs/SNES_F_ZERO.md`). Super Metroid's gameplay top-strip rendering defect remains
+  (`docs/SNES_F_ZERO.md`). Donkey Kong Country reaches the Kongo Jungle map
+  and first playable Jungle Hijinxs scene with aligned Snes9x matches and
+  active audio after fixing OAM byte-address VBlank reload, colour-math
+  subtract-half clamping and VRAM read prefetch (`docs/SNES_DKC1_NOTES.md`). Super Metroid's gameplay top-strip rendering defect remains
   unresolved, and dynamic fight/attract timing phases plus waveform/resampler
   audio validation remain open.
-- **Tests:** `snestests` (78 tests: container/checksum/vectors including odd
+- **Tests:** `snestests` (81 tests: container/checksum/vectors including odd
   reset vectors, 65C816 decoder/interpreter/analysis, PPU windows/colour
   math/scanline timing/full BG-OBJ priority/mode-2 offset-per-tile/Mode7 affine/MPYL-VMAIN/negative OAM X/HDMA CGRAM palette
   snapshots/OBJ palette rule/HDMA late-disable snapshot/H-V timer IRQ/CPU
