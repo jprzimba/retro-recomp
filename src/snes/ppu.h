@@ -59,7 +59,7 @@ public:
 
     // VRAM/CGRAM/OAM ports (shared by CPU writes and DMA).
     void writeVram(u8 reg, u8 value); // reg $2118 or $2119
-    u8 readVram(u8 reg);              // reg $2139 or $213A
+    u8 readVram(u8 reg); // reg $2139 or $213A
     void writeCgram(u8 value);
     u8 readCgram();
     void writeOam(u8 value);

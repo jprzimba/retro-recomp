@@ -101,7 +101,7 @@ u8 SnesBus::read(u32 addr) const {
     const bool systemBank = bank <= 0x3F || (bank >= 0x80 && bank <= 0xBF);
     if (systemBank) {
         if (off < 0x2000) return wram_[off]; // WRAM mirror of the first 8 KiB
-        if (off < 0x6000) {                  // hardware registers
+        if (off < 0x6000) { // hardware registers
             u8 value = 0;
             if (io_) value = io_->read(addr);
             if (ioObserver) ioObserver(addr, value, false);

@@ -8,12 +8,14 @@ namespace RetroRecomp {
 // Which console an image belongs to. This is identification only: it never
 // claims a platform is supported, it only tells the launcher (and tools)
 // which pipeline a file should go to.
-enum class RomPlatform { Unknown, MegaDrive, Snes };
+enum class RomPlatform { Unknown,
+                         MegaDrive,
+                         Snes };
 
 struct RomPlatformInfo {
     RomPlatform platform = RomPlatform::Unknown;
     std::string consoleName; // "Sega Mega Drive", "Super Nintendo (SNES)", "Unknown console"
-    std::string detail;      // how the identification was made (header vs extension)
+    std::string detail; // how the identification was made (header vs extension)
 };
 
 // Identify the console from the raw file image and its file name.

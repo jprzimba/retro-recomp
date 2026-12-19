@@ -94,21 +94,21 @@ RECT monitorWorkArea(HMONITOR monitor) {
     MONITORINFO info{};
     info.cbSize = sizeof(info);
     if (monitor && GetMonitorInfoW(monitor, &info)) return info.rcWork;
-    return RECT{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+    return RECT{ 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
 }
 
 // Outer window rectangle for Window mode that fits the monitor work area
 // (including caption/borders) and keeps the requested aspect ratio.
 WindowedPlacement fitWindowedPlacement(int clientWidth, int clientHeight, DWORD exStyle,
                                        const RECT& work) {
-    RECT probe{0, 0, clientWidth, clientHeight};
+    RECT probe{ 0, 0, clientWidth, clientHeight };
     AdjustWindowRectEx(&probe, WS_OVERLAPPEDWINDOW, FALSE, exStyle);
     const int frameWidth = (probe.right - probe.left) - clientWidth;
     const int frameHeight = (probe.bottom - probe.top) - clientHeight;
     const WindowClientSize fit = clampWindowedClientSize(
         clientWidth, clientHeight, frameWidth, frameHeight,
         work.right - work.left, work.bottom - work.top);
-    RECT outer{0, 0, fit.width, fit.height};
+    RECT outer{ 0, 0, fit.width, fit.height };
     AdjustWindowRectEx(&outer, WS_OVERLAPPEDWINDOW, FALSE, exStyle);
     WindowedPlacement p;
     p.clientWidth = fit.width;
@@ -161,11 +161,8 @@ void setWindowMode(HostState& h, WindowMode mode) {
 }
 
 void cycleWindowMode(HostState& h) {
-    const WindowMode next = h.windowMode == WindowMode::Window
-                                ? WindowMode::Borderless
-                                : h.windowMode == WindowMode::Borderless
-                                      ? WindowMode::Fullscreen
-                                      : WindowMode::Window;
+    const WindowMode next = h.windowMode == WindowMode::Window ? WindowMode::Borderless : h.windowMode == WindowMode::Borderless ? WindowMode::Fullscreen :
+                                                                                                                                   WindowMode::Window;
     setWindowMode(h, next);
 }
 
@@ -256,25 +253,23 @@ ExtrasMenu makeExtrasMenu(HostState& host, Machine& machine, WasapiAudio& audio,
     menu.item = [&host](int i) -> ExtrasMenuItem {
         switch (i) {
         case 0:
-            return {"WINDOW MODE", host.settings.windowMode == WindowMode::Window ? "WINDOW"
-                                     : host.settings.windowMode == WindowMode::Borderless ? "BORDERLESS"
-                                                                                         : "FULLSCREEN"};
-        case 1: return {"VSYNC", host.settings.vsync ? "ON" : "OFF"};
-        case 2: return {"INTEGER SCALE", host.settings.integerScale ? "ON" : "OFF"};
-        case 3: return {"WIDE SCREEN", host.settings.wideScreen ? "ON" : "OFF"};
-        case 4: return {"FILL WINDOW", host.settings.fillWindow ? "ON" : "OFF"};
-        case 5: return {"SHOW FPS", host.settings.showFps ? "ON" : "OFF"};
-        case 6: return {"ANTI-ALIASING", host.settings.antiAliasing == AntiAliasing::Off ? "OFF"
-                                        : host.settings.antiAliasing == AntiAliasing::Fxaa ? "FXAA"
-                                                                                          : "SMOOTH"};
-        case 7: return {"AUDIO", host.settings.audioEnabled ? "ON" : "OFF"};
-        case 8: return {"MASTER VOLUME", std::to_string(static_cast<int>(host.settings.volume * 100 + 0.5f))};
-        case 9: return {"MUSIC VOLUME", std::to_string(host.settings.musicVolume)};
-        case 10: return {"SFX VOLUME", std::to_string(host.settings.sfxVolume)};
-        case 11: return {"SIX BUTTON PAD", host.settings.sixButton ? "ON" : "OFF"};
-        case 12: return {"DEBUG LOG", host.settings.debugLogging ? "ON" : "OFF"};
-        case 13: return {"HIGH QUALITY AUDIO", host.settings.highQualityAudio ? "ON" : "OFF"};
-        default: return {"BASS BOOST", host.settings.bassBoost ? "ON" : "OFF"};
+            return { "WINDOW MODE", host.settings.windowMode == WindowMode::Window ? "WINDOW" : host.settings.windowMode == WindowMode::Borderless ? "BORDERLESS" :
+                                                                                                                                                     "FULLSCREEN" };
+        case 1: return { "VSYNC", host.settings.vsync ? "ON" : "OFF" };
+        case 2: return { "INTEGER SCALE", host.settings.integerScale ? "ON" : "OFF" };
+        case 3: return { "WIDE SCREEN", host.settings.wideScreen ? "ON" : "OFF" };
+        case 4: return { "FILL WINDOW", host.settings.fillWindow ? "ON" : "OFF" };
+        case 5: return { "SHOW FPS", host.settings.showFps ? "ON" : "OFF" };
+        case 6: return { "ANTI-ALIASING", host.settings.antiAliasing == AntiAliasing::Off ? "OFF" : host.settings.antiAliasing == AntiAliasing::Fxaa ? "FXAA" :
+                                                                                                                                                       "SMOOTH" };
+        case 7: return { "AUDIO", host.settings.audioEnabled ? "ON" : "OFF" };
+        case 8: return { "MASTER VOLUME", std::to_string(static_cast<int>(host.settings.volume * 100 + 0.5f)) };
+        case 9: return { "MUSIC VOLUME", std::to_string(host.settings.musicVolume) };
+        case 10: return { "SFX VOLUME", std::to_string(host.settings.sfxVolume) };
+        case 11: return { "SIX BUTTON PAD", host.settings.sixButton ? "ON" : "OFF" };
+        case 12: return { "DEBUG LOG", host.settings.debugLogging ? "ON" : "OFF" };
+        case 13: return { "HIGH QUALITY AUDIO", host.settings.highQualityAudio ? "ON" : "OFF" };
+        default: return { "BASS BOOST", host.settings.bassBoost ? "ON" : "OFF" };
         }
     };
     menu.adjust = [&host, &machine, &audio, &settingsPath, applyLive, toggle, adjustInt](int i, int delta) {
@@ -339,7 +334,7 @@ LRESULT CALLBACK GameWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         // Never let the user shrink the game window below the minimum render
         // resolution (960x540), regardless of the current aspect mode.
         auto* mmi = reinterpret_cast<MINMAXINFO*>(lp);
-        RECT r{0, 0, kMinWindowWidth, kMinWindowHeight};
+        RECT r{ 0, 0, kMinWindowWidth, kMinWindowHeight };
         AdjustWindowRectEx(&r,
                            static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_STYLE)),
                            FALSE,
@@ -425,7 +420,7 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
     RegisterClassExW(&wc);
 
     const HMONITOR primaryMonitor =
-        MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+        MonitorFromPoint(POINT{ 0, 0 }, MONITOR_DEFAULTTOPRIMARY);
     const WindowedPlacement initialPlacement = fitWindowedPlacement(
         settings.windowWidth, settings.windowHeight, 0, monitorWorkArea(primaryMonitor));
     const std::wstring romTitle = romDisplayName(machine->rom());
@@ -436,7 +431,10 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
                                 initialPlacement.x, initialPlacement.y,
                                 initialPlacement.width, initialPlacement.height,
                                 nullptr, nullptr, instance, nullptr);
-    if (!hwnd) { error = "Failed to create game window"; return false; }
+    if (!hwnd) {
+        error = "Failed to create game window";
+        return false;
+    }
     registerSonyRawInput(hwnd);
     logDebug("GameHost: window created");
     HMENU sysMenu = GetSystemMenu(hwnd, FALSE);
@@ -541,7 +539,10 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
     while (running && host.running) {
         MSG msg;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
-            if (msg.message == WM_QUIT) { running = false; break; }
+            if (msg.message == WM_QUIT) {
+                running = false;
+                break;
+            }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
@@ -678,4 +679,3 @@ bool GameHost::run(HINSTANCE instance, const std::string& romPath, const Setting
 }
 
 } // namespace RetroRecomp
-

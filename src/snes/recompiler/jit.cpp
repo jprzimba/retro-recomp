@@ -26,8 +26,8 @@ constexpr int offExecHelper = static_cast<int>(offsetof(SnesCpuState, execHelper
 
 u32 packInsn(const SnesInsn& in) {
     return static_cast<u32>(static_cast<u8>(in.mnemonic)) |
-           (static_cast<u32>(static_cast<u8>(in.mode)) << 8) |
-           (static_cast<u32>(in.length) << 16);
+        (static_cast<u32>(static_cast<u8>(in.mode)) << 8) |
+        (static_cast<u32>(in.length) << 16);
 }
 
 class BlockGen {
@@ -182,7 +182,7 @@ SnesCompiledBlock* SnesJit::compile(u32 addr, u8 widthBits, std::string* error) 
     blk->start = addr;
     blk->widthBits = widthBits;
     blk->fallthrough = (static_cast<u32>(pbr) << 16) |
-                       static_cast<u16>(pc + (ir.code.empty() ? 0 : ir.guestBytes));
+        static_cast<u16>(pc + (ir.code.empty() ? 0 : ir.guestBytes));
     blk->fallsThrough = !ir.endsBlock;
     blk->cycles = ir.cycles;
     blk->guestBytes = ir.guestBytes;
@@ -259,7 +259,7 @@ void SnesJit::run(u32 targetCycles) {
 // Persistent cache
 // ---------------------------------------------------------------------------
 namespace {
-constexpr char kCacheMagic[4] = {'S', 'N', 'R', 'C'};
+constexpr char kCacheMagic[4] = { 'S', 'N', 'R', 'C' };
 constexpr u32 kMaxCodeSize = 1 << 20;
 
 void writeU32(std::ofstream& f, u32 v) { f.write(reinterpret_cast<const char*>(&v), 4); }
@@ -271,7 +271,10 @@ bool readU64(std::ifstream& f, u64& v) { return static_cast<bool>(f.read(reinter
 SnesCacheResult loadSnesCache(SnesJit& jit, const SnesRom& rom, const std::string& path) {
     SnesCacheResult result;
     std::ifstream f(toWide(path), std::ios::binary);
-    if (!f) { result.error = "cache file not found"; return result; }
+    if (!f) {
+        result.error = "cache file not found";
+        return result;
+    }
     char magic[4]{};
     if (!f.read(magic, 4) || std::memcmp(magic, kCacheMagic, 4) != 0) {
         result.error = "invalid cache magic";
@@ -283,16 +286,37 @@ SnesCacheResult loadSnesCache(SnesJit& jit, const SnesRom& rom, const std::strin
         result.error = "truncated cache header";
         return result;
     }
-    if (version != kSnesCacheVersion) { result.error = "cache version mismatch"; return result; }
-    if (stateSize != sizeof(SnesCpuState)) { result.error = "CPU state layout mismatch"; return result; }
-    if (romSize != rom.size()) { result.error = "ROM size mismatch"; return result; }
+    if (version != kSnesCacheVersion) {
+        result.error = "cache version mismatch";
+        return result;
+    }
+    if (stateSize != sizeof(SnesCpuState)) {
+        result.error = "CPU state layout mismatch";
+        return result;
+    }
+    if (romSize != rom.size()) {
+        result.error = "ROM size mismatch";
+        return result;
+    }
     char hash[65]{};
-    if (!f.read(hash, 64)) { result.error = "truncated ROM hash"; return result; }
+    if (!f.read(hash, 64)) {
+        result.error = "truncated ROM hash";
+        return result;
+    }
     hash[64] = '\0';
-    if (rom.sha256 != hash) { result.error = "ROM hash mismatch"; return result; }
+    if (rom.sha256 != hash) {
+        result.error = "ROM hash mismatch";
+        return result;
+    }
     u32 count = 0;
-    if (!readU32(f, count)) { result.error = "truncated cache header"; return result; }
-    if (count > 200000) { result.error = "implausible cache entry count"; return result; }
+    if (!readU32(f, count)) {
+        result.error = "truncated cache header";
+        return result;
+    }
+    if (count > 200000) {
+        result.error = "implausible cache entry count";
+        return result;
+    }
 
     std::vector<SnesCompiledBlock> loaded;
     loaded.reserve(count);
@@ -342,7 +366,10 @@ SnesCacheResult loadSnesCache(SnesJit& jit, const SnesRom& rom, const std::strin
 bool saveSnesCache(const SnesJit& jit, const SnesBus& bus, const SnesRom& rom,
                    const std::string& path, std::string& error) {
     std::ofstream f(toWide(path), std::ios::binary | std::ios::trunc);
-    if (!f) { error = "cannot open cache file for writing"; return false; }
+    if (!f) {
+        error = "cannot open cache file for writing";
+        return false;
+    }
     f.write(kCacheMagic, 4);
     writeU32(f, kSnesCacheVersion);
     writeU32(f, static_cast<u32>(sizeof(SnesCpuState)));
@@ -371,7 +398,10 @@ bool saveSnesCache(const SnesJit& jit, const SnesBus& bus, const SnesRom& rom,
         writeU32(f, crc32(blk->code, blk->codeSize));
         f.write(static_cast<const char*>(blk->code), blk->codeSize);
     }
-    if (!f) { error = "cache write failed"; return false; }
+    if (!f) {
+        error = "cache write failed";
+        return false;
+    }
     return true;
 }
 

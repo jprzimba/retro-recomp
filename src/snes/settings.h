@@ -14,10 +14,11 @@ namespace RetroRecomp::snes {
 
 struct SnesSettings : PresentationSettings {
     std::array<SnesInputBindings, 2> playerBindings{
-        defaultSnesInputBindings(), defaultSnesPlayer2InputBindings()};
+        defaultSnesInputBindings(), defaultSnesPlayer2InputBindings()
+    };
 
     void resetBindings() {
-        playerBindings = {defaultSnesInputBindings(), defaultSnesPlayer2InputBindings()};
+        playerBindings = { defaultSnesInputBindings(), defaultSnesPlayer2InputBindings() };
     }
 
     bool load(const std::string& path) {
@@ -30,8 +31,7 @@ struct SnesSettings : PresentationSettings {
             std::string key = line.substr(0, eq);
             std::string value = line.substr(eq + 1);
             auto trim = [](std::string& text) {
-                while (!text.empty() && (text.back() == '\r' || text.back() == '\n' ||
-                                         text.back() == ' ' || text.back() == '\t'))
+                while (!text.empty() && (text.back() == '\r' || text.back() == '\n' || text.back() == ' ' || text.back() == '\t'))
                     text.pop_back();
             };
             trim(key);

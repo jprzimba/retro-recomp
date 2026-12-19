@@ -14,13 +14,19 @@ struct Cursor {
     bool ok = true;
 
     u16 word() {
-        if (pos < base || pos + 2 - base > size) { ok = false; return 0; }
+        if (pos < base || pos + 2 - base > size) {
+            ok = false;
+            return 0;
+        }
         u16 v = readBE16(rom + (pos - base));
         pos += 2;
         return v;
     }
     u32 longword() {
-        if (pos < base || pos + 4 - base > size) { ok = false; return 0; }
+        if (pos < base || pos + 4 - base > size) {
+            ok = false;
+            return 0;
+        }
         u32 v = readBE32(rom + (pos - base));
         pos += 4;
         return v;
@@ -61,7 +67,10 @@ bool decodeEa(Cursor& c, u8 mode, u8 reg, u8 size, Ea& ea, bool pcAllowed,
         return true;
     case 5: {
         u16 d = c.word();
-        if (!c.ok) { err = "truncated displacement extension"; return false; }
+        if (!c.ok) {
+            err = "truncated displacement extension";
+            return false;
+        }
         ea.kind = EaKind::Disp;
         ea.disp = static_cast<s16>(d);
         ea.altSp = (reg == 7 && size == 1);
@@ -69,7 +78,10 @@ bool decodeEa(Cursor& c, u8 mode, u8 reg, u8 size, Ea& ea, bool pcAllowed,
     }
     case 6: {
         u16 ext = c.word();
-        if (!c.ok) { err = "truncated index extension"; return false; }
+        if (!c.ok) {
+            err = "truncated index extension";
+            return false;
+        }
         ea.kind = EaKind::Index;
         ea.disp = static_cast<s8>(ext & 0xFF);
         ea.indexIsAn = (ext & 0x8000) != 0;
@@ -88,7 +100,10 @@ bool decodeEa(Cursor& c, u8 mode, u8 reg, u8 size, Ea& ea, bool pcAllowed,
         switch (reg) {
         case 0: {
             u16 w = c.word();
-            if (!c.ok) { err = "truncated absolute word"; return false; }
+            if (!c.ok) {
+                err = "truncated absolute word";
+                return false;
+            }
             ea.kind = EaKind::AbsW;
             ea.value = signExtend16(w);
             return true;
@@ -96,20 +111,29 @@ bool decodeEa(Cursor& c, u8 mode, u8 reg, u8 size, Ea& ea, bool pcAllowed,
         case 1: {
             ea.kind = EaKind::AbsL;
             ea.value = c.longword();
-            if (!c.ok) { err = "truncated absolute long"; return false; }
+            if (!c.ok) {
+                err = "truncated absolute long";
+                return false;
+            }
             return true;
         }
         case 2: {
             // In destination position mode 7/reg 2 is (xxx).W; as a source it
             // is PC-relative when PC-relative addressing is permitted.
             u16 w = c.word();
-            if (!c.ok) { err = "truncated absolute/PC displacement"; return false; }
+            if (!c.ok) {
+                err = "truncated absolute/PC displacement";
+                return false;
+            }
             if (destination) {
                 ea.kind = EaKind::AbsW;
                 ea.value = signExtend16(w);
                 return true;
             }
-            if (!pcAllowed) { err = "PC-relative EA is not valid here"; return false; }
+            if (!pcAllowed) {
+                err = "PC-relative EA is not valid here";
+                return false;
+            }
             ea.kind = EaKind::PcDisp;
             u32 base = c.pos - 2; // extension word address
             ea.value = base + static_cast<s16>(w);
@@ -120,12 +144,21 @@ bool decodeEa(Cursor& c, u8 mode, u8 reg, u8 size, Ea& ea, bool pcAllowed,
             if (destination) {
                 ea.kind = EaKind::AbsL;
                 ea.value = c.longword();
-                if (!c.ok) { err = "truncated absolute long"; return false; }
+                if (!c.ok) {
+                    err = "truncated absolute long";
+                    return false;
+                }
                 return true;
             }
-            if (!pcAllowed) { err = "PC-relative indexed EA is not valid here"; return false; }
+            if (!pcAllowed) {
+                err = "PC-relative indexed EA is not valid here";
+                return false;
+            }
             u16 ext = c.word();
-            if (!c.ok) { err = "truncated PC index"; return false; }
+            if (!c.ok) {
+                err = "truncated PC index";
+                return false;
+            }
             ea.kind = EaKind::PcIndex;
             ea.disp = static_cast<s8>(ext & 0xFF);
             ea.indexIsAn = (ext & 0x8000) != 0;
@@ -137,24 +170,36 @@ bool decodeEa(Cursor& c, u8 mode, u8 reg, u8 size, Ea& ea, bool pcAllowed,
             return true;
         }
         case 4: {
-            if (destination) { err = "immediate destination is invalid"; return false; }
+            if (destination) {
+                err = "immediate destination is invalid";
+                return false;
+            }
             ea.kind = EaKind::Imm;
             switch (size) {
             case 1: {
                 u16 w = c.word();
-                if (!c.ok) { err = "truncated byte immediate"; return false; }
+                if (!c.ok) {
+                    err = "truncated byte immediate";
+                    return false;
+                }
                 ea.value = w & 0xFF;
                 break;
             }
             case 2: {
                 u16 w = c.word();
-                if (!c.ok) { err = "truncated word immediate"; return false; }
+                if (!c.ok) {
+                    err = "truncated word immediate";
+                    return false;
+                }
                 ea.value = w;
                 break;
             }
             case 4:
                 ea.value = c.longword();
-                if (!c.ok) { err = "truncated long immediate"; return false; }
+                if (!c.ok) {
+                    err = "truncated long immediate";
+                    return false;
+                }
                 break;
             default: err = "immediate with unsized operand"; return false;
             }
@@ -205,7 +250,7 @@ DecodeOutcome decode(const u8* rom, size_t size, u32 addr, u32 memBase) {
 }
 
 DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBase) {
-    Cursor c{rom, size, addr, memBase, true};
+    Cursor c{ rom, size, addr, memBase, true };
     c.word(); // consume opcode
     Insn in;
     in.address = addr;
@@ -216,19 +261,28 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
         switch (sz) {
         case 1: {
             u16 w = c.word();
-            if (!c.ok) { err = "truncated byte immediate"; return false; }
+            if (!c.ok) {
+                err = "truncated byte immediate";
+                return false;
+            }
             in.immediate = w & 0xFF;
             return true;
         }
         case 2: {
             u16 w = c.word();
-            if (!c.ok) { err = "truncated word immediate"; return false; }
+            if (!c.ok) {
+                err = "truncated word immediate";
+                return false;
+            }
             in.immediate = w;
             return true;
         }
         case 4:
             in.immediate = c.longword();
-            if (!c.ok) { err = "truncated long immediate"; return false; }
+            if (!c.ok) {
+                err = "truncated long immediate";
+                return false;
+            }
             return true;
         default: err = "invalid immediate size"; return false;
         }
@@ -242,8 +296,14 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
     switch (op) {
     case 0x4E71: in.mnemonic = Mnemonic::Nop; return finish(c, in);
     case 0x4E72:
-        in.mnemonic = Mnemonic::Stop; in.size = 2; in.sized = true;
-        { u16 w = c.word(); if (!c.ok) return fail(DecodeStatus::Truncated, "truncated STOP", in); in.immediate = w; }
+        in.mnemonic = Mnemonic::Stop;
+        in.size = 2;
+        in.sized = true;
+        {
+            u16 w = c.word();
+            if (!c.ok) return fail(DecodeStatus::Truncated, "truncated STOP", in);
+            in.immediate = w;
+        }
         return finish(c, in);
     case 0x4E73: in.mnemonic = Mnemonic::Rte; return finish(c, in);
     case 0x4E75: in.mnemonic = Mnemonic::Rts; return finish(c, in);
@@ -256,26 +316,33 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
 
     if (line == 4) {
         if ((op & 0xFFF0) == 0x4E40) {
-            in.mnemonic = Mnemonic::Trap; in.vector = static_cast<u8>(op & 0xF);
+            in.mnemonic = Mnemonic::Trap;
+            in.vector = static_cast<u8>(op & 0xF);
             return finish(c, in);
         }
         if ((op & 0xFFF8) == 0x4E50) {
-            in.mnemonic = Mnemonic::Link; in.reg = static_cast<u8>(op & 7);
-            in.a.kind = EaKind::An; in.a.reg = in.reg;
+            in.mnemonic = Mnemonic::Link;
+            in.reg = static_cast<u8>(op & 7);
+            in.a.kind = EaKind::An;
+            in.a.reg = in.reg;
             in.immediate = c.word();
             if (!c.ok) return fail(DecodeStatus::Truncated, "truncated LINK", in);
-            in.size = 2; in.sized = true;
+            in.size = 2;
+            in.sized = true;
             return finish(c, in);
         }
         if ((op & 0xFFF8) == 0x4E58) {
-            in.mnemonic = Mnemonic::Unlk; in.reg = static_cast<u8>(op & 7);
-            in.a.kind = EaKind::An; in.a.reg = in.reg;
+            in.mnemonic = Mnemonic::Unlk;
+            in.reg = static_cast<u8>(op & 7);
+            in.a.kind = EaKind::An;
+            in.a.reg = in.reg;
             return finish(c, in);
         }
         if ((op & 0xFFF8) == 0x4E60 || (op & 0xFFF8) == 0x4E68) {
             in.mnemonic = Mnemonic::MoveUSP;
             in.reg = static_cast<u8>(op & 7);
-            in.a.kind = EaKind::An; in.a.reg = in.reg;
+            in.a.kind = EaKind::An;
+            in.a.reg = in.reg;
             in.toMemory = (op & 0xFFF8) == 0x4E60;
             return finish(c, in);
         }
@@ -295,16 +362,19 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
             in.mnemonic = Mnemonic::MoveFromSR;
             if (!decodeEa(c, (op >> 3) & 7, op & 7, 2, in.a, false, true, err))
                 return fail(DecodeStatus::Unknown, err.c_str(), in);
-            in.size = 2; in.sized = true;
+            in.size = 2;
+            in.sized = true;
             return finish(c, in);
         }
         if ((op & 0xFFC0) == 0x46C0) {
             in.mnemonic = Mnemonic::MoveToSR;
             if (!decodeEa(c, (op >> 3) & 7, op & 7, 2, in.a, false, false, err))
                 return fail(DecodeStatus::Unknown, err.c_str(), in);
-            in.size = 2; in.sized = true;
+            in.size = 2;
+            in.sized = true;
             return finish(c, in);
-        }        if ((op & 0xFFC0) == 0x42C0 || (op & 0xFFC0) == 0x44C0) {
+        }
+        if ((op & 0xFFC0) == 0x42C0 || (op & 0xFFC0) == 0x44C0) {
             // MOVE from/to CCR. These encodings are used by the target ROM and
             // are implemented by the CPU core; some references classify them
             // as 68010 additions, so this is documented in COMPATIBILITY.md.
@@ -312,7 +382,8 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
             if (!decodeEa(c, (op >> 3) & 7, op & 7, 2, in.a,
                           (op & 0xFFC0) == 0x44C0, (op & 0xFFC0) == 0x42C0, err))
                 return fail(DecodeStatus::Unknown, err.c_str(), in);
-            in.size = 2; in.sized = true;
+            in.size = 2;
+            in.sized = true;
             return finish(c, in);
         }
         // TAS must be tested before the CLR/NEG/NOT/TST catch-all
@@ -324,7 +395,9 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
         // calls TAS.B (A0) unconditionally and every exception vector
         // restarts the game).
         if ((op & 0xFFC0) == 0x4AC0) {
-            in.mnemonic = Mnemonic::Tas; in.size = 1; in.sized = true;
+            in.mnemonic = Mnemonic::Tas;
+            in.size = 1;
+            in.sized = true;
             if (!decodeEa(c, (op >> 3) & 7, op & 7, 1, in.a, false, true, err))
                 return fail(DecodeStatus::Unknown, err.c_str(), in);
             return finish(c, in);
@@ -332,18 +405,25 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
         if ((op & 0xFF00) == 0x4200 || (op & 0xFF00) == 0x4400 ||
             (op & 0xFF00) == 0x4600 || (op & 0xFF00) == 0x4A00) {
             Mnemonic m = Mnemonic::Tst;
-            if ((op & 0xFF00) == 0x4200) m = Mnemonic::Clr;
-            else if ((op & 0xFF00) == 0x4400) m = Mnemonic::Neg;
-            else if ((op & 0xFF00) == 0x4600) m = Mnemonic::Not;
+            if ((op & 0xFF00) == 0x4200)
+                m = Mnemonic::Clr;
+            else if ((op & 0xFF00) == 0x4400)
+                m = Mnemonic::Neg;
+            else if ((op & 0xFF00) == 0x4600)
+                m = Mnemonic::Not;
             u8 sz = sizeFromBits((op >> 6) & 3);
             if (!sz) return fail(DecodeStatus::Unknown, "invalid size for unary instruction", in);
-            in.mnemonic = m; in.size = sz; in.sized = true;
+            in.mnemonic = m;
+            in.size = sz;
+            in.sized = true;
             if (!decodeEa(c, (op >> 3) & 7, op & 7, sz, in.a, false, true, err))
                 return fail(DecodeStatus::Unknown, err.c_str(), in);
             return finish(c, in);
         }
         if ((op & 0xFFC0) == 0x4800) {
-            in.mnemonic = Mnemonic::Nbcd; in.size = 1; in.sized = true;
+            in.mnemonic = Mnemonic::Nbcd;
+            in.size = 1;
+            in.sized = true;
             if (!decodeEa(c, (op >> 3) & 7, op & 7, 1, in.a, false, true, err))
                 return fail(DecodeStatus::Unknown, err.c_str(), in);
             return finish(c, in);
@@ -351,21 +431,29 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
         if ((op & 0xFF00) == 0x4000) {
             u8 sz = sizeFromBits((op >> 6) & 3);
             if (!sz) return fail(DecodeStatus::Unknown, "invalid NEGX size", in);
-            in.mnemonic = Mnemonic::NegX; in.size = sz; in.sized = true;
+            in.mnemonic = Mnemonic::NegX;
+            in.size = sz;
+            in.sized = true;
             if (!decodeEa(c, (op >> 3) & 7, op & 7, sz, in.a, false, true, err))
                 return fail(DecodeStatus::Unknown, err.c_str(), in);
             return finish(c, in);
         }
         if ((op & 0xF1C0) == 0x4180) {
-            in.mnemonic = Mnemonic::Chk; in.size = 2; in.sized = true;
-            in.b.kind = EaKind::Dn; in.b.reg = static_cast<u8>((op >> 9) & 7);
+            in.mnemonic = Mnemonic::Chk;
+            in.size = 2;
+            in.sized = true;
+            in.b.kind = EaKind::Dn;
+            in.b.reg = static_cast<u8>((op >> 9) & 7);
             if (!decodeEa(c, (op >> 3) & 7, op & 7, 2, in.a, true, false, err))
                 return fail(DecodeStatus::Unknown, err.c_str(), in);
             return finish(c, in);
         }
         if ((op & 0xF1C0) == 0x41C0) {
-            in.mnemonic = Mnemonic::Lea; in.size = 4; in.sized = true;
-            in.b.kind = EaKind::An; in.b.reg = static_cast<u8>((op >> 9) & 7);
+            in.mnemonic = Mnemonic::Lea;
+            in.size = 4;
+            in.sized = true;
+            in.b.kind = EaKind::An;
+            in.b.reg = static_cast<u8>((op >> 9) & 7);
             if (!decodeEa(c, (op >> 3) & 7, op & 7, 4, in.a, true, false, err))
                 return fail(DecodeStatus::Unknown, err.c_str(), in);
             if (in.a.kind == EaKind::Dn || in.a.kind == EaKind::An ||
@@ -379,12 +467,17 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
             return finish(c, in, DecodeStatus::Unsupported); // CHK.L is 68020+
         }
         if ((op & 0xFFF8) == 0x4840) {
-            in.mnemonic = Mnemonic::Swap; in.size = 4; in.sized = true;
-            in.a.kind = EaKind::Dn; in.a.reg = static_cast<u8>(op & 7);
+            in.mnemonic = Mnemonic::Swap;
+            in.size = 4;
+            in.sized = true;
+            in.a.kind = EaKind::Dn;
+            in.a.reg = static_cast<u8>(op & 7);
             return finish(c, in);
         }
         if ((op & 0xFFC0) == 0x4840) {
-            in.mnemonic = Mnemonic::Pea; in.size = 4; in.sized = true;
+            in.mnemonic = Mnemonic::Pea;
+            in.size = 4;
+            in.sized = true;
             if (!decodeEa(c, (op >> 3) & 7, op & 7, 4, in.a, true, false, err))
                 return fail(DecodeStatus::Unknown, err.c_str(), in);
             if (in.a.kind == EaKind::Dn || in.a.kind == EaKind::An ||
@@ -394,13 +487,19 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
             return finish(c, in);
         }
         if ((op & 0xFFF8) == 0x4880) {
-            in.mnemonic = Mnemonic::Ext; in.size = 2; in.sized = true;
-            in.a.kind = EaKind::Dn; in.a.reg = static_cast<u8>(op & 7);
+            in.mnemonic = Mnemonic::Ext;
+            in.size = 2;
+            in.sized = true;
+            in.a.kind = EaKind::Dn;
+            in.a.reg = static_cast<u8>(op & 7);
             return finish(c, in);
         }
         if ((op & 0xFFF8) == 0x48C0) {
-            in.mnemonic = Mnemonic::Ext; in.size = 4; in.sized = true;
-            in.a.kind = EaKind::Dn; in.a.reg = static_cast<u8>(op & 7);
+            in.mnemonic = Mnemonic::Ext;
+            in.size = 4;
+            in.sized = true;
+            in.a.kind = EaKind::Dn;
+            in.a.reg = static_cast<u8>(op & 7);
             return finish(c, in);
         }
         // MOVEM: 0x4880/0x48C0 register -> memory, 0x4C80/0x4CC0 memory -> register.
@@ -410,7 +509,9 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
                 bool toMem = (op & 0x0400) == 0;
                 u8 sz = (op & 0x0040) ? 4 : 2;
                 in.mnemonic = Mnemonic::MoveM;
-                in.size = sz; in.sized = true; in.toMemory = toMem;
+                in.size = sz;
+                in.sized = true;
+                in.toMemory = toMem;
                 // The register-list mask is the first extension word. Only the
                 // effective address (modes 5/6/7) adds further extension words
                 // after it, so the mask must be read before decodeEa().
@@ -432,8 +533,10 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
             in.toMemory = (op & 0x0080) != 0;
             in.size = (op & 0x0040) ? 4 : 2;
             in.sized = true;
-            in.a.kind = EaKind::Dn; in.a.reg = in.reg;
-            in.b.kind = EaKind::Disp; in.b.reg = static_cast<u8>(op & 7);
+            in.a.kind = EaKind::Dn;
+            in.a.reg = in.reg;
+            in.b.kind = EaKind::Disp;
+            in.b.reg = static_cast<u8>(op & 7);
             u16 d = c.word();
             if (!c.ok) return fail(DecodeStatus::Truncated, "truncated MOVEP displacement", in);
             in.b.disp = static_cast<s16>(d);
@@ -481,13 +584,25 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
         bool ccrForm = false, srForm = false;
         if (group == 0x0000 || group == 0x0200 || group == 0x0400 ||
             group == 0x0600 || group == 0x0A00 || group == 0x0C00) {
-            if (op == 0x003C) { m = Mnemonic::OrIToCCR; ccrForm = true; }
-            else if (op == 0x007C) { m = Mnemonic::OrIToSR; srForm = true; }
-            else if (op == 0x023C) { m = Mnemonic::AndIToCCR; ccrForm = true; }
-            else if (op == 0x027C) { m = Mnemonic::AndIToSR; srForm = true; }
-            else if (op == 0x0A3C) { m = Mnemonic::EorIToCCR; ccrForm = true; }
-            else if (op == 0x0A7C) { m = Mnemonic::EorIToSR; srForm = true; }
-            else {
+            if (op == 0x003C) {
+                m = Mnemonic::OrIToCCR;
+                ccrForm = true;
+            } else if (op == 0x007C) {
+                m = Mnemonic::OrIToSR;
+                srForm = true;
+            } else if (op == 0x023C) {
+                m = Mnemonic::AndIToCCR;
+                ccrForm = true;
+            } else if (op == 0x027C) {
+                m = Mnemonic::AndIToSR;
+                srForm = true;
+            } else if (op == 0x0A3C) {
+                m = Mnemonic::EorIToCCR;
+                ccrForm = true;
+            } else if (op == 0x0A7C) {
+                m = Mnemonic::EorIToSR;
+                srForm = true;
+            } else {
                 switch (group) {
                 case 0x0000: m = Mnemonic::OrI; break;
                 case 0x0200: m = Mnemonic::AndI; break;
@@ -520,7 +635,8 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
             return fail(DecodeStatus::Unknown, err.c_str(), in);
         if (!decodeEa(c, dstMode, dstReg, sz, in.b, false, true, err))
             return fail(DecodeStatus::Unknown, err.c_str(), in);
-        in.size = sz; in.sized = true;
+        in.size = sz;
+        in.sized = true;
         if (dstMode == 1) {
             if (sz == 1) return fail(DecodeStatus::Unknown, "MOVEA.B does not exist", in);
             in.mnemonic = Mnemonic::MoveA;
@@ -534,7 +650,8 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
         if ((op & 0xF0F8) == 0x50C8) {
             in.mnemonic = Mnemonic::DBcc;
             in.cond = static_cast<Condition>((op >> 8) & 0xF);
-            in.b.kind = EaKind::Dn; in.b.reg = static_cast<u8>(op & 7);
+            in.b.kind = EaKind::Dn;
+            in.b.reg = static_cast<u8>(op & 7);
             u16 d = c.word();
             if (!c.ok) return fail(DecodeStatus::Truncated, "truncated DBcc displacement", in);
             in.branchDisp = static_cast<s16>(d);
@@ -544,7 +661,8 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
         if ((op & 0x00C0) == 0x00C0) {
             in.mnemonic = Mnemonic::Scc;
             in.cond = static_cast<Condition>((op >> 8) & 0xF);
-            in.size = 1; in.sized = true;
+            in.size = 1;
+            in.sized = true;
             if (!decodeEa(c, (op >> 3) & 7, op & 7, 1, in.a, false, true, err))
                 return fail(DecodeStatus::Unknown, err.c_str(), in);
             return finish(c, in);
@@ -554,7 +672,8 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
         in.mnemonic = (op & 0x0100) ? Mnemonic::SubQ : Mnemonic::AddQ;
         in.immediate = (op >> 9) & 7;
         if (in.immediate == 0) in.immediate = 8;
-        in.size = sz; in.sized = true;
+        in.size = sz;
+        in.sized = true;
         if (!decodeEa(c, (op >> 3) & 7, op & 7, sz, in.a, false, true, err))
             return fail(DecodeStatus::Unknown, err.c_str(), in);
         return finish(c, in);
@@ -562,9 +681,12 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
 
     if (line == 6) {
         in.cond = static_cast<Condition>((op >> 8) & 0xF);
-        if (in.cond == Condition::T) in.mnemonic = Mnemonic::Bra;
-        else if (in.cond == Condition::F) in.mnemonic = Mnemonic::Bsr;
-        else in.mnemonic = Mnemonic::Bcc;
+        if (in.cond == Condition::T)
+            in.mnemonic = Mnemonic::Bra;
+        else if (in.cond == Condition::F)
+            in.mnemonic = Mnemonic::Bsr;
+        else
+            in.mnemonic = Mnemonic::Bcc;
         s8 d8 = static_cast<s8>(op & 0xFF);
         if ((op & 0xFF) == 0) {
             u16 d16 = c.word();
@@ -585,8 +707,10 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
     if (line == 7) {
         if (op & 0x0100) return fail(DecodeStatus::Unknown, "illegal MOVEQ encoding", in);
         in.mnemonic = Mnemonic::MoveQ;
-        in.size = 4; in.sized = true;
-        in.b.kind = EaKind::Dn; in.b.reg = static_cast<u8>((op >> 9) & 7);
+        in.size = 4;
+        in.sized = true;
+        in.b.kind = EaKind::Dn;
+        in.b.reg = static_cast<u8>((op >> 9) & 7);
         in.immediate = signExtend8(op & 0xFF);
         return finish(c, in);
     }
@@ -604,42 +728,60 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
 
         if (line == 8) {
             if (opmode <= 2) {
-                in.mnemonic = Mnemonic::Or; in.size = sz; in.sized = true;
+                in.mnemonic = Mnemonic::Or;
+                in.size = sz;
+                in.sized = true;
                 if (!decodeSrc(sz, true, false)) return fail(DecodeStatus::Unknown, err.c_str(), in);
-                in.b.kind = EaKind::Dn; in.b.reg = dn;
+                in.b.kind = EaKind::Dn;
+                in.b.reg = dn;
                 return finish(c, in);
             }
             if (opmode == 3) {
-                in.mnemonic = Mnemonic::DivU; in.size = 2; in.sized = true;
+                in.mnemonic = Mnemonic::DivU;
+                in.size = 2;
+                in.sized = true;
                 if (!decodeSrc(2, true, false)) return fail(DecodeStatus::Unknown, err.c_str(), in);
-                in.b.kind = EaKind::Dn; in.b.reg = dn;
+                in.b.kind = EaKind::Dn;
+                in.b.reg = dn;
                 return finish(c, in);
             }
             if ((op & 0xF1F0) == 0x8100) {
-                in.mnemonic = Mnemonic::Sbcd; in.size = 1; in.sized = true;
+                in.mnemonic = Mnemonic::Sbcd;
+                in.size = 1;
+                in.sized = true;
                 in.reg = static_cast<u8>(op & 7);
                 if (op & 0x0008) {
-                    in.a.kind = EaKind::PreDec; in.a.reg = static_cast<u8>(op & 7);
-                    in.b.kind = EaKind::PreDec; in.b.reg = dn;
+                    in.a.kind = EaKind::PreDec;
+                    in.a.reg = static_cast<u8>(op & 7);
+                    in.b.kind = EaKind::PreDec;
+                    in.b.reg = dn;
                 } else {
-                    in.a.kind = EaKind::Dn; in.a.reg = static_cast<u8>(op & 7);
-                    in.b.kind = EaKind::Dn; in.b.reg = dn;
+                    in.a.kind = EaKind::Dn;
+                    in.a.reg = static_cast<u8>(op & 7);
+                    in.b.kind = EaKind::Dn;
+                    in.b.reg = dn;
                 }
                 return finish(c, in);
             }
             if (opmode >= 4 && opmode <= 6) {
                 // OR Dn,<ea>: opmode 4/5/6 = .B/.W/.L (sizes 1/2/4).
                 u8 osz = static_cast<u8>(1u << (opmode - 4));
-                in.mnemonic = Mnemonic::Or; in.size = osz; in.sized = true;
-                in.a.kind = EaKind::Dn; in.a.reg = dn;
+                in.mnemonic = Mnemonic::Or;
+                in.size = osz;
+                in.sized = true;
+                in.a.kind = EaKind::Dn;
+                in.a.reg = dn;
                 if (!decodeEa(c, eaMode, eaReg, osz, in.b, false, true, err))
                     return fail(DecodeStatus::Unknown, err.c_str(), in);
                 return finish(c, in);
             }
             if (opmode == 7) {
-                in.mnemonic = Mnemonic::DivS; in.size = 2; in.sized = true;
+                in.mnemonic = Mnemonic::DivS;
+                in.size = 2;
+                in.sized = true;
                 if (!decodeSrc(2, true, false)) return fail(DecodeStatus::Unknown, err.c_str(), in);
-                in.b.kind = EaKind::Dn; in.b.reg = dn;
+                in.b.kind = EaKind::Dn;
+                in.b.reg = dn;
                 return finish(c, in);
             }
             return fail(DecodeStatus::Unknown, "unhandled line 8 opmode", in);
@@ -647,41 +789,59 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
 
         if (line == 9) {
             if (opmode <= 2) {
-                in.mnemonic = Mnemonic::Sub; in.size = sz; in.sized = true;
+                in.mnemonic = Mnemonic::Sub;
+                in.size = sz;
+                in.sized = true;
                 if (!decodeSrc(sz, true, false)) return fail(DecodeStatus::Unknown, err.c_str(), in);
-                in.b.kind = EaKind::Dn; in.b.reg = dn;
+                in.b.kind = EaKind::Dn;
+                in.b.reg = dn;
                 return finish(c, in);
             }
             if (opmode == 3) {
-                in.mnemonic = Mnemonic::SubA; in.size = 2; in.sized = true;
+                in.mnemonic = Mnemonic::SubA;
+                in.size = 2;
+                in.sized = true;
                 if (!decodeSrc(2, true, false)) return fail(DecodeStatus::Unknown, err.c_str(), in);
-                in.b.kind = EaKind::An; in.b.reg = dn;
+                in.b.kind = EaKind::An;
+                in.b.reg = dn;
                 return finish(c, in);
             }
             if ((op & 0xF130) == 0x9100 && opmode < 7) {
                 u8 xsz = static_cast<u8>(1u << (opmode - 4));
-                in.mnemonic = Mnemonic::SubX; in.size = xsz; in.sized = true;
+                in.mnemonic = Mnemonic::SubX;
+                in.size = xsz;
+                in.sized = true;
                 in.reg = static_cast<u8>(op & 7);
                 if (op & 0x0008) {
-                    in.a.kind = EaKind::PreDec; in.a.reg = static_cast<u8>(op & 7);
-                    in.b.kind = EaKind::PreDec; in.b.reg = dn;
+                    in.a.kind = EaKind::PreDec;
+                    in.a.reg = static_cast<u8>(op & 7);
+                    in.b.kind = EaKind::PreDec;
+                    in.b.reg = dn;
                 } else {
-                    in.a.kind = EaKind::Dn; in.a.reg = static_cast<u8>(op & 7);
-                    in.b.kind = EaKind::Dn; in.b.reg = dn;
+                    in.a.kind = EaKind::Dn;
+                    in.a.reg = static_cast<u8>(op & 7);
+                    in.b.kind = EaKind::Dn;
+                    in.b.reg = dn;
                 }
                 return finish(c, in);
             }
             if (opmode == 7) {
-                in.mnemonic = Mnemonic::SubA; in.size = 4; in.sized = true;
+                in.mnemonic = Mnemonic::SubA;
+                in.size = 4;
+                in.sized = true;
                 if (!decodeSrc(4, true, false)) return fail(DecodeStatus::Unknown, err.c_str(), in);
-                in.b.kind = EaKind::An; in.b.reg = dn;
+                in.b.kind = EaKind::An;
+                in.b.reg = dn;
                 return finish(c, in);
             }
             if (opmode >= 4 && opmode <= 6) {
                 // SUB Dn,<ea> (the register/memory forms of SUBX were handled above).
                 u8 osz = static_cast<u8>(1u << (opmode - 4));
-                in.mnemonic = Mnemonic::Sub; in.size = osz; in.sized = true;
-                in.a.kind = EaKind::Dn; in.a.reg = dn;
+                in.mnemonic = Mnemonic::Sub;
+                in.size = osz;
+                in.sized = true;
+                in.a.kind = EaKind::Dn;
+                in.a.reg = dn;
                 if (!decodeEa(c, eaMode, eaReg, osz, in.b, false, true, err))
                     return fail(DecodeStatus::Unknown, err.c_str(), in);
                 return finish(c, in);
@@ -691,36 +851,52 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
 
         if (line == 0xB) {
             if (opmode <= 2) {
-                in.mnemonic = Mnemonic::Cmp; in.size = sz; in.sized = true;
+                in.mnemonic = Mnemonic::Cmp;
+                in.size = sz;
+                in.sized = true;
                 if (!decodeSrc(sz, true, false)) return fail(DecodeStatus::Unknown, err.c_str(), in);
-                in.b.kind = EaKind::Dn; in.b.reg = dn;
+                in.b.kind = EaKind::Dn;
+                in.b.reg = dn;
                 return finish(c, in);
             }
             if (opmode == 3) {
-                in.mnemonic = Mnemonic::CmpA; in.size = 2; in.sized = true;
+                in.mnemonic = Mnemonic::CmpA;
+                in.size = 2;
+                in.sized = true;
                 if (!decodeSrc(2, true, false)) return fail(DecodeStatus::Unknown, err.c_str(), in);
-                in.b.kind = EaKind::An; in.b.reg = dn;
+                in.b.kind = EaKind::An;
+                in.b.reg = dn;
                 return finish(c, in);
             }
             if ((op & 0xF138) == 0xB108 && opmode < 7) {
                 u8 msz = static_cast<u8>(1u << (opmode - 4));
-                in.mnemonic = Mnemonic::CmpM; in.size = msz; in.sized = true;
-                in.a.kind = EaKind::PostInc; in.a.reg = static_cast<u8>(op & 7);
-                in.b.kind = EaKind::PostInc; in.b.reg = dn;
+                in.mnemonic = Mnemonic::CmpM;
+                in.size = msz;
+                in.sized = true;
+                in.a.kind = EaKind::PostInc;
+                in.a.reg = static_cast<u8>(op & 7);
+                in.b.kind = EaKind::PostInc;
+                in.b.reg = dn;
                 return finish(c, in);
             }
             if (opmode >= 4 && opmode <= 6) {
                 u8 osz = static_cast<u8>(1u << (opmode - 4));
-                in.mnemonic = Mnemonic::Eor; in.size = osz; in.sized = true;
-                in.a.kind = EaKind::Dn; in.a.reg = dn;
+                in.mnemonic = Mnemonic::Eor;
+                in.size = osz;
+                in.sized = true;
+                in.a.kind = EaKind::Dn;
+                in.a.reg = dn;
                 if (!decodeEa(c, eaMode, eaReg, osz, in.b, false, true, err))
                     return fail(DecodeStatus::Unknown, err.c_str(), in);
                 return finish(c, in);
             }
             if (opmode == 7) {
-                in.mnemonic = Mnemonic::CmpA; in.size = 4; in.sized = true;
+                in.mnemonic = Mnemonic::CmpA;
+                in.size = 4;
+                in.sized = true;
                 if (!decodeSrc(4, true, false)) return fail(DecodeStatus::Unknown, err.c_str(), in);
-                in.b.kind = EaKind::An; in.b.reg = dn;
+                in.b.kind = EaKind::An;
+                in.b.reg = dn;
                 return finish(c, in);
             }
             return fail(DecodeStatus::Unknown, "unhandled line B opmode", in);
@@ -730,57 +906,82 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
             // EXG encodings share the line-C space with AND/ABCD.
             if ((op & 0xF1F8) == 0xC140 || (op & 0xF1F8) == 0xC148 || (op & 0xF1F8) == 0xC188) {
                 in.mnemonic = Mnemonic::Exg;
-                in.size = 4; in.sized = true;
+                in.size = 4;
+                in.sized = true;
                 u8 rx = static_cast<u8>((op >> 9) & 7);
                 u8 ry = static_cast<u8>(op & 7);
                 if ((op & 0xF1F8) == 0xC140) {
-                    in.a.kind = EaKind::Dn; in.a.reg = rx;
-                    in.b.kind = EaKind::Dn; in.b.reg = ry;
+                    in.a.kind = EaKind::Dn;
+                    in.a.reg = rx;
+                    in.b.kind = EaKind::Dn;
+                    in.b.reg = ry;
                 } else if ((op & 0xF1F8) == 0xC148) {
-                    in.a.kind = EaKind::An; in.a.reg = rx;
-                    in.b.kind = EaKind::An; in.b.reg = ry;
+                    in.a.kind = EaKind::An;
+                    in.a.reg = rx;
+                    in.b.kind = EaKind::An;
+                    in.b.reg = ry;
                 } else {
-                    in.a.kind = EaKind::Dn; in.a.reg = rx;
-                    in.b.kind = EaKind::An; in.b.reg = ry;
+                    in.a.kind = EaKind::Dn;
+                    in.a.reg = rx;
+                    in.b.kind = EaKind::An;
+                    in.b.reg = ry;
                 }
                 return finish(c, in);
             }
             if (opmode <= 2) {
-                in.mnemonic = Mnemonic::And; in.size = sz; in.sized = true;
+                in.mnemonic = Mnemonic::And;
+                in.size = sz;
+                in.sized = true;
                 if (!decodeSrc(sz, true, false)) return fail(DecodeStatus::Unknown, err.c_str(), in);
-                in.b.kind = EaKind::Dn; in.b.reg = dn;
+                in.b.kind = EaKind::Dn;
+                in.b.reg = dn;
                 return finish(c, in);
             }
             if (opmode == 3) {
-                in.mnemonic = Mnemonic::MulU; in.size = 2; in.sized = true;
+                in.mnemonic = Mnemonic::MulU;
+                in.size = 2;
+                in.sized = true;
                 if (!decodeSrc(2, true, false)) return fail(DecodeStatus::Unknown, err.c_str(), in);
-                in.b.kind = EaKind::Dn; in.b.reg = dn;
+                in.b.kind = EaKind::Dn;
+                in.b.reg = dn;
                 return finish(c, in);
             }
             if ((op & 0xF1F0) == 0xC100) {
-                in.mnemonic = Mnemonic::Abcd; in.size = 1; in.sized = true;
+                in.mnemonic = Mnemonic::Abcd;
+                in.size = 1;
+                in.sized = true;
                 in.reg = static_cast<u8>(op & 7);
                 if (op & 0x0008) {
-                    in.a.kind = EaKind::PreDec; in.a.reg = static_cast<u8>(op & 7);
-                    in.b.kind = EaKind::PreDec; in.b.reg = dn;
+                    in.a.kind = EaKind::PreDec;
+                    in.a.reg = static_cast<u8>(op & 7);
+                    in.b.kind = EaKind::PreDec;
+                    in.b.reg = dn;
                 } else {
-                    in.a.kind = EaKind::Dn; in.a.reg = static_cast<u8>(op & 7);
-                    in.b.kind = EaKind::Dn; in.b.reg = dn;
+                    in.a.kind = EaKind::Dn;
+                    in.a.reg = static_cast<u8>(op & 7);
+                    in.b.kind = EaKind::Dn;
+                    in.b.reg = dn;
                 }
                 return finish(c, in);
             }
             if (opmode >= 4 && opmode <= 6) {
                 u8 osz = static_cast<u8>(1u << (opmode - 4));
-                in.mnemonic = Mnemonic::And; in.size = osz; in.sized = true;
-                in.a.kind = EaKind::Dn; in.a.reg = dn;
+                in.mnemonic = Mnemonic::And;
+                in.size = osz;
+                in.sized = true;
+                in.a.kind = EaKind::Dn;
+                in.a.reg = dn;
                 if (!decodeEa(c, eaMode, eaReg, osz, in.b, false, true, err))
                     return fail(DecodeStatus::Unknown, err.c_str(), in);
                 return finish(c, in);
             }
             if (opmode == 7) {
-                in.mnemonic = Mnemonic::MulS; in.size = 2; in.sized = true;
+                in.mnemonic = Mnemonic::MulS;
+                in.size = 2;
+                in.sized = true;
                 if (!decodeSrc(2, true, false)) return fail(DecodeStatus::Unknown, err.c_str(), in);
-                in.b.kind = EaKind::Dn; in.b.reg = dn;
+                in.b.kind = EaKind::Dn;
+                in.b.reg = dn;
                 return finish(c, in);
             }
             return fail(DecodeStatus::Unknown, "unhandled line C opmode", in);
@@ -788,42 +989,60 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
 
         // line == 0xD
         if (opmode <= 2) {
-            in.mnemonic = Mnemonic::Add; in.size = sz; in.sized = true;
+            in.mnemonic = Mnemonic::Add;
+            in.size = sz;
+            in.sized = true;
             if (!decodeSrc(sz, true, false)) return fail(DecodeStatus::Unknown, err.c_str(), in);
-            in.b.kind = EaKind::Dn; in.b.reg = dn;
+            in.b.kind = EaKind::Dn;
+            in.b.reg = dn;
             return finish(c, in);
         }
         if (opmode == 3) {
-            in.mnemonic = Mnemonic::AddA; in.size = 2; in.sized = true;
+            in.mnemonic = Mnemonic::AddA;
+            in.size = 2;
+            in.sized = true;
             if (!decodeSrc(2, true, false)) return fail(DecodeStatus::Unknown, err.c_str(), in);
-            in.b.kind = EaKind::An; in.b.reg = dn;
+            in.b.kind = EaKind::An;
+            in.b.reg = dn;
             return finish(c, in);
         }
         if ((op & 0xF130) == 0xD100 && opmode < 7) {
             u8 xsz = static_cast<u8>(1u << (opmode - 4));
-            in.mnemonic = Mnemonic::AddX; in.size = xsz; in.sized = true;
+            in.mnemonic = Mnemonic::AddX;
+            in.size = xsz;
+            in.sized = true;
             in.reg = static_cast<u8>(op & 7);
             if (op & 0x0008) {
-                in.a.kind = EaKind::PreDec; in.a.reg = static_cast<u8>(op & 7);
-                in.b.kind = EaKind::PreDec; in.b.reg = dn;
+                in.a.kind = EaKind::PreDec;
+                in.a.reg = static_cast<u8>(op & 7);
+                in.b.kind = EaKind::PreDec;
+                in.b.reg = dn;
             } else {
-                in.a.kind = EaKind::Dn; in.a.reg = static_cast<u8>(op & 7);
-                in.b.kind = EaKind::Dn; in.b.reg = dn;
+                in.a.kind = EaKind::Dn;
+                in.a.reg = static_cast<u8>(op & 7);
+                in.b.kind = EaKind::Dn;
+                in.b.reg = dn;
             }
             return finish(c, in);
         }
         if (opmode >= 4 && opmode <= 6) {
             u8 osz = static_cast<u8>(1u << (opmode - 4));
-            in.mnemonic = Mnemonic::Add; in.size = osz; in.sized = true;
-            in.a.kind = EaKind::Dn; in.a.reg = dn;
+            in.mnemonic = Mnemonic::Add;
+            in.size = osz;
+            in.sized = true;
+            in.a.kind = EaKind::Dn;
+            in.a.reg = dn;
             if (!decodeEa(c, eaMode, eaReg, osz, in.b, false, true, err))
                 return fail(DecodeStatus::Unknown, err.c_str(), in);
             return finish(c, in);
         }
         if (opmode == 7) {
-            in.mnemonic = Mnemonic::AddA; in.size = 4; in.sized = true;
+            in.mnemonic = Mnemonic::AddA;
+            in.size = 4;
+            in.sized = true;
             if (!decodeSrc(4, true, false)) return fail(DecodeStatus::Unknown, err.c_str(), in);
-            in.b.kind = EaKind::An; in.b.reg = dn;
+            in.b.kind = EaKind::An;
+            in.b.reg = dn;
             return finish(c, in);
         }
         return fail(DecodeStatus::Unknown, "unhandled line D opmode", in);
@@ -835,7 +1054,8 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
             u16 type = (op >> 9) & 3;
             bool left = (op & 0x0100) != 0;
             in.mnemonic = shiftMnemonic(type, left);
-            in.size = 2; in.sized = true;
+            in.size = 2;
+            in.sized = true;
             if (!decodeEa(c, (op >> 3) & 7, op & 7, 2, in.a, false, true, err))
                 return fail(DecodeStatus::Unknown, err.c_str(), in);
             return finish(c, in);
@@ -844,13 +1064,15 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
         bool left = (op & 0x0100) != 0;
         u16 type = (op >> 3) & 3;
         in.mnemonic = shiftMnemonic(type, left);
-        in.size = sz; in.sized = true;
+        in.size = sz;
+        in.sized = true;
         in.reg = static_cast<u8>((op >> 9) & 7);
         if (!(op & 0x0020)) {
             in.immediate = (op >> 9) & 7;
             if (in.immediate == 0) in.immediate = 8;
         }
-        in.a.kind = EaKind::Dn; in.a.reg = static_cast<u8>(op & 7);
+        in.a.kind = EaKind::Dn;
+        in.a.reg = static_cast<u8>(op & 7);
         return finish(c, in);
     }
 
@@ -861,11 +1083,13 @@ DecodeOutcome decodeWord(const u8* rom, size_t size, u32 addr, u16 op, u32 memBa
     // calls its services this way; without them the game dies on
     // vector 4 during init and reboot-loops black).
     if (line == 0xA) {
-        in.mnemonic = Mnemonic::LineA; in.vector = 10;
+        in.mnemonic = Mnemonic::LineA;
+        in.vector = 10;
         return finish(c, in);
     }
     if (line == 0xF) {
-        in.mnemonic = Mnemonic::LineF; in.vector = 11;
+        in.mnemonic = Mnemonic::LineF;
+        in.vector = 11;
         return finish(c, in);
     }
 
@@ -966,8 +1190,8 @@ const char* mnemonicName(Mnemonic m) {
 }
 
 const char* conditionName(Condition c) {
-    static const char* names[16] = {"T","F","HI","LS","CC","CS","NE","EQ",
-                                    "VC","VS","PL","MI","GE","LT","GT","LE"};
+    static const char* names[16] = { "T", "F", "HI", "LS", "CC", "CS", "NE", "EQ",
+                                     "VC", "VS", "PL", "MI", "GE", "LT", "GT", "LE" };
     return names[static_cast<unsigned>(c) & 15];
 }
 
@@ -984,7 +1208,8 @@ u32 estimateCycles(const Insn& in) {
     auto eaCost = [](const Ea& e, bool write) -> u32 {
         u32 base = 0;
         switch (e.kind) {
-        case EaKind::Dn: case EaKind::An: base = 0; break;
+        case EaKind::Dn:
+        case EaKind::An: base = 0; break;
         case EaKind::Indirect: base = 4; break;
         case EaKind::PostInc: base = 4; break;
         case EaKind::PreDec: base = 6; break;
@@ -1005,21 +1230,37 @@ u32 estimateCycles(const Insn& in) {
         return 4 + eaCost(in.a, false) + eaCost(in.b, true);
     case Mnemonic::MoveA: return 4 + eaCost(in.a, false);
     case Mnemonic::MoveQ: return 4;
-    case Mnemonic::Add: case Mnemonic::Sub: case Mnemonic::And:
-    case Mnemonic::Or: case Mnemonic::Eor: case Mnemonic::Cmp:
+    case Mnemonic::Add:
+    case Mnemonic::Sub:
+    case Mnemonic::And:
+    case Mnemonic::Or:
+    case Mnemonic::Eor:
+    case Mnemonic::Cmp:
         return 4 + eaCost(in.a, false) + (in.a.isMemory() ? 4 : 0);
-    case Mnemonic::AddI: case Mnemonic::SubI: case Mnemonic::AndI:
-    case Mnemonic::OrI: case Mnemonic::EorI: case Mnemonic::CmpI:
+    case Mnemonic::AddI:
+    case Mnemonic::SubI:
+    case Mnemonic::AndI:
+    case Mnemonic::OrI:
+    case Mnemonic::EorI:
+    case Mnemonic::CmpI:
         return 8 + eaCost(in.a, true);
-    case Mnemonic::AddQ: case Mnemonic::SubQ:
+    case Mnemonic::AddQ:
+    case Mnemonic::SubQ:
         return 4 + (in.a.isMemory() ? 8 : 0);
-    case Mnemonic::AddX: case Mnemonic::SubX: return 4;
-    case Mnemonic::Clr: case Mnemonic::Neg: case Mnemonic::NegX:
-    case Mnemonic::Not: case Mnemonic::Tst:
+    case Mnemonic::AddX:
+    case Mnemonic::SubX: return 4;
+    case Mnemonic::Clr:
+    case Mnemonic::Neg:
+    case Mnemonic::NegX:
+    case Mnemonic::Not:
+    case Mnemonic::Tst:
         return 4 + eaCost(in.a, true);
-    case Mnemonic::Ext: case Mnemonic::Swap: return 4;
-    case Mnemonic::MulU: case Mnemonic::MulS: return 70 + eaCost(in.a, false);
-    case Mnemonic::DivU: case Mnemonic::DivS: return 140 + eaCost(in.a, false);
+    case Mnemonic::Ext:
+    case Mnemonic::Swap: return 4;
+    case Mnemonic::MulU:
+    case Mnemonic::MulS: return 70 + eaCost(in.a, false);
+    case Mnemonic::DivU:
+    case Mnemonic::DivS: return 140 + eaCost(in.a, false);
     case Mnemonic::Lea: return 4 + eaCost(in.a, false);
     case Mnemonic::Pea: return 12 + eaCost(in.a, false);
     case Mnemonic::Jmp: return 8 + eaCost(in.a, false);
@@ -1038,7 +1279,8 @@ u32 estimateCycles(const Insn& in) {
     case Mnemonic::Stop: return 4;
     case Mnemonic::Trap: return 34;
     case Mnemonic::TrapV: return 4;
-    case Mnemonic::LineA: case Mnemonic::LineF: return 34;
+    case Mnemonic::LineA:
+    case Mnemonic::LineF: return 34;
     case Mnemonic::Chk: return 10 + eaCost(in.a, false);
     case Mnemonic::Nop: return 4;
     case Mnemonic::Reset: return 132;

@@ -102,8 +102,10 @@ bool Jit::selectImage(u32 pc, const u8*& image, size_t& imageSize, u32& memBase,
 }
 
 void Jit::setHook(u32 address, HookCallback callback) {
-    if (callback) hooks_[address] = std::move(callback);
-    else hooks_.erase(address);
+    if (callback)
+        hooks_[address] = std::move(callback);
+    else
+        hooks_.erase(address);
 }
 
 void Jit::clearHook(u32 address) { hooks_.erase(address); }
@@ -291,38 +293,39 @@ bool Jit::run(u32 targetCycles, int pendingLevel, u32 pendingVector) {
             // parked on an uncompilable PC would otherwise emit this
             // five-line dump on every retry.
             if (++exceptionsLogged_ <= 32) {
-            logWarn("JIT: cannot compile block at $%06X: %s", state_->pc, lastError_.c_str());
-            std::string trail;
-            for (const auto& p : recentPc_) {
-                char b[32]; std::snprintf(b, sizeof b, "%06X:%08X ", p.pc, p.d0);
-                trail += b;
-            }
-            logWarn("JIT: recent blocks: %s", trail.c_str());
-            logWarn("JIT: D0=%08X D1=%08X D2=%08X D3=%08X D4=%08X D5=%08X D6=%08X D7=%08X",
-                    state_->d[0], state_->d[1], state_->d[2], state_->d[3],
-                    state_->d[4], state_->d[5], state_->d[6], state_->d[7]);
-            logWarn("JIT: A0=%08X A1=%08X A2=%08X A3=%08X A4=%08X A5=%08X A6=%08X A7=%08X",
-                    state_->a[0], state_->a[1], state_->a[2], state_->a[3],
-                    state_->a[4], state_->a[5], state_->a[6], state_->a[7]);
-            if (state_->bus) {
-                logWarn("JIT: $FF0040=%04X $FF0042=%02X $FF0043=%02X $FF0044=%08X",
-                        state_->bus->read16(0xFF0040), state_->bus->read8(0xFF0042),
-                        state_->bus->read8(0xFF0043), state_->bus->read32(0xFF0044));
-            }
+                logWarn("JIT: cannot compile block at $%06X: %s", state_->pc, lastError_.c_str());
+                std::string trail;
+                for (const auto& p : recentPc_) {
+                    char b[32];
+                    std::snprintf(b, sizeof b, "%06X:%08X ", p.pc, p.d0);
+                    trail += b;
+                }
+                logWarn("JIT: recent blocks: %s", trail.c_str());
+                logWarn("JIT: D0=%08X D1=%08X D2=%08X D3=%08X D4=%08X D5=%08X D6=%08X D7=%08X",
+                        state_->d[0], state_->d[1], state_->d[2], state_->d[3],
+                        state_->d[4], state_->d[5], state_->d[6], state_->d[7]);
+                logWarn("JIT: A0=%08X A1=%08X A2=%08X A3=%08X A4=%08X A5=%08X A6=%08X A7=%08X",
+                        state_->a[0], state_->a[1], state_->a[2], state_->a[3],
+                        state_->a[4], state_->a[5], state_->a[6], state_->a[7]);
+                if (state_->bus) {
+                    logWarn("JIT: $FF0040=%04X $FF0042=%02X $FF0043=%02X $FF0044=%08X",
+                            state_->bus->read16(0xFF0040), state_->bus->read8(0xFF0042),
+                            state_->bus->read8(0xFF0043), state_->bus->read32(0xFF0044));
+                }
             }
             state_->pc = beforePc;
             state_->exc = 4;
             if (++safeguard > 1000) return false;
             continue;
         }
-        recentPc_.push_back({beforePc, state_->d[0]});
+        recentPc_.push_back({ beforePc, state_->d[0] });
         if (recentPc_.size() > 32) recentPc_.pop_front();
         ++stats_.blocksExecuted;
         stats_.guestInstructions += blk->irInstructions;
         if (beforePc == 0x3FE2 && Log::instance().debugEnabled()) {
             logDebug("decompress entry A0=%08X A1=%08X A7=%08X ret=%08X",
-                    state_->a[0], state_->a[1], state_->a[7],
-                    state_->bus ? state_->bus->read32(state_->a[7]) : 0);
+                     state_->a[0], state_->a[1], state_->a[7],
+                     state_->bus ? state_->bus->read32(state_->a[7]) : 0);
         }
         blk->fn()(state_);
         state_->totalCycles += state_->cycles - beforeCycles;
@@ -369,4 +372,3 @@ bool Jit::executeSingleBlock() {
 }
 
 } // namespace RetroRecomp
-

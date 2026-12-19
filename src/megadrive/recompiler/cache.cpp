@@ -7,7 +7,7 @@
 
 namespace RetroRecomp {
 namespace {
-constexpr char kMagic[4] = {'M', 'D', 'R', 'C'};
+constexpr char kMagic[4] = { 'M', 'D', 'R', 'C' };
 constexpr u32 kMaxCodeSize = 1 << 20;
 
 void writeU32(std::ofstream& f, u32 v) { f.write(reinterpret_cast<const char*>(&v), 4); }
@@ -25,30 +25,47 @@ std::string defaultCachePath(const Rom& rom, const std::string& cacheDirectory) 
 CacheLoadResult loadNativeCache(Jit& jit, const Rom& rom, const std::string& path) {
     CacheLoadResult result;
     std::ifstream f(toWide(path), std::ios::binary);
-    if (!f) { result.error = "cache file not found"; return result; }
+    if (!f) {
+        result.error = "cache file not found";
+        return result;
+    }
     char magic[4]{};
     if (!f.read(magic, 4) || std::memcmp(magic, kMagic, 4) != 0) {
-        result.error = "invalid cache magic"; return result;
+        result.error = "invalid cache magic";
+        return result;
     }
     u32 version = 0, stateSize = 0, count = 0;
     u64 romSize = 0;
     if (!readU32(f, version) || !readU32(f, stateSize) || !readU64(f, romSize) || !readU32(f, count)) {
-        result.error = "truncated cache header"; return result;
+        result.error = "truncated cache header";
+        return result;
     }
     if (version != kRecompilerCacheVersion) {
-        result.error = "cache version mismatch"; return result;
+        result.error = "cache version mismatch";
+        return result;
     }
     if (stateSize != sizeof(M68KState)) {
-        result.error = "CPU state layout mismatch"; return result;
+        result.error = "CPU state layout mismatch";
+        return result;
     }
     if (romSize != rom.size()) {
-        result.error = "ROM size mismatch"; return result;
+        result.error = "ROM size mismatch";
+        return result;
     }
     char hash[65]{};
-    if (!f.read(hash, 64)) { result.error = "truncated ROM hash"; return result; }
+    if (!f.read(hash, 64)) {
+        result.error = "truncated ROM hash";
+        return result;
+    }
     hash[64] = '\0';
-    if (rom.sha256 != hash) { result.error = "ROM hash mismatch"; return result; }
-    if (count > 200000) { result.error = "implausible cache entry count"; return result; }
+    if (rom.sha256 != hash) {
+        result.error = "ROM hash mismatch";
+        return result;
+    }
+    if (count > 200000) {
+        result.error = "implausible cache entry count";
+        return result;
+    }
 
     std::vector<CompiledBlock> loaded;
     loaded.reserve(count);
@@ -58,21 +75,26 @@ CacheLoadResult loadNativeCache(Jit& jit, const Rom& rom, const std::string& pat
         if (!readU32(f, start) || !readU32(f, fallthrough) || !readU32(f, flags) ||
             !readU32(f, cycles) || !readU32(f, guestBytes) || !readU32(f, irCount) ||
             !readU32(f, codeSize) || !readU32(f, expectedCrc)) {
-            result.error = "truncated cache entry"; return result;
+            result.error = "truncated cache entry";
+            return result;
         }
         if (codeSize == 0 || codeSize > kMaxCodeSize || start >= rom.size()) {
-            result.error = "invalid cache entry"; return result;
+            result.error = "invalid cache entry";
+            return result;
         }
         std::vector<u8> code(codeSize);
         if (!f.read(reinterpret_cast<char*>(code.data()), codeSize)) {
-            result.error = "truncated native code"; return result;
+            result.error = "truncated native code";
+            return result;
         }
         if (crc32(code.data(), code.size()) != expectedCrc) {
-            result.error = "native code CRC mismatch"; return result;
+            result.error = "native code CRC mismatch";
+            return result;
         }
         // A generated block must end in RET (0xC3). Reject anything else.
         if (code.back() != 0xC3) {
-            result.error = "native code failed structural validation"; return result;
+            result.error = "native code failed structural validation";
+            return result;
         }
         CompiledBlock b;
         b.start = start;
@@ -93,7 +115,10 @@ CacheLoadResult loadNativeCache(Jit& jit, const Rom& rom, const std::string& pat
 
 bool saveNativeCache(const Jit& jit, const Rom& rom, const std::string& path, std::string& error) {
     std::ofstream f(toWide(path), std::ios::binary | std::ios::trunc);
-    if (!f) { error = "cannot open cache file for writing"; return false; }
+    if (!f) {
+        error = "cannot open cache file for writing";
+        return false;
+    }
     f.write(kMagic, 4);
     writeU32(f, kRecompilerCacheVersion);
     writeU32(f, static_cast<u32>(sizeof(M68KState)));
@@ -119,7 +144,10 @@ bool saveNativeCache(const Jit& jit, const Rom& rom, const std::string& path, st
         writeU32(f, crc);
         f.write(static_cast<const char*>(blk->code), blk->codeSize);
     }
-    if (!f) { error = "cache write failed"; return false; }
+    if (!f) {
+        error = "cache write failed";
+        return false;
+    }
     return true;
 }
 

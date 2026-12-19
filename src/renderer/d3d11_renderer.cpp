@@ -244,7 +244,7 @@ bool D3D11Renderer::init(HWND hwnd, int width, int height, bool vsync) {
     flags |= D3D11_CREATE_DEVICE_DEBUG;
 #endif
     D3D_FEATURE_LEVEL level{};
-    const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
+    const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 };
     HRESULT hr = D3D11CreateDeviceAndSwapChain(
         nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, levels, 2,
         D3D11_SDK_VERSION, &sc, &swapChain_, &device_, &level, &context_);
@@ -467,12 +467,26 @@ void D3D11Renderer::releaseSizeDependent() {
 void D3D11Renderer::shutdown() {
     if (context_) context_->ClearState();
     releaseSizeDependent();
-    textureView_.Reset(); texture_.Reset(); sampler_.Reset();
-    linearSampler_.Reset(); fxaaCb_.Reset(); bicubicCb_.Reset(); postCb_.Reset();
-    vs_.Reset(); ps_.Reset(); fxaaPs_.Reset(); bicubicPs_.Reset();
-    brightPs_.Reset(); blurHPs_.Reset(); blurVPs_.Reset(); compositePs_.Reset();
-    raster_.Reset(); depth_.Reset();
-    swapChain_.Reset(); context_.Reset(); device_.Reset();
+    textureView_.Reset();
+    texture_.Reset();
+    sampler_.Reset();
+    linearSampler_.Reset();
+    fxaaCb_.Reset();
+    bicubicCb_.Reset();
+    postCb_.Reset();
+    vs_.Reset();
+    ps_.Reset();
+    fxaaPs_.Reset();
+    bicubicPs_.Reset();
+    brightPs_.Reset();
+    blurHPs_.Reset();
+    blurVPs_.Reset();
+    compositePs_.Reset();
+    raster_.Reset();
+    depth_.Reset();
+    swapChain_.Reset();
+    context_.Reset();
+    device_.Reset();
 }
 
 bool D3D11Renderer::upload(const u32* pixels, int width, int height) {
@@ -507,10 +521,10 @@ void D3D11Renderer::present(bool vsync, bool integerScale, bool wideScreen, bool
     const bool fxaa = antiAliasing == 1 && fxaaPs_ && aaRtv_ && aaView_ && fxaaCb_;
     const bool smooth = antiAliasing == 2 && bicubicPs_ && bicubicCb_;
     const bool bloom = bloomOn && brightPs_ && blurHPs_ && blurVPs_ &&
-                       bloomRtvA_ && bloomRtvB_ && bloomViewA_ && bloomViewB_;
+        bloomRtvA_ && bloomRtvB_ && bloomViewA_ && bloomViewB_;
     const bool sharpen = (sharpenOn || smooth) && compositePs_;
     const bool crt = crtOn && compositePs_;
-    const float clear[4] = {0.02f, 0.02f, 0.03f, 1.0f};
+    const float clear[4] = { 0.02f, 0.02f, 0.03f, 1.0f };
     context_->RSSetState(raster_.Get());
     context_->OMSetDepthStencilState(depth_.Get(), 0);
     context_->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -525,8 +539,10 @@ void D3D11Renderer::present(bool vsync, bool integerScale, bool wideScreen, bool
     if (smooth) {
         // Bicubic upscale pass (the source texture is always 320x224);
         // CAS sharpening in the composite pass restores definition.
-        struct BicubicParams { float srcW, srcH, pad0, pad1; };
-        BicubicParams bp{320.0f, 224.0f, 0.0f, 0.0f};
+        struct BicubicParams {
+            float srcW, srcH, pad0, pad1;
+        };
+        BicubicParams bp{ 320.0f, 224.0f, 0.0f, 0.0f };
         D3D11_MAPPED_SUBRESOURCE bicubicMapped{};
         if (SUCCEEDED(context_->Map(bicubicCb_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &bicubicMapped))) {
             std::memcpy(bicubicMapped.pData, &bp, sizeof(bp));
@@ -561,8 +577,7 @@ void D3D11Renderer::present(bool vsync, bool integerScale, bool wideScreen, bool
         const float baseWidth = static_cast<float>(srcWidth);
         const float baseHeight = baseWidth / targetAspect; // 224 native, 180 wide
         if (integerScale) {
-            int scale = std::max(1, std::min(static_cast<int>(w / baseWidth),
-                                             static_cast<int>(h / baseHeight)));
+            int scale = std::max(1, std::min(static_cast<int>(w / baseWidth), static_cast<int>(h / baseHeight)));
             vpWidth = baseWidth * static_cast<float>(scale);
             vpHeight = baseHeight * static_cast<float>(scale);
         } else if (static_cast<float>(w) / static_cast<float>(h) > targetAspect) {
@@ -594,7 +609,9 @@ void D3D11Renderer::present(bool vsync, bool integerScale, bool wideScreen, bool
 
     // Pass 2: optional FXAA into a separate target so later passes can read it.
     if (fxaa) {
-        struct FxaaParams { float rcpX, rcpY, pad0, pad1; };
+        struct FxaaParams {
+            float rcpX, rcpY, pad0, pad1;
+        };
         ID3D11RenderTargetView* aa = aaRtv_.Get();
         context_->OMSetRenderTargets(1, &aa, nullptr);
         context_->ClearRenderTargetView(aa, clear);
@@ -604,7 +621,7 @@ void D3D11Renderer::present(bool vsync, bool integerScale, bool wideScreen, bool
         full.MaxDepth = 1.0f;
         context_->RSSetViewports(1, &full);
 
-        FxaaParams params{1.0f / static_cast<float>(w), 1.0f / static_cast<float>(h), 0.0f, 0.0f};
+        FxaaParams params{ 1.0f / static_cast<float>(w), 1.0f / static_cast<float>(h), 0.0f, 0.0f };
         D3D11_MAPPED_SUBRESOURCE mapped{};
         if (SUCCEEDED(context_->Map(fxaaCb_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
             std::memcpy(mapped.pData, &params, sizeof(params));
@@ -639,7 +656,8 @@ void D3D11Renderer::present(bool vsync, bool integerScale, bool wideScreen, bool
         1.0f / static_cast<float>(bloomW), 1.0f / static_cast<float>(bloomH),
         0.65f, 0.60f, 1.0f, crt ? 1.0f : 0.0f,
         bloom ? 1.0f : 0.0f, sharpen ? 1.0f : 0.0f, crt ? 1.0f : 0.0f, 0.0f,
-        static_cast<float>(w), static_cast<float>(h), 0.0f, 0.0f};
+        static_cast<float>(w), static_cast<float>(h), 0.0f, 0.0f
+    };
     D3D11_MAPPED_SUBRESOURCE postMapped{};
     if (SUCCEEDED(context_->Map(postCb_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &postMapped))) {
         std::memcpy(postMapped.pData, &pc, sizeof(pc));
@@ -697,7 +715,7 @@ void D3D11Renderer::present(bool vsync, bool integerScale, bool wideScreen, bool
     context_->Draw(3, 0);
 
     // Unbind the SRVs so the next frame can bind them as render targets.
-    ID3D11ShaderResourceView* nullSrvs[2] = {nullptr, nullptr};
+    ID3D11ShaderResourceView* nullSrvs[2] = { nullptr, nullptr };
     context_->PSSetShaderResources(0, 2, nullSrvs);
     swapChain_->Present(vsync ? 1 : 0, 0);
 }
@@ -710,5 +728,3 @@ bool D3D11Renderer::fullscreen(bool enabled) {
 }
 
 } // namespace RetroRecomp
-
-

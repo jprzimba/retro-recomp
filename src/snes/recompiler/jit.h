@@ -20,8 +20,8 @@
 namespace RetroRecomp::snes {
 
 struct SnesCompiledBlock {
-    u32 start = 0;       // 24-bit PBR:PC
-    u8 widthBits = 0;    // bit0 E, bit1 M16 (native), bit2 X16 (native)
+    u32 start = 0; // 24-bit PBR:PC
+    u8 widthBits = 0; // bit0 E, bit1 M16 (native), bit2 X16 (native)
     u32 fallthrough = 0; // 24-bit next instruction after the block
     bool fallsThrough = false;
     u32 cycles = 0;

@@ -17,10 +17,12 @@ inline s16 clamp16(int v) {
 // documented S-DSP rate table).
 constexpr u16 kCounterPeriod[32] = {
     0, 2048, 1536, 1280, 1024, 768, 640, 512, 384, 320, 256, 192, 160, 128,
-    96, 80, 64, 48, 40, 32, 24, 20, 16, 12, 10, 8, 6, 5, 4, 3, 2, 1};
+    96, 80, 64, 48, 40, 32, 24, 20, 16, 12, 10, 8, 6, 5, 4, 3, 2, 1
+};
 constexpr u16 kCounterOffset[32] = {
     0, 0, 1040, 536, 0, 1040, 536, 0, 1040, 536, 0, 1040, 536, 0, 1040, 536,
-    0, 1040, 536, 0, 1040, 536, 0, 1040, 536, 0, 1040, 536, 0, 1040, 0, 0};
+    0, 1040, 536, 0, 1040, 536, 0, 1040, 536, 0, 1040, 536, 0, 1040, 0, 0
+};
 
 constexpr u8 kRegMvoll = 0x0C;
 constexpr u8 kRegMvolr = 0x1C;
@@ -56,7 +58,7 @@ const s16* gaussianTable() {
         std::array<s16, 512> out{};
         for (int phase = 0; phase < 128; ++phase) {
             const double sum = raw[phase] + raw[phase + 256] +
-                               raw[511 - phase] + raw[255 - phase];
+                raw[511 - phase] + raw[255 - phase];
             const double scale = 2048.0 / sum;
             out[phase] = static_cast<s16>(raw[phase] * scale + 0.5);
             out[phase + 256] = static_cast<s16>(raw[phase + 256] * scale + 0.5);
@@ -151,8 +153,10 @@ void SnesDsp::decodeChunk(int index, Voice& voice, const std::vector<u8>& aram) 
         const u8 byte = (i < 2) ? byte0 : byte1;
         const int nibble = (i & 1) ? (byte & 0x0F) : (byte >> 4);
         int s = (nibble & 0x08) ? (nibble - 16) : nibble;
-        if (shift <= 12) s = (s << shift) >> 1;
-        else s &= ~0x7FF;
+        if (shift <= 12)
+            s = (s << shift) >> 1;
+        else
+            s &= ~0x7FF;
         // Previous samples are stored doubled (16-bit range) in the 12-entry
         // ring; the mirrors at pos[10..11] also feed the IIR history.
         const int p1 = pos[11];

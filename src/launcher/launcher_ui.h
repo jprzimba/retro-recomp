@@ -25,8 +25,12 @@ private:
     static LRESULT CALLBACK WndProc(HWND, UINT, WPARAM, LPARAM);
     LRESULT handle(UINT, WPARAM, LPARAM);
 
-    enum class Tab { Play, Settings };
-    enum class CaptureKind { None, Keyboard, Xbox, Sony };
+    enum class Tab { Play,
+                     Settings };
+    enum class CaptureKind { None,
+                             Keyboard,
+                             Xbox,
+                             Sony };
 
     struct QueueItem {
         std::string path;
@@ -79,17 +83,17 @@ private:
     RecompileReport report_;
     RetroRecomp::snes::SnesRecompileReport snesReport_;
     std::thread worker_;
-    std::atomic<bool> closing_{false};
+    std::atomic<bool> closing_{ false };
     HANDLE gameThread_ = nullptr;
 
     Tab activeTab_ = Tab::Play;
     int settingsCategory_ = 0; // 0 Video, 1 Audio, 2 Controls
-    int settingsRow_ = 0;      // index into the current category's row list
-    int settingsScroll_ = 0;   // first visible row index
+    int settingsRow_ = 0; // index into the current category's row list
+    int settingsScroll_ = 0; // first visible row index
     int hoverRow_ = -1;
     CaptureKind captureKind_ = CaptureKind::None;
     int captureAction_ = -1; // PadAction being captured
-    int capturePlayer_ = 0;  // player (0/1) the captured binding belongs to
+    int capturePlayer_ = 0; // player (0/1) the captured binding belongs to
     bool captureSnes_ = false; // captured binding is an SNES binding
     u16 captureBaselineX_ = 0;
     u32 captureBaselineSony_ = 0;

@@ -76,20 +76,20 @@ inline SnesInputBindings defaultSnesInputBindings() {
     // Player 1 keyboard: arrows, X = A, Z = B, C = X, V = Y, Q/E = L/R,
     // Enter = Start, Shift = Select. These preserve the standalone host's
     // previous keyboard layout for the remapped model.
-    b.keyboardVk = {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT,
-                    'X', 'Z', 'C', 'V',
-                    'Q', 'E', VK_RETURN, VK_SHIFT};
+    b.keyboardVk = { VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT,
+                     'X', 'Z', 'C', 'V',
+                     'Q', 'E', VK_RETURN, VK_SHIFT };
     // Gamepad defaults follow physical SNES button positions: B (bottom) ->
     // Xbox A / PlayStation Cross, A (right) -> Xbox B / Circle, Y (left) ->
     // Xbox X / Square, X (top) -> Xbox Y / Triangle. This matches games'
     // physical expectations (e.g. Mega Man X shoot on Y -> Square, run/carry
     // in Super Mario World on Y/X -> Square/Triangle, jump on B -> Cross).
-    b.xinputMask = {0x0001, 0x0002, 0x0004, 0x0008,
-                    0x2000, 0x1000, 0x8000, 0x4000,
-                    0x0100, 0x0200, 0x0010, 0x0020};
-    b.sonyMask = {SonyDpadUp, SonyDpadDown, SonyDpadLeft, SonyDpadRight,
-                  SonyCircle, SonyCross, SonyTriangle, SonySquare,
-                  SonyL1, SonyR1, SonyOptions, SonyShare};
+    b.xinputMask = { 0x0001, 0x0002, 0x0004, 0x0008,
+                     0x2000, 0x1000, 0x8000, 0x4000,
+                     0x0100, 0x0200, 0x0010, 0x0020 };
+    b.sonyMask = { SonyDpadUp, SonyDpadDown, SonyDpadLeft, SonyDpadRight,
+                   SonyCircle, SonyCross, SonyTriangle, SonySquare,
+                   SonyL1, SonyR1, SonyOptions, SonyShare };
     return b;
 }
 
@@ -118,14 +118,15 @@ inline SnesInputBindings defaultSnesPlayer2InputBindings() {
     SnesInputBindings b = defaultSnesInputBindings(); // same pad layouts
     // Keyboard: WASD + F/G/H/J, R/T for L/R, Space = Start, B = Select.
     // Deliberately disjoint from Player 1's keys.
-    b.keyboardVk = {'W', 'S', 'A', 'D',
-                    'F', 'G', 'H', 'J',
-                    'R', 'T', VK_SPACE, 'B'};
+    b.keyboardVk = { 'W', 'S', 'A', 'D',
+                     'F', 'G', 'H', 'J',
+                     'R', 'T', VK_SPACE, 'B' };
     return b;
 }
 
 inline constexpr const char* kSnesActionNames[kSnesActionCount] = {
-    "Up", "Down", "Left", "Right", "A", "B", "X", "Y", "L", "R", "Start", "Select"};
+    "Up", "Down", "Left", "Right", "A", "B", "X", "Y", "L", "R", "Start", "Select"
+};
 
 inline bool loadSnesBindingSetting(std::array<SnesInputBindings, 2>& bindings,
                                    const std::string& key, int value) {
@@ -134,13 +135,31 @@ inline bool loadSnesBindingSetting(std::array<SnesInputBindings, 2>& bindings,
     for (int i = 0; i < kSnesActionCount; ++i) {
         const std::string name = kSnesActionNames[i];
         if (!p2) {
-            if (key == "snesKey" + name) { bindings[0].keyboardVk[i] = value; return true; }
-            if (key == "snesPadXbox" + name) { bindings[0].xinputMask[i] = static_cast<u16>(value); return true; }
-            if (key == "snesPadSony" + name) { bindings[0].sonyMask[i] = static_cast<u32>(value); return true; }
+            if (key == "snesKey" + name) {
+                bindings[0].keyboardVk[i] = value;
+                return true;
+            }
+            if (key == "snesPadXbox" + name) {
+                bindings[0].xinputMask[i] = static_cast<u16>(value);
+                return true;
+            }
+            if (key == "snesPadSony" + name) {
+                bindings[0].sonyMask[i] = static_cast<u32>(value);
+                return true;
+            }
         } else {
-            if (key == "snesP2Key" + name) { bindings[1].keyboardVk[i] = value; return true; }
-            if (key == "snesP2PadXbox" + name) { bindings[1].xinputMask[i] = static_cast<u16>(value); return true; }
-            if (key == "snesP2PadSony" + name) { bindings[1].sonyMask[i] = static_cast<u32>(value); return true; }
+            if (key == "snesP2Key" + name) {
+                bindings[1].keyboardVk[i] = value;
+                return true;
+            }
+            if (key == "snesP2PadXbox" + name) {
+                bindings[1].xinputMask[i] = static_cast<u16>(value);
+                return true;
+            }
+            if (key == "snesP2PadSony" + name) {
+                bindings[1].sonyMask[i] = static_cast<u32>(value);
+                return true;
+            }
         }
     }
     return key.rfind("snes", 0) == 0;

@@ -8,7 +8,7 @@
 
 namespace RetroRecomp {
 namespace {
-constexpr char kMagic[8] = {'M', 'D', 'R', 'O', 'M', '1', '\0', '\0'};
+constexpr char kMagic[8] = { 'M', 'D', 'R', 'O', 'M', '1', '\0', '\0' };
 constexpr std::streamoff kTrailerSize =
     static_cast<std::streamoff>(sizeof(u64) + 64 + sizeof(kMagic));
 

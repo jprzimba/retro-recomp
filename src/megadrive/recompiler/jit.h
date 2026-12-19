@@ -22,9 +22,9 @@ struct CompiledBlock {
     u32 guestBytes = 0;
     u32 codeSize = 0;
     u32 irInstructions = 0;
-    bool ramCode = false;              // block was compiled from work RAM
-    u32 memBase = 0;                   // guest address of ramBytes[0]
-    std::vector<u8> ramBytes;          // copy of the guest bytes for SMC checks
+    bool ramCode = false; // block was compiled from work RAM
+    u32 memBase = 0; // guest address of ramBytes[0]
+    std::vector<u8> ramBytes; // copy of the guest bytes for SMC checks
     std::vector<u8> codeCopy; // kept only when loaded from/saved to cache
     void* code = nullptr;
     using Fn = void (*)(M68KState*);
@@ -121,7 +121,10 @@ private:
     ExecutableMemory exec_;
     JitStats stats_;
     std::string lastError_;
-    struct Recent { u32 pc; u32 d0; };
+    struct Recent {
+        u32 pc;
+        u32 d0;
+    };
     std::deque<Recent> recentPc_;
 };
 

@@ -42,8 +42,10 @@ int runDirectPlay(HINSTANCE instance, std::string romPath) {
         const std::filesystem::path exeDir(RetroRecomp::toWide(RetroRecomp::executableDirectory()));
         const std::filesystem::path byExe = exeDir / path.filename();
         const std::filesystem::path byRoot = std::filesystem::path(RetroRecomp::toWide(root)) / path.filename();
-        if (std::filesystem::exists(byExe, ec)) path = byExe;
-        else if (!root.empty() && std::filesystem::exists(byRoot, ec)) path = byRoot;
+        if (std::filesystem::exists(byExe, ec))
+            path = byExe;
+        else if (!root.empty() && std::filesystem::exists(byRoot, ec))
+            path = byRoot;
     }
     if (!std::filesystem::exists(path, ec)) {
         const std::wstring message = L"ROM not found:\n" + path.wstring();

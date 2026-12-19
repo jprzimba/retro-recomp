@@ -26,7 +26,7 @@ struct SnesIrInsn {
 };
 
 struct SnesIrBlock {
-    u32 start = 0;      // 24-bit PBR:PC
+    u32 start = 0; // 24-bit PBR:PC
     u8 pbr = 0;
     u16 pc = 0;
     bool e = false;

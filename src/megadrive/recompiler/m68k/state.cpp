@@ -61,8 +61,10 @@ void takeException(M68KState& s, u16 vector) {
     // byte of every entry (vector 30 = $1E000802) and relies on this
     // truncation to land at $000802; unmasked, the PC misses the ROM
     // image, block building fails, and the guest loops on vector 4.
-    if (s.bus) s.pc = s.bus->read32(static_cast<u32>(vector) * 4) & 0xFFFFFFu;
-    else s.pc = 0;
+    if (s.bus)
+        s.pc = s.bus->read32(static_cast<u32>(vector) * 4) & 0xFFFFFFu;
+    else
+        s.pc = 0;
 }
 
 } // namespace
@@ -87,8 +89,12 @@ void setSR(M68KState& s, u16 value) {
 
 u16 m68k_read16(M68KState& s, u32 addr) { return s.bus ? s.bus->read16(addr) : 0xFFFF; }
 u32 m68k_read32(M68KState& s, u32 addr) { return s.bus ? s.bus->read32(addr) : 0xFFFFFFFF; }
-void m68k_write16(M68KState& s, u32 addr, u16 v) { if (s.bus) s.bus->write16(addr, v); }
-void m68k_write32(M68KState& s, u32 addr, u32 v) { if (s.bus) s.bus->write32(addr, v); }
+void m68k_write16(M68KState& s, u32 addr, u16 v) {
+    if (s.bus) s.bus->write16(addr, v);
+}
+void m68k_write32(M68KState& s, u32 addr, u32 v) {
+    if (s.bus) s.bus->write32(addr, v);
+}
 
 void m68k_push16(M68KState& s, u16 v) {
     s.a[7] -= 2;
@@ -112,9 +118,15 @@ u32 m68k_pop32(M68KState& s) {
 u32 m68k_read8(M68KState* s, u32 addr) { return s->bus ? s->bus->read8(addr) : 0xFF; }
 u32 m68k_read16(M68KState* s, u32 addr) { return s->bus ? s->bus->read16(addr) : 0xFFFF; }
 u32 m68k_read32(M68KState* s, u32 addr) { return s->bus ? s->bus->read32(addr) : 0xFFFFFFFF; }
-void m68k_write8(M68KState* s, u32 addr, u32 v) { if (s->bus) s->bus->write8(addr, static_cast<u8>(v)); }
-void m68k_write16(M68KState* s, u32 addr, u32 v) { if (s->bus) s->bus->write16(addr, static_cast<u16>(v)); }
-void m68k_write32(M68KState* s, u32 addr, u32 v) { if (s->bus) s->bus->write32(addr, v); }
+void m68k_write8(M68KState* s, u32 addr, u32 v) {
+    if (s->bus) s->bus->write8(addr, static_cast<u8>(v));
+}
+void m68k_write16(M68KState* s, u32 addr, u32 v) {
+    if (s->bus) s->bus->write16(addr, static_cast<u16>(v));
+}
+void m68k_write32(M68KState* s, u32 addr, u32 v) {
+    if (s->bus) s->bus->write32(addr, v);
+}
 
 u32 m68k_divu(M68KState* s, u32 dividend, u32 divisor) {
     if (divisor == 0) {
@@ -146,7 +158,10 @@ u32 m68k_divs(M68KState* s, u32 dividend, u32 divisor) {
     }
     s32 dv = static_cast<s32>(dividend);
     s32 dr = static_cast<s16>(divisor & 0xFFFF);
-    if (dr == 0) { s->exc = 5; return dividend; }
+    if (dr == 0) {
+        s->exc = 5;
+        return dividend;
+    }
     s32 q = dv / dr;
     s32 r = dv % dr;
     if (q < -32768 || q > 32767) {
@@ -180,7 +195,8 @@ void m68k_mulu(M68KState* s, u16 src, u16 dst) { s->d[0] = m68k_mulu_value(s, sr
 void m68k_muls(M68KState* s, u16 src, u16 dst) { s->d[0] = m68k_muls_value(s, src, dst); }
 
 u32 m68k_shift(M68KState* s, u8 op, u8 size, u32 value, u32 count) {
-    const u32 mask = maskFor(size);    const u32 msb = signFor(size);
+    const u32 mask = maskFor(size);
+    const u32 msb = signFor(size);
     value &= mask;
     if (count == 0) return value;
     bool x = s->flagX != 0;
@@ -272,14 +288,29 @@ u32 m68k_abcd(M68KState* s, u32 dst, u32 src, bool subtract) {
     if (!subtract) {
         lo = (a & 0xF) + (b & 0xF) + (carry ? 1 : 0);
         hi = ((a >> 4) & 0xF) + ((b >> 4) & 0xF);
-        if (lo > 9) { lo -= 10; ++hi; }
-        if (hi > 9) { hi -= 10; carry = true; } else carry = false;
+        if (lo > 9) {
+            lo -= 10;
+            ++hi;
+        }
+        if (hi > 9) {
+            hi -= 10;
+            carry = true;
+        } else
+            carry = false;
     } else {
         s32 l = static_cast<s32>(a & 0xF) - static_cast<s32>(b & 0xF) - (carry ? 1 : 0);
         s32 h = static_cast<s32>((a >> 4) & 0xF) - static_cast<s32>((b >> 4) & 0xF);
-        if (l < 0) { l += 10; --h; }
-        if (h < 0) { h += 10; carry = true; } else carry = false;
-        lo = static_cast<u32>(l); hi = static_cast<u32>(h);
+        if (l < 0) {
+            l += 10;
+            --h;
+        }
+        if (h < 0) {
+            h += 10;
+            carry = true;
+        } else
+            carry = false;
+        lo = static_cast<u32>(l);
+        hi = static_cast<u32>(h);
     }
     u32 result = ((hi & 0xF) << 4) | (lo & 0xF);
     s->flagC = carry ? 1 : 0;
@@ -307,10 +338,10 @@ u32 m68k_bitop(M68KState* s, u8 op, u32 value, u32 bit, u8 size) {
     bool wasSet = (value & mask) != 0;
     s->flagZ = wasSet ? 0 : 1;
     switch (op) {
-    case 0: break;                         // BTST
-    case 1: value |= mask; break;          // BSET
-    case 2: value &= ~mask; break;         // BCLR
-    case 3: value ^= mask; break;          // BCHG
+    case 0: break; // BTST
+    case 1: value |= mask; break; // BSET
+    case 2: value &= ~mask; break; // BCLR
+    case 3: value ^= mask; break; // BCHG
     default: break;
     }
     return value;
@@ -386,7 +417,10 @@ void m68k_illegal(M68KState* s) { takeException(*s, 4); }
 void m68k_trace_check(M68KState* s) { (void)s; }
 
 void m68k_move_to_sr(M68KState* s, u32 value) {
-    if (!(s->sr & 0x2000)) { takeException(*s, 8); return; }
+    if (!(s->sr & 0x2000)) {
+        takeException(*s, 8);
+        return;
+    }
     setSR(*s, static_cast<u16>(value));
 }
 
@@ -395,17 +429,24 @@ void m68k_move_to_ccr(M68KState* s, u32 value) { setCCRFromSR(*s, static_cast<u1
 
 void m68k_move_usp(M68KState* s, u32 areg, bool toUsp) {
     areg &= 7;
-    if (!(s->sr & 0x2000)) { takeException(*s, 8); return; }
-    if (toUsp) s->usp = s->a[areg];
-    else s->a[areg] = s->usp;
+    if (!(s->sr & 0x2000)) {
+        takeException(*s, 8);
+        return;
+    }
+    if (toUsp)
+        s->usp = s->a[areg];
+    else
+        s->a[areg] = s->usp;
 }
 
 u32 m68k_readmovem(M68KState* s, u32 addr, u8 size) {
     return size == 4 ? m68k_read32(*s, addr) : m68k_read16(*s, addr);
 }
 void m68k_writemovem(M68KState* s, u32 addr, u32 value, u8 size) {
-    if (size == 4) m68k_write32(*s, addr, value);
-    else m68k_write16(*s, addr, static_cast<u16>(value));
+    if (size == 4)
+        m68k_write32(*s, addr, value);
+    else
+        m68k_write16(*s, addr, static_cast<u16>(value));
 }
 
 bool m68k_take_interrupt(M68KState& s, int level, u32 vector) {
@@ -425,10 +466,14 @@ bool m68k_take_interrupt(M68KState& s, int level, u32 vector) {
 }
 
 M68KFlagsSnapshot snapshotFlags(const M68KState& s) {
-    return {s.flagN, s.flagZ, s.flagV, s.flagC, s.flagX};
+    return { s.flagN, s.flagZ, s.flagV, s.flagC, s.flagX };
 }
 void restoreFlags(M68KState& s, const M68KFlagsSnapshot& f) {
-    s.flagN = f.n; s.flagZ = f.z; s.flagV = f.v; s.flagC = f.c; s.flagX = f.x;
+    s.flagN = f.n;
+    s.flagZ = f.z;
+    s.flagV = f.v;
+    s.flagC = f.c;
+    s.flagX = f.x;
 }
 
 u32 m68k_shift_call(M68KState* s, u32 packed, u32 value) {
@@ -524,8 +569,10 @@ void m68k_logical_status(M68KState* s, u32 value, u32 mode) {
     case 1: r = static_cast<u16>(cur & v); break;
     default: r = static_cast<u16>(cur ^ v); break;
     }
-    if (ccrOnly) setCCRFromSR(*s, r);
-    else setSR(*s, r);
+    if (ccrOnly)
+        setCCRFromSR(*s, r);
+    else
+        setSR(*s, r);
 }
 
 } // namespace RetroRecomp

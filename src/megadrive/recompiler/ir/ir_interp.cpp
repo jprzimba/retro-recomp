@@ -4,21 +4,27 @@
 namespace RetroRecomp::ir {
 namespace {
 
-u32 maskFor(u8 size) { return size == 1 ? 0xFFu : size == 2 ? 0xFFFFu : 0xFFFFFFFFu; }
-u32 signFor(u8 size) { return size == 1 ? 0x80u : size == 2 ? 0x8000u : 0x80000000u; }
+u32 maskFor(u8 size) { return size == 1 ? 0xFFu : size == 2 ? 0xFFFFu :
+                                                              0xFFFFFFFFu; }
+u32 signFor(u8 size) { return size == 1 ? 0x80u : size == 2 ? 0x8000u :
+                                                              0x80000000u; }
 
 void updateBase(M68KState& s, const MemOperand& m, bool pre) {
     if (m.baseReg == 0xFF) return;
     u32 amount = m.accessSize ? m.accessSize : 1;
     if (m.accessSize == 1 && m.baseReg == 7) amount = 2;
-    if (pre) s.a[m.baseReg] -= amount;
-    else s.a[m.baseReg] += amount;
+    if (pre)
+        s.a[m.baseReg] -= amount;
+    else
+        s.a[m.baseReg] += amount;
 }
 
 u32 effectiveAddress(M68KState& s, const MemOperand& m, bool update) {
     u32 base;
-    if (m.baseReg == 0xFF) base = static_cast<u32>(m.disp);
-    else base = s.a[m.baseReg] + static_cast<u32>(m.disp);
+    if (m.baseReg == 0xFF)
+        base = static_cast<u32>(m.disp);
+    else
+        base = s.a[m.baseReg] + static_cast<u32>(m.disp);
     if (update && m.preDec) {
         updateBase(s, m, true);
         base = s.a[m.baseReg] + static_cast<u32>(m.disp);
@@ -112,7 +118,10 @@ struct RmwDest {
         return readAt(s, addr, size);
     }
     void finish(M68KState& s, const Operand& o, u8 size, u32 value) {
-        if (!isMem) { writeOperand(s, o, size, value); return; }
+        if (!isMem) {
+            writeOperand(s, o, size, value);
+            return;
+        }
         writeAt(s, addr, size, value);
         if (o.mem.postInc) updateBase(s, o.mem, false);
     }
@@ -144,8 +153,10 @@ void setAddFlags(M68KState& s, u32 dst, u32 src, u32 result, u8 size, bool withX
     if (setX) s.flagX = s.flagC;
     s.flagV = ((((dst & mask) ^ r) & ((src & mask) ^ r) & sign) != 0) ? 1 : 0;
     s.flagN = (r & sign) ? 1 : 0;
-    if (withX) { if (r != 0) s.flagZ = 0; }
-    else s.flagZ = r == 0 ? 1 : 0;
+    if (withX) {
+        if (r != 0) s.flagZ = 0;
+    } else
+        s.flagZ = r == 0 ? 1 : 0;
     (void)result;
 }
 
@@ -159,8 +170,10 @@ void setSubFlags(M68KState& s, u32 dst, u32 src, u32 result, u8 size, bool withX
     if (setX) s.flagX = s.flagC;
     s.flagV = ((((dst & mask) ^ (src & mask)) & ((dst & mask) ^ r) & sign) != 0) ? 1 : 0;
     s.flagN = (r & sign) ? 1 : 0;
-    if (withX) { if (r != 0) s.flagZ = 0; }
-    else s.flagZ = r == 0 ? 1 : 0;
+    if (withX) {
+        if (r != 0) s.flagZ = 0;
+    } else
+        s.flagZ = r == 0 ? 1 : 0;
     (void)result;
 }
 
@@ -174,15 +187,18 @@ void setNegFlags(M68KState& s, u32 dst, u32 result, u8 size, bool withX) {
     u32 r = result & mask;
     s.flagV = (((dst & mask) & r & sign) != 0) ? 1 : 0;
     s.flagN = (r & sign) ? 1 : 0;
-    if (withX) { if (r != 0) s.flagZ = 0; }
-    else s.flagZ = r == 0 ? 1 : 0;
+    if (withX) {
+        if (r != 0) s.flagZ = 0;
+    } else
+        s.flagZ = r == 0 ? 1 : 0;
     (void)sub;
 }
 
 void movemTransfer(M68KState& s, const Insn& in) {
     u32 base = addressOfOperand(s, in.a);
     u32 count = 0;
-    for (int i = 0; i < 16; ++i) if (in.mask & (1u << i)) ++count;
+    for (int i = 0; i < 16; ++i)
+        if (in.mask & (1u << i)) ++count;
     u8 sz = in.size;
     if (in.toMemory) {
         bool pre = in.a.mem.preDec;
@@ -194,24 +210,32 @@ void movemTransfer(M68KState& s, const Insn& in) {
                 if (!(in.mask & (1u << bit))) continue;
                 u32 regIndex = 15 - bit;
                 u32 value;
-                if (regIndex < 8) value = s.d[regIndex];
-                else value = s.a[regIndex - 8];
-                if (sz == 4) s.bus->write32(addr, value);
-                else s.bus->write16(addr, static_cast<u16>(value));
+                if (regIndex < 8)
+                    value = s.d[regIndex];
+                else
+                    value = s.a[regIndex - 8];
+                if (sz == 4)
+                    s.bus->write32(addr, value);
+                else
+                    s.bus->write16(addr, static_cast<u16>(value));
                 addr += sz;
             }
         } else {
             for (int bit = 0; bit < 16; ++bit) {
                 if (!(in.mask & (1u << bit))) continue;
                 u32 value = bit < 8 ? s.d[bit] : s.a[bit - 8];
-                if (sz == 4) s.bus->write32(addr, value);
-                else s.bus->write16(addr, static_cast<u16>(value));
+                if (sz == 4)
+                    s.bus->write32(addr, value);
+                else
+                    s.bus->write16(addr, static_cast<u16>(value));
                 addr += sz;
             }
         }
         if (in.a.mem.baseReg != 0xFF) {
-            if (in.a.mem.preDec) s.a[in.a.mem.baseReg] = base - static_cast<u32>(count * sz);
-            else if (in.a.mem.postInc) s.a[in.a.mem.baseReg] = base + static_cast<u32>(count * sz);
+            if (in.a.mem.preDec)
+                s.a[in.a.mem.baseReg] = base - static_cast<u32>(count * sz);
+            else if (in.a.mem.postInc)
+                s.a[in.a.mem.baseReg] = base + static_cast<u32>(count * sz);
         }
     } else {
         u32 addr = base;
@@ -223,8 +247,10 @@ void movemTransfer(M68KState& s, const Insn& in) {
                 // registers too (68010+ preserves the high word). Golden
                 // Axe's player-select setup restores a $FFC1A0 pointer held
                 // in D5 across a MOVEQ #0,D5 and relies on the extension.
-                if (sz == 4) s.d[bit] = v;
-                else s.d[bit] = signExtend16(v);
+                if (sz == 4)
+                    s.d[bit] = v;
+                else
+                    s.d[bit] = signExtend16(v);
             } else {
                 s.a[bit - 8] = sz == 4 ? v : signExtend16(v);
             }
@@ -285,12 +311,25 @@ void executeInsn(M68KState& s, const Insn& in, u32 fallthrough) {
         a = readOperand(s, in.a, size);
         RmwDest dst;
         b = in.op == Op::Cmp ? readOperand(s, in.b, size) : dst.begin(s, in.b, size);
-        if (in.op == Op::Add) { result = (b + a) & maskFor(size); setAddFlags(s, b, a, result, size, false); }
-        else if (in.op == Op::Sub) { result = (b - a) & maskFor(size); setSubFlags(s, b, a, result, size, false); }
-        else if (in.op == Op::Cmp) { result = (b - a) & maskFor(size); setSubFlags(s, b, a, result, size, false, false); }
-        else if (in.op == Op::And) { result = b & a; setLogicFlags(s, result, size); }
-        else if (in.op == Op::Or) { result = b | a; setLogicFlags(s, result, size); }
-        else { result = b ^ a; setLogicFlags(s, result, size); }
+        if (in.op == Op::Add) {
+            result = (b + a) & maskFor(size);
+            setAddFlags(s, b, a, result, size, false);
+        } else if (in.op == Op::Sub) {
+            result = (b - a) & maskFor(size);
+            setSubFlags(s, b, a, result, size, false);
+        } else if (in.op == Op::Cmp) {
+            result = (b - a) & maskFor(size);
+            setSubFlags(s, b, a, result, size, false, false);
+        } else if (in.op == Op::And) {
+            result = b & a;
+            setLogicFlags(s, result, size);
+        } else if (in.op == Op::Or) {
+            result = b | a;
+            setLogicFlags(s, result, size);
+        } else {
+            result = b ^ a;
+            setLogicFlags(s, result, size);
+        }
         if (in.op != Op::Cmp) dst.finish(s, in.b, size, result);
         break;
     }
@@ -300,9 +339,11 @@ void executeInsn(M68KState& s, const Insn& in, u32 fallthrough) {
         a = readOperand(s, in.a, size);
         if (size == 2) a = signExtend16(a);
         b = s.a[in.b.reg];
-        if (in.op == Op::AddA) { s.a[in.b.reg] = b + a; }
-        else if (in.op == Op::SubA) { s.a[in.b.reg] = b - a; }
-        else {
+        if (in.op == Op::AddA) {
+            s.a[in.b.reg] = b + a;
+        } else if (in.op == Op::SubA) {
+            s.a[in.b.reg] = b - a;
+        } else {
             result = b - a;
             s.flagC = (b < a) ? 1 : 0;
             s.flagV = (((b ^ a) & (b ^ result)) & 0x80000000u) ? 1 : 0;
@@ -316,8 +357,13 @@ void executeInsn(M68KState& s, const Insn& in, u32 fallthrough) {
         RmwDest dst;
         b = dst.begin(s, in.b, size);
         a = in.imm;
-        if (in.op == Op::AddQ) { result = (b + a) & maskFor(size); setAddFlags(s, b, a, result, size, false); }
-        else { result = (b - a) & maskFor(size); setSubFlags(s, b, a, result, size, false); }
+        if (in.op == Op::AddQ) {
+            result = (b + a) & maskFor(size);
+            setAddFlags(s, b, a, result, size, false);
+        } else {
+            result = (b - a) & maskFor(size);
+            setSubFlags(s, b, a, result, size, false);
+        }
         dst.finish(s, in.b, size, result);
         break;
     }
@@ -332,8 +378,13 @@ void executeInsn(M68KState& s, const Insn& in, u32 fallthrough) {
         a = readOperand(s, in.a, size);
         RmwDest dst;
         b = dst.begin(s, in.b, size);
-        if (in.op == Op::AddX) { result = (b + a + s.flagX) & maskFor(size); setAddFlags(s, b, a, result, size, true); }
-        else { result = (b - a - s.flagX) & maskFor(size); setSubFlags(s, b, a, result, size, true); }
+        if (in.op == Op::AddX) {
+            result = (b + a + s.flagX) & maskFor(size);
+            setAddFlags(s, b, a, result, size, true);
+        } else {
+            result = (b - a - s.flagX) & maskFor(size);
+            setSubFlags(s, b, a, result, size, true);
+        }
         dst.finish(s, in.b, size, result);
         break;
     }
@@ -423,24 +474,39 @@ void executeInsn(M68KState& s, const Insn& in, u32 fallthrough) {
         result = in.op == Op::DivU ? m68k_divu(&s, b, a) : m68k_divs(&s, b, a);
         if (s.exc == 0) s.d[in.b.reg] = result;
         break;
-    case Op::Asl: case Op::Asr: case Op::Lsl: case Op::Lsr:
-    case Op::Rol: case Op::Ror: case Op::Roxl: case Op::Roxr: {
+    case Op::Asl:
+    case Op::Asr:
+    case Op::Lsl:
+    case Op::Lsr:
+    case Op::Rol:
+    case Op::Ror:
+    case Op::Roxl:
+    case Op::Roxr: {
         RmwDest dst;
         b = dst.begin(s, in.b, size);
         u32 count = in.imm;
         if (in.a.kind == Operand::Kind::Dn) count = s.d[in.a.reg] & 63;
-        u8 op = in.op == Op::Asl ? 0 : in.op == Op::Asr ? 1 : in.op == Op::Lsl ? 2 :
-                in.op == Op::Lsr ? 3 : in.op == Op::Rol ? 4 : in.op == Op::Ror ? 5 :
-                in.op == Op::Roxl ? 6 : 7;
+        u8 op = in.op == Op::Asl ? 0 : in.op == Op::Asr ? 1 :
+            in.op == Op::Lsl                            ? 2 :
+            in.op == Op::Lsr                            ? 3 :
+            in.op == Op::Rol                            ? 4 :
+            in.op == Op::Ror                            ? 5 :
+            in.op == Op::Roxl                           ? 6 :
+                                                          7;
         result = m68k_shift(&s, op, size, b, count);
         dst.finish(s, in.b, size, result);
         break;
     }
-    case Op::Btst: case Op::Bset: case Op::Bclr: case Op::Bchg: {
+    case Op::Btst:
+    case Op::Bset:
+    case Op::Bclr:
+    case Op::Bchg: {
         RmwDest dst;
         b = in.op == Op::Btst ? readOperand(s, in.b, size) : dst.begin(s, in.b, size);
         u32 bit = in.a.kind == Operand::Kind::Dn ? s.d[in.a.reg] : in.a.imm;
-        u8 op = in.op == Op::Btst ? 0 : in.op == Op::Bset ? 1 : in.op == Op::Bclr ? 2 : 3;
+        u8 op = in.op == Op::Btst ? 0 : in.op == Op::Bset ? 1 :
+            in.op == Op::Bclr                             ? 2 :
+                                                            3;
         result = m68k_bitop(&s, op, b, bit, size);
         if (in.op != Op::Btst) dst.finish(s, in.b, size, result);
         break;
@@ -472,7 +538,10 @@ void executeInsn(M68KState& s, const Insn& in, u32 fallthrough) {
             u32 v = s.d[in.b.reg] & 0xFFFF;
             v = (v - 1) & 0xFFFF;
             s.d[in.b.reg] = (s.d[in.b.reg] & 0xFFFF0000u) | v;
-            if (v != 0xFFFF) { s.pc = in.target; return; }
+            if (v != 0xFFFF) {
+                s.pc = in.target;
+                return;
+            }
         }
         s.pc = fallthrough;
         return;
@@ -495,8 +564,10 @@ void executeInsn(M68KState& s, const Insn& in, u32 fallthrough) {
             m68k_movep_write(&s, addressOfOperand(s, in.b), size, v);
         } else {
             u32 v = m68k_movep_read(&s, addressOfOperand(s, in.b), size);
-            if (size == 2) s.d[in.a.reg] = (s.d[in.a.reg] & 0xFFFF0000u) | (v & 0xFFFF);
-            else s.d[in.a.reg] = v;
+            if (size == 2)
+                s.d[in.a.reg] = (s.d[in.a.reg] & 0xFFFF0000u) | (v & 0xFFFF);
+            else
+                s.d[in.a.reg] = v;
         }
         break;
     case Op::MoveFromSR: {
@@ -524,8 +595,14 @@ void executeInsn(M68KState& s, const Insn& in, u32 fallthrough) {
     case Op::Exg: {
         u32 av = in.a.kind == Operand::Kind::An ? s.a[in.a.reg] : s.d[in.a.reg];
         u32 bv = in.b.kind == Operand::Kind::An ? s.a[in.b.reg] : s.d[in.b.reg];
-        if (in.a.kind == Operand::Kind::An) s.a[in.a.reg] = bv; else s.d[in.a.reg] = bv;
-        if (in.b.kind == Operand::Kind::An) s.a[in.b.reg] = av; else s.d[in.b.reg] = av;
+        if (in.a.kind == Operand::Kind::An)
+            s.a[in.a.reg] = bv;
+        else
+            s.d[in.a.reg] = bv;
+        if (in.b.kind == Operand::Kind::An)
+            s.a[in.b.reg] = av;
+        else
+            s.d[in.b.reg] = av;
         break;
     }
     case Op::Chk:

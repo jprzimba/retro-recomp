@@ -59,7 +59,8 @@ void copyD3DCompiler(const std::string& releaseDirectory) {
 void writeReadme(const std::string& releaseDirectory, const std::string& romPath) {
     const std::string exe = toUtf8(
         std::filesystem::path(toWide(releaseExePath(romPath, releaseDirectory)))
-            .filename().wstring());
+            .filename()
+            .wstring());
     std::ofstream f(toWide(joinPath(releaseDirectory, "README.txt")), std::ios::trunc);
     if (!f) return;
     f << "Retro Recomp release build\n\n"
@@ -85,8 +86,10 @@ void writeReadme(const std::string& releaseDirectory, const std::string& romPath
 std::string releaseExePath(const std::string& romPath, const std::string& releaseDirectory) {
     const std::string name = sanitizedStem(romPath) + ".exe";
     std::filesystem::path dir;
-    if (releaseDirectory.empty()) dir = std::filesystem::path(toWide(romPath)).parent_path();
-    else dir = std::filesystem::path(toWide(releaseDirectory));
+    if (releaseDirectory.empty())
+        dir = std::filesystem::path(toWide(romPath)).parent_path();
+    else
+        dir = std::filesystem::path(toWide(releaseDirectory));
     return toUtf8((dir / toWide(name)).wstring());
 }
 
@@ -146,7 +149,7 @@ bool releaseBuildMatches(const std::string& releaseDirectory,
 
     auto hasEmbeddedHash = [&](const std::string& path) {
         return std::filesystem::exists(toWide(path)) &&
-               readEmbeddedRomHash(path) == sha256;
+            readEmbeddedRomHash(path) == sha256;
     };
 
     bool found = false;

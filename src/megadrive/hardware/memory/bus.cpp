@@ -38,16 +38,17 @@ void Bus::setupSram() {
         return;
     }
     switch (rom_->header.sramType) {
-    case 0xA0: case 0xE0: sramMode_ = SramMode::Word; break;
-    case 0xB0: case 0xF0: sramMode_ = SramMode::ByteEven; break;
-    case 0xB8: case 0xF8: sramMode_ = SramMode::ByteOdd; break;
+    case 0xA0:
+    case 0xE0: sramMode_ = SramMode::Word; break;
+    case 0xB0:
+    case 0xF0: sramMode_ = SramMode::ByteEven; break;
+    case 0xB8:
+    case 0xF8: sramMode_ = SramMode::ByteOdd; break;
     default: return; // unknown types stay unimplemented
     }
     sramStart_ = rom_->header.sramStart;
     sramEnd_ = rom_->header.sramEnd;
-    const u32 cap = sramMode_ == SramMode::Word
-                        ? (sramEnd_ - sramStart_ + 1)
-                        : ((sramEnd_ - sramStart_) / 2 + 1);
+    const u32 cap = sramMode_ == SramMode::Word ? (sramEnd_ - sramStart_ + 1) : ((sramEnd_ - sramStart_) / 2 + 1);
     if (cap == 0 || cap > 0x200000u) {
         sramMode_ = SramMode::None;
         sramStart_ = sramEnd_ = 0;
@@ -123,9 +124,7 @@ u8 Bus::eepromReadPort() {
         return static_cast<u8>(eepromWriteOp_ ? 0x00 : ((eepromWord(eepromAddr_) >> 15) & 1) << 1);
     case EepromState::DataOut: {
         if (eepromPrevSk_) eepromSampled_ = true;
-        const int bit = eepromBitPos_ < 16
-                            ? static_cast<int>((eepromWord(eepromAddr_) >> (15 - eepromBitPos_)) & 1)
-                            : 1;
+        const int bit = eepromBitPos_ < 16 ? static_cast<int>((eepromWord(eepromAddr_) >> (15 - eepromBitPos_)) & 1) : 1;
         return static_cast<u8>((bit << 1) | bit);
     }
     default:
@@ -218,7 +217,7 @@ void Bus::reset() {
     // ROM banking exists only on images larger than the 4 MiB window
     // (Super Street Fighter II, 5 MiB): windows 1-7 start identity-mapped.
     romBanking_ = rom_ && rom_->size() > 0x400000u;
-    romBanks_ = {0, 1, 2, 3, 4, 5, 6, 7};
+    romBanks_ = { 0, 1, 2, 3, 4, 5, 6, 7 };
     workRam_.fill(0);
     z80Ram_.fill(0);
     z80BankAddr_ = 0;
@@ -229,7 +228,9 @@ void Bus::reset() {
     z80BusRequested_ = false;
     z80BusGranted_ = false;
     z80ResetReleased_ = false;
-    if (z80_) { z80_->reset(); }
+    if (z80_) {
+        z80_->reset();
+    }
     z80Accesses_ = 0;
     ioWrites_ = 0;
 }
@@ -370,7 +371,10 @@ void Bus::write8(u32 addr, u8 value) {
         return;
     }
     if (writeBankRegister(addr, value)) return;
-    if (addr >= 0xA10000 && addr < 0xA14000) { writeIo(addr, value); return; }
+    if (addr >= 0xA10000 && addr < 0xA14000) {
+        writeIo(addr, value);
+        return;
+    }
     if (addr >= 0xC00000 && addr < 0xC00010) {
         switch (addr & 0x0C) {
         case 0x00: {
@@ -427,17 +431,23 @@ void Bus::write16(u32 addr, u16 value) {
     }
     if (addr >= 0xC00000 && addr < 0xC00010) {
         switch (addr & 0x0F) {
-        case 0x00: case 0x02:
+        case 0x00:
+        case 0x02:
             if (accessHook) accessHook(addr, true, value);
             vdp_.writeData(value);
             return;
-        case 0x04: case 0x06:
+        case 0x04:
+        case 0x06:
             if (accessHook) accessHook(addr, true, value);
             vdp_.writeControl(value);
             return;
-        case 0x08: case 0x0A: return; // HV counter is read-only
+        case 0x08:
+        case 0x0A: return; // HV counter is read-only
         case 0x10:
-            if (psg_) { psg_->write(static_cast<u8>(value >> 8)); psg_->write(static_cast<u8>(value)); }
+            if (psg_) {
+                psg_->write(static_cast<u8>(value >> 8));
+                psg_->write(static_cast<u8>(value));
+            }
             return;
         default: return;
         }
@@ -557,7 +567,10 @@ u8 Bus::z80Read(u16 addr) {
 
 void Bus::z80Write(u16 addr, u8 value) {
     ++z80Accesses_;
-    if (addr < 0x2000) { z80Ram_[addr] = value; return; }
+    if (addr < 0x2000) {
+        z80Ram_[addr] = value;
+        return;
+    }
     if (addr >= 0x6000 && addr <= 0x60FF) {
         z80BankAddr_ = ((z80BankAddr_ >> 1) | ((value & 1u) << 23)) & 0xFF8000u;
         return;

@@ -12,18 +12,25 @@ void Emitter::memModrm(u8 regField, Reg base, s32 disp) {
     bool needSib = (b == 4); // RSP/R12
     bool forceDisp = (b == 5); // RBP/R13 with no displacement needs disp8=0
     u8 mod;
-    if (disp == 0 && !forceDisp) mod = 0;
-    else if (disp >= -128 && disp <= 127) mod = 1;
-    else mod = 2;
+    if (disp == 0 && !forceDisp)
+        mod = 0;
+    else if (disp >= -128 && disp <= 127)
+        mod = 1;
+    else
+        mod = 2;
     if (needSib) {
         modrm(mod, regField, 4);
         emit8(static_cast<u8>((0 << 6) | (4 << 3) | b)); // scale=1, no index
-        if (mod == 1) emit8(static_cast<u8>(disp));
-        else if (mod == 2) emit32(static_cast<u32>(disp));
+        if (mod == 1)
+            emit8(static_cast<u8>(disp));
+        else if (mod == 2)
+            emit32(static_cast<u32>(disp));
     } else {
         modrm(mod, regField, base);
-        if (mod == 1) emit8(static_cast<u8>(disp));
-        else if (mod == 2) emit32(static_cast<u32>(disp));
+        if (mod == 1)
+            emit8(static_cast<u8>(disp));
+        else if (mod == 2)
+            emit32(static_cast<u32>(disp));
     }
 }
 
@@ -69,9 +76,12 @@ void Emitter::movMemImm(Reg base, s32 disp, u32 imm, Size size) {
     rex(size == Q, RAX, RAX, base);
     emit8(size == B ? 0xC6 : 0xC7);
     memModrm(0, base, disp);
-    if (size == B) emit8(static_cast<u8>(imm));
-    else if (size == W) emit16(static_cast<u16>(imm));
-    else emit32(imm);
+    if (size == B)
+        emit8(static_cast<u8>(imm));
+    else if (size == W)
+        emit16(static_cast<u16>(imm));
+    else
+        emit32(imm);
 }
 
 void Emitter::movzxRegMem(Reg dst, Reg base, s32 disp, Size srcSize) {
@@ -97,7 +107,7 @@ void Emitter::movzxRegReg8(Reg dst, Reg src8) {
 
 void Emitter::aluOpcode(u8 op, Size size) {
     // op is the group index for ALU operations (0=add,1=or,2=adc,3=sbb,4=and,5=sub,6=xor,7=cmp).
-    static const u8 bases[8] = {0x00, 0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38};
+    static const u8 bases[8] = { 0x00, 0x08, 0x10, 0x18, 0x20, 0x28, 0x30, 0x38 };
     emit8(static_cast<u8>(bases[op & 7] + (size == B ? 0 : 1)));
 }
 
@@ -113,9 +123,12 @@ void Emitter::aluRegImm(u8 op, Reg dst, u32 imm, Size size) {
     rex(size == Q, RAX, RAX, dst);
     emit8(size == B ? 0x80 : 0x81);
     modrm(3, op & 7, dst);
-    if (size == B) emit8(static_cast<u8>(imm));
-    else if (size == W) emit16(static_cast<u16>(imm));
-    else emit32(imm);
+    if (size == B)
+        emit8(static_cast<u8>(imm));
+    else if (size == W)
+        emit16(static_cast<u16>(imm));
+    else
+        emit32(imm);
 }
 
 void Emitter::testRegReg(Reg a, Reg b, Size size) {
@@ -233,13 +246,27 @@ void Emitter::popReg(Reg reg) {
 
 void Emitter::subRsp(u32 amount) {
     emit8(0x48);
-    if (amount <= 127) { emit8(0x83); emit8(0xEC); emit8(static_cast<u8>(amount)); }
-    else { emit8(0x81); emit8(0xEC); emit32(amount); }
+    if (amount <= 127) {
+        emit8(0x83);
+        emit8(0xEC);
+        emit8(static_cast<u8>(amount));
+    } else {
+        emit8(0x81);
+        emit8(0xEC);
+        emit32(amount);
+    }
 }
 void Emitter::addRsp(u32 amount) {
     emit8(0x48);
-    if (amount <= 127) { emit8(0x83); emit8(0xC4); emit8(static_cast<u8>(amount)); }
-    else { emit8(0x81); emit8(0xC4); emit32(amount); }
+    if (amount <= 127) {
+        emit8(0x83);
+        emit8(0xC4);
+        emit8(static_cast<u8>(amount));
+    } else {
+        emit8(0x81);
+        emit8(0xC4);
+        emit32(amount);
+    }
 }
 
 void Emitter::leaRegMem(Reg dst, Reg base, s32 disp) {

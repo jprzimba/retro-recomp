@@ -83,8 +83,7 @@ public:
     // Delivers pending interrupts and runs the 68000 for a slice; exposed for
     // diagnostics/tests.
     bool runCpuSlice(u32 cycles, int level = 0, u32 vector = 0) {
-        return interpreted_ ? runCpuInterpreted(cycles, level, vector)
-                            : jit_.run(cycles, level, vector);
+        return interpreted_ ? runCpuInterpreted(cycles, level, vector) : jit_.run(cycles, level, vector);
     }
 
 private:

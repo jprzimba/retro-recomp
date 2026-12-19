@@ -34,7 +34,11 @@ void Controllers::reset() {
     // the port-3 control register ($A1000D) to detect TMSS hardware and
     // skips its pad-table setup ($FE38) when it reads high; with the old
     // 0x40 reset value the A/B buttons never reached the game.
-    for (auto& p : ports_) { p.control = 0x00; p.th = true; p.lastTh = true; }
+    for (auto& p : ports_) {
+        p.control = 0x00;
+        p.th = true;
+        p.lastTh = true;
+    }
 }
 
 void Controllers::setButtons(int port, u16 buttons) {

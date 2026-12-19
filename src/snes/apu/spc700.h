@@ -36,9 +36,23 @@ public:
     void halt() { halted_ = true; }
 
 private:
-    enum class AluOp { Or, And, Eor, Cmp, Adc, Sbc, Ld };
-    enum class UnaryOp { Asl, Rol, Lsr, Ror, Dec, Inc };
-    enum class WordOp { Addw, Subw, Cmpw, Ldw };
+    enum class AluOp { Or,
+                       And,
+                       Eor,
+                       Cmp,
+                       Adc,
+                       Sbc,
+                       Ld };
+    enum class UnaryOp { Asl,
+                         Rol,
+                         Lsr,
+                         Ror,
+                         Dec,
+                         Inc };
+    enum class WordOp { Addw,
+                        Subw,
+                        Cmpw,
+                        Ldw };
 
     u8 fetch();
     u8 load(u8 address);

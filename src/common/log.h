@@ -6,7 +6,10 @@
 #include <string>
 
 namespace RetroRecomp {
-enum class LogLevel { Debug, Info, Warn, Error };
+enum class LogLevel { Debug,
+                      Info,
+                      Warn,
+                      Error };
 
 // Thread-safe logger. A sink can be installed by the launcher to show log text.
 class Log {

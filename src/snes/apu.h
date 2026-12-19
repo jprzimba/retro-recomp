@@ -62,7 +62,12 @@ public:
     double audioRms() const;
 
 private:
-    enum class IplState { Inactive, Init, WaitCC, Block, WaitZero, Transfer };
+    enum class IplState { Inactive,
+                          Init,
+                          WaitCC,
+                          Block,
+                          WaitZero,
+                          Transfer };
 
     struct Timer {
         u32 stage0 = 0;
@@ -91,7 +96,7 @@ private:
     AudioMixer* audioMixer_ = nullptr;
 
     u8 hostPort_[4]{}; // main CPU -> SPC700 ($F4-$F7 inputs)
-    u8 apuPort_[4]{};  // SPC700 -> main CPU ($2140-$2143 outputs)
+    u8 apuPort_[4]{}; // SPC700 -> main CPU ($2140-$2143 outputs)
     // Per-port write sequence counters let the high-level IPL protocol wait
     // for both the progress index ($2140) and data byte ($2141) writes even
     // when the main CPU advances the APU between the two stores (interpreter

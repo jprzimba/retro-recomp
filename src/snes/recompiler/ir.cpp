@@ -7,19 +7,34 @@ namespace RetroRecomp::snes {
 bool snesIrEndsBlock(const SnesInsn& insn) {
     switch (insn.mnemonic) {
     // Control-flow terminators.
-    case SnesMnemonic::Bcc: case SnesMnemonic::Bcs: case SnesMnemonic::Beq:
-    case SnesMnemonic::Bmi: case SnesMnemonic::Bne: case SnesMnemonic::Bpl:
-    case SnesMnemonic::Bra: case SnesMnemonic::Brl: case SnesMnemonic::Bvc:
+    case SnesMnemonic::Bcc:
+    case SnesMnemonic::Bcs:
+    case SnesMnemonic::Beq:
+    case SnesMnemonic::Bmi:
+    case SnesMnemonic::Bne:
+    case SnesMnemonic::Bpl:
+    case SnesMnemonic::Bra:
+    case SnesMnemonic::Brl:
+    case SnesMnemonic::Bvc:
     case SnesMnemonic::Bvs:
-    case SnesMnemonic::Jmp: case SnesMnemonic::Jml:
-    case SnesMnemonic::Jsr: case SnesMnemonic::Jsl:
-    case SnesMnemonic::Rts: case SnesMnemonic::Rtl: case SnesMnemonic::Rti:
-    case SnesMnemonic::Brk: case SnesMnemonic::Cop:
-    case SnesMnemonic::Wai: case SnesMnemonic::Stp:
-    case SnesMnemonic::Mvn: case SnesMnemonic::Mvp:
+    case SnesMnemonic::Jmp:
+    case SnesMnemonic::Jml:
+    case SnesMnemonic::Jsr:
+    case SnesMnemonic::Jsl:
+    case SnesMnemonic::Rts:
+    case SnesMnemonic::Rtl:
+    case SnesMnemonic::Rti:
+    case SnesMnemonic::Brk:
+    case SnesMnemonic::Cop:
+    case SnesMnemonic::Wai:
+    case SnesMnemonic::Stp:
+    case SnesMnemonic::Mvn:
+    case SnesMnemonic::Mvp:
     // Width-changing instructions end the block so the next block is
     // compiled for the new M/X/E state.
-    case SnesMnemonic::Rep: case SnesMnemonic::Sep: case SnesMnemonic::Xce:
+    case SnesMnemonic::Rep:
+    case SnesMnemonic::Sep:
+    case SnesMnemonic::Xce:
     case SnesMnemonic::Plp:
         return true;
     default:

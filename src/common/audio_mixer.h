@@ -23,9 +23,9 @@ public:
 
 private:
     std::array<s16, kRingFrames * 2> ring_{};
-    std::atomic<u32> write_{0};
-    std::atomic<u32> read_{0};
-    std::atomic<float> volume_{1.0f};
+    std::atomic<u32> write_{ 0 };
+    std::atomic<u32> read_{ 0 };
+    std::atomic<float> volume_{ 1.0f };
 };
 
 } // namespace RetroRecomp

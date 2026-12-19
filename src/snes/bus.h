@@ -39,7 +39,7 @@ public:
     u16 read16(u32 addr) const { return static_cast<u16>(read(addr) | (read(addr + 1) << 8)); }
     u32 read24(u32 addr) const {
         return read(addr) | (static_cast<u32>(read(addr + 1)) << 8) |
-               (static_cast<u32>(read(addr + 2)) << 16);
+            (static_cast<u32>(read(addr + 2)) << 16);
     }
     void write16(u32 addr, u16 value) {
         write(addr, static_cast<u8>(value & 0xFF));

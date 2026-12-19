@@ -91,7 +91,10 @@ RecompileReport recompileRom(const Rom& rom, const std::string& cacheDirectory, 
     emit("Validate generated code", 85, "Checking block structure and cache integrity");
     bool structurallyValid = true;
     for (const auto& [pc, blk] : jit.blocks()) {
-        if (!blk || !blk->code || blk->codeSize < 2) { structurallyValid = false; break; }
+        if (!blk || !blk->code || blk->codeSize < 2) {
+            structurallyValid = false;
+            break;
+        }
     }
     report.validated = structurallyValid;
     if (!structurallyValid || failed != 0) {

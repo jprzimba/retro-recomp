@@ -8,11 +8,17 @@ Operand fromEa(const m68k::Ea& e, u8 accessSize) {
     Operand o;
     switch (e.kind) {
     case m68k::EaKind::Dn:
-        o.kind = Operand::Kind::Dn; o.reg = e.reg; break;
+        o.kind = Operand::Kind::Dn;
+        o.reg = e.reg;
+        break;
     case m68k::EaKind::An:
-        o.kind = Operand::Kind::An; o.reg = e.reg; break;
+        o.kind = Operand::Kind::An;
+        o.reg = e.reg;
+        break;
     case m68k::EaKind::Imm:
-        o.kind = Operand::Kind::Imm; o.imm = e.value; break;
+        o.kind = Operand::Kind::Imm;
+        o.imm = e.value;
+        break;
     case m68k::EaKind::None:
         break;
     default: {
@@ -123,11 +129,16 @@ BuildResult buildBlock(const u8* rom, size_t romSize, u32 start, const BuildOpti
                 if (si.target == start) insnLimit = 1;
                 sbytes = opts.maxBytes; // terminator: stop scanning
                 break;
-            case m68k::Mnemonic::Jmp: case m68k::Mnemonic::Jsr:
-            case m68k::Mnemonic::Rts: case m68k::Mnemonic::Rte:
-            case m68k::Mnemonic::Rtr: case m68k::Mnemonic::Trap:
-            case m68k::Mnemonic::TrapV: case m68k::Mnemonic::Stop:
-            case m68k::Mnemonic::Illegal: case m68k::Mnemonic::LineA:
+            case m68k::Mnemonic::Jmp:
+            case m68k::Mnemonic::Jsr:
+            case m68k::Mnemonic::Rts:
+            case m68k::Mnemonic::Rte:
+            case m68k::Mnemonic::Rtr:
+            case m68k::Mnemonic::Trap:
+            case m68k::Mnemonic::TrapV:
+            case m68k::Mnemonic::Stop:
+            case m68k::Mnemonic::Illegal:
+            case m68k::Mnemonic::LineA:
             case m68k::Mnemonic::LineF:
                 sbytes = opts.maxBytes; // terminator: stop scanning
                 break;
@@ -162,8 +173,10 @@ BuildResult buildBlock(const u8* rom, size_t romSize, u32 start, const BuildOpti
         };
 
         auto push2 = [&](Insn a, Insn c) {
-            a.guestAddress = pc; c.guestAddress = pc;
-            a.guestNext = pc + len; c.guestNext = pc + len;
+            a.guestAddress = pc;
+            c.guestAddress = pc;
+            a.guestNext = pc + len;
+            c.guestNext = pc + len;
             b.code.push_back(std::move(a));
             b.code.push_back(std::move(c));
             b.m68kAddresses.push_back(pc);
@@ -174,7 +187,9 @@ BuildResult buildBlock(const u8* rom, size_t romSize, u32 start, const BuildOpti
         t.size = in.size;
         switch (in.mnemonic) {
         case m68k::Mnemonic::Nop:
-            t.op = Op::Nop; push(t); break;
+            t.op = Op::Nop;
+            push(t);
+            break;
 
         case m68k::Mnemonic::Move:
             t.op = Op::Mov;
@@ -191,7 +206,8 @@ BuildResult buildBlock(const u8* rom, size_t romSize, u32 start, const BuildOpti
         case m68k::Mnemonic::MoveQ:
             t.op = Op::Mov;
             t.size = 4;
-            t.a.kind = Operand::Kind::Imm; t.a.imm = in.immediate;
+            t.a.kind = Operand::Kind::Imm;
+            t.a.imm = in.immediate;
             t.b = fromEa(in.b, 4);
             push(t);
             break;
@@ -207,14 +223,16 @@ BuildResult buildBlock(const u8* rom, size_t romSize, u32 start, const BuildOpti
                 t.b = fromEa(in.b, in.size);
             } else if (in.b.kind == m68k::EaKind::Dn) {
                 t.op = in.mnemonic == m68k::Mnemonic::Add ? Op::Add :
-                       in.mnemonic == m68k::Mnemonic::Sub ? Op::Sub :
-                       in.mnemonic == m68k::Mnemonic::And ? Op::And : Op::Or;
+                    in.mnemonic == m68k::Mnemonic::Sub    ? Op::Sub :
+                    in.mnemonic == m68k::Mnemonic::And    ? Op::And :
+                                                            Op::Or;
                 t.a = fromEa(in.a, in.size);
                 t.b = fromEa(in.b, in.size);
             } else {
                 t.op = in.mnemonic == m68k::Mnemonic::Add ? Op::Add :
-                       in.mnemonic == m68k::Mnemonic::Sub ? Op::Sub :
-                       in.mnemonic == m68k::Mnemonic::And ? Op::And : Op::Or;
+                    in.mnemonic == m68k::Mnemonic::Sub    ? Op::Sub :
+                    in.mnemonic == m68k::Mnemonic::And    ? Op::And :
+                                                            Op::Or;
                 t.a = fromEa(in.a, in.size);
                 t.b = fromEa(in.b, in.size);
             }
@@ -237,7 +255,8 @@ BuildResult buildBlock(const u8* rom, size_t romSize, u32 start, const BuildOpti
         case m68k::Mnemonic::SubA:
         case m68k::Mnemonic::CmpA:
             t.op = in.mnemonic == m68k::Mnemonic::AddA ? Op::AddA :
-                   in.mnemonic == m68k::Mnemonic::SubA ? Op::SubA : Op::CmpA;
+                in.mnemonic == m68k::Mnemonic::SubA    ? Op::SubA :
+                                                         Op::CmpA;
             t.a = fromEa(in.a, in.size);
             t.b = fromEa(in.b, 4);
             push(t);
@@ -249,11 +268,13 @@ BuildResult buildBlock(const u8* rom, size_t romSize, u32 start, const BuildOpti
         case m68k::Mnemonic::EorI:
         case m68k::Mnemonic::CmpI:
             t.op = in.mnemonic == m68k::Mnemonic::AddI ? Op::Add :
-                   in.mnemonic == m68k::Mnemonic::SubI ? Op::Sub :
-                   in.mnemonic == m68k::Mnemonic::AndI ? Op::And :
-                   in.mnemonic == m68k::Mnemonic::OrI ? Op::Or :
-                   in.mnemonic == m68k::Mnemonic::EorI ? Op::Eor : Op::Cmp;
-            t.a.kind = Operand::Kind::Imm; t.a.imm = in.immediate;
+                in.mnemonic == m68k::Mnemonic::SubI    ? Op::Sub :
+                in.mnemonic == m68k::Mnemonic::AndI    ? Op::And :
+                in.mnemonic == m68k::Mnemonic::OrI     ? Op::Or :
+                in.mnemonic == m68k::Mnemonic::EorI    ? Op::Eor :
+                                                         Op::Cmp;
+            t.a.kind = Operand::Kind::Imm;
+            t.a.imm = in.immediate;
             t.b = fromEa(in.a, in.size);
             push(t);
             break;
@@ -266,7 +287,8 @@ BuildResult buildBlock(const u8* rom, size_t romSize, u32 start, const BuildOpti
                 t.b = fromEa(in.a, 4);
             } else {
                 t.op = in.mnemonic == m68k::Mnemonic::AddQ ? Op::Add : Op::Sub;
-                t.a.kind = Operand::Kind::Imm; t.a.imm = in.immediate;
+                t.a.kind = Operand::Kind::Imm;
+                t.a.imm = in.immediate;
                 t.b = fromEa(in.a, in.size);
             }
             push(t);
@@ -284,9 +306,10 @@ BuildResult buildBlock(const u8* rom, size_t romSize, u32 start, const BuildOpti
         case m68k::Mnemonic::Clr:
         case m68k::Mnemonic::Tst:
             t.op = in.mnemonic == m68k::Mnemonic::Neg ? Op::Neg :
-                   in.mnemonic == m68k::Mnemonic::NegX ? Op::NegX :
-                   in.mnemonic == m68k::Mnemonic::Not ? Op::Not :
-                   in.mnemonic == m68k::Mnemonic::Clr ? Op::Clr : Op::Tst;
+                in.mnemonic == m68k::Mnemonic::NegX   ? Op::NegX :
+                in.mnemonic == m68k::Mnemonic::Not    ? Op::Not :
+                in.mnemonic == m68k::Mnemonic::Clr    ? Op::Clr :
+                                                        Op::Tst;
             t.b = fromEa(in.a, in.size);
             push(t);
             break;
@@ -298,7 +321,8 @@ BuildResult buildBlock(const u8* rom, size_t romSize, u32 start, const BuildOpti
             push(t);
             break;
         case m68k::Mnemonic::Swap:
-            t.op = Op::Swap; t.size = 4;
+            t.op = Op::Swap;
+            t.size = 4;
             t.b = fromEa(in.a, 4);
             push(t);
             break;
@@ -307,8 +331,9 @@ BuildResult buildBlock(const u8* rom, size_t romSize, u32 start, const BuildOpti
         case m68k::Mnemonic::DivU:
         case m68k::Mnemonic::DivS:
             t.op = in.mnemonic == m68k::Mnemonic::MulU ? Op::MulU :
-                   in.mnemonic == m68k::Mnemonic::MulS ? Op::MulS :
-                   in.mnemonic == m68k::Mnemonic::DivU ? Op::DivU : Op::DivS;
+                in.mnemonic == m68k::Mnemonic::MulS    ? Op::MulS :
+                in.mnemonic == m68k::Mnemonic::DivU    ? Op::DivU :
+                                                         Op::DivS;
             t.size = 2;
             t.a = fromEa(in.a, 2);
             t.b = fromEa(in.b, 4);
@@ -322,19 +347,27 @@ BuildResult buildBlock(const u8* rom, size_t romSize, u32 start, const BuildOpti
             push(t);
             break;
         case m68k::Mnemonic::Nbcd:
-            t.op = Op::Nbcd; t.b = fromEa(in.a, 1); push(t); break;
+            t.op = Op::Nbcd;
+            t.b = fromEa(in.a, 1);
+            push(t);
+            break;
         case m68k::Mnemonic::Tas:
-            t.op = Op::Tas; t.b = fromEa(in.a, 1); push(t); break;
+            t.op = Op::Tas;
+            t.b = fromEa(in.a, 1);
+            push(t);
+            break;
 
         case m68k::Mnemonic::Btst:
         case m68k::Mnemonic::Bset:
         case m68k::Mnemonic::Bclr:
         case m68k::Mnemonic::Bchg:
             t.op = in.mnemonic == m68k::Mnemonic::Btst ? Op::Btst :
-                   in.mnemonic == m68k::Mnemonic::Bset ? Op::Bset :
-                   in.mnemonic == m68k::Mnemonic::Bclr ? Op::Bclr : Op::Bchg;
+                in.mnemonic == m68k::Mnemonic::Bset    ? Op::Bset :
+                in.mnemonic == m68k::Mnemonic::Bclr    ? Op::Bclr :
+                                                         Op::Bchg;
             if (in.opcode & 0x0100) {
-                t.a.kind = Operand::Kind::Dn; t.a.reg = in.reg; // bit number register
+                t.a.kind = Operand::Kind::Dn;
+                t.a.reg = in.reg; // bit number register
             } else {
                 t.a.kind = Operand::Kind::Imm;
                 t.a.imm = in.immediate & 0xFF;
@@ -343,24 +376,30 @@ BuildResult buildBlock(const u8* rom, size_t romSize, u32 start, const BuildOpti
             push(t);
             break;
 
-        case m68k::Mnemonic::Asl: case m68k::Mnemonic::Asr:
-        case m68k::Mnemonic::Lsl: case m68k::Mnemonic::Lsr:
-        case m68k::Mnemonic::Rol: case m68k::Mnemonic::Ror:
-        case m68k::Mnemonic::Roxl: case m68k::Mnemonic::Roxr: {
+        case m68k::Mnemonic::Asl:
+        case m68k::Mnemonic::Asr:
+        case m68k::Mnemonic::Lsl:
+        case m68k::Mnemonic::Lsr:
+        case m68k::Mnemonic::Rol:
+        case m68k::Mnemonic::Ror:
+        case m68k::Mnemonic::Roxl:
+        case m68k::Mnemonic::Roxr: {
             Op op = in.mnemonic == m68k::Mnemonic::Asl ? Op::Asl :
-                    in.mnemonic == m68k::Mnemonic::Asr ? Op::Asr :
-                    in.mnemonic == m68k::Mnemonic::Lsl ? Op::Lsl :
-                    in.mnemonic == m68k::Mnemonic::Lsr ? Op::Lsr :
-                    in.mnemonic == m68k::Mnemonic::Rol ? Op::Rol :
-                    in.mnemonic == m68k::Mnemonic::Ror ? Op::Ror :
-                    in.mnemonic == m68k::Mnemonic::Roxl ? Op::Roxl : Op::Roxr;
+                in.mnemonic == m68k::Mnemonic::Asr     ? Op::Asr :
+                in.mnemonic == m68k::Mnemonic::Lsl     ? Op::Lsl :
+                in.mnemonic == m68k::Mnemonic::Lsr     ? Op::Lsr :
+                in.mnemonic == m68k::Mnemonic::Rol     ? Op::Rol :
+                in.mnemonic == m68k::Mnemonic::Ror     ? Op::Ror :
+                in.mnemonic == m68k::Mnemonic::Roxl    ? Op::Roxl :
+                                                         Op::Roxr;
             t.op = op;
             t.b = fromEa(in.a, in.size);
             if (in.a.isMemory()) {
                 t.imm = 1;
                 t.size = 2; // memory shifts are always word-sized
             } else if (in.opcode & 0x0020) {
-                t.a.kind = Operand::Kind::Dn; t.a.reg = in.reg;
+                t.a.kind = Operand::Kind::Dn;
+                t.a.reg = in.reg;
                 t.imm = 0;
             } else {
                 t.imm = in.immediate;
@@ -370,46 +409,101 @@ BuildResult buildBlock(const u8* rom, size_t romSize, u32 start, const BuildOpti
         }
 
         case m68k::Mnemonic::Bra:
-            t.op = Op::Bra; t.target = in.target; push(t); terminated = true; break;
+            t.op = Op::Bra;
+            t.target = in.target;
+            push(t);
+            terminated = true;
+            break;
         case m68k::Mnemonic::Bsr:
-            t.op = Op::Jsr; t.a.kind = Operand::Kind::Imm; t.a.imm = in.target;
-            push(t); terminated = true; break;
+            t.op = Op::Jsr;
+            t.a.kind = Operand::Kind::Imm;
+            t.a.imm = in.target;
+            push(t);
+            terminated = true;
+            break;
         case m68k::Mnemonic::Bcc:
-            t.op = Op::Bcc; t.cond = in.cond; t.target = in.target; push(t); terminated = true; break;
+            t.op = Op::Bcc;
+            t.cond = in.cond;
+            t.target = in.target;
+            push(t);
+            terminated = true;
+            break;
         case m68k::Mnemonic::DBcc:
-            t.op = Op::DBcc; t.cond = in.cond; t.target = in.target;
-            t.b = fromEa(in.b, 2); push(t); terminated = true; break;
+            t.op = Op::DBcc;
+            t.cond = in.cond;
+            t.target = in.target;
+            t.b = fromEa(in.b, 2);
+            push(t);
+            terminated = true;
+            break;
         case m68k::Mnemonic::Scc:
-            t.op = Op::Scc; t.cond = in.cond; t.size = 1;
-            t.b = fromEa(in.a, 1); push(t); break;
+            t.op = Op::Scc;
+            t.cond = in.cond;
+            t.size = 1;
+            t.b = fromEa(in.a, 1);
+            push(t);
+            break;
 
         case m68k::Mnemonic::Jmp:
-            t.op = Op::Jmp; t.a = addressOf(in.a); push(t); terminated = true;
+            t.op = Op::Jmp;
+            t.a = addressOf(in.a);
+            push(t);
+            terminated = true;
             b.hasIndirectControlFlow = in.a.kind != m68k::EaKind::AbsL &&
-                                       in.a.kind != m68k::EaKind::AbsW &&
-                                       in.a.kind != m68k::EaKind::PcDisp &&
-                                       in.a.kind != m68k::EaKind::PcIndex;
+                in.a.kind != m68k::EaKind::AbsW &&
+                in.a.kind != m68k::EaKind::PcDisp &&
+                in.a.kind != m68k::EaKind::PcIndex;
             break;
         case m68k::Mnemonic::Jsr:
-            t.op = Op::Jsr; t.a = addressOf(in.a); push(t); terminated = true;
+            t.op = Op::Jsr;
+            t.a = addressOf(in.a);
+            push(t);
+            terminated = true;
             b.hasIndirectControlFlow = in.a.kind != m68k::EaKind::AbsL &&
-                                       in.a.kind != m68k::EaKind::AbsW &&
-                                       in.a.kind != m68k::EaKind::PcDisp &&
-                                       in.a.kind != m68k::EaKind::PcIndex;
+                in.a.kind != m68k::EaKind::AbsW &&
+                in.a.kind != m68k::EaKind::PcDisp &&
+                in.a.kind != m68k::EaKind::PcIndex;
             break;
-        case m68k::Mnemonic::Rts: t.op = Op::Rts; push(t); terminated = true; break;
-        case m68k::Mnemonic::Rte: t.op = Op::Rte; push(t); terminated = true; break;
-        case m68k::Mnemonic::Rtr: t.op = Op::Rtr; push(t); terminated = true; break;
+        case m68k::Mnemonic::Rts:
+            t.op = Op::Rts;
+            push(t);
+            terminated = true;
+            break;
+        case m68k::Mnemonic::Rte:
+            t.op = Op::Rte;
+            push(t);
+            terminated = true;
+            break;
+        case m68k::Mnemonic::Rtr:
+            t.op = Op::Rtr;
+            push(t);
+            terminated = true;
+            break;
         case m68k::Mnemonic::Link:
-            t.op = Op::Link; t.b.kind = Operand::Kind::An; t.b.reg = in.reg;
-            t.imm = in.immediate; push(t); break;
+            t.op = Op::Link;
+            t.b.kind = Operand::Kind::An;
+            t.b.reg = in.reg;
+            t.imm = in.immediate;
+            push(t);
+            break;
         case m68k::Mnemonic::Unlk:
-            t.op = Op::Unlk; t.b.kind = Operand::Kind::An; t.b.reg = in.reg; push(t); break;
+            t.op = Op::Unlk;
+            t.b.kind = Operand::Kind::An;
+            t.b.reg = in.reg;
+            push(t);
+            break;
         case m68k::Mnemonic::Lea:
-            t.op = Op::Lea; t.a = addressOf(in.a);
-            t.b.kind = Operand::Kind::An; t.b.reg = in.b.reg; push(t); break;
+            t.op = Op::Lea;
+            t.a = addressOf(in.a);
+            t.b.kind = Operand::Kind::An;
+            t.b.reg = in.b.reg;
+            push(t);
+            break;
         case m68k::Mnemonic::Pea:
-            t.op = Op::Pea; t.a = addressOf(in.a); push(t); break;
+            t.op = Op::Pea;
+            t.a = addressOf(in.a);
+            push(t);
+            break;
         case m68k::Mnemonic::MoveM:
             t.op = Op::MoveM;
             t.a = addressOf(in.a);
@@ -419,20 +513,40 @@ BuildResult buildBlock(const u8* rom, size_t romSize, u32 start, const BuildOpti
             if (in.a.kind == m68k::EaKind::PreDec) t.a.mem.preDec = true;
             if (in.a.kind == m68k::EaKind::PostInc) t.a.mem.postInc = true;
             t.a.mem.accessSize = in.size;
-            push(t); break;
+            push(t);
+            break;
         case m68k::Mnemonic::MoveP:
-            t.op = Op::MoveP; t.size = in.size; t.toMemory = in.toMemory;
+            t.op = Op::MoveP;
+            t.size = in.size;
+            t.toMemory = in.toMemory;
             t.a = fromEa(in.a, in.size);
             t.b = fromEa(in.b, in.size);
-            push(t); break;
+            push(t);
+            break;
         case m68k::Mnemonic::MoveFromSR:
-            t.op = Op::MoveFromSR; t.size = 2; t.b = fromEa(in.a, 2); push(t); break;
+            t.op = Op::MoveFromSR;
+            t.size = 2;
+            t.b = fromEa(in.a, 2);
+            push(t);
+            break;
         case m68k::Mnemonic::MoveToSR:
-            t.op = Op::MoveToSR; t.size = 2; t.a = fromEa(in.a, 2); push(t); break;
+            t.op = Op::MoveToSR;
+            t.size = 2;
+            t.a = fromEa(in.a, 2);
+            push(t);
+            break;
         case m68k::Mnemonic::MoveFromCCR:
-            t.op = Op::MoveFromCCR; t.size = 2; t.b = fromEa(in.a, 2); push(t); break;
+            t.op = Op::MoveFromCCR;
+            t.size = 2;
+            t.b = fromEa(in.a, 2);
+            push(t);
+            break;
         case m68k::Mnemonic::MoveToCCR:
-            t.op = Op::MoveToCCR; t.size = 2; t.a = fromEa(in.a, 2); push(t); break;
+            t.op = Op::MoveToCCR;
+            t.size = 2;
+            t.a = fromEa(in.a, 2);
+            push(t);
+            break;
         case m68k::Mnemonic::OrIToSR:
         case m68k::Mnemonic::AndIToSR:
         case m68k::Mnemonic::EorIToSR:
@@ -440,11 +554,13 @@ BuildResult buildBlock(const u8* rom, size_t romSize, u32 start, const BuildOpti
         case m68k::Mnemonic::AndIToCCR:
         case m68k::Mnemonic::EorIToCCR: {
             const bool ccr = in.mnemonic == m68k::Mnemonic::OrIToCCR ||
-                             in.mnemonic == m68k::Mnemonic::AndIToCCR ||
-                             in.mnemonic == m68k::Mnemonic::EorIToCCR;
+                in.mnemonic == m68k::Mnemonic::AndIToCCR ||
+                in.mnemonic == m68k::Mnemonic::EorIToCCR;
             u8 sub = 0;
-            if (in.mnemonic == m68k::Mnemonic::AndIToSR || in.mnemonic == m68k::Mnemonic::AndIToCCR) sub = 1;
-            else if (in.mnemonic == m68k::Mnemonic::EorIToSR || in.mnemonic == m68k::Mnemonic::EorIToCCR) sub = 2;
+            if (in.mnemonic == m68k::Mnemonic::AndIToSR || in.mnemonic == m68k::Mnemonic::AndIToCCR)
+                sub = 1;
+            else if (in.mnemonic == m68k::Mnemonic::EorIToSR || in.mnemonic == m68k::Mnemonic::EorIToCCR)
+                sub = 2;
             t.op = Op::LogicalStatus;
             t.subop = static_cast<u8>(sub | (ccr ? 4 : 0));
             t.size = ccr ? 1 : 2;
@@ -455,32 +571,63 @@ BuildResult buildBlock(const u8* rom, size_t romSize, u32 start, const BuildOpti
             break;
         }
         case m68k::Mnemonic::MoveUSP:
-            t.op = Op::MoveUSP; t.toMemory = in.toMemory;
-            t.a.kind = Operand::Kind::An; t.a.reg = in.reg; push(t); break;
+            t.op = Op::MoveUSP;
+            t.toMemory = in.toMemory;
+            t.a.kind = Operand::Kind::An;
+            t.a.reg = in.reg;
+            push(t);
+            break;
         case m68k::Mnemonic::Exg:
-            t.op = Op::Exg; t.size = 4;
-            t.a = fromEa(in.a, 4); t.b = fromEa(in.b, 4); push(t); break;
+            t.op = Op::Exg;
+            t.size = 4;
+            t.a = fromEa(in.a, 4);
+            t.b = fromEa(in.b, 4);
+            push(t);
+            break;
         case m68k::Mnemonic::Chk:
-            t.op = Op::Chk; t.size = 2;
+            t.op = Op::Chk;
+            t.size = 2;
             t.a = fromEa(in.a, 2);
-            t.b = fromEa(in.b, 4); push(t); break;
+            t.b = fromEa(in.b, 4);
+            push(t);
+            break;
         case m68k::Mnemonic::Trap:
-            t.op = Op::Trap; t.imm = in.vector; push(t); terminated = true; break;
+            t.op = Op::Trap;
+            t.imm = in.vector;
+            push(t);
+            terminated = true;
+            break;
         case m68k::Mnemonic::LineA:
         case m68k::Mnemonic::LineF:
-            t.op = Op::LineException; t.imm = in.vector; push(t); terminated = true; break;
+            t.op = Op::LineException;
+            t.imm = in.vector;
+            push(t);
+            terminated = true;
+            break;
         case m68k::Mnemonic::TrapV:
-            t.op = Op::TrapV; push(t); terminated = true; break;
+            t.op = Op::TrapV;
+            push(t);
+            terminated = true;
+            break;
         case m68k::Mnemonic::Stop:
-            t.op = Op::Stop; t.imm = in.immediate; push(t); terminated = true; break;
+            t.op = Op::Stop;
+            t.imm = in.immediate;
+            push(t);
+            terminated = true;
+            break;
         case m68k::Mnemonic::Reset:
-            t.op = Op::Reset; push(t); break;
+            t.op = Op::Reset;
+            push(t);
+            break;
         case m68k::Mnemonic::Illegal:
-            t.op = Op::Illegal; push(t); terminated = true; break;
+            t.op = Op::Illegal;
+            push(t);
+            terminated = true;
+            break;
 
         default:
             result.error = std::string("mnemonic not lowered: ") +
-                           m68k::mnemonicName(in.mnemonic) + " at " + std::to_string(pc);
+                m68k::mnemonicName(in.mnemonic) + " at " + std::to_string(pc);
             return result;
         }
 
@@ -496,8 +643,16 @@ BuildResult buildBlock(const u8* rom, size_t romSize, u32 start, const BuildOpti
     result.ok = true;
     if (!b.code.empty() && b.code.back().isTerminator()) {
         switch (b.code.back().op) {
-        case Op::Bra: case Op::Jmp: case Op::Jsr: case Op::Rts: case Op::Rte:
-        case Op::Rtr: case Op::Trap: case Op::TrapV: case Op::Stop: case Op::Illegal:
+        case Op::Bra:
+        case Op::Jmp:
+        case Op::Jsr:
+        case Op::Rts:
+        case Op::Rte:
+        case Op::Rtr:
+        case Op::Trap:
+        case Op::TrapV:
+        case Op::Stop:
+        case Op::Illegal:
         case Op::LineException:
             b.fallsThrough = false;
             break;

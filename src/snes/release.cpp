@@ -46,7 +46,8 @@ bool copyFile(const std::string& source, const std::string& destination, std::st
 void writeReadme(const std::string& releaseDirectory, const std::string& romPath) {
     const std::string exe = toUtf8(
         std::filesystem::path(toWide(snesReleaseExePath(romPath, releaseDirectory)))
-            .filename().wstring());
+            .filename()
+            .wstring());
     std::ofstream f(toWide(joinPath(releaseDirectory, "README.txt")), std::ios::trunc);
     if (!f) return;
     f << "Retro Recomp SNES release build\n\n"
@@ -71,8 +72,10 @@ void writeReadme(const std::string& releaseDirectory, const std::string& romPath
 std::string snesReleaseExePath(const std::string& romPath, const std::string& releaseDirectory) {
     const std::string name = sanitizedStem(romPath) + ".exe";
     std::filesystem::path dir;
-    if (releaseDirectory.empty()) dir = std::filesystem::path(toWide(romPath)).parent_path();
-    else dir = std::filesystem::path(toWide(releaseDirectory));
+    if (releaseDirectory.empty())
+        dir = std::filesystem::path(toWide(romPath)).parent_path();
+    else
+        dir = std::filesystem::path(toWide(releaseDirectory));
     return toUtf8((dir / toWide(name)).wstring());
 }
 

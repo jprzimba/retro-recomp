@@ -6,7 +6,7 @@
 namespace RetroRecomp {
 
 struct RomHeader {
-    std::string systemName;      // "SEGA MEGA DRIVE" / "SEGA GENESIS"
+    std::string systemName; // "SEGA MEGA DRIVE" / "SEGA GENESIS"
     std::string copyright;
     std::string domesticName;
     std::string internationalName;
@@ -44,8 +44,8 @@ struct Rom {
     }
     u32 read32(u32 addr) const {
         if (addr + 3 < data.size())
-            return (u32(data[addr]) << 24) | (u32(data[addr+1]) << 16) |
-                   (u32(data[addr+2]) << 8) | data[addr+3];
+            return (u32(data[addr]) << 24) | (u32(data[addr + 1]) << 16) |
+                (u32(data[addr + 2]) << 8) | data[addr + 3];
         return 0xFFFFFFFF;
     }
     u32 size() const { return static_cast<u32>(data.size()); }

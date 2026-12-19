@@ -46,7 +46,7 @@ AnalysisResult analyzeRom(const Rom& rom) {
         u32 pc = work.front();
         work.pop_front();
         if (++guard > 4'000'000) {
-            r.issues.push_back({pc, "analysis-limit", "recursive descent limit reached"});
+            r.issues.push_back({ pc, "analysis-limit", "recursive descent limit reached" });
             break;
         }
         bool terminate = false;
@@ -58,24 +58,27 @@ AnalysisResult analyzeRom(const Rom& rom) {
             const Insn& in = o.insn;
             if (o.status == DecodeStatus::Truncated) {
                 r.truncated++;
-                r.issues.push_back({pc, "truncated", o.message});
+                r.issues.push_back({ pc, "truncated", o.message });
                 break;
             }
             if (o.status == DecodeStatus::Unsupported || o.status == DecodeStatus::Unknown) {
                 r.unsupported++;
                 if (r.issues.size() < 2000)
-                    r.issues.push_back({pc, o.status == DecodeStatus::Unsupported ? "unsupported" : "invalid", o.message});
+                    r.issues.push_back({ pc, o.status == DecodeStatus::Unsupported ? "unsupported" : "invalid", o.message });
                 break;
             }
             u32 len = in.length ? in.length : 2;
-            if (pc + len > rom.size()) { r.truncated++; break; }
+            if (pc + len > rom.size()) {
+                r.truncated++;
+                break;
+            }
             // A previously decoded instruction whose start is not this PC means
             // we would split an instruction. Report it and stop.
             bool overlap = false;
             for (u32 i = 1; i < len; ++i)
                 if (r.byteKinds[pc + i] == 1) overlap = true;
             if (overlap) {
-                r.issues.push_back({pc, "overlap", "control flow enters the middle of an instruction"});
+                r.issues.push_back({ pc, "overlap", "control flow enters the middle of an instruction" });
                 break;
             }
             r.byteKinds[pc] = 1;
@@ -123,12 +126,17 @@ AnalysisResult analyzeRom(const Rom& rom) {
                 }
                 terminate = true;
                 break;
-            case Mnemonic::Rts: case Mnemonic::Rte: case Mnemonic::Rtr:
-            case Mnemonic::Trap: case Mnemonic::TrapV: case Mnemonic::Illegal:
+            case Mnemonic::Rts:
+            case Mnemonic::Rte:
+            case Mnemonic::Rtr:
+            case Mnemonic::Trap:
+            case Mnemonic::TrapV:
+            case Mnemonic::Illegal:
             case Mnemonic::Stop:
                 terminate = true;
                 break;
-            case Mnemonic::LineA: case Mnemonic::LineF:
+            case Mnemonic::LineA:
+            case Mnemonic::LineF:
                 // Handlers return to the next instruction (they adjust
                 // the stacked PC by +2), so the fallthrough is a real
                 // continuation; the handler itself is seeded from the

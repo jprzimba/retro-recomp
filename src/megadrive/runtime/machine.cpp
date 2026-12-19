@@ -52,7 +52,10 @@ bool Machine::loadRomFromMemory(std::vector<u8> data, const std::string& sourceN
 }
 
 bool Machine::start(std::string& error) {
-    if (!rom_.size()) { error = "No ROM loaded"; return false; }
+    if (!rom_.size()) {
+        error = "No ROM loaded";
+        return false;
+    }
     // Might and Magic III's dump declares no battery SRAM (header fields
     // at $1B0 are blank) but the game probes $200001 at new-game init
     // and halts with "Could not initialize Battery RAM" when nothing
@@ -76,8 +79,10 @@ bool Machine::start(std::string& error) {
         bool hasJ = region.find('J') != std::string::npos;
         bool hasU = region.find('U') != std::string::npos;
         bool hasE = region.find('E') != std::string::npos;
-        if (hasJ && !hasU && !hasE) version = 0x00;
-        else if (hasE && !hasJ && !hasU) version = 0xC0;
+        if (hasJ && !hasU && !hasE)
+            version = 0x00;
+        else if (hasE && !hasJ && !hasU)
+            version = 0xC0;
         // Slam Dunk (JP dump, non-standard region string "1") checks
         // $A10001 bits 7-6 and halts forever on its NTSC-only splash
         // unless the console reports Japan (0x00). Its header region
@@ -260,8 +265,10 @@ s16 AudioBiquad::process(s16 x) {
     // Gentle saturation instead of hard clipping: a boosted low end can push
     // peaks past full scale, and a soft knee is far less harsh than wrapping.
     double v = y;
-    if (v > 28000.0) v = 28000.0 + (v - 28000.0) * 0.25;
-    else if (v < -28000.0) v = -28000.0 + (v + 28000.0) * 0.25;
+    if (v > 28000.0)
+        v = 28000.0 + (v - 28000.0) * 0.25;
+    else if (v < -28000.0)
+        v = -28000.0 + (v + 28000.0) * 0.25;
     return static_cast<s16>(std::clamp<long>(std::lround(v), -32768, 32767));
 }
 
@@ -391,7 +398,7 @@ void Machine::runFrame(const InputState& input) {
 
     QueryPerformanceCounter(&end);
     lastFrameMs_ = (static_cast<double>(end.QuadPart - begin.QuadPart) * 1000.0) /
-                   static_cast<double>(freq.QuadPart);
+        static_cast<double>(freq.QuadPart);
     logDebug("frame %llu end pc=$%06X vdp=%02X/%02X crcram=%u", frameCount_, state_.pc,
              bus_.vdp().registers()[0], bus_.vdp().registers()[1], bus_.vdp().frameCount());
 }

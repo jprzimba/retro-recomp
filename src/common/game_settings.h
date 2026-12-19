@@ -129,12 +129,12 @@ inline WindowClientSize clampWindowedClientSize(int clientWidth, int clientHeigh
     const int maxWidth = std::max(1, workWidth - std::max(0, frameWidth));
     const int maxHeight = std::max(1, workHeight - std::max(0, frameHeight));
     if (clientWidth <= maxWidth && clientHeight <= maxHeight)
-        return {clientWidth, clientHeight};
+        return { clientWidth, clientHeight };
     const double scale =
         std::min(static_cast<double>(maxWidth) / static_cast<double>(clientWidth),
                  static_cast<double>(maxHeight) / static_cast<double>(clientHeight));
-    return {std::max(1, static_cast<int>(clientWidth * scale)),
-            std::max(1, static_cast<int>(clientHeight * scale))};
+    return { std::max(1, static_cast<int>(clientWidth * scale)),
+             std::max(1, static_cast<int>(clientHeight * scale)) };
 }
 
 // Clamps values after loading; the settings dialog only offers 960x540 and

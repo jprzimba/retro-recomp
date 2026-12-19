@@ -26,7 +26,10 @@ const char* levelName(LogLevel l) {
 }
 } // namespace
 
-Log& Log::instance() { static Log log; return log; }
+Log& Log::instance() {
+    static Log log;
+    return log;
+}
 
 void Log::setSink(Sink sink) {
     std::lock_guard lock(mutex_);
@@ -65,22 +68,26 @@ void Log::clearHistory() {
 }
 
 void logDebug(const char* fmt, ...) {
-    va_list a; va_start(a, fmt);
+    va_list a;
+    va_start(a, fmt);
     Log::instance().write(LogLevel::Debug, format(fmt, a));
     va_end(a);
 }
 void logInfo(const char* fmt, ...) {
-    va_list a; va_start(a, fmt);
+    va_list a;
+    va_start(a, fmt);
     Log::instance().write(LogLevel::Info, format(fmt, a));
     va_end(a);
 }
 void logWarn(const char* fmt, ...) {
-    va_list a; va_start(a, fmt);
+    va_list a;
+    va_start(a, fmt);
     Log::instance().write(LogLevel::Warn, format(fmt, a));
     va_end(a);
 }
 void logError(const char* fmt, ...) {
-    va_list a; va_start(a, fmt);
+    va_list a;
+    va_start(a, fmt);
     Log::instance().write(LogLevel::Error, format(fmt, a));
     va_end(a);
 }

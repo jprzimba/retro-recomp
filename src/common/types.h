@@ -19,9 +19,9 @@ using s16 = int16_t;
 using s32 = int32_t;
 using s64 = int64_t;
 
-constexpr u32 kMegaDriveClock = 53693175;           // NTSC master clock (53.693175 MHz)
-constexpr u32 kM68kClock = 7670453;                 // NTSC 68000 clock
-constexpr u32 kZ80Clock = 3579545;                  // NTSC Z80 clock
+constexpr u32 kMegaDriveClock = 53693175; // NTSC master clock (53.693175 MHz)
+constexpr u32 kM68kClock = 7670453; // NTSC 68000 clock
+constexpr u32 kZ80Clock = 3579545; // NTSC Z80 clock
 constexpr u32 kLinesPerFrameNtsc = 262;
 constexpr u32 kLinesPerFramePal = 313;
 constexpr u32 kM68kFrameCycles = 128006; // 7670453 Hz / 59.922751 Hz
@@ -39,12 +39,17 @@ constexpr T bit(T v, unsigned n) { return static_cast<T>((v >> n) & 1); }
 inline u16 readBE16(const u8* p) { return static_cast<u16>((p[0] << 8) | p[1]); }
 inline u32 readBE32(const u8* p) {
     return (static_cast<u32>(p[0]) << 24) | (static_cast<u32>(p[1]) << 16) |
-           (static_cast<u32>(p[2]) << 8) | p[3];
+        (static_cast<u32>(p[2]) << 8) | p[3];
 }
-inline void writeBE16(u8* p, u16 v) { p[0] = static_cast<u8>(v >> 8); p[1] = static_cast<u8>(v); }
+inline void writeBE16(u8* p, u16 v) {
+    p[0] = static_cast<u8>(v >> 8);
+    p[1] = static_cast<u8>(v);
+}
 inline void writeBE32(u8* p, u32 v) {
-    p[0] = static_cast<u8>(v >> 24); p[1] = static_cast<u8>(v >> 16);
-    p[2] = static_cast<u8>(v >> 8);  p[3] = static_cast<u8>(v);
+    p[0] = static_cast<u8>(v >> 24);
+    p[1] = static_cast<u8>(v >> 16);
+    p[2] = static_cast<u8>(v >> 8);
+    p[3] = static_cast<u8>(v);
 }
 
 inline u32 signExtend8(u32 v) { return static_cast<u32>(static_cast<s8>(v)); }

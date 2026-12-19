@@ -12,7 +12,7 @@ namespace {
 // storage ports, whose memories are global rather than per-scanline).
 bool isSnapshotPpuReg(u8 reg) {
     return reg <= 0x01 || (reg >= 0x05 && reg <= 0x14) ||
-           (reg >= 0x1A && reg <= 0x20) || (reg >= 0x23 && reg <= 0x33);
+        (reg >= 0x1A && reg <= 0x20) || (reg >= 0x23 && reg <= 0x33);
 }
 }
 
@@ -129,7 +129,7 @@ void SnesMachine::rebaseHvIrq() {
     const u32 vtime = static_cast<u32>(vtime_[0]) | ((static_cast<u32>(vtime_[1]) & 1u) << 8);
     auto eventCycle = [&](u32 line, u32 h) -> u32 {
         const double t = static_cast<double>(line) * lineCycles +
-                         static_cast<double>(h) * lineCycles / 341.0;
+            static_cast<double>(h) * lineCycles / 341.0;
         if (t >= static_cast<double>(frameCycles)) return kNoHvEvent;
         return static_cast<u32>(std::ceil(t - 1e-9));
     };
@@ -164,7 +164,7 @@ u32 SnesMachine::nextHvEventCycle() const {
     const u32 vtime = static_cast<u32>(vtime_[0]) | ((static_cast<u32>(vtime_[1]) & 1u) << 8);
     auto eventCycle = [&](u32 line, u32 h) -> u32 {
         const double t = static_cast<double>(line) * lineCycles +
-                         static_cast<double>(h) * lineCycles / 341.0;
+            static_cast<double>(h) * lineCycles / 341.0;
         if (t >= static_cast<double>(frameCycles)) return kNoHvEvent;
         return static_cast<u32>(std::ceil(t - 1e-9));
     };
@@ -220,7 +220,7 @@ void SnesMachine::runCpuTo(u32 targetCycles) {
         // write happened after nextHvEventCycle() was sampled.
         const u32 frameCyclesForLines = pal_ ? kSnesPalFrameCpuCycles : kSnesFrameCpuCycles;
         const double lineCycles = static_cast<double>(frameCyclesForLines) /
-                                  static_cast<double>(pal_ ? 312u : 262u);
+            static_cast<double>(pal_ ? 312u : 262u);
         const double curLine = static_cast<double>(cpu_.cycles) / lineCycles;
         u32 lineEnd = static_cast<u32>(std::ceil((std::floor(curLine) + 1.0) * lineCycles));
         if (lineEnd <= cpu_.cycles) lineEnd = cpu_.cycles + 1;
@@ -252,10 +252,16 @@ void SnesMachine::runCpuTo(u32 targetCycles) {
 }
 
 void SnesMachine::runDma(u8 mask) {
-    static const int kUnitBytes[8] = {1, 2, 2, 4, 4, 4, 2, 4};
+    static const int kUnitBytes[8] = { 1, 2, 2, 4, 4, 4, 2, 4 };
     static const u8 kPattern[8][4] = {
-        {0, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 0, 0}, {0, 0, 1, 1},
-        {0, 1, 2, 3}, {0, 1, 0, 1}, {0, 0, 0, 0}, {0, 0, 1, 1},
+        { 0, 0, 0, 0 },
+        { 0, 1, 0, 0 },
+        { 0, 0, 0, 0 },
+        { 0, 0, 1, 1 },
+        { 0, 1, 2, 3 },
+        { 0, 1, 0, 1 },
+        { 0, 0, 0, 0 },
+        { 0, 0, 1, 1 },
     };
     for (int ch = 0; ch < 8; ++ch) {
         if (!(mask & (1u << ch))) continue;
@@ -269,7 +275,7 @@ void SnesMachine::runDma(u8 mask) {
         // 32 KiB too far in ROM (garbled title sprites).
         const u8 bank = dmaRegs_[ch][4];
         u32 offset = static_cast<u32>(dmaRegs_[ch][2]) |
-                     (static_cast<u32>(dmaRegs_[ch][3]) << 8);
+            (static_cast<u32>(dmaRegs_[ch][3]) << 8);
         u32 addr = (static_cast<u32>(bank) << 16) | offset;
         u32 remaining = static_cast<u32>(dmaRegs_[ch][5]) | (static_cast<u32>(dmaRegs_[ch][6]) << 8);
         if (remaining == 0) remaining = 0x10000;
@@ -287,8 +293,10 @@ void SnesMachine::runDma(u8 mask) {
                     const u8 bbus = static_cast<u8>((bbad + kPattern[mode][j]) & 0xFF);
                     const u8 value = bus_.read(0x2100u | bbus);
                     bus_.write(addr, value);
-                    if (step == 0) offset = (offset + 1) & 0xFFFF;
-                    else if (step == 2) offset = (offset - 1) & 0xFFFF;
+                    if (step == 0)
+                        offset = (offset + 1) & 0xFFFF;
+                    else if (step == 2)
+                        offset = (offset - 1) & 0xFFFF;
                     addr = (static_cast<u32>(bank) << 16) | offset;
                     --remaining;
                 }
@@ -299,8 +307,10 @@ void SnesMachine::runDma(u8 mask) {
                     const u8 value = bus_.read(addr);
                     const u8 bbus = static_cast<u8>((bbad + kPattern[mode][j]) & 0xFF);
                     write(0x2100u | bbus, value);
-                    if (step == 0) offset = (offset + 1) & 0xFFFF;
-                    else if (step == 2) offset = (offset - 1) & 0xFFFF;
+                    if (step == 0)
+                        offset = (offset + 1) & 0xFFFF;
+                    else if (step == 2)
+                        offset = (offset - 1) & 0xFFFF;
                     addr = (static_cast<u32>(bank) << 16) | offset;
                     --remaining;
                 }
@@ -369,7 +379,8 @@ void SnesMachine::runFrame(u16 joypad, u16 joypad2) {
     const u32 totalLines = pal_ ? 312u : 262u;
     // End of the active pixels of the last rendered row (V=224).
     const u32 activeEndCycles = static_cast<u32>((static_cast<u64>(SnesFramebuffer::kHeight) *
-                                                 frameCycles) / totalLines);
+                                                  frameCycles) /
+                                                 totalLines);
     runCpuTo(activeEndCycles);
     std::memcpy(renderVram_.data(), ppu_.vram().data(), renderVram_.size());
     std::memcpy(renderCgram_.data(), ppu_.cgram().data(), renderCgram_.size() * sizeof(u16));
@@ -442,10 +453,16 @@ void SnesMachine::prepareHdmaLineStates() {
         u8 dataBank = 0;
         u16 dataAddr = 0;
     };
-    static const int kUnit[8] = {1, 2, 2, 4, 4, 4, 2, 4};
+    static const int kUnit[8] = { 1, 2, 2, 4, 4, 4, 2, 4 };
     static const u8 kPattern[8][4] = {
-        {0, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 0, 0}, {0, 0, 1, 1},
-        {0, 1, 2, 3}, {0, 1, 0, 1}, {0, 0, 0, 0}, {0, 0, 1, 1},
+        { 0, 0, 0, 0 },
+        { 0, 1, 0, 0 },
+        { 0, 0, 0, 0 },
+        { 0, 0, 1, 1 },
+        { 0, 1, 2, 3 },
+        { 0, 1, 0, 1 },
+        { 0, 0, 0, 0 },
+        { 0, 0, 1, 1 },
     };
     u8 hdmaen = frameBaseHdmaen_;
     u8 dmaRegs[8][16];
@@ -656,7 +673,7 @@ void SnesMachine::write(u32 addr, u8 value) {
     if (off >= 0x2100 && off < 0x2140) {
         const u8 reg = static_cast<u8>(off & 0x3F);
         if (isSnapshotPpuReg(reg)) {
-            framePpuWrites_.push_back({cpu_.cycles, reg, value});
+            framePpuWrites_.push_back({ cpu_.cycles, reg, value });
         }
         ppu_.writeReg(reg, value);
         return;
@@ -712,13 +729,25 @@ void SnesMachine::write(u32 addr, u8 value) {
                 remResult_ = static_cast<u16>(dividend_ % value);
             }
             break;
-        case 0x4207: htime_[0] = value; rebaseHvIrq(); break;
-        case 0x4208: htime_[1] = value; rebaseHvIrq(); break;
-        case 0x4209: vtime_[0] = value; rebaseHvIrq(); break;
-        case 0x420A: vtime_[1] = value; rebaseHvIrq(); break;
+        case 0x4207:
+            htime_[0] = value;
+            rebaseHvIrq();
+            break;
+        case 0x4208:
+            htime_[1] = value;
+            rebaseHvIrq();
+            break;
+        case 0x4209:
+            vtime_[0] = value;
+            rebaseHvIrq();
+            break;
+        case 0x420A:
+            vtime_[1] = value;
+            rebaseHvIrq();
+            break;
         case 0x420B: runDma(value); break;
         case 0x420C:
-            frameDmaWrites_.push_back({cpu_.cycles, static_cast<u16>(0x420C), value});
+            frameDmaWrites_.push_back({ cpu_.cycles, static_cast<u16>(0x420C), value });
             hdmaen_ = value;
             break;
         case 0x420D: memsel_ = value; break;
@@ -729,7 +758,7 @@ void SnesMachine::write(u32 addr, u8 value) {
     if (off >= 0x4300 && off < 0x4380) {
         const int ch = (off - 0x4300) >> 4;
         const int reg = off & 0x0F;
-        frameDmaWrites_.push_back({cpu_.cycles, off, value});
+        frameDmaWrites_.push_back({ cpu_.cycles, off, value });
         dmaRegs_[ch][reg] = value;
         return;
     }
@@ -738,10 +767,11 @@ void SnesMachine::write(u32 addr, u8 value) {
 bool SnesMachine::saveScreenshotPpm(const std::string& path) const {
     std::ofstream f(path, std::ios::binary);
     if (!f) return false;
-    f << "P6\n" << framebuffer_.width() << " " << framebuffer_.height() << "\n255\n";
+    f << "P6\n"
+      << framebuffer_.width() << " " << framebuffer_.height() << "\n255\n";
     for (u32 px : framebuffer_.pixels) {
-        const char rgb[3] = {static_cast<char>((px >> 16) & 0xFF), static_cast<char>((px >> 8) & 0xFF),
-                             static_cast<char>(px & 0xFF)};
+        const char rgb[3] = { static_cast<char>((px >> 16) & 0xFF), static_cast<char>((px >> 8) & 0xFF),
+                              static_cast<char>(px & 0xFF) };
         f.write(rgb, 3);
     }
     return static_cast<bool>(f);
