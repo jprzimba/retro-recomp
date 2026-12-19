@@ -94,7 +94,7 @@ experimental/planned (`docs/SNES.md`).
     preserved while timer 0 increments).
 - `tests/test_snes_jit.cpp` (5 tests): Super Mario World 400-frame JIT vs
   reference interpreter differential (pixel-identical framebuffers, identical
-  WRAM, 11,974 IPL bytes, 0 compile failures, active audio); current 68
+  WRAM, 11,974 IPL bytes, 0 compile failures, active audio); current 69
   `snestests` pass (final measured values are recorded in `docs/TESTING.md` and
   `docs/SNES_GAMES.md`).
 - `snesretrotool frames ... --wav`: 1,200-frame Super Mario World capture

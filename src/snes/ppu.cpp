@@ -629,7 +629,11 @@ void SnesPpu::render(SnesFramebuffer& fb, const SnesPpuRegSnapshot* lineStates) 
         const u8 wh3 = wh_[3];
         std::array<u8, 128> rowSprites{};
         int rowSpriteCount = 0;
-        for (int i = 127; i >= 0; --i) {
+        // Sprite evaluation order follows OAM indices 0..127: lower OAM index
+        // wins when two sprites share the same OBJ priority (Mega Man X's HUD
+        // overlays the life-bar fill sprite with an empty/dark sprite at the
+        // same coordinates, so this tie-break is visible).
+        for (int i = 0; i < 128; ++i) {
             const DecodedSprite& s = sprites[i];
             if (srcY >= s.sy && srcY < s.sy + s.h)
                 rowSprites[rowSpriteCount++] = static_cast<u8>(i);

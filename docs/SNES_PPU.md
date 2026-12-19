@@ -52,8 +52,10 @@ defect remains unresolved, so the platform is not validated (`docs/SNES.md`,
     OBJ subtile grid addressing (no carry across the two 16-tile halves).
     Tile index 0x100-0x1FF selects the second OBJ pattern table: the 0x100 bit
     contributes `0x100 * 32 = 0x2000` bytes through the tile index and OBSEL
-    bits 4-3 add the configured 8 KiB gap on top of that. 32-sprite line cap,
-    priority ordering approximated for Mode 1.
+    bits 4-3 add the configured 8 KiB gap on top of that. Equal-priority
+    sprite ties keep the lower OAM index on top (hardware/Snes9x order; needed
+    for Mega Man X's layered HUD gauge). 32-sprite line cap, priority ordering
+    approximated for Mode 1.
   - **Windows**: W12SEL/W34SEL/WOBJSEL per-layer 2-bit fields (bit 1 enable,
     bit 0 inverted/outside), WH0-WH3 inclusive horizontal boundaries (empty
     when left > right), WBGLOG/WOBJLOG OR/AND/XOR/XNOR combination when both
@@ -125,8 +127,9 @@ defect remains unresolved, so the platform is not validated (`docs/SNES.md`,
 
 ## Evidence today
 
-- `tests/test_snes_ppu.cpp` (16 tests): colour-math window gating, W12SEL/TMW
-  layer window masking, hidden scanline-0 sampling, OBJ palette 0-3 colour-math
+- `tests/test_snes_ppu.cpp` (17 tests): colour-math window gating, W12SEL/TMW
+  layer window masking, hidden scanline-0 sampling, OBJ equal-priority OAM
+  tie-break order, OBJ palette 0-3 colour-math
   bypass, general HDMA non-window destination updates (including the `80h`
   non-repeat header) and late-disable frame-start snapshot, reverse B-bus->CPU
   DMA zero-fill from MPYL, STAT78 PAL bit4, CGWSEL submode-half transparent
@@ -174,8 +177,12 @@ defect remains unresolved, so the platform is not validated (`docs/SNES.md`,
   reached. MK3/UMK3 title and story frames match after RGB565 quantisation;
   their bottom rows 215-223 match Snes9x black after the HVBJOY HBlank flag
   fix, and both reach the first fight in JIT and (after the APU IPL timing
-  fix) the reference interpreter. Audio/gameplay phase timing and modes 2-6
-  remain open.
+  fix) the reference interpreter. Mega Man X stage frame 8500's HUD now
+  matches Snes9x after the equal-priority OAM sprite tie-break fix (lower OAM
+  index wins), resolving the previous 48-px life-gauge top-half defect; the
+  remaining 508 px are the walking player-pose phase (x114..143, y93..126)
+  from frontend input-frame alignment. Audio/gameplay phase timing and modes
+  2-6 remain open.
 - Still approximate/unvalidated overall: complete modes 2-6, mosaic, dot-level
   mid-frame CPU raster timing, audio mix/gain calibration and interpolation, the
   Super Metroid top-strip defect and broader gameplay/control evidence remain

@@ -110,6 +110,33 @@ TEST(snes_ppu_obj_tile_high_bit_uses_second_pattern_table) {
     EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 10], 0xFFFF0000u);
 }
 
+TEST(snes_ppu_equal_priority_sprites_use_lower_oam_index_on_top) {
+    // Two sprites at the same coordinates and OBJ priority must resolve in
+    // favour of the lower OAM index (Ares/Snes9x behavior). Mega Man X's HUD
+    // relies on this: the life-bar fill sprite (OAM 2) sits under an empty
+    // overlay sprite (OAM 3) at the same position, and the old renderer let
+    // the higher index win, hiding the top half of the gauge.
+    SnesPpu ppu;
+    ppu.reset();
+    ppu.writeReg(0x00, 0x0F); // display on, brightness 15
+    ppu.writeReg(0x01, 0x00); // OBSEL: 8x8 small OBJ, base 0
+    ppu.writeReg(0x05, 0x00); // BGMODE 0
+    // Tile 0: colour index 1 (plane 0 set). Tile 1: colour index 2 (plane 1).
+    for (int py = 0; py < 8; ++py) {
+        ppu.vram()[py * 2] = 0xFF;
+        ppu.vram()[32 + py * 2 + 1] = 0xFF;
+    }
+    // OAM entry 0: tile 0; entry 1: tile 1, same x/y/priority/palette.
+    ppu.oam()[0] = 10; ppu.oam()[1] = 0; ppu.oam()[2] = 0; ppu.oam()[3] = 0;
+    ppu.oam()[4] = 10; ppu.oam()[5] = 0; ppu.oam()[6] = 1; ppu.oam()[7] = 0;
+    ppu.cgram()[128 + 1] = 0x001F; // OBJ palette 0 colour 1: red
+    ppu.cgram()[128 + 2] = 0x03E0; // OBJ palette 0 colour 2: green
+    ppu.writeReg(0x2C, 0x10); // TM: OBJ main screen
+    SnesFramebuffer fb;
+    ppu.render(fb);
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 10], 0xFFFF0000u);
+}
+
 TEST(snes_ppu_obj_palette_0_3_skips_colour_math) {
     SnesPpu ppu;
     ppu.reset();

@@ -244,7 +244,7 @@ waveform/pipeline accuracy is not validated. PPU modes
 mosaic and exact mid-frame timing are missing, and Super Metroid's gameplay
 top-strip rendering defect is unresolved; no gameplay/control compatibility
 standard is complete yet, so the platform remains planned/unsupported for
-support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 68 `snestests`).
+support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 69 `snestests`).
 
 The current SNES validation batch (separate `snescore`, headless only) added
 five documented dumps to `docs/SNES_GAMES.md`: Mega Man X (E), Mortal Kombat
@@ -283,7 +283,10 @@ positions (B bottom -> Cross/Xbox A, A right -> Circle/Xbox B, Y left ->
 Square/Xbox X shoot/run, X top -> Triangle/Xbox Y) instead of label order, with
 legacy settings.ini migration and removal of the old generic-pad Cross/Circle
 swap quirk; this fixes Mega Man X shoot on PlayStation Square while keeping
-Super Mario World run on Square. Known open SNES issues remain: PPU modes 2-6
+Super Mario World run on Square. The Mega Man X HUD life-gauge top-half defect
+was an equal-priority OAM sprite tie-break (higher index was winning; lower
+OAM index now wins, matching Snes9x/hardware) and the frame-8500 HUD now
+matches Snes9x. Known open SNES issues remain: PPU modes 2-6
 incomplete, mosaic and dot-level mid-frame timing missing, dynamic fight/attract
 AI/RNG and fade phases drift from Snes9x and between JIT/interpreter,
 Super Metroid's gameplay top-strip defect unresolved, and audio now uses
@@ -293,7 +296,7 @@ charged-shot timbre/level defect, and a global ~-4 to -7 dB RMS deficit) is
 fixed, with headless RMS within ~1-2% of Snes9x on Mega Man X/MK1/MK2/MK3/
 UMK3 (MK3 peaks at full scale like Snes9x) while host resampler/pipeline/
 waveform validation stays open. Every SNES title stays Planned and the
-platform remains experimental/unsupported; `snestests` now has 68 tests.
+platform remains experimental/unsupported; `snestests` now has 69 tests.
 
 Shinobi III boots, initializes the VDP and Z80, loads assets, renders its intro
 story screens, the title screen and attract-mode gameplay, and runs for 40,000+

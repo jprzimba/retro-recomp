@@ -78,11 +78,11 @@ Reset enters **emulation mode** (`E=1`, `PBR=$00`, `DBR=$00`, `D=$0000`,
   self-modifying code overwrites them (e.g. Chrono Trigger's NMI trampoline at
   `$0500`); RAM blocks are not persisted in `.snc` caches.
 
-## Evidence (`snestests`, 68 tests)
+## Evidence (`snestests`, 69 tests)
 
-- `tests/test_snes_ppu.cpp` (16 tests): window layer masking/colour-math
-  gating, hidden scanline-0 sampling, OBJ tile high-bit second pattern table
-  addressing, OBJ palette 0-3 colour-math bypass, per-scanline register
+- `tests/test_snes_ppu.cpp` (17 tests): window layer masking/colour-math
+  gating, hidden scanline-0 sampling, OBJ equal-priority OAM tie-break order,
+  OBJ tile high-bit second pattern table addressing, OBJ palette 0-3 colour-math bypass, per-scanline register
   snapshots, general HDMA non-window updates and late-disable frame-start
   snapshot, reverse B-bus->CPU DMA zero fill, CGWSEL submode-half transparent
   fixed colour, per-line COLDATA recompute, H/V timer IRQ delivery once per
