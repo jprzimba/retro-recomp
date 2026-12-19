@@ -34,7 +34,7 @@ framework (`tests/test_framework.h`).
 | `test_embedded_rom.cpp` | Embedded ROM trailer round-trip, hash reader, host bytes preserved, too-small trailer rejection, and Mega Drive reader ignoring a SNES `SNESROM1` trailer |
 | `test_snes_rom.cpp` | SNES container: SMC copier-header strip, LoROM/HiROM header parse, corrupt map-byte fallback with matching checksum (Contra III), PAL region detection, little-endian checksum/complement, odd 65C816 reset-vector acceptance (MK3/UMK3 `$83D7`) and out-of-ROM rejection, unsupported ExHiROM reporting, and the real Super Mario World dump when present |
 | `test_snes_platform.cpp` | SNES embed trailer round-trip (and rejection of an `MDROM1` trailer), `ReleaseSNES` packaging with `.snc` cache, cache key carrying platform/guest/backend, separate SNES game IDs (Super Mario World, Chrono Trigger, Contra III, Super Castlevania IV, Super Metroid), and SNES settings/bindings round-trip |
-| `test_snes_ppu.cpp` (17 tests) | SNES PPU/machine: colour-math window gating, W12SEL/TMW layer window masking, hidden scanline-0 vertical sampling, equal-priority OBJ OAM tie-break order, OBJ palette 0-3 colour-math bypass, per-scanline register snapshots, general HDMA non-window updates (80h non-repeat header) and late-disable frame-start snapshot, reverse B-bus->CPU DMA zero fill from MPYL, STAT78 PAL bit4, CGWSEL submode-half transparent fixed colour, per-line COLDATA recompute, H/V timer IRQ once per frame, CPU PPU-register write replay by scanline, Snes9x-verified auto-joypad register layout, HVBJOY HBlank/VBlank flags, and SLHV H/V counter VBlank latch |
+| `test_snes_ppu.cpp` (25 tests) | SNES PPU/machine: colour-math window gating, W12SEL/TMW layer window masking, hidden scanline-0 vertical sampling, equal-priority OBJ OAM tie-break order, full mode-0/2-7 OBJ0-behind-BG priority interleaving, mode-2 BG3 offset-per-tile horizontal/vertical scroll overrides, VMAIN 9/10-bit rotation masks, MPYL general multiply signed M7B high byte, Mode7 centered/scaled affine sampling, negative 9-bit OAM X wrapping at the left edge, OBJ palette 0-3 colour-math bypass, per-scanline register snapshots, general HDMA non-window updates (80h non-repeat header), per-scanline HDMA CGRAM palette updates and late-disable frame-start snapshot, reverse B-bus->CPU DMA zero fill from MPYL, STAT78 PAL bit4, CGWSEL submode-half transparent fixed colour, per-line COLDATA recompute, H/V timer IRQ once per frame, last-HBlank OAM update deferred to the next frame, CPU PPU-register write replay by scanline, Snes9x-verified auto-joypad register layout, HVBJOY HBlank/VBlank flags, and SLHV H/V counter VBlank latch |
 | `test_snes_cpu.cpp` | 65C816 frontend: decoder (known opcodes, all 256 across M/X widths), disassembler formatting, reset/load/store, addressing modes, binary and BCD ALU flags, branches, JSR/RTS, JSL/RTL, XCE/REP/SEP, MVN/MVP, NMI/IRQ/BRK/COP stack frames + RTI, WAI/STP, synthetic analysis, and the real Super Mario World boot slice + static analysis when the dump is present |
 | `test_snes_jit.cpp` | SNES JIT/cache/machine: synthetic JIT-vs-interpreter state/WRAM equality, self-modifying WRAM block recompilation, block RET check, `.snc` cache round-trip and wrong-hash/corruption rejection, and a 400-frame Super Mario World JIT-vs-interpreter run with pixel-identical framebuffers, identical WRAM, 11,974 IPL bytes and active SPC700/S-DSP audio |
 | `test_snes_audio.cpp` (6 tests) | SNES audio: synthetic S-DSP BRR voice with independent music/effects bus gains; full-scale alternating one-block loop at fractional pitch checked against Gaussian/boundary-crossing reference outputs (charged-shot DSP regression); End+Mute header immediate silence; an SPC700 program uploaded through the IPL port handshake and executed with port-output verification; CONTROL input-latch reset preserving SPC->main output latches while timer 0 runs; and index-first IPL upload with APU sync between progress/data port writes |
@@ -96,11 +96,20 @@ write-timing race, `docs/SNES_PPU.md`); Super Castlevania IV's title menu is
 pixel-identical and Contra III's title matches except for the selected "1
 PLAYER" blink row; Mega Man X static pages (after the CGWSEL.1 colour-math
 half fix), MK1's red HDMA COLDATA title gradient, and MK2 story pages
-(RGB565-quantisation rounding only) match Snes9x; MK1/MK2 reach their first
+(RGB565-quantisation rounding only) match Snes9x; the MK2 select-screen fade
+portrait matches Snes9x within RGB565 rounding after the full layer-priority
+fix, its tower/Battle Plan portraits render through per-line HDMA CGRAM
+snapshots, the secret-intro Shao Kahn negative-X sprite appears at the left
+edge and Kintaro's Acclaim-logo crush animation matches Snes9x through the
+mode-2 offset-per-tile path; MK1's main-menu TOURNAMENT/OPTIONS highlight
+matches Snes9x within RGB565 rounding after the MPYL general-multiply and VMAIN
+fixes, and its intro Acclaim-logo Mode7 warp/flight frames match Snes9x; MK1/MK2 reach their first
 fight with active audio; MK3/UMK3 title/story frames match after RGB565
 quantisation, their bottom HBlank-blanked rows match Snes9x, and both JIT and
 the reference interpreter reach the live fight after the APU IPL port-write
-timing fix (`docs/SNES_GAMES.md`). Reference pixel format is
+timing fix (`docs/SNES_GAMES.md`). UMK3's menu icon animation,
+mode-selector border move and character-select cursor/preview updates match
+Snes9x at aligned frames after capturing PPU memories before the final HBlank. Reference pixel format is
 RGB565, so unchanged RGB888 output differs by 1?2 in expanded channels; compare
 after quantising or allow that rounding. Modes 2-6 completeness, mosaic, exact
 mid-frame timing and broader gameplay/control Snes9x comparisons remain pending.

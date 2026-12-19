@@ -7,13 +7,18 @@ Trigger, Super Metroid, Mega Man X, Mortal Kombat, Mortal Kombat II, Mortal
 Kombat 3 and Ultimate Mortal Kombat 3 (see `docs/SNES_GAMES.md`). Windows,
 colour math, per-line general HDMA register updates (direct/indirect tables,
 1/2/4-byte units, destinations across the PPU register file), per-scanline CPU
-register-write replay, HDMA frame-start snapshots, per-line COLDATA recompute,
-CGWSEL submode-half rules, SLHV H/V counter latches and HVBJOY HBlank/VBlank
-flags are implemented; modes
-2-6 are incomplete, mosaic, HDMA to storage ports and exact dot-level mid-frame
-timing are still planned, and Super Metroid's gameplay top-strip rendering
-defect remains unresolved, so the platform is not validated (`docs/SNES.md`,
-`docs/SNES_GAMES.md`).
+register-write replay, visible-frame PPU memory capture before the final HBlank,
+HDMA frame-start snapshots, per-line COLDATA recompute,
+per-scanline CGRAM snapshots for HDMA palette animation, BG3 offset-per-tile
+per-column scroll overrides for modes 2/4/6, Mode 7 13-bit affine transforms,
+VMAIN 8/9/10-bit address rotations and the PPU general multiply result, CGWSEL
+submode-half rules, SLHV H/V counter latches and HVBJOY HBlank/VBlank flags are
+implemented;
+modes 2-6 remain incomplete beyond the validated paths (hires Mode 5/6,
+direct colour, mosaic, HDMA to OAM/VRAM storage ports and exact dot-level
+mid-frame timing are still planned or partial), and Super Metroid's gameplay
+top-strip rendering defect remains unresolved, so the platform is not validated
+(`docs/SNES.md`, `docs/SNES_GAMES.md`).
 
 ## Implemented
 
@@ -25,8 +30,14 @@ defect remains unresolved, so the platform is not validated (`docs/SNES.md`,
   CGDATA read, H/V counters, STAT77 (version 1), STAT78 (PAL bit4 from the
   cartridge region, version 2).
 - **VRAM 64 KiB**: word-addressed `$2116/$2117`, VMAIN increment timing
-  (bit 7 high/low), increment steps 1/32/128 (bits 1-0) and 8/9/10-bit address
-  rotation remapping (bits 3-2) per the Fullsnes register documentation.
+  (bit 7 high/low), increment steps 1/32/128 (bits 1-0) and exact 8/9/10-bit
+  address rotation remapping (bits 3-2) per Fullsnes: the 9-bit rotation keeps
+  bit0 (P) into bit3 and the 10-bit rotation keeps bits0-1 (PP) into bits3-4.
+- **PPU multiply result (`MPYL/M/H`)**: outside Mode 7 drawing the general
+  multiply is signed 16-bit M7A times the signed high byte of M7B (`M7A *
+  (M7B >> 8)`), shared M7_old latch included. MK1's menu setup reads MPYL to
+  choose its tilemap row for the selection highlight; using M7B's low byte
+  moved the highlight to the hidden map half.
 - **CGRAM** 256 x 15-bit BGR with write-twice latch and auto-increment; 5-bit
   to 8-bit colour expansion replicates the top bits like Snes9x; **OAM** 544
   bytes (128 sprites x 4 bytes + 32-byte high table) with the word-addressed
@@ -36,26 +47,46 @@ defect remains unresolved, so the platform is not validated (`docs/SNES.md`,
     to PPU V-counter lines 1..224 (vertical sampling uses `y + 1`).
   - Backdrop from CGRAM[0] and INIDISP brightness scaling.
   - Backgrounds: Mode 0 (2bpp x4), Mode 1 (BG1/BG2 4bpp, BG3 2bpp), Mode 3
-    (BG1 8bpp, BG2 4bpp), Mode 7 (8bpp affine transform with M7 matrix/scroll/
-    centre and flip bits), plus basic 2/4/8-bpp tile fetch for modes 2-6 with
-    approximate generic priority (offset-per-tile and exact mode quirks are
-    not implemented; Chrono Trigger's mode-2 logo is only partially rendered).
+    (BG1 8bpp, BG2 4bpp), Mode 7 (8bpp affine transform using the hardware
+    decoded 16-bit M7A-D matrix, signed 13-bit M7X/M7Y centers and M7HOFS/VOFS
+    offsets with the shared M7_old latch, low-6-bit truncation before matrix
+    sums, M7SEL H/V flip and repeat modes 0/1 wrap, 2 transparent, 3 tile-0),
+    plus basic 2/4/8-bpp tile fetch for modes 2/4/6.
+    For modes 2/4/6 the BG3 tilemap is repurposed as an offset-per-tile table:
+    BG1/BG2 per-column horizontal overrides replace the BGnHOFS upper bits
+    (fine 3 bits retained) and vertical overrides replace the VOFS value.
+    Modes 2/6 use row 0 for horizontal and row 1 (+8 pixels in BG3 space) for
+    vertical entries; Mode 4 uses one row with bit 15 selecting vertical vs
+    horizontal. Valid bits are bit 13 (BG1) / bit 14 (BG2), the leftmost
+    visible tile column is exempt, and entries follow BG3's map base/size and
+    scroll (low 3 scroll bits ignored). This renders Mortal Kombat II's
+    Kintaro-crushing-the-Acclaim-logo secret intro; hires Mode 5/6, direct
+    colour and 16x16 BG3 offset corner cases remain approximate.
     Tilemaps: 32x32/64x32/32x64/64x64 four-screen layout
     with tile flips, palettes and priority bit; 4bpp/2bpp/8bpp planar tile
     decode (2bpp interleaved plane pairs, 8bpp four plane pairs, 64 bytes per
     tile); character base in 4K-word steps, tilemap base in 1K-word steps;
     16x16 background tiles via BGMODE bits 4-7.
-  - Mode 1 layer priority order including `BGMODE` bit 3 (BG3 high priority).
+  - Full SNES layer priority order is used for all modes: Mode 1 includes the
+    `BGMODE` bit 3 (BG3 high priority) order, while modes 0/2-7 interleave
+    OBJ3 > BG1.1 > BG2.1 > OBJ2 > BG1.0 > BG2.0 > OBJ1 > BG3.1 > BG4.1 >
+    OBJ0 > BG3.0 > BG4.0 > backdrop. OBJ priority 0 therefore stays behind
+    every BG layer on the main screen (Mortal Kombat II's select-screen fade
+    relies on its grey mask sprites being behind the BG1 portrait on the main
+    screen while still contributing to the subscreen colour-math subtraction).
   - Sprites: OAM decode once per frame (hoisted out of the pixel loop, with a
-    per-scanline active list), X 9-bit, Y+1, 9-bit tile number, palette,
-    priority, H/V flip, small/large sizes from OBSEL, 4bpp tile decode, 16x32
-    OBJ subtile grid addressing (no carry across the two 16-tile halves).
+    per-scanline active list), 9-bit two's-complement X (values 0x100..0x1FF
+    are negative positions such as -4 and wrap partially onto the left edge;
+    Mortal Kombat II's secret-intro Shao Kahn walk-in), Y+1, 9-bit tile number,
+    palette, priority, H/V flip, small/large sizes from OBSEL, 4bpp tile
+    decode, 16x32 OBJ subtile grid addressing (no carry across the two 16-tile
+    halves).
     Tile index 0x100-0x1FF selects the second OBJ pattern table: the 0x100 bit
     contributes `0x100 * 32 = 0x2000` bytes through the tile index and OBSEL
     bits 4-3 add the configured 8 KiB gap on top of that. Equal-priority
     sprite ties keep the lower OAM index on top (hardware/Snes9x order; needed
-    for Mega Man X's layered HUD gauge). 32-sprite line cap, priority ordering
-    approximated for Mode 1.
+    for Mega Man X's layered HUD gauge). 32-sprite line cap; per-line OBSEL /
+    OBJ tile-size changes are not modelled.
   - **Windows**: W12SEL/W34SEL/WOBJSEL per-layer 2-bit fields (bit 1 enable,
     bit 0 inverted/outside), WH0-WH3 inclusive horizontal boundaries (empty
     when left > right), WBGLOG/WOBJLOG OR/AND/XOR/XNOR combination when both
@@ -73,9 +104,15 @@ defect remains unresolved, so the platform is not validated (`docs/SNES.md`,
     HDMA. Header semantics follow Fullsnes: `00h` terminates, `01h..80h`
     transfers one unit on the first line then pauses for count-1 lines (`80h`
     is non-repeat 128, used by Contra III title), and `81h..FFh` repeats one
-    unit per line for `hdr-80h` lines. PPU storage ports (`$2104`,
-    `$2118/$2119`, `$2122`) are excluded because PPU memories are not part of
-    the per-line register snapshot.
+    unit per line for `hdr-80h` lines. PPU storage ports `$2104` (OAMDATA) and
+    `$2118/$2119` (VMDATA) are excluded because those memories are not part of
+    the per-line register snapshot. CGRAM data `$2122` is supported: HDMA
+    writes to CGRAM (e.g. Mortal Kombat II's channel-4 `DMAP=$43` /
+    `BBAD=$21` four-byte pattern writing `$2121,$2121,$2122,$2122` per line)
+    are replayed and a 256-entry CGRAM snapshot is captured for every visible
+    row in `SnesMachine::hdmaLineCgram_`; `SnesPpu::render` consumes the
+    per-line palette and restores the live CGRAM afterwards, so tower/Battle
+    Plan OBJ palette animation renders per scanline.
   - **Colour math**: CGWSEL math window/always/never gating, CGADSUB
     add/subtract and half math per layer/backdrop, subscreen evaluation or
     COLDATA fixed colour, main-screen clip-to-black conditions. With CGWSEL.1
@@ -92,32 +129,44 @@ defect remains unresolved, so the platform is not validated (`docs/SNES.md`,
     visible CPU slice (VBlank starts at V=225 NTSC / 240 PAL, matching real
     VBlank length) and renders from the per-line snapshots before VBlank/NMI,
     so the framebuffer reflects the completed frame state rather than a partial
-    next-frame update. The CPU H/V timer IRQ (`$4200` bits 5-4, `$4207-$420A`,
-    `$4211` TIMEUP/ack cleared on read or IRQ-mode disable) fires on mapped
-    scanline/dot cycles once per frame, wakes `WAI` and is used by Midway titles
-    (MK2/MK3/UMK3) in place of NMI. Reading SLHV (`$2137`) latches the current
-    V/H counters (V=225/240 at the visible split) for OPVCT (`$213D`) and OPHCT
-    (`$213C`), enabling VBlank-window polling such as MK1's sound queue.
-    HVBJOY (`$4212`) returns bit7 VBlank and bit6 HBlank (dots ~274..340 of
-    each scanline); Midway V-IRQ handlers wait for HBlank to force blank the
-    last visible lines before VBlank (MK3/UMK3 bottom rows 215-223 match
-    Snes9x black). RDNMI and VBlank flags auto-clear at frame end.
+    next-frame update. PPU VRAM/CGRAM/OAM are captured after the last rendered
+    row's active pixels (V=224) and before the final HBlank, then the live
+    end-of-visible memories are restored after rendering. Midway titles
+    (MK3/UMK3) run their next-frame OAM DMA during that final HBlank while
+    VBlank uploads the matching VRAM/CGRAM; pairing next-frame OAM with
+    current tile data broke UMK3's menu icon animation, mode-selector border
+    transition and character-select preview. Writes in the final HBlank and
+    VBlank stay in the live state for the next frame. The CPU H/V timer IRQ
+    (`$4200` bits 5-4, `$4207-$420A`, `$4211` TIMEUP/ack cleared on read or
+    IRQ-mode disable) fires on mapped scanline/dot cycles once per frame, wakes
+    `WAI` and is used by Midway titles (MK2/MK3/UMK3) in place of NMI. Reading
+    SLHV (`$2137`) latches the current V/H counters (V=225/240 at the visible
+    split) for OPVCT (`$213D`) and OPHCT (`$213C`), enabling VBlank-window
+    polling such as MK1's sound queue. HVBJOY (`$4212`) returns bit7 VBlank
+    and bit6 HBlank (dots ~274..340 of each scanline); Midway V-IRQ handlers
+    wait for HBlank to force blank the last visible lines before VBlank
+    (MK3/UMK3 bottom rows 215-223 match Snes9x black). RDNMI and VBlank flags
+    auto-clear at frame end.
 
 ## Not implemented yet (planned)
 
-- **HDMA to storage ports / per-line OAM decode**: HDMA writes to `$2104`,
-  `$2118/$2119` and `$2122` are ignored (PPU memories are not snapshotted per
-  line). Sprite decode is hoisted once per frame and uses the first line's
-  OBSEL; per-line OBSEL/OBJ tile-size changes are not modelled.
+- **HDMA to OAM/VRAM storage ports / per-line OAM decode**: HDMA writes to
+  `$2104` and `$2118/$2119` remain ignored. Visible-period CPU/VRAM/OAM/CGRAM
+  writes before the final HBlank are sampled once per frame rather than per
+  scanline; the final HBlank is excluded from the current frame and persists
+  to the next frame. Sprite decode is hoisted once per frame and uses the
+  first line's OBSEL; per-line OBSEL/OBJ tile-size changes are not modelled.
+  Per-line CGRAM palette snapshots are implemented.
 - **Mid-frame raster timing**: scanline-level replay of CPU PPU register writes
   and HDMA is implemented, but it is not dot/HBlank-accurate and frame timing
   maps CPU cycles linearly onto 262/312 scanlines; the last ~0.15% of one
   captured SMW intro-iris frame still differs from Snes9x because its CPU/HDMA
   write frontier crossed the raster during that frame.
 
-- **Mosaic** (stored only), pseudo-hires/interlace, complete mode 2-6
-  features (offset-per-tile, exact priority/palette behavior), EXTBG,
-  Mode 7 exact fixed-point clipping formula and `M7SEL` outside behavior.
+- **Mosaic** (stored only), pseudo-hires/interlace, hires Mode 5/6, complete
+  mode 2-6 features (direct colour, exact priority/palette behaviour in every
+  mode, 16x16 BG3 offset-table corner cases), EXTBG (Mode 7 BG2 per-pixel
+  priority) and Mode 7 mosaic.
 - Sprite overflow/time-over status flags; sprite priority rotation; exact
   OAM/VRAM read prefetch semantics and open-bus behaviour; exact H/V timer edge
   timing (line/dot approximation is implemented and sufficient for the
@@ -127,15 +176,21 @@ defect remains unresolved, so the platform is not validated (`docs/SNES.md`,
 
 ## Evidence today
 
-- `tests/test_snes_ppu.cpp` (17 tests): colour-math window gating, W12SEL/TMW
+- `tests/test_snes_ppu.cpp` (25 tests): colour-math window gating, W12SEL/TMW
   layer window masking, hidden scanline-0 sampling, OBJ equal-priority OAM
-  tie-break order, OBJ palette 0-3 colour-math
-  bypass, general HDMA non-window destination updates (including the `80h`
-  non-repeat header) and late-disable frame-start snapshot, reverse B-bus->CPU
-  DMA zero-fill from MPYL, STAT78 PAL bit4, CGWSEL submode-half transparent
+  tie-break order, full mode-0/2-7 priority interleaving (OBJ priority 0
+  behind BG1), mode-2 BG3 offset-per-tile horizontal/vertical overrides,
+  VMAIN 9/10-bit rotation masks, MPYL signed-high-byte general multiply,
+  Mode 7 centered/scrolled affine sampling, negative 9-bit OAM X wrapping at
+  the left edge, OBJ palette
+  0-3 colour-math bypass, general HDMA non-window destination updates
+  (including the `80h` non-repeat header) and late-disable frame-start
+  snapshot, per-scanline HDMA CGRAM palette updates, reverse B-bus->CPU DMA
+  zero-fill from MPYL, STAT78 PAL bit4, CGWSEL submode-half transparent
   rule, per-line COLDATA fixed colour, H/V timer IRQ once per frame, CPU PPU
-  register-write replay on its scanline, Snes9x-verified auto-joypad register
-  layout, HVBJOY HBlank/VBlank flags and SLHV H/V VBlank latch.
+  register-write replay on its scanline, last-HBlank OAM update deferred to
+  the next frame, Snes9x-verified auto-joypad register layout, HVBJOY
+  HBlank/VBlank flags and SLHV H/V VBlank latch.
 
 - Super Mario World reaches its title screen through the native JIT and the
   reference JIT/interpreter differential is pixel-identical over 400 frames
@@ -169,12 +224,24 @@ defect remains unresolved, so the platform is not validated (`docs/SNES.md`,
   obtained (desktop-safety constraint).
 - Current-batch headless Snes9x 1.63 comparisons (official libretro core
   `1.63 af870e0`): Mega Man X static pages (including frame 2700 after the
-  CGWSEL.1 half fix) are pixel-identical; MK1 title red HDMA COLDATA gradient
-  matches Snes9x after the per-line fixed-colour fix (remaining 3,142 px are
-  MIDWAY/TOURNAMENT highlight palette phase), and the Round 1->FIGHT/ROUND 2
-  transition now runs after SLHV V-counter latching; MK2 story frames 2400/3000
-  match within the reference RGB565 rounding (0 px >4) and the first fight is
-  reached. MK3/UMK3 title and story frames match after RGB565 quantisation;
+  CGWSEL.1 half fix) are pixel-identical; MK1 title/menu frames match Snes9x
+  within RGB565 rounding (0 px >16, max delta 2) after the per-line COLDATA
+  fix, MPYL signed-high-byte general multiply fix (TOURNAMENT/OPTIONS selection
+  highlight) and VMAIN 9/10-bit rotation masks; Goro's Acclaim-logo Mode7
+  warp/fling frames match Snes9x at aligned animation states (logo region
+  0 px >16), and the Round 1->FIGHT/ROUND 2 transition now runs after SLHV
+  V-counter latching; MK2 story frames 2400/3000
+  match within the reference RGB565 rounding (0 px >4), the first fight is
+  reached, the select-screen fade's OBJ0 grey-mask portrait (after the full
+  priority interleaving fix) matches Snes9x within RGB565 rounding (0 px >16,
+  max delta 2), tower/Battle Plan portrait palettes animate through per-line
+  HDMA CGRAM snapshots, and the mode-2 BG3 offset-per-tile path that bends the
+  Acclaim logo during Kintaro's secret-intro crush (aligned frames match Snes9x
+  within RGB565 rounding: 0 px >16, max delta 2). MK3/UMK3 title and story frames match after
+  RGB565 quantisation; UMK3's menu icon animation, mode-selector border move
+  and character-select cursor-move/large-preview frames also match Snes9x
+  (0 px >16 at aligned frames) after capturing PPU memories before the final
+  HBlank, instead of pairing next-frame OAM with current VRAM/CGRAM;
   their bottom rows 215-223 match Snes9x black after the HVBJOY HBlank flag
   fix, and both reach the first fight in JIT and (after the APU IPL timing
   fix) the reference interpreter. Mega Man X stage frame 8500's HUD now

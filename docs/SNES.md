@@ -15,7 +15,8 @@ full-scale BRR samples and hardware Gaussian interpolation (headless whole-run
 RMS within ~1-2% of Snes9x 1.63 on the current batch; resampler/pipeline
 timing and waveform-level accuracy remain open), the PPU is an experimental baseline (windows, colour math including the
 CGWSEL.1 half transparent-subscreen rule, per-line general HDMA plus
-frame-start snapshot and CPU register-write replay, per-line COLDATA, H/V timer
+frame-start snapshot and CPU register-write replay, visible-frame PPU memory
+capture before the final HBlank, per-line COLDATA, H/V timer
 IRQ, SLHV H/V counter latch, HVBJOY HBlank flag and APU IPL port-write
 handshake timing are implemented; modes 2-6 are incomplete,
 mosaic and dot-level raster timing are missing, and Super Metroid's gameplay
@@ -109,7 +110,8 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   0, 1, 3, 7, 4bpp sprites, 16x16 BG tiles, layer windows, colour math
   (including CGWSEL.1 half transparent-subscreen fixed colour), general
   per-line HDMA register updates with frame-start snapshots and per-scanline
-  CPU register-write replay, per-line COLDATA gradients, H/V timer IRQ and
+  CPU register-write replay, visible-frame PPU memory capture before the final
+  HBlank, per-line COLDATA gradients, H/V timer IRQ and
   SLHV/OPVCT H/V counter latch (`docs/SNES_PPU.md`). Mosaic, modes 2/4/5/6 and
   exact dot-level mid-frame raster timing are not implemented yet; PPU output
   is still described as experimental.
@@ -124,8 +126,10 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   `docs/SNES_AUDIO.md`.
 - `src/snes/machine.*` ? owns the CPU, JIT, bus, PPU and APU; runs one video
   frame at a time (NTSC 59.92 Hz or PAL 50 Hz per header region; visible
-  period, VBlank + NMI), renders the visible frame before VBlank/NMI so the
-  completed frame state is shown, replays general HDMA
+  period, VBlank + NMI), captures VRAM/CGRAM/OAM after the last visible row's
+  active pixels and renders the visible frame before VBlank/NMI so the
+  completed frame state is shown (Midway's final-HBlank next-frame OAM DMA
+  stays out of the current frame), replays general HDMA
   register transfers per scanline into per-row PPU snapshots, handles CPU hardware
   registers (`$4200-$421F`: NMI enable, multiply/divide, VBlank/NMI flags,
   HVBJOY including VBlank bit7/HBlank bit6, auto-joypad layout verified
@@ -189,8 +193,12 @@ per-console filters in the Browse dialog), identifies the console on load
     keeps them separate from the Mega Drive `key*`/`p2*` keys. `snesgame` polls
     both players
     through `renderer/input_device.cpp` (keyboard, XInput, Sony Raw Input for
-  DualShock 4/DualSense, and a DirectInput fallback for generic/parallel
-  PlayStation-style HID pads mapped into the same abstract button bits) and
+    DualShock 4/DualSense, and a DirectInput fallback for generic/parallel
+    PlayStation-style HID pads mapped into the same abstract button bits). The
+    DirectInput fallback keeps the standard Square/Cross/Circle/Triangle order
+    for generic pads, so with the physical-position defaults the bottom/right
+    buttons produce SNES B/A (Mega Man X jump B / dash A, Mortal Kombat II low
+    punch B / low kick A) without any device-specific swap. It
     passes both auto-joypad masks to `SnesMachine::runFrame`;
   - **F2 Extras panel**: F2, Xbox Back+Start / L3+R3, PlayStation Share+Options /
     L3+R3 or the
@@ -254,11 +262,18 @@ pixels) and an intro iris-opening frame matches 99.85% (the remaining 88 edge
 pixels are mid-frame CPU/HDMA write-timing, `docs/SNES_PPU.md`). Current-batch
 comparisons: Mega Man X static boot/spec/title pages match within Snes9x's
 RGB565 rounding (frame 2700 pixel-identical after the CGWSEL.1 half fix);
-Mortal Kombat's title red HDMA COLDATA gradient matches after the per-line
-fixed-colour fix (remaining differences are highlight palette phase) and Round
-1 now progresses to Round 2 with sound; Mortal Kombat II story frames 2400 and
-3000 match within RGB565 rounding (0 pixels differ by >4) and the first fight is
-reached. Dynamic fight AI/RNG/fade phases, detailed audio waveform/resampler validation, modes
+Mortal Kombat's title/menu frames match within RGB565 rounding (0 px >16,
+max delta 2) after the per-line COLDATA fix, the MPYL signed-high-byte general
+multiply fix (TOURNAMENT/OPTIONS highlight) and VMAIN 9/10-bit rotation masks;
+Goro's Acclaim-logo Mode 7 warp/fling frames match Snes9x at aligned animation
+states (logo region 0 px >16), and Round 1 now progresses to Round 2 with
+sound; Mortal Kombat II story frames 2400 and
+3000 match within RGB565 rounding (0 pixels differ by >4), the select-screen
+fade's first portrait matches after the full layer-priority fix, tower/Battle
+Plan portraits render through per-line HDMA CGRAM snapshots, secret-intro Shao
+Kahn's negative-X sprite is visible at the left edge, Kintaro bends/crushes the
+Acclaim logo through the mode-2 offset-per-tile path (aligned frames within
+RGB565 rounding), and the first fight is reached. Dynamic fight AI/RNG/fade phases, detailed audio waveform/resampler validation, modes
 2-6, mosaic and exact dot-level mid-frame timing remain open
 (`docs/SNES_GAMES.md`).
 ## Game list
@@ -274,9 +289,13 @@ with movement in all four directions), Super Metroid (PAL boot to controllable
 Ceres station), Mega Man X (boot/spec/title pixel-identical within RGB565
 rounding, highway intro stage reached with menu controls/movement/jump/shoot),
 Mortal Kombat (Round 1 and ROUND 2 reached with controls and draining sound
-queue), Mortal Kombat II (story/title and Round 1 fight reached, movement
-control diff verified), Mortal Kombat 3 and Ultimate Mortal Kombat 3 (both
-converted and driven headlessly to first fight; see the game table). SPC700/
+queue), Mortal Kombat II (story/title and Round 1 fight reached, select fade,
+tower palette animation and secret-intro edge sprite fixed, movement control
+diff verified), Mortal Kombat 3 and Ultimate Mortal Kombat 3 (both
+converted and driven headlessly to first fight; see the game list). UMK3's
+menu icon animation, mode-selector border transition and character-select
+large-sprite preview now match Snes9x after the visible-frame PPU memory
+capture fix. SPC700/
 S-DSP audio is active in these runs with full-scale BRR/Gaussian DSP and
 headless RMS now within ~1-2% of Snes9x 1.63 on the current batch (including
 the Mega Man X charged-shot effect), but complete gameplay/control evidence,

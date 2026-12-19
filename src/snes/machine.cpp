@@ -333,6 +333,14 @@ void SnesMachine::runFrame(u16 joypad, u16 joypad2) {
     ppu_.saveRegSnapshot(frameBaseRegs_);
     frameBaseHdmaen_ = hdmaen_;
     std::memcpy(frameBaseDmaRegs_, dmaRegs_, sizeof dmaRegs_);
+    if (renderVram_.size() != ppu_.vram().size()) {
+        renderVram_.resize(ppu_.vram().size());
+        visibleEndVram_.resize(ppu_.vram().size());
+        renderCgram_.resize(ppu_.cgram().size());
+        visibleEndCgram_.resize(ppu_.cgram().size());
+        renderOam_.resize(ppu_.oam().size());
+        visibleEndOam_.resize(ppu_.oam().size());
+    }
     frameApuMainCycles_ = 0;
     // Visible display period: the game prepares the current frame right
     // after the previous NMI (HDMA tables, palettes, scrolls) and then idles.
@@ -340,10 +348,30 @@ void SnesMachine::runFrame(u16 joypad, u16 joypad2) {
     // PPU scanned out instead of an in-progress next-frame update.
     const u32 visibleCycles = pal_ ? kSnesPalVisibleCpuCycles : kSnesVisibleCpuCycles;
     const u32 frameCycles = pal_ ? kSnesPalFrameCpuCycles : kSnesFrameCpuCycles;
+    const u32 totalLines = pal_ ? 312u : 262u;
+    // End of the active pixels of the last rendered row (V=224).
+    const u32 activeEndCycles = static_cast<u32>((static_cast<u64>(SnesFramebuffer::kHeight) *
+                                                 frameCycles) / totalLines);
+    runCpuTo(activeEndCycles);
+    std::memcpy(renderVram_.data(), ppu_.vram().data(), renderVram_.size());
+    std::memcpy(renderCgram_.data(), ppu_.cgram().data(), renderCgram_.size() * sizeof(u16));
+    std::memcpy(renderOam_.data(), ppu_.oam().data(), renderOam_.size());
     runCpuTo(visibleCycles);
+    std::memcpy(visibleEndVram_.data(), ppu_.vram().data(), visibleEndVram_.size());
+    std::memcpy(visibleEndCgram_.data(), ppu_.cgram().data(), visibleEndCgram_.size() * sizeof(u16));
+    std::memcpy(visibleEndOam_.data(), ppu_.oam().data(), visibleEndOam_.size());
+    std::memcpy(ppu_.vram().data(), renderVram_.data(), renderVram_.size());
+    std::memcpy(ppu_.cgram().data(), renderCgram_.data(), renderCgram_.size() * sizeof(u16));
+    std::memcpy(ppu_.oam().data(), renderOam_.data(), renderOam_.size());
     ppu_.setVBlank(false);
     prepareHdmaLineStates();
-    ppu_.render(framebuffer_, hdmaLineStates_);
+    if (hdmaLineCgram_.size() < static_cast<size_t>(SnesFramebuffer::kHeight) * 256) {
+        hdmaLineCgram_.resize(static_cast<size_t>(SnesFramebuffer::kHeight) * 256, 0);
+    }
+    ppu_.render(framebuffer_, hdmaLineStates_, hdmaLineCgram_.data());
+    std::memcpy(ppu_.vram().data(), visibleEndVram_.data(), visibleEndVram_.size());
+    std::memcpy(ppu_.cgram().data(), visibleEndCgram_.data(), visibleEndCgram_.size() * sizeof(u16));
+    std::memcpy(ppu_.oam().data(), visibleEndOam_.data(), visibleEndOam_.size());
 
     // VBlank / NMI for the following frame.
     ppu_.setVBlank(true);
@@ -370,9 +398,10 @@ void SnesMachine::prepareHdmaLineStates() {
     // HDMA is evaluated per visible scanline. Snapshot the register file once
     // as the base, replay each enabled channel's transfers for every line into
     // the real PPU registers (so write-twice scroll latches behave normally),
-    // snapshot the line, then restore the base state. PPU storage ports
-    // (VRAM/CGRAM/OAM data) are excluded because memories are not part of the
-    // per-line register snapshot.
+    // snapshot the line, then restore the base state. VRAM/OAM storage ports
+    // are excluded because those memories are not part of the per-line register
+    // snapshot; CGRAM data writes are replayed and snapshotted per line below
+    // (Mortal Kombat II's HDMA-animated portrait palettes).
     SnesPpuRegSnapshot live{};
     ppu_.saveRegSnapshot(live);
     ppu_.restoreRegSnapshot(frameBaseRegs_);
@@ -437,8 +466,14 @@ void SnesMachine::prepareHdmaLineStates() {
         c.dataBankFixed = dmaRegs[ch][7];
         c.dataBank = c.dataBankFixed;
     }
+    // OAM/VRAM data ports are storage FIFOs rather than scalar register
+    // state and are excluded from per-line replay. CGRAM data ($2122) is
+    // preserved through per-line CGRAM snapshots below, because games such as
+    // Mortal Kombat II upload/animate OBJ palette entries via HDMA during the
+    // visible frame (writing the CGRAM address $2121 followed by two $2122
+    // data bytes).
     auto isMemoryPort = [](u8 reg) {
-        return reg == 0x04 || reg == 0x18 || reg == 0x19 || reg == 0x22;
+        return reg == 0x04 || reg == 0x18 || reg == 0x19;
     };
     for (int y = 0; y < SnesFramebuffer::kHeight; ++y) {
         if (y != 0) applyDmaWrites(rowEndCycle(y));
@@ -501,6 +536,11 @@ void SnesMachine::prepareHdmaLineStates() {
             ppu_.writeReg(w.reg, w.value);
         }
         ppu_.saveRegSnapshot(hdmaLineStates_[y]);
+        if (hdmaLineCgram_.size() < static_cast<size_t>(SnesFramebuffer::kHeight) * 256) {
+            hdmaLineCgram_.resize(static_cast<size_t>(SnesFramebuffer::kHeight) * 256, 0);
+        }
+        std::memcpy(&hdmaLineCgram_[static_cast<size_t>(y) * 256], ppu_.cgram().data(),
+                    256 * sizeof(u16));
     }
     ppu_.restoreRegSnapshot(live);
 }

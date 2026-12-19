@@ -141,6 +141,18 @@ private:
     // Per-scanline PPU register snapshots produced by HDMA for the current
     // frame. Reused every frame (no per-frame allocation).
     SnesPpuRegSnapshot hdmaLineStates_[SnesFramebuffer::kHeight]{};
+    // Per-scanline CGRAM snapshots after HDMA CGRAM updates (resized once).
+    std::vector<u16> hdmaLineCgram_;
+    // PPU memory snapshots for the visible frame, captured after the last
+    // visible scanline's active pixels and before its HBlank. Midway titles
+    // (UMK3's menu icon, mode selector and character-select preview) start
+    // the next frame's OAM DMA during that final HBlank, before VBlank uploads
+    // the matching VRAM/CGRAM; rendering with end-of-visible memory paired
+    // that next-frame OAM with the current frame's tile data. Writes in that
+    // HBlank and VBlank stay in the live PPU state for the next frame.
+    std::vector<u8> renderVram_, visibleEndVram_;
+    std::vector<u16> renderCgram_, visibleEndCgram_;
+    std::vector<u8> renderOam_, visibleEndOam_;
     // Visible-frame rendering base (state after the previous VBlank/NMI) and
     // CPU PPU-register writes made during the visible period. The renderer
     // replays these per scanline together with HDMA so raster splits, forced
