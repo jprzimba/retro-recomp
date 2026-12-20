@@ -1,4 +1,4 @@
-#include "snes/machine.h"
+﻿#include "snes/machine.h"
 #include "snes/cpu/interp.h"
 #include <algorithm>
 #include <cstring>
@@ -496,6 +496,16 @@ namespace RetroRecomp::snes {
 		// are excluded because those memories are not part of the per-line register
 		// snapshot; CGRAM data writes are replayed and snapshotted per line below
 		// (Mortal Kombat II's HDMA-animated portrait palettes).
+		//
+		// Per-channel state follows the hardware/Snes9x model: channels enabled at
+		// frame start (or by setup writes in the first scanline) are initialized
+		// from their $43x2/$43x3 start address, while channels disabled at that
+		// point keep the current table cursor/NTRL state written by the CPU. A
+		// later $420C write can enable such a channel mid-frame: it resumes from the
+		// preloaded $43x8/$43x9 (A2A) cursor and $43xA (NTRL) line counter without
+		// re-reading the first header. Street Fighter II (Fight Again) preloads
+		// A2A/NTRL during VBlank with HDMA disabled, enables channels 1-4 during
+		// forced blank just before the visible band and disables them after it.
 		SnesPpuRegSnapshot live {};
 		ppu_.saveRegSnapshot(live);
 		ppu_.restoreRegSnapshot(frameBaseRegs_);
@@ -503,15 +513,12 @@ namespace RetroRecomp::snes {
 		const u32 totalLines = pal_ ? 312u : 262u;
 		size_t nextWrite = 0;
 		struct Channel {
-			bool active = false;
 			bool indirect = false;
-			bool multi = false;
-			bool done = false;
+			bool repeatPause = true; // true: transfer once then pause for count-1 lines
 			int mode = 0;
 			int unit = 1;
-			int remaining = 0;
-			int startDelay = 0;
-			int entryCount = 0;
+			int lineCount = 0;
+			bool doTransfer = false;
 			u8 bbad = 0;
 			u8 tableBank = 0;
 			u16 tableAddr = 0;
@@ -531,75 +538,157 @@ namespace RetroRecomp::snes {
 			{ 0, 0, 1, 1 },
 		};
 		u8 hdmaen = frameBaseHdmaen_;
+		u8 endedMask = 0;
 		u8 dmaRegs[8][16];
 		std::memcpy(dmaRegs, frameBaseDmaRegs_, sizeof dmaRegs);
 		size_t nextDmaWrite = 0;
+		Channel channels[8] {};
 		auto rowEndCycle = [&](int y) -> u32 {
 			return static_cast<u32>((static_cast<u64>(y + 1) * frameCycles) / totalLines);
 		};
-		Channel channels[8];
-		// (Re)initialize one HDMA channel from its DMA registers and its current
-		// table pointer. At the start of a frame (and for writes during the
-		// hidden scanline 0 setup slice) the hardware reloads A2Ax from
-		// A1Tx/A1B and prepares to fetch the first table header on the next
-		// active line. When software enables a channel later in the visible
-		// period it must first preload the live A2Ax/NTRL registers, so
-		// mid-frame activation starts from the A2Ax address and the first
-		// transfer takes effect on the following scanline. Street Fighter II:
-		// The World Warrior enables channels 1-4 around scanline 21 after
-		// writing A2Ax/NTRL during the previous VBlank; without mid-frame
-		// channel setup its per-line scroll and COLDATA sunset gradient never
-		// run, and without the one-line start delay the gradient transitions
-		// land one row above Snes9x 1.63.
-		auto initChannel = [&](int ch, bool midFrame) {
+		auto configureChannel = [&](int ch, bool startOfFrame) {
 			Channel &c = channels[ch];
-			c = Channel {};
 			const u8 ctrl = dmaRegs[ch][0];
-			const u8 bbad = dmaRegs[ch][1];
-			c.active = true;
-			c.bbad = bbad;
+			c.bbad = dmaRegs[ch][1];
 			c.indirect = (ctrl & 0x40) != 0;
 			c.mode = ctrl & 7;
 			c.unit = kUnit[c.mode];
 			c.tableBank = dmaRegs[ch][4];
-			c.tableAddr = midFrame
-				? static_cast<u16>(dmaRegs[ch][8] | (dmaRegs[ch][9] << 8))
-				: static_cast<u16>(dmaRegs[ch][2] | (dmaRegs[ch][3] << 8));
 			c.dataBankFixed = dmaRegs[ch][7];
-			c.dataBank = c.dataBankFixed;
-			c.remaining = 0;
-			c.startDelay = midFrame ? 1 : 0;
-			c.done = false;
+			c.dataBank = c.indirect ? c.dataBankFixed : c.tableBank;
+			c.doTransfer = false;
+			if (startOfFrame) {
+				c.tableAddr = static_cast<u16>(dmaRegs[ch][2] | (dmaRegs[ch][3] << 8));
+			} else {
+				// A channel that was disabled at frame start keeps the
+				// CPU-written A2A cursor and NTRL line counter until $420C
+				// enables it mid-frame.
+				c.tableAddr = static_cast<u16>(dmaRegs[ch][8] | (dmaRegs[ch][9] << 8));
+				c.dataAddr = static_cast<u16>(dmaRegs[ch][5] | (dmaRegs[ch][6] << 8));
+				const u8 nltr = dmaRegs[ch][0x0A];
+				if (nltr & 0x7F) {
+					c.lineCount = nltr & 0x7F;
+					c.repeatPause = (nltr & 0x80) == 0;
+				} else {
+					c.lineCount = 128;
+					c.repeatPause = (nltr & 0x80) != 0;
+				}
+			}
+		};
+		auto readLineCount = [&](Channel &c) -> bool {
+			const u8 hdr = bus_.read((static_cast<u32>(c.tableBank) << 16) | c.tableAddr);
+			++c.tableAddr;
+			if (hdr == 0) {
+				// 00h terminates this channel until the next frame.
+				c.repeatPause = false;
+				c.lineCount = 128;
+				c.doTransfer = false;
+				return false;
+			}
+			// HDMA header: 01h..80h transfers one unit on the first line then
+			// pauses for count-1 lines; 81h..FFh repeats one unit per line for
+			// count lines. 80h is non-repeat 128, not repeat 128 (Contra III's
+			// title keeps BGMODE/TM constant for 128 rows).
+			if (hdr == 0x80) {
+				c.repeatPause = true;
+				c.lineCount = 128;
+			} else {
+				c.repeatPause = (hdr & 0x80) == 0;
+				c.lineCount = hdr & 0x7F;
+			}
+			c.doTransfer = true;
+			if (c.indirect) {
+				const u8 lo = bus_.read((static_cast<u32>(c.tableBank) << 16) | c.tableAddr);
+				++c.tableAddr;
+				const u8 hi = bus_.read((static_cast<u32>(c.tableBank) << 16) | c.tableAddr);
+				++c.tableAddr;
+				c.dataAddr = static_cast<u16>(lo | (hi << 8));
+				c.dataBank = c.dataBankFixed;
+			} else {
+				c.dataAddr = c.tableAddr;
+				c.dataBank = c.tableBank;
+			}
+			return true;
+		};
+		const auto updateChannelFromWrite = [&](int ch, int reg, u8 value) {
+			Channel &c = channels[ch];
+			switch (reg) {
+				case 0x0:
+					c.indirect = (value & 0x40) != 0;
+					c.mode = value & 7;
+					c.unit = kUnit[c.mode];
+					c.dataBank = c.indirect ? c.dataBankFixed : c.tableBank;
+					break;
+				case 0x1:
+					c.bbad = value;
+					break;
+				case 0x4:
+					c.tableBank = value;
+					if (!c.indirect) {
+						c.dataBank = value;
+					}
+					break;
+				case 0x5:
+					c.dataAddr = static_cast<u16>((c.dataAddr & 0xFF00) | value);
+					break;
+				case 0x6:
+					c.dataAddr = static_cast<u16>((c.dataAddr & 0x00FF) | (static_cast<u16>(value) << 8));
+					break;
+				case 0x7:
+					c.dataBankFixed = value;
+					if (c.indirect) {
+						c.dataBank = value;
+					}
+					break;
+				case 0x8:
+					c.tableAddr = static_cast<u16>((c.tableAddr & 0xFF00) | value);
+					break;
+				case 0x9:
+					c.tableAddr = static_cast<u16>((c.tableAddr & 0x00FF) | (static_cast<u16>(value) << 8));
+					break;
+				case 0xA:
+					if (value & 0x7F) {
+						c.lineCount = value & 0x7F;
+						c.repeatPause = (value & 0x80) == 0;
+					} else {
+						c.lineCount = 128;
+						c.repeatPause = (value & 0x80) != 0;
+					}
+					break;
+				default:
+					break;
+			}
 		};
 		auto applyDmaWrites = [&](u32 endCycle) {
 			while (nextDmaWrite < frameDmaWrites_.size() && frameDmaWrites_[nextDmaWrite].cycle <= endCycle) {
 				const DmaRegWrite &w = frameDmaWrites_[nextDmaWrite++];
 				if (w.off == 0x420C) {
-					const u8 newlyEnabled = static_cast<u8>(w.value & ~hdmaen);
-					hdmaen = w.value;
-					// Enables written in the hidden scanline 0 setup slice still
-					// start on visible row 0; later visible-period enables begin
-					// on the next scanline (see initChannel).
-					const bool midFrame = w.cycle > rowEndCycle(0);
-					for (int ch = 0; ch < 8; ++ch) {
-						if (newlyEnabled & (1u << ch)) {
-							initChannel(ch, midFrame);
-						}
-					}
+					// PPU.HDMA = written value minus channels that already
+					// terminated this frame; enabling a bit mid-frame resumes
+					// that channel's preloaded A2A/NTRL state.
+					hdmaen = static_cast<u8>(w.value & ~endedMask);
 				} else if (w.off >= 0x4300 && w.off < 0x4380) {
-					dmaRegs[(w.off - 0x4300) >> 4][w.off & 0x0F] = w.value;
+					const int ch = (w.off - 0x4300) >> 4;
+					const int reg = w.off & 0x0F;
+					dmaRegs[ch][reg] = w.value;
+					updateChannelFromWrite(ch, reg, w.value);
 				}
 			}
 		};
+		// Apply setup writes that occurred early in the visible slice (the first
+		// frame starts executing its HDMA setup at reset) before initializing the
+		// per-channel table cursors, so first-scanline setup enables HDMA for the
+		// same frame. This also leaves disabled channels with any preloaded
+		// A2A/NTRL state written just after reset.
+		applyDmaWrites(rowEndCycle(0));
 		for (int ch = 0; ch < 8; ++ch) {
-			if (hdmaen & (1u << ch)) {
-				initChannel(ch, false);
+			const bool startEnabled = (hdmaen & (1u << ch)) != 0;
+			configureChannel(ch, startEnabled);
+			if (startEnabled && !readLineCount(channels[ch])) {
+				endedMask |= static_cast<u8>(1u << ch);
+				hdmaen &= static_cast<u8>(~(1u << ch));
 			}
 		}
-		// Apply setup writes that occurred early in the visible slice (the first
-		// frame starts executing its HDMA setup at reset) before processing the
-		// first scanline's transfers.
-		applyDmaWrites(rowEndCycle(0));
 		// OAM/VRAM data ports are storage FIFOs rather than scalar register
 		// state and are excluded from per-line replay. CGRAM data ($2122) is
 		// preserved through per-line CGRAM snapshots below, because games such as
@@ -615,59 +704,33 @@ namespace RetroRecomp::snes {
 			}
 			for (int ch = 0; ch < 8; ++ch) {
 				Channel &c = channels[ch];
-				if (!c.active || c.done || !(hdmaen & (1u << ch))) {
+				if (!(hdmaen & (1u << ch))) {
 					continue;
 				}
-				if (c.startDelay > 0) {
-					--c.startDelay;
-					continue;
-				}
-				if (c.remaining == 0) {
-					const u8 hdr = bus_.read((static_cast<u32>(c.tableBank) << 16) | c.tableAddr);
-					++c.tableAddr;
-					if (hdr == 0) {
-						c.done = true;
-						continue;
-					}
-					// HDMA header: 00h terminates; 01h..80h transfers one
-					// unit on the first line then pauses for count-1 lines;
-					// 81h..FFh transfers (hdr-80h) units on as many lines.
-					// 80h is non-repeat 128 (not repeat 128), which is how
-					// Contra III's title keeps BGMODE/TM constant for 128 rows.
-					if (hdr <= 0x80) {
-						c.multi = false;
-						c.remaining = hdr; // 1..128
-					} else {
-						c.multi = true;
-						c.remaining = hdr - 0x80; // 1..127
-					}
-					c.entryCount = c.remaining;
-					if (c.indirect) {
-						const u8 lo = bus_.read((static_cast<u32>(c.tableBank) << 16) | c.tableAddr);
-						++c.tableAddr;
-						const u8 hi = bus_.read((static_cast<u32>(c.tableBank) << 16) | c.tableAddr);
-						++c.tableAddr;
-						c.dataAddr = static_cast<u16>(lo | (hi << 8));
-						c.dataBank = c.dataBankFixed;
-					} else {
-						c.dataBank = c.tableBank;
-						c.dataAddr = c.tableAddr;
-						const u32 advance = static_cast<u32>(c.unit) * (c.multi ? static_cast<u32>(c.remaining) : 1u);
-						c.tableAddr = static_cast<u16>(c.tableAddr + advance);
-					}
-				}
-				const bool transfer = c.multi || c.remaining == c.entryCount;
-				if (transfer) {
+				if (c.doTransfer) {
 					for (int j = 0; j < c.unit; ++j) {
-						const u8 val = bus_.read((static_cast<u32>(c.dataBank) << 16) | static_cast<u16>(c.dataAddr + j));
+						const u8 val = bus_.read((static_cast<u32>(c.dataBank) << 16) |
+						                         static_cast<u16>(c.dataAddr + j));
 						const u8 reg = static_cast<u8>((c.bbad + kPattern[c.mode][j]) & 0xFF);
 						if (reg <= 0x3F && !isMemoryPort(reg)) {
 							ppu_.writeReg(reg, val);
 						}
 					}
-					c.dataAddr = static_cast<u16>(c.dataAddr + c.unit);
+					if (c.indirect) {
+						c.dataAddr = static_cast<u16>(c.dataAddr + c.unit);
+					} else {
+						c.tableAddr = static_cast<u16>(c.tableAddr + c.unit);
+						c.dataAddr = c.tableAddr;
+					}
 				}
-				--c.remaining;
+				c.doTransfer = !c.repeatPause;
+				if (c.lineCount > 0) {
+					--c.lineCount;
+				}
+				if (c.lineCount == 0 && !readLineCount(c)) {
+					endedMask |= static_cast<u8>(1u << ch);
+					hdmaen &= static_cast<u8>(~(1u << ch));
+				}
 			}
 			// CPU register writes made during the visible period take effect on
 			// their scanline (for example MK2's H/V-IRQ forced-blank split).
