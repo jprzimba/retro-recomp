@@ -66,10 +66,10 @@ namespace RetroRecomp {
 		const ScenePixel &at(int x, int y) const {
 			return pixels[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)];
 		}
-		ScenePixel *row(int y) {
+		ScenePixel* row(int y) {
 			return pixels.data() + static_cast<size_t>(y) * static_cast<size_t>(width);
 		}
-		const ScenePixel *row(int y) const {
+		const ScenePixel* row(int y) const {
 			return pixels.data() + static_cast<size_t>(y) * static_cast<size_t>(width);
 		}
 	};

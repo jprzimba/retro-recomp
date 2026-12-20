@@ -12,8 +12,8 @@
 #include <vector>
 
 #if defined(RETRO_HAS_DLSS) && RETRO_HAS_DLSS
-#include <nvsdk_ngx.h>
-#include <nvsdk_ngx_helpers.h>
+	#include <nvsdk_ngx.h>
+	#include <nvsdk_ngx_helpers.h>
 #endif
 
 using Microsoft::WRL::ComPtr;
@@ -154,7 +154,7 @@ namespace RetroRecomp {
 			return d;
 		}
 
-		D3D12_RESOURCE_BARRIER transitionBarrier(ID3D12Resource *resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) {
+		D3D12_RESOURCE_BARRIER transitionBarrier(ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) {
 			D3D12_RESOURCE_BARRIER b {};
 			b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
 			b.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
@@ -165,7 +165,7 @@ namespace RetroRecomp {
 			return b;
 		}
 
-		D3D12_RESOURCE_BARRIER uavBarrier(ID3D12Resource *resource) {
+		D3D12_RESOURCE_BARRIER uavBarrier(ID3D12Resource* resource) {
 			D3D12_RESOURCE_BARRIER b {};
 			b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
 			b.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
@@ -173,13 +173,12 @@ namespace RetroRecomp {
 			return b;
 		}
 
-		bool buildRootSignature(ID3D12Device *device, const D3D12_ROOT_SIGNATURE_DESC &desc, ComPtr<ID3D12RootSignature> &out, const char *name) {
+		bool buildRootSignature(ID3D12Device* device, const D3D12_ROOT_SIGNATURE_DESC &desc, ComPtr<ID3D12RootSignature> &out, const char* name) {
 			ComPtr<ID3DBlob> blob;
 			ComPtr<ID3DBlob> error;
 			HRESULT hr = D3D12SerializeRootSignature(&desc, D3D_ROOT_SIGNATURE_VERSION_1, &blob, &error);
 			if (FAILED(hr)) {
-				logError("D3D12: %s root signature serialization failed: %s", name,
-					error ? static_cast<const char *>(error->GetBufferPointer()) : "?");
+				logError("D3D12: %s root signature serialization failed: %s", name, error ? static_cast<const char*>(error->GetBufferPointer()) : "?");
 				return false;
 			}
 			hr = device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&out));
@@ -347,8 +346,7 @@ namespace RetroRecomp {
 				continue;
 			}
 			ComPtr<ID3D12Device> base;
-			if (SUCCEEDED(D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&base))) ||
-				SUCCEEDED(D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&base)))) {
+			if (SUCCEEDED(D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&base))) || SUCCEEDED(D3D12CreateDevice(adapter.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&base)))) {
 				if (SUCCEEDED(base.As(&device_))) {
 					chosen = adapter;
 					logInfo("D3D12: adapter %ls (VRAM %llu MB)", desc.Description, static_cast<unsigned long long>(desc.DedicatedVideoMemory / (1024 * 1024)));
@@ -553,40 +551,33 @@ namespace RetroRecomp {
 		HRESULT hr = device_->CreateCommittedResource(
 			&defaultHeap, D3D12_HEAP_FLAG_NONE,
 			&sourceDesc,
-			D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&sourceColor_));
+			D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&sourceColor_)
+		);
 		if (FAILED(hr)) {
 			logError("D3D12: source color texture creation failed (0x%08lX)", static_cast<unsigned long>(hr));
 			return false;
 		}
 		sourceInShaderState_ = false;
 
-		auto createUpload = [&](u64 size, ComPtr<ID3D12Resource> &resource, u8 *&mapped) -> bool {
+		auto createUpload = [&](u64 size, ComPtr<ID3D12Resource> &resource, u8*&mapped) -> bool {
 			D3D12_RESOURCE_DESC desc = bufferDesc(size);
 			D3D12_HEAP_PROPERTIES uploadHeap = heapProps(D3D12_HEAP_TYPE_UPLOAD);
-			hr = device_->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &desc,
-				D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&resource));
+			hr = device_->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&resource));
 			if (FAILED(hr)) {
 				logError("D3D12: upload buffer creation failed (%llu bytes, 0x%08lX)", static_cast<unsigned long long>(size), static_cast<unsigned long>(hr));
 				return false;
 			}
-			void *ptr = nullptr;
+			void* ptr = nullptr;
 			hr = resource->Map(0, nullptr, &ptr);
 			if (FAILED(hr)) {
 				logError("D3D12: upload buffer map failed (0x%08lX)", static_cast<unsigned long>(hr));
 				return false;
 			}
-			mapped = static_cast<u8 *>(ptr);
+			mapped = static_cast<u8*>(ptr);
 			return true;
 		};
 
-		return createUpload(kSourceUploadSize, sourceColorUpload_, sourceColorUploadMapped_) &&
-		       createUpload(kSceneUploadSize, sceneUpload_, sceneUploadMapped_) &&
-		       createUpload(kVertexUploadSize, vertexUpload_, vertexUploadMapped_) &&
-		       createUpload(kIndexUploadSize, indexUpload_, indexUploadMapped_) &&
-		       createUpload(kConstantUploadSize, constantUpload_, constantUploadMapped_) &&
-		       createUpload(kConstantUploadSize, blitConstantUpload_, blitConstantUploadMapped_) &&
-		       createUpload(kInstanceUploadSize, instanceUpload_, instanceUploadMapped_) &&
-		       createUpload(kSbtSize, sbtBuffer_, sbtMapped_);
+		return createUpload(kSourceUploadSize, sourceColorUpload_, sourceColorUploadMapped_) && createUpload(kSceneUploadSize, sceneUpload_, sceneUploadMapped_) && createUpload(kVertexUploadSize, vertexUpload_, vertexUploadMapped_) && createUpload(kIndexUploadSize, indexUpload_, indexUploadMapped_) && createUpload(kConstantUploadSize, constantUpload_, constantUploadMapped_) && createUpload(kConstantUploadSize, blitConstantUpload_, blitConstantUploadMapped_) && createUpload(kInstanceUploadSize, instanceUpload_, instanceUploadMapped_) && createUpload(kSbtSize, sbtBuffer_, sbtMapped_);
 	}
 
 	bool D3D12RtxRenderer::createPipelines() {
@@ -679,9 +670,9 @@ namespace RetroRecomp {
 				logError("D3D12: state object properties query failed");
 				return false;
 			}
-			const void *rayGenId = properties->GetShaderIdentifier(L"RayGen");
-			const void *closestHitId = properties->GetShaderIdentifier(L"HitGroup");
-			const void *missId = properties->GetShaderIdentifier(L"Miss");
+			const void* rayGenId = properties->GetShaderIdentifier(L"RayGen");
+			const void* closestHitId = properties->GetShaderIdentifier(L"HitGroup");
+			const void* missId = properties->GetShaderIdentifier(L"Miss");
 			if (!rayGenId || !closestHitId || !missId) {
 				logError("D3D12: missing DXR shader identifier");
 				return false;
@@ -722,7 +713,7 @@ namespace RetroRecomp {
 		blasResultSize_ = alignUp(blasInfo.ResultDataMaxSizeInBytes, D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT);
 		blasScratchSize_ = alignUp(blasInfo.ScratchDataSizeInBytes, D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT);
 
-		D3D12_RAYTRACING_INSTANCE_DESC *instance = reinterpret_cast<D3D12_RAYTRACING_INSTANCE_DESC *>(instanceUploadMapped_);
+		D3D12_RAYTRACING_INSTANCE_DESC* instance = reinterpret_cast<D3D12_RAYTRACING_INSTANCE_DESC*>(instanceUploadMapped_);
 		std::memset(instanceUploadMapped_, 0, kInstanceUploadSize);
 		instance->Transform[0][0] = 1.0f;
 		instance->Transform[1][1] = 1.0f;
@@ -751,18 +742,14 @@ namespace RetroRecomp {
 		auto createDefaultBuffer = [&](u64 size, D3D12_RESOURCE_STATES state, ComPtr<ID3D12Resource> &out) -> bool {
 			D3D12_RESOURCE_DESC desc = bufferDesc(size, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
 			D3D12_HEAP_PROPERTIES defaultHeap = heapProps(D3D12_HEAP_TYPE_DEFAULT);
-			const HRESULT hr = device_->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &desc,
-				state, nullptr, IID_PPV_ARGS(&out));
+			const HRESULT hr = device_->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &desc, state, nullptr, IID_PPV_ARGS(&out));
 			if (FAILED(hr)) {
 				logError("D3D12: acceleration buffer creation failed (%llu bytes, 0x%08lX)", static_cast<unsigned long long>(size), static_cast<unsigned long>(hr));
 				return false;
 			}
 			return true;
 		};
-		if (!createDefaultBuffer(blasResultSize_, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE, blasResult_) ||
-			!createDefaultBuffer(blasScratchSize_, D3D12_RESOURCE_STATE_COMMON, blasScratch_) ||
-			!createDefaultBuffer(tlasResultSize_, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE, tlasResult_) ||
-			!createDefaultBuffer(tlasScratchSize_, D3D12_RESOURCE_STATE_COMMON, tlasScratch_)) {
+		if (!createDefaultBuffer(blasResultSize_, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE, blasResult_) || !createDefaultBuffer(blasScratchSize_, D3D12_RESOURCE_STATE_COMMON, blasScratch_) || !createDefaultBuffer(tlasResultSize_, D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE, tlasResult_) || !createDefaultBuffer(tlasScratchSize_, D3D12_RESOURCE_STATE_COMMON, tlasScratch_)) {
 			return false;
 		}
 		instance->AccelerationStructure = blasResult_->GetGPUVirtualAddress();
@@ -802,7 +789,8 @@ namespace RetroRecomp {
 			float sharpness = 0.0f;
 			const NVSDK_NGX_Result result = NGX_DLSS_GET_OPTIMAL_SETTINGS(
 				ngxParameters_, static_cast<unsigned int>(outputWidth_), static_cast<unsigned int>(outputHeight_),
-				mapDlssQuality(dlssMode_), &optW, &optH, &maxW, &maxH, &minW, &minH, &sharpness);
+				mapDlssQuality(dlssMode_), &optW, &optH, &maxW, &maxH, &minW, &minH, &sharpness
+			);
 			if (!NVSDK_NGX_FAILED(result) && optW > 0 && optH > 0) {
 				renderWidth_ = static_cast<int>(optW);
 				renderHeight_ = static_cast<int>(optH);
@@ -820,17 +808,14 @@ namespace RetroRecomp {
 		auto createTarget = [&](int w, int h, DXGI_FORMAT format, ComPtr<ID3D12Resource> &out) -> bool {
 			D3D12_RESOURCE_DESC desc = textureDesc(w, h, format, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
 			D3D12_HEAP_PROPERTIES defaultHeap = heapProps(D3D12_HEAP_TYPE_DEFAULT);
-			const HRESULT hr = device_->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &desc,
-				D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr, IID_PPV_ARGS(&out));
+			const HRESULT hr = device_->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, nullptr, IID_PPV_ARGS(&out));
 			if (FAILED(hr)) {
 				logError("D3D12: render target %dx%d creation failed (0x%08lX)", w, h, static_cast<unsigned long>(hr));
 				return false;
 			}
 			return true;
 		};
-		if (!createTarget(renderWidth_, renderHeight_, DXGI_FORMAT_R8G8B8A8_UNORM, colorTarget_) ||
-			!createTarget(renderWidth_, renderHeight_, DXGI_FORMAT_R32_FLOAT, depthTarget_) ||
-			!createTarget(renderWidth_, renderHeight_, DXGI_FORMAT_R16G16_FLOAT, mvTarget_)) {
+		if (!createTarget(renderWidth_, renderHeight_, DXGI_FORMAT_R8G8B8A8_UNORM, colorTarget_) || !createTarget(renderWidth_, renderHeight_, DXGI_FORMAT_R32_FLOAT, depthTarget_) || !createTarget(renderWidth_, renderHeight_, DXGI_FORMAT_R16G16_FLOAT, mvTarget_)) {
 			return false;
 		}
 		if (!createTarget(outputWidth_, outputHeight_, DXGI_FORMAT_R8G8B8A8_UNORM, dlssOutput_)) {
@@ -850,10 +835,7 @@ namespace RetroRecomp {
 				releaseSizeDependentTargets();
 				renderWidth_ = outputWidth_;
 				renderHeight_ = outputHeight_;
-				if (!createTarget(renderWidth_, renderHeight_, DXGI_FORMAT_R8G8B8A8_UNORM, colorTarget_) ||
-					!createTarget(renderWidth_, renderHeight_, DXGI_FORMAT_R32_FLOAT, depthTarget_) ||
-					!createTarget(renderWidth_, renderHeight_, DXGI_FORMAT_R16G16_FLOAT, mvTarget_) ||
-					!createTarget(outputWidth_, outputHeight_, DXGI_FORMAT_R8G8B8A8_UNORM, dlssOutput_)) {
+				if (!createTarget(renderWidth_, renderHeight_, DXGI_FORMAT_R8G8B8A8_UNORM, colorTarget_) || !createTarget(renderWidth_, renderHeight_, DXGI_FORMAT_R32_FLOAT, depthTarget_) || !createTarget(renderWidth_, renderHeight_, DXGI_FORMAT_R16G16_FLOAT, mvTarget_) || !createTarget(outputWidth_, outputHeight_, DXGI_FORMAT_R8G8B8A8_UNORM, dlssOutput_)) {
 					return false;
 				}
 				targetsInShaderState_ = false;
@@ -911,7 +893,7 @@ namespace RetroRecomp {
 			srv.RaytracingAccelerationStructure.Location = tlasResult_->GetGPUVirtualAddress();
 			device_->CreateShaderResourceView(nullptr, &srv, cpuAt(kSrvTlas));
 		}
-		auto createUav = [&](ID3D12Resource *resource, DXGI_FORMAT format, UINT slot) {
+		auto createUav = [&](ID3D12Resource* resource, DXGI_FORMAT format, UINT slot) {
 			if (!resource) {
 				return;
 			}
@@ -926,7 +908,7 @@ namespace RetroRecomp {
 		createUav(depthTarget_.Get(), DXGI_FORMAT_R32_FLOAT, kUavDepth);
 		createUav(mvTarget_.Get(), DXGI_FORMAT_R16G16_FLOAT, kUavMotion);
 
-		auto createBlitSrv = [&](ID3D12Resource *resource, UINT slot) {
+		auto createBlitSrv = [&](ID3D12Resource* resource, UINT slot) {
 			if (!resource) {
 				return;
 			}
@@ -952,7 +934,8 @@ namespace RetroRecomp {
 			NVSDK_NGX_ENGINE_TYPE_CUSTOM,
 			"0.1.0",
 			dataPath.c_str(),
-			device_.Get());
+			device_.Get()
+		);
 		if (NVSDK_NGX_FAILED(result)) {
 			logWarn("D3D12: NGX initialization failed (0x%08lX)", static_cast<unsigned long>(result));
 			return false;
@@ -1035,19 +1018,20 @@ namespace RetroRecomp {
 		create.InFeatureCreateFlags = NVSDK_NGX_DLSS_Feature_Flags_None;
 		create.InEnableOutputSubrects = false;
 		const NVSDK_NGX_Result result = NGX_D3D12_CREATE_DLSS_EXT(
-			commandList_.Get(), 1, 1, &dlssHandle_, ngxParameters_, &create);
+			commandList_.Get(), 1, 1, &dlssHandle_, ngxParameters_, &create
+		);
 		commandList_->Close();
 		commandListOpen_ = false;
 		if (NVSDK_NGX_FAILED(result)) {
 			logWarn("D3D12: NGX DLSS CreateFeature failed (0x%08lX)", static_cast<unsigned long>(result));
 			// Execute the empty list to keep command-list state clean.
-			ID3D12CommandList *lists[] = { commandList_.Get() };
+			ID3D12CommandList* lists[] = { commandList_.Get() };
 			queue_->ExecuteCommandLists(1, lists);
 			waitForGpu();
 			dlssHandle_ = nullptr;
 			return false;
 		}
-		ID3D12CommandList *lists[] = { commandList_.Get() };
+		ID3D12CommandList* lists[] = { commandList_.Get() };
 		queue_->ExecuteCommandLists(1, lists);
 		if (!waitForGpu()) {
 			releaseDlssFeature();
@@ -1089,7 +1073,7 @@ namespace RetroRecomp {
 		if (FAILED(hr)) {
 			return false;
 		}
-		ID3D12CommandList *lists[] = { commandList_.Get() };
+		ID3D12CommandList* lists[] = { commandList_.Get() };
 		queue_->ExecuteCommandLists(1, lists);
 		++fenceValue_;
 		if (FAILED(queue_->Signal(fence_.Get(), fenceValue_))) {
@@ -1129,7 +1113,7 @@ namespace RetroRecomp {
 		return true;
 	}
 
-	bool D3D12RtxRenderer::upload(const u32 *pixels, int width, int height, const SceneMetadata *scene, int sceneOffsetX, int sceneOffsetY) {
+	bool D3D12RtxRenderer::upload(const u32* pixels, int width, int height, const SceneMetadata* scene, int sceneOffsetX, int sceneOffsetY) {
 		if (!pixels || width <= 0 || height <= 0) {
 			return false;
 		}
@@ -1137,8 +1121,7 @@ namespace RetroRecomp {
 		const int copyW = std::min(width, kStageWidth);
 		const int copyH = std::min(height, kStageHeight);
 		for (int y = 0; y < copyH; ++y) {
-			std::memcpy(uploadedPixels_.data() + static_cast<size_t>(y) * kStageWidth,
-				pixels + static_cast<size_t>(y) * width, static_cast<size_t>(copyW) * sizeof(u32));
+			std::memcpy(uploadedPixels_.data() + static_cast<size_t>(y) * kStageWidth, pixels + static_cast<size_t>(y) * width, static_cast<size_t>(copyW) * sizeof(u32));
 		}
 		uploadedScene_.assign(static_cast<size_t>(kStageWidth) * kStageHeight, ScenePixel {});
 		if (scene && scene->width > 0 && scene->height > 0 && scene->pixels.size() >= static_cast<size_t>(scene->width) * scene->height) {
@@ -1173,7 +1156,7 @@ namespace RetroRecomp {
 		const u32 indices = gridW * gridH * 6;
 		const float aspect = static_cast<float>(activeW) / static_cast<float>(activeH);
 
-		float *vertexOut = reinterpret_cast<float *>(vertexUploadMapped_);
+		float* vertexOut = reinterpret_cast<float*>(vertexUploadMapped_);
 		// Box-filter the layer depth before building the height field. A raw
 		// hard depth edge turns every sprite/text outline into a vertical cliff
 		// whose normals produce dark halos under the DXR lighting pass; a small
@@ -1209,7 +1192,7 @@ namespace RetroRecomp {
 			}
 		}
 
-		u32 *indexOut = reinterpret_cast<u32 *>(indexUploadMapped_);
+		u32* indexOut = reinterpret_cast<u32*>(indexUploadMapped_);
 		u32 cursor = 0;
 		for (u32 cy = 0; cy < gridH; ++cy) {
 			for (u32 cx = 0; cx < gridW; ++cx) {
@@ -1272,7 +1255,7 @@ namespace RetroRecomp {
 		D3D12_RESOURCE_BARRIER blasBarrier = uavBarrier(blasResult_.Get());
 		commandList_->ResourceBarrier(1, &blasBarrier);
 
-		D3D12_RAYTRACING_INSTANCE_DESC *instance = reinterpret_cast<D3D12_RAYTRACING_INSTANCE_DESC *>(instanceUploadMapped_);
+		D3D12_RAYTRACING_INSTANCE_DESC* instance = reinterpret_cast<D3D12_RAYTRACING_INSTANCE_DESC*>(instanceUploadMapped_);
 		instance->AccelerationStructure = blasResult_->GetGPUVirtualAddress();
 
 		D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS tlasInputs {};
@@ -1314,7 +1297,7 @@ namespace RetroRecomp {
 		commandListOpen_ = true;
 
 		{
-			ID3D12DescriptorHeap *heaps[] = { srvUavHeap_.Get() };
+			ID3D12DescriptorHeap* heaps[] = { srvUavHeap_.Get() };
 			commandList_->SetDescriptorHeaps(1, heaps);
 		}
 
@@ -1350,15 +1333,11 @@ namespace RetroRecomp {
 		}
 
 		// Pack SceneMetadata and build the height-field mesh for this frame.
-		u32 *packed = reinterpret_cast<u32 *>(sceneUploadMapped_);
+		u32* packed = reinterpret_cast<u32*>(sceneUploadMapped_);
 		for (size_t i = 0; i < uploadedScene_.size(); ++i) {
 			const ScenePixel &sp = uploadedScene_[i];
-			packed[i * 2 + 0] = static_cast<u32>(sp.layer) |
-				(static_cast<u32>(sp.depth) << 8) |
-				(static_cast<u32>(sp.layers) << 16) |
-				(static_cast<u32>(sp.flags) << 24);
-			packed[i * 2 + 1] = static_cast<u32>(static_cast<u16>(sp.motionX)) |
-				(static_cast<u32>(static_cast<u16>(sp.motionY)) << 16);
+			packed[i * 2 + 0] = static_cast<u32>(sp.layer) | (static_cast<u32>(sp.depth) << 8) | (static_cast<u32>(sp.layers) << 16) | (static_cast<u32>(sp.flags) << 24);
+			packed[i * 2 + 1] = static_cast<u32>(static_cast<u16>(sp.motionX)) | (static_cast<u32>(static_cast<u16>(sp.motionY)) << 16);
 		}
 		buildMeshForPresent(activeW, activeTop, activeH);
 
@@ -1517,7 +1496,7 @@ namespace RetroRecomp {
 		}
 
 		UINT backIndex = swapChain_->GetCurrentBackBufferIndex();
-		ID3D12Resource *backBuffer = backBuffers_[backIndex].Get();
+		ID3D12Resource* backBuffer = backBuffers_[backIndex].Get();
 		D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle = rtvHeap_->GetCPUDescriptorHandleForHeapStart();
 		rtvHandle.ptr += static_cast<SIZE_T>(backIndex) * rtvDescriptorSize_;
 		D3D12_RESOURCE_BARRIER toRtv = transitionBarrier(backBuffer, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -1548,7 +1527,7 @@ namespace RetroRecomp {
 			logError("D3D12: command list close failed (0x%08lX)", static_cast<unsigned long>(hr));
 			return false;
 		}
-		ID3D12CommandList *lists[] = { commandList_.Get() };
+		ID3D12CommandList* lists[] = { commandList_.Get() };
 		queue_->ExecuteCommandLists(1, lists);
 		++fenceValue_;
 		if (FAILED(queue_->Signal(fence_.Get(), fenceValue_))) {
@@ -1576,7 +1555,7 @@ namespace RetroRecomp {
 			return false;
 		}
 		waitForGpu();
-		ID3D12Resource *source = lastUsedDlss_ ? dlssOutput_.Get() : colorTarget_.Get();
+		ID3D12Resource* source = lastUsedDlss_ ? dlssOutput_.Get() : colorTarget_.Get();
 		const int w = lastUsedDlss_ ? outputWidth_ : renderWidth_;
 		const int h = lastUsedDlss_ ? outputHeight_ : renderHeight_;
 		const u64 rowPitch = alignUp(static_cast<u64>(w) * 4, 256);
@@ -1584,8 +1563,7 @@ namespace RetroRecomp {
 		ComPtr<ID3D12Resource> readback;
 		D3D12_RESOURCE_DESC desc = bufferDesc(total);
 		D3D12_HEAP_PROPERTIES readbackHeap = heapProps(D3D12_HEAP_TYPE_READBACK);
-		HRESULT hr = device_->CreateCommittedResource(&readbackHeap, D3D12_HEAP_FLAG_NONE, &desc,
-			D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&readback));
+		HRESULT hr = device_->CreateCommittedResource(&readbackHeap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&readback));
 		if (FAILED(hr)) {
 			return false;
 		}
@@ -1619,15 +1597,14 @@ namespace RetroRecomp {
 		if (!executeCommandListAndWait()) {
 			return false;
 		}
-		void *mapped = nullptr;
+		void* mapped = nullptr;
 		D3D12_RANGE range { 0, static_cast<SIZE_T>(total) };
 		if (FAILED(readback->Map(0, &range, &mapped))) {
 			return false;
 		}
 		rgba.resize(static_cast<size_t>(w) * h);
 		for (int y = 0; y < h; ++y) {
-			std::memcpy(rgba.data() + static_cast<size_t>(y) * w,
-				static_cast<const u8 *>(mapped) + static_cast<size_t>(y) * rowPitch, static_cast<size_t>(w) * 4);
+			std::memcpy(rgba.data() + static_cast<size_t>(y) * w, static_cast<const u8*>(mapped) + static_cast<size_t>(y) * rowPitch, static_cast<size_t>(w) * 4);
 		}
 		readback->Unmap(0, nullptr);
 		width = w;
@@ -1638,11 +1615,10 @@ namespace RetroRecomp {
 	void D3D12RtxRenderer::updateStatus() {
 		char buf[256] {};
 		const int mode = rayTracingActive_ ? 2 : 0;
-		const char *profile = mode == 2 ? "RTX Remastered (DXR)" : "Enhanced";
-		const char *dlss = dlssActive_ ? "DLSS active" : (dlssAvailable_ ? "DLSS idle" : "DLSS unavailable/off");
+		const char* profile = mode == 2 ? "RTX Remastered (DXR)" : "Enhanced";
+		const char* dlss = dlssActive_ ? "DLSS active" : (dlssAvailable_ ? "DLSS idle" : "DLSS unavailable/off");
 		std::snprintf(buf, sizeof(buf), "%s, %s, render %dx%d -> output %dx%d", profile, dlss, renderWidth_, renderHeight_, outputWidth_, outputHeight_);
 		statusText_ = buf;
 	}
 
 } // namespace RetroRecomp
-

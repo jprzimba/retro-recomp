@@ -53,7 +53,7 @@ namespace RetroRecomp {
 		Dlaa = 6
 	};
 
-	inline const char *dlssModeName(DlssMode mode) {
+	inline const char* dlssModeName(DlssMode mode) {
 		switch (mode) {
 			case DlssMode::Off:
 				return "Off";
@@ -73,7 +73,7 @@ namespace RetroRecomp {
 		return "Auto";
 	}
 
-	inline const char *graphicsProfileName(GraphicsProfile profile) {
+	inline const char* graphicsProfileName(GraphicsProfile profile) {
 		switch (profile) {
 			case GraphicsProfile::Classic:
 				return "Classic";

@@ -32,8 +32,7 @@ namespace RetroRecomp {
 				logInfo("Graphics profile: %s", d3d12_.statusText().c_str());
 				return true;
 			}
-			logWarn("D3D12 renderer unavailable for %s; falling back to D3D11 Classic",
-				profile_ == GraphicsProfile::RtxRemastered ? "RTX Remastered" : "Enhanced");
+			logWarn("D3D12 renderer unavailable for %s; falling back to D3D11 Classic", profile_ == GraphicsProfile::RtxRemastered ? "RTX Remastered" : "Enhanced");
 		}
 
 		if (!d3d11_.init(hwnd, width, height, vsync)) {
@@ -41,8 +40,7 @@ namespace RetroRecomp {
 			return false;
 		}
 		d3d11Active_ = true;
-		logInfo("Graphics profile: %s (D3D11 Classic)",
-			profile_ == GraphicsProfile::Classic ? "Classic" : "fallback");
+		logInfo("Graphics profile: %s (D3D11 Classic)", profile_ == GraphicsProfile::Classic ? "Classic" : "fallback");
 		return true;
 	}
 
@@ -66,7 +64,7 @@ namespace RetroRecomp {
 		return false;
 	}
 
-	bool GameRenderer::upload(const u32 *pixels, int width, int height, const SceneMetadata *scene, int sceneOffsetX, int sceneOffsetY) {
+	bool GameRenderer::upload(const u32* pixels, int width, int height, const SceneMetadata* scene, int sceneOffsetX, int sceneOffsetY) {
 		if (d3d12Active_) {
 			return d3d12_.upload(pixels, width, height, scene, sceneOffsetX, sceneOffsetY);
 		}
@@ -120,8 +118,7 @@ namespace RetroRecomp {
 			}
 			return true;
 		}
-		logError("Renderer: could not switch to %s; restoring %s",
-			graphicsProfileName(profile), graphicsProfileName(previousProfile));
+		logError("Renderer: could not switch to %s; restoring %s", graphicsProfileName(profile), graphicsProfileName(previousProfile));
 		// Keep the previous backend alive if the new one cannot be created so
 		// the game never ends up without a presenting renderer.
 		if (init(hwnd_, width_, height_, vsync_, previousProfile, previousDlss)) {
@@ -151,14 +148,11 @@ namespace RetroRecomp {
 		const int outW = width_;
 		const int outH = height_;
 		if (d3d12Active_ && d3d12_.dlssActive()) {
-			std::swprintf(buf, sizeof(buf) / sizeof(buf[0]), L"%dx%d -> %dx%d (DLSS %dx%d)",
-				sourceWidth, sourceHeight, outW, outH, d3d12_.renderWidth(), d3d12_.renderHeight());
+			std::swprintf(buf, sizeof(buf) / sizeof(buf[0]), L"%dx%d -> %dx%d (DLSS %dx%d)", sourceWidth, sourceHeight, outW, outH, d3d12_.renderWidth(), d3d12_.renderHeight());
 		} else if (d3d12Active_) {
-			std::swprintf(buf, sizeof(buf) / sizeof(buf[0]), L"%dx%d -> %dx%d (%ls)",
-				sourceWidth, sourceHeight, outW, outH, d3d12_.rayTracingActive() ? L"DXR" : L"Enhanced");
+			std::swprintf(buf, sizeof(buf) / sizeof(buf[0]), L"%dx%d -> %dx%d (%ls)", sourceWidth, sourceHeight, outW, outH, d3d12_.rayTracingActive() ? L"DXR" : L"Enhanced");
 		} else if (d3d11Active_) {
-			std::swprintf(buf, sizeof(buf) / sizeof(buf[0]), L"%dx%d -> %dx%d (Classic)",
-				sourceWidth, sourceHeight, outW, outH);
+			std::swprintf(buf, sizeof(buf) / sizeof(buf[0]), L"%dx%d -> %dx%d (Classic)", sourceWidth, sourceHeight, outW, outH);
 		} else {
 			std::swprintf(buf, sizeof(buf) / sizeof(buf[0]), L"%dx%d", sourceWidth, sourceHeight);
 		}

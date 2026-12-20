@@ -132,21 +132,21 @@ namespace RetroRecomp {
 		// Fixed-size source upload buffers and targets that survive resize.
 		Microsoft::WRL::ComPtr<ID3D12Resource> sourceColor_;
 		Microsoft::WRL::ComPtr<ID3D12Resource> sourceColorUpload_;
-		u8 *sourceColorUploadMapped_ = nullptr;
+		u8* sourceColorUploadMapped_ = nullptr;
 		Microsoft::WRL::ComPtr<ID3D12Resource> sceneUpload_;
-		u8 *sceneUploadMapped_ = nullptr;
+		u8* sceneUploadMapped_ = nullptr;
 		Microsoft::WRL::ComPtr<ID3D12Resource> vertexUpload_;
-		u8 *vertexUploadMapped_ = nullptr;
+		u8* vertexUploadMapped_ = nullptr;
 		Microsoft::WRL::ComPtr<ID3D12Resource> indexUpload_;
-		u8 *indexUploadMapped_ = nullptr;
+		u8* indexUploadMapped_ = nullptr;
 		Microsoft::WRL::ComPtr<ID3D12Resource> constantUpload_;
-		u8 *constantUploadMapped_ = nullptr;
+		u8* constantUploadMapped_ = nullptr;
 		Microsoft::WRL::ComPtr<ID3D12Resource> blitConstantUpload_;
-		u8 *blitConstantUploadMapped_ = nullptr;
+		u8* blitConstantUploadMapped_ = nullptr;
 		Microsoft::WRL::ComPtr<ID3D12Resource> instanceUpload_;
-		u8 *instanceUploadMapped_ = nullptr;
+		u8* instanceUploadMapped_ = nullptr;
 		Microsoft::WRL::ComPtr<ID3D12Resource> sbtBuffer_;
-		u8 *sbtMapped_ = nullptr;
+		u8* sbtMapped_ = nullptr;
 
 		// Acceleration structure storage (allocated at maximum grid size).
 		Microsoft::WRL::ComPtr<ID3D12Resource> blasResult_;
@@ -186,8 +186,8 @@ namespace RetroRecomp {
 		bool lastUsedDlss_ = false;
 		bool meshValid_ = false;
 
-		NVSDK_NGX_Parameter *ngxParameters_ = nullptr;
-		NVSDK_NGX_Handle *dlssHandle_ = nullptr;
+		NVSDK_NGX_Parameter* ngxParameters_ = nullptr;
+		NVSDK_NGX_Handle* dlssHandle_ = nullptr;
 	};
 
 } // namespace RetroRecomp
