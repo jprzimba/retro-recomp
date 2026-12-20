@@ -1645,3 +1645,81 @@ TEST(snes_machine_hdma_enabled_mid_frame_by_irq_activates_channel) {
     EXPECT_EQ(fb.pixels[150 * SnesFramebuffer::kWidth], 0xFF0000FFu); // HDMA enabled TM=1
     EXPECT_EQ(fb.pixels[223 * SnesFramebuffer::kWidth], 0xFF0000FFu);
 }
+
+TEST(snes_machine_visible_period_oam_cgram_writes_replay_per_scanline) {
+    // Street Fighter titles upload OAM/CGRAM in the bottom forced-blank border
+    // during the visible period. A scanline renderer must keep the old sprites
+    // and palette for earlier rows of that frame, then show the new OAM/CGRAM
+    // on the following frame (replaying visible memory-port writes by cycle).
+    std::vector<u8> rom(0x8000, 0);
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    const u8 code[] = {
+        0x78, 0x18, 0xFB,             // SEI; CLC; XCE
+        0xC2, 0x30,                   // REP #$30
+        0xE2, 0x20,                   // SEP #$20
+        0xA9, 0xD8,                   // LDA #$D8 (VTIME=216)
+        0x8D, 0x09, 0x42,             // STA $4209
+        0x9C, 0x0A, 0x42,             // STZ $420A
+        0x9C, 0x07, 0x42,             // STZ $4207
+        0x9C, 0x08, 0x42,             // STZ $4208
+        0xA9, 0x21,                   // LDA #$21 (V-IRQ mode 2 + joypad)
+        0x8D, 0x00, 0x42,             // STA $4200
+        0xC2, 0x20,                   // REP #$20
+        0x58,                         // CLI
+        0x80, 0xFE,                   // BRA $
+    };
+    std::memcpy(rom.data(), code, sizeof code);
+    rom[0x7FEE] = 0x00; // native IRQ vector -> $00:A000
+    rom[0x7FEF] = 0xA0;
+    const u8 handler[] = {
+        0xE2, 0x20,                   // SEP #$20
+        0xA9, 0x00,                   // OAMADDL/H = 0
+        0x8D, 0x02, 0x21,
+        0x8D, 0x03, 0x21,
+        0xA9, 0x1E,                   // new sprite X = 30
+        0x8D, 0x04, 0x21,
+        0xA9, 0x00,                   // Y = 0, tile = 0, attr = 0
+        0x8D, 0x04, 0x21,
+        0x8D, 0x04, 0x21,
+        0x8D, 0x04, 0x21,
+        0xA9, 0x81,                   // CGADD = OBJ palette 0 colour 1
+        0x8D, 0x21, 0x21,
+        0xA9, 0x00,                   // CGDATA low = 0
+        0x8D, 0x22, 0x21,
+        0xA9, 0x7C,                   // CGDATA high = $7C -> blue $7C00
+        0x8D, 0x22, 0x21,
+        0xAD, 0x11, 0x42,             // acknowledge TIMEUP
+        0x40,                         // RTI
+    };
+    std::memcpy(rom.data() + 0x2000, handler, sizeof handler);
+
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+    SnesPpu& ppu = machine.ppu();
+    for (int py = 0; py < 8; ++py) ppu.vram()[py * 2] = 0xFF; // tile 0 colour 1
+    ppu.writeReg(0x00, 0x0F); // display on
+    ppu.writeReg(0x01, 0x00); // OBSEL 8x8 OBJ base 0
+    ppu.writeReg(0x05, 0x00); // mode 0
+    ppu.writeReg(0x2C, 0x10); // TM: OBJ
+    ppu.cgram()[0] = 0x0000;
+    ppu.cgram()[128 + 1] = 0x001F; // OBJ palette 0 colour 1: red
+    for (int i = 0; i < 128; ++i) ppu.oam()[i * 4 + 1] = 0xE8;
+    ppu.oam()[0] = 10;
+    ppu.oam()[1] = 0;
+    ppu.oam()[2] = 0;
+    ppu.oam()[3] = 0;
+    ppu.oam()[512] = 0;
+
+    machine.runFrame(0);
+    const SnesFramebuffer& fb = machine.framebuffer();
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 10], 0xFFFF0000u); // old red
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 30], 0xFF000000u); // no new sprite yet
+    EXPECT_EQ(ppu.oam()[0], static_cast<u8>(30)); // persisted for next frame
+    EXPECT_EQ(ppu.cgram()[128 + 1], static_cast<u16>(0x7C00));
+
+    machine.runFrame(0);
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 10], 0xFF000000u);
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 30], 0xFF0000FFu); // new blue sprite
+    EXPECT_EQ(machine.jitStats().compileFailures, 0ull);
+}

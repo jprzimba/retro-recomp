@@ -723,7 +723,8 @@ namespace RetroRecomp::snes {
 		return true;
 	}
 
-	void SnesPpu::render(SnesFramebuffer &fb, const SnesPpuRegSnapshot* lineStates, const u16* lineCgram) {
+	void SnesPpu::render(SnesFramebuffer &fb, const SnesPpuRegSnapshot* lineStates, const u16* lineCgram,
+	                     const u8* lineOam) {
 		SnesPpuRegSnapshot saved {};
 		std::array<u16, 256> savedCgram {};
 		const bool useLineCgram = lineCgram != nullptr;
@@ -771,37 +772,42 @@ namespace RetroRecomp::snes {
 		const u32 objGap = static_cast<u32>((obsel_ >> 3) & 3) << 13;
 		// OBJ priority 0..3, interleaved with BG priority scores (see sampleBg).
 		static const int kObjScore[4] = { 30, 60, 90, 120 };
-		for (int i = 0; i < 128; ++i) {
-			const u8 xl = oam_[i * 4 + 0];
-			const u8 yl = oam_[i * 4 + 1];
-			const u8 tileLow = oam_[i * 4 + 2];
-			const u8 attr = oam_[i * 4 + 3];
-			const u8 hi = oam_[512 + (i >> 2)];
-			const u8 shift = static_cast<u8>((i & 3) * 2);
-			DecodedSprite &s = sprites[i];
-			const int rawX = static_cast<int>(xl) | (((hi >> shift) & 1) << 8);
-			// 9-bit OAM X uses two's-complement positions for 0x100..0x1FF, so
-			// values like 0x1FC (-4) are partially visible wrapping at the left
-			// edge (Mortal Kombat II's secret-intro Shao Kahn walks in this way).
-			s.sx = (rawX & 0x100) ? (rawX - 0x200) : rawX;
-			const bool large = ((hi >> (shift + 1)) & 1) != 0;
-			// OAM VPos is 8-bit and wraps across the top of the screen:
-			// VPos 251..255 place the sprite partly above line 0 so its lower
-			// rows enter at the top (DKC2's top-row bananas sit at Y=251/255).
-			// Effective top line is (VPos + 1) & 0xFF and row selection uses
-			// modulo-256 comparison against the scanline.
-			s.sy = (static_cast<int>(yl) + 1) & 0xFF;
-			s.w = large ? bigW : smallW;
-			s.h = large ? bigH : smallH;
-			s.hflip = (attr & 0x40) != 0;
-			s.vflip = (attr & 0x80) != 0;
-			s.tileLow9 = tileLow | ((attr & 1) << 8);
-			s.bank = s.tileLow9 & 0x100;
-			s.baseX = s.tileLow9 & 0x0F;
-			s.baseY = (s.tileLow9 >> 4) & 0x0F;
-			s.palette = static_cast<u16>((attr >> 1) & 7);
-			s.score = kObjScore[(attr >> 4) & 3];
-		}
+		auto decodeSprites = [&](const u8* src) {
+			for (int i = 0; i < 128; ++i) {
+				const u8 xl = src[i * 4 + 0];
+				const u8 yl = src[i * 4 + 1];
+				const u8 tileLow = src[i * 4 + 2];
+				const u8 attr = src[i * 4 + 3];
+				const u8 hi = src[512 + (i >> 2)];
+				const u8 shift = static_cast<u8>((i & 3) * 2);
+				DecodedSprite &s = sprites[i];
+				const int rawX = static_cast<int>(xl) | (((hi >> shift) & 1) << 8);
+				// 9-bit OAM X uses two's-complement positions for 0x100..0x1FF, so
+				// values like 0x1FC (-4) are partially visible wrapping at the left
+				// edge (Mortal Kombat II's secret-intro Shao Kahn walks in this way).
+				s.sx = (rawX & 0x100) ? (rawX - 0x200) : rawX;
+				const bool large = ((hi >> (shift + 1)) & 1) != 0;
+				// OAM VPos is 8-bit and wraps across the top of the screen:
+				// VPos 251..255 place the sprite partly above line 0 so its lower
+				// rows enter at the top (DKC2's top-row bananas sit at Y=251/255).
+				// Effective top line is (VPos + 1) & 0xFF and row selection uses
+				// modulo-256 comparison against the scanline.
+				s.sy = (static_cast<int>(yl) + 1) & 0xFF;
+				s.w = large ? bigW : smallW;
+				s.h = large ? bigH : smallH;
+				s.hflip = (attr & 0x40) != 0;
+				s.vflip = (attr & 0x80) != 0;
+				s.tileLow9 = tileLow | ((attr & 1) << 8);
+				s.bank = s.tileLow9 & 0x100;
+				s.baseX = s.tileLow9 & 0x0F;
+				s.baseY = (s.tileLow9 >> 4) & 0x0F;
+				s.palette = static_cast<u16>((attr >> 1) & 7);
+				s.score = kObjScore[(attr >> 4) & 3];
+			}
+		};
+		std::array<u8, 544> lastOam {};
+		std::memcpy(lastOam.data(), lineOam ? lineOam : oam_.data(), lastOam.size());
+		decodeSprites(lastOam.data());
 		auto sampleSpritePixel = [&](int x, int y, const u8* rowList, int rowCount,
 		                             u16 &colorOut, int &scoreOut) {
 			bool found = false;
@@ -916,6 +922,13 @@ namespace RetroRecomp::snes {
 				u32* blankRow = fb.pixels.data() + static_cast<size_t>(y * SnesFramebuffer::kWidth);
 				std::fill(blankRow, blankRow + SnesFramebuffer::kWidth, 0xFF000000u);
 				continue;
+			}
+			if (lineOam) {
+				const u8* rowOam = lineOam + static_cast<size_t>(y) * 544;
+				if (std::memcmp(rowOam, lastOam.data(), lastOam.size()) != 0) {
+					std::memcpy(lastOam.data(), rowOam, lastOam.size());
+					decodeSprites(lastOam.data());
+				}
 			}
 			const u8 wh0 = wh_[0];
 			const u8 wh1 = wh_[1];

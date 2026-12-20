@@ -87,6 +87,8 @@ namespace RetroRecomp::snes {
 		framePpuWrites_.reserve(4096);
 		frameDmaWrites_.clear();
 		frameDmaWrites_.reserve(256);
+		frameMemoryPortWrites_.clear();
+		frameMemoryPortWrites_.reserve(4096);
 		ppu_.saveRegSnapshot(frameBaseRegs_);
 		hdmaen_ = 0;
 		memsel_ = 0;
@@ -422,6 +424,7 @@ namespace RetroRecomp::snes {
 		hvLastEventCycle_ = 0;
 		framePpuWrites_.clear();
 		frameDmaWrites_.clear();
+		frameMemoryPortWrites_.clear();
 		ppu_.saveRegSnapshot(frameBaseRegs_);
 		frameBaseHdmaen_ = hdmaen_;
 		std::memcpy(frameBaseDmaRegs_, dmaRegs_, sizeof dmaRegs_);
@@ -433,6 +436,13 @@ namespace RetroRecomp::snes {
 			renderOam_.resize(ppu_.oam().size());
 			visibleEndOam_.resize(ppu_.oam().size());
 		}
+		// Frame-start CGRAM/OAM and memory-port latches are the base for this
+		// frame's scanout; visible-period writes are replayed per scanline by
+		// prepareHdmaLineStates so bottom-border OAM/palette uploads (Street
+		// Fighter) do not retroactively replace earlier rows.
+		frameBaseMemPort_ = ppu_.saveMemoryPortState();
+		std::memcpy(renderCgram_.data(), ppu_.cgram().data(), renderCgram_.size() * sizeof(u16));
+		std::memcpy(renderOam_.data(), ppu_.oam().data(), renderOam_.size());
 		frameApuMainCycles_ = 0;
 		// Visible display period: the game prepares the current frame right
 		// after the previous NMI (HDMA tables, palettes, scrolls) and then idles.
@@ -445,24 +455,28 @@ namespace RetroRecomp::snes {
 		const u32 activeEndCycles = static_cast<u32>((static_cast<u64>(SnesFramebuffer::kHeight) * frameCycles) / totalLines);
 		runCpuTo(activeEndCycles);
 		std::memcpy(renderVram_.data(), ppu_.vram().data(), renderVram_.size());
-		std::memcpy(renderCgram_.data(), ppu_.cgram().data(), renderCgram_.size() * sizeof(u16));
-		std::memcpy(renderOam_.data(), ppu_.oam().data(), renderOam_.size());
 		runCpuTo(visibleCycles);
 		std::memcpy(visibleEndVram_.data(), ppu_.vram().data(), visibleEndVram_.size());
 		std::memcpy(visibleEndCgram_.data(), ppu_.cgram().data(), visibleEndCgram_.size() * sizeof(u16));
 		std::memcpy(visibleEndOam_.data(), ppu_.oam().data(), visibleEndOam_.size());
+		visibleEndMemPort_ = ppu_.saveMemoryPortState();
 		std::memcpy(ppu_.vram().data(), renderVram_.data(), renderVram_.size());
 		std::memcpy(ppu_.cgram().data(), renderCgram_.data(), renderCgram_.size() * sizeof(u16));
 		std::memcpy(ppu_.oam().data(), renderOam_.data(), renderOam_.size());
+		ppu_.restoreMemoryPortState(frameBaseMemPort_);
 		ppu_.setVBlank(false);
 		prepareHdmaLineStates();
 		if (hdmaLineCgram_.size() < static_cast<size_t>(SnesFramebuffer::kHeight) * 256) {
 			hdmaLineCgram_.resize(static_cast<size_t>(SnesFramebuffer::kHeight) * 256, 0);
 		}
-		ppu_.render(framebuffer_, hdmaLineStates_, hdmaLineCgram_.data());
+		if (hdmaLineOam_.size() < static_cast<size_t>(SnesFramebuffer::kHeight) * 544) {
+			hdmaLineOam_.resize(static_cast<size_t>(SnesFramebuffer::kHeight) * 544, 0);
+		}
+		ppu_.render(framebuffer_, hdmaLineStates_, hdmaLineCgram_.data(), hdmaLineOam_.data());
 		std::memcpy(ppu_.vram().data(), visibleEndVram_.data(), visibleEndVram_.size());
 		std::memcpy(ppu_.cgram().data(), visibleEndCgram_.data(), visibleEndCgram_.size() * sizeof(u16));
 		std::memcpy(ppu_.oam().data(), visibleEndOam_.data(), visibleEndOam_.size());
+		ppu_.restoreMemoryPortState(visibleEndMemPort_);
 
 		// VBlank / NMI for the following frame.
 		ppu_.setVBlank(true);
@@ -725,7 +739,36 @@ namespace RetroRecomp::snes {
 		auto isMemoryPort = [](u8 reg) {
 			return reg == 0x04 || reg == 0x18 || reg == 0x19;
 		};
+		if (hdmaLineCgram_.size() < static_cast<size_t>(SnesFramebuffer::kHeight) * 256) {
+			hdmaLineCgram_.resize(static_cast<size_t>(SnesFramebuffer::kHeight) * 256, 0);
+		}
+		if (hdmaLineOam_.size() < static_cast<size_t>(SnesFramebuffer::kHeight) * 544) {
+			hdmaLineOam_.resize(static_cast<size_t>(SnesFramebuffer::kHeight) * 544, 0);
+		}
+		size_t nextMemWrite = 0;
+		bool memForcedBlank = (frameBaseRegs_.inidisp & 0x80) != 0;
+		auto applyMemoryPortWrites = [&](u32 endCycle) {
+			while (nextMemWrite < frameMemoryPortWrites_.size() &&
+			       frameMemoryPortWrites_[nextMemWrite].cycle <= endCycle) {
+				const MemoryPortWrite &w = frameMemoryPortWrites_[nextMemWrite++];
+				if (w.reg == 0x00) {
+					const bool nowForced = (w.value & 0x80) != 0;
+					if (memForcedBlank && !nowForced) {
+						ppu_.reloadOamAddress();
+					}
+					memForcedBlank = nowForced;
+				} else {
+					ppu_.writeReg(w.reg, w.value);
+				}
+			}
+		};
 		for (int y = 0; y < SnesFramebuffer::kHeight; ++y) {
+			// Memory writes take effect on the scanline whose active pixels are
+			// sampled by output row y (PPU V=y+1); writes after that line start
+			// appear on later rows (bottom-border uploads land on black rows and
+			// persist into the next frame).
+			const u32 rowMemoryStart = static_cast<u32>((static_cast<u64>(y + 1) * frameCycles) / totalLines);
+			applyMemoryPortWrites(rowMemoryStart);
 			if (y != 0) {
 				applyDmaWrites(rowEndCycle(y));
 			}
@@ -767,10 +810,8 @@ namespace RetroRecomp::snes {
 				ppu_.writeReg(w.reg, w.value);
 			}
 			ppu_.saveRegSnapshot(hdmaLineStates_[y]);
-			if (hdmaLineCgram_.size() < static_cast<size_t>(SnesFramebuffer::kHeight) * 256) {
-				hdmaLineCgram_.resize(static_cast<size_t>(SnesFramebuffer::kHeight) * 256, 0);
-			}
 			std::memcpy(&hdmaLineCgram_[static_cast<size_t>(y) * 256], ppu_.cgram().data(), 256 * sizeof(u16));
+			std::memcpy(&hdmaLineOam_[static_cast<size_t>(y) * 544], ppu_.oam().data(), 544);
 		}
 		ppu_.restoreRegSnapshot(live);
 	}
@@ -889,6 +930,9 @@ namespace RetroRecomp::snes {
 			const u8 reg = static_cast<u8>(off & 0x3F);
 			if (isSnapshotPpuReg(reg)) {
 				framePpuWrites_.push_back({ cpu_.cycles, reg, value });
+			}
+			if (reg == 0x00 || reg == 0x02 || reg == 0x03 || reg == 0x04 || reg == 0x21 || reg == 0x22) {
+				frameMemoryPortWrites_.push_back({ cpu_.cycles, reg, value });
 			}
 			ppu_.writeReg(reg, value);
 			return;

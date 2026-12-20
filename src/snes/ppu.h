@@ -56,6 +56,17 @@ namespace RetroRecomp::snes {
 		u8 setini = 0;
 	};
 
+	// Stateful PPU memory-port latches ($2102-$2104 OAM, $2121/$2122 CGRAM)
+	// needed when replaying visible-period CPU/DMA memory writes per scanline.
+	struct SnesPpuMemoryPortState {
+		u8 oamAddrLow = 0, oamAddrHigh = 0;
+		u16 oamAddr = 0;
+		u8 oamLatch = 0;
+		u8 cgramAddr = 0;
+		bool cgramHighLatch = false;
+		u8 cgramLatch = 0;
+	};
+
 	class SnesPpu {
 	public:
 		SnesPpu();
@@ -86,10 +97,23 @@ namespace RetroRecomp::snes {
 		// current registers are used for every row. `lineCgram`, when non-null,
 		// provides a 256-colour CGRAM snapshot for each visible row (HDMA palette
 		// updates such as Mortal Kombat II's tower portraits).
-		void render(SnesFramebuffer &fb, const SnesPpuRegSnapshot* lineStates = nullptr, const u16* lineCgram = nullptr);
+		void render(SnesFramebuffer &fb, const SnesPpuRegSnapshot* lineStates = nullptr, const u16* lineCgram = nullptr,
+		            const u8* lineOam = nullptr);
 
 		void saveRegSnapshot(SnesPpuRegSnapshot &out) const;
 		void restoreRegSnapshot(const SnesPpuRegSnapshot &in);
+		SnesPpuMemoryPortState saveMemoryPortState() const {
+			return SnesPpuMemoryPortState{oamAddrLow_, oamAddrHigh_, oamAddr_, oamLatch_, cgramAddr_, cgramHighLatch_, cgramLatch_};
+		}
+		void restoreMemoryPortState(const SnesPpuMemoryPortState &state) {
+			oamAddrLow_ = state.oamAddrLow;
+			oamAddrHigh_ = state.oamAddrHigh;
+			oamAddr_ = state.oamAddr;
+			oamLatch_ = state.oamLatch;
+			cgramAddr_ = state.cgramAddr;
+			cgramHighLatch_ = state.cgramHighLatch;
+			cgramLatch_ = state.cgramLatch;
+		}
 
 		// At the start of VBlank the PPU reloads the internal OAM byte
 		// address from the OAMADDL/H reload value (shifted left one bit,
