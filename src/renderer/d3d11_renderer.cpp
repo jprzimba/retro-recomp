@@ -2,6 +2,7 @@
 #include "common/log.h"
 #include "common/presentation.h"
 #include <d3d11.h>
+#include <dxgi1_6.h>
 #include <d3dcompiler.h>
 #include <algorithm>
 #include <cstring>
@@ -227,37 +228,60 @@ float4 CompositePS(VSOut i) : SV_TARGET {
 		height_ = height;
 		vsync_ = vsync;
 
-		DXGI_SWAP_CHAIN_DESC sc {};
-		sc.BufferCount = 2;
-		sc.BufferDesc.Width = static_cast<UINT>(width);
-		sc.BufferDesc.Height = static_cast<UINT>(height);
-		sc.BufferDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-		sc.BufferDesc.RefreshRate.Numerator = 60;
-		sc.BufferDesc.RefreshRate.Denominator = 1;
-		sc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-		sc.OutputWindow = hwnd;
-		sc.SampleDesc.Count = 1;
-		sc.Windowed = TRUE;
-		sc.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
-
 		UINT flags = 0;
 #ifdef _DEBUG
 		flags |= D3D11_CREATE_DEVICE_DEBUG;
 #endif
 		D3D_FEATURE_LEVEL level {};
 		const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 };
-		HRESULT hr = D3D11CreateDeviceAndSwapChain(
-			nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, levels, 2,
-			D3D11_SDK_VERSION, &sc, &swapChain_, &device_, &level, &context_
-		);
+		auto createDevice = [&](UINT createFlags, const D3D_FEATURE_LEVEL* tryLevels, UINT levelCount) -> HRESULT {
+			return D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, createFlags, tryLevels, levelCount, D3D11_SDK_VERSION, &device_, &level, &context_);
+		};
+		HRESULT hr = createDevice(flags, levels, 2);
 		logDebug("Renderer: device hr=0x%08lX", static_cast<unsigned long>(hr));
 		if (FAILED(hr)) {
-			// Retry without 11.1, then with WARP.
-			hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, &levels[1], 1, D3D11_SDK_VERSION, &sc, &swapChain_, &device_, &level, &context_);
+			// Retry without debug/11.1 flags, then on WARP as a last resort.
+			hr = createDevice(0, &levels[1], 1);
+		}
+		if (FAILED(hr)) {
+			hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, &levels[1], 1, D3D11_SDK_VERSION, &device_, &level, &context_);
 		}
 		if (FAILED(hr)) {
 			logError("D3D11 device creation failed (0x%08lX)", static_cast<unsigned long>(hr));
 			return false;
+		}
+		// Use the modern flip-model swap chain. Re-creating a legacy blt-model
+		// D3D11 swap chain on a window previously owned by a D3D12 flip-model
+		// swap chain left the visible window stuck on the old frame even though
+		// D3D11 Present returned S_OK; matching flip-discard avoids that DWM
+		// transition issue.
+		{
+			ComPtr<IDXGIFactory2> factory;
+			hr = CreateDXGIFactory2(0, IID_PPV_ARGS(&factory));
+			if (FAILED(hr)) {
+				logError("DXGI factory creation failed (0x%08lX)", static_cast<unsigned long>(hr));
+				return false;
+			}
+			DXGI_SWAP_CHAIN_DESC1 sc {};
+			sc.Width = static_cast<UINT>(width);
+			sc.Height = static_cast<UINT>(height);
+			sc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+			sc.Stereo = FALSE;
+			sc.SampleDesc.Count = 1;
+			sc.SampleDesc.Quality = 0;
+			sc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+			sc.BufferCount = 2;
+			sc.Scaling = DXGI_SCALING_STRETCH;
+			sc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+			sc.AlphaMode = DXGI_ALPHA_MODE_UNSPECIFIED;
+			sc.Flags = 0;
+			ComPtr<IDXGISwapChain1> swapChain1;
+			hr = factory->CreateSwapChainForHwnd(device_.Get(), hwnd, &sc, nullptr, nullptr, &swapChain1);
+			if (FAILED(hr)) {
+				logError("D3D11 flip swap chain creation failed (0x%08lX)", static_cast<unsigned long>(hr));
+				return false;
+			}
+			swapChain_ = swapChain1;
 		}
 		if (!createShaders()) {
 			return false;
@@ -267,6 +291,7 @@ float4 CompositePS(VSOut i) : SV_TARGET {
 			return false;
 		}
 		logDebug("Renderer: size dependent resources ready");
+		logDebug("D3D11: init %dx%d valid=%d", width, height, valid() ? 1 : 0);
 		return true;
 	}
 
@@ -534,10 +559,12 @@ float4 CompositePS(VSOut i) : SV_TARGET {
 
 	bool D3D11Renderer::upload(const u32* pixels, int width, int height) {
 		if (!texture_ || !context_) {
+			logWarn("D3D11: upload skipped (texture=%d context=%d)", texture_ ? 1 : 0, context_ ? 1 : 0);
 			return false;
 		}
 		D3D11_MAPPED_SUBRESOURCE mapped {};
 		if (FAILED(context_->Map(texture_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
+			logWarn("D3D11: upload map failed");
 			return false;
 		}
 		for (int y = 0; y < height; ++y) {
@@ -548,7 +575,11 @@ float4 CompositePS(VSOut i) : SV_TARGET {
 	}
 
 	void D3D11Renderer::present(bool vsync, bool integerScale, bool wideScreen, bool fillWindow, int windowWidth, int windowHeight, int antiAliasing, bool bloomOn, bool crtOn, bool sharpenOn, int srcWidth, int srcTop, int srcHeight) {
+		static int presentLogBudget = 8;
 		if (!rtv_ || !swapChain_) {
+			if (presentLogBudget-- > 0) {
+				logDebug("D3D11: present early return rtv=%d swap=%d", rtv_ ? 1 : 0, swapChain_ ? 1 : 0);
+			}
 			return;
 		}
 
@@ -562,6 +593,9 @@ float4 CompositePS(VSOut i) : SV_TARGET {
 			h = static_cast<int>(scd.BufferDesc.Height);
 		}
 		if (w <= 0 || h <= 0 || !sceneRtv_ || !sceneView_) {
+			if (presentLogBudget-- > 0) {
+				logDebug("D3D11: present early return size w=%d h=%d sceneRtv=%d sceneView=%d", w, h, sceneRtv_ ? 1 : 0, sceneView_ ? 1 : 0);
+			}
 			return;
 		}
 
@@ -745,6 +779,10 @@ float4 CompositePS(VSOut i) : SV_TARGET {
 		ID3D11ShaderResourceView* nullSrvs[2] = { nullptr, nullptr };
 		context_->PSSetShaderResources(0, 2, nullSrvs);
 		HRESULT presentHr = swapChain_->Present(vsync ? 1 : 0, 0);
+		if (presentLogBudget > 0) {
+			--presentLogBudget;
+			logDebug("D3D11: present %dx%d hr=0x%08lX src=%dx%d top=%d height=%d", w, h, static_cast<unsigned long>(presentHr), srcWidth, srcHeight, srcTop, srcHeight);
+		}
 		if (FAILED(presentHr)) {
 			logError("D3D11: Present failed (0x%08lX)", static_cast<unsigned long>(presentHr));
 		}
