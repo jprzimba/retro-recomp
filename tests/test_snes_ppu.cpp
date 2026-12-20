@@ -692,6 +692,75 @@ TEST(snes_machine_midframe_hdma_enable_uses_a2ax_and_starts_next_scanline) {
     EXPECT_EQ(machine.jitStats().compileFailures, 0ull);
 }
 
+TEST(snes_machine_hdma_enable_after_scanline_start_applies_next_line) {
+    // HDMA transfers occur near H-counter 1106 (dot ~276) of each scanline.
+    // Yoshi's Island enables HDMA late in a line after that point; the
+    // enable must apply to the following scanline's HDMA transfer, not the
+    // current one. A V+H timer IRQ at V=10, H=295 writes $420C after the
+    // HDMA start point of line 10, so with the preloaded NTRL/A2A state the
+    // first table write must land on row 12 (row 11 only reads the header).
+    std::vector<u8> rom(0x8000, 0);
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    const u8 table[] = {0x80, 0x01, 0x01, 0x00, 0x00};
+    std::memcpy(rom.data() + 0x1000, table, sizeof table); // $00:9000 (A2A1)
+    const u8 decoy[] = {0x80, 0x00, 0x00};
+    std::memcpy(rom.data() + 0x1100, decoy, sizeof decoy); // $00:9100 (A1T)
+    const u8 code[] = {
+        0x78, 0x18, 0xFB,             // SEI; CLC; XCE
+        0xC2, 0x30,                   // REP #$30
+        0xE2, 0x20,                   // SEP #$20
+        0xA9, 0x00, 0x8D, 0x00, 0x43, // DMAP0 = direct 1-byte
+        0xA9, 0x2C, 0x8D, 0x01, 0x43, // BBAD0 = TM ($212C)
+        0xA9, 0x00, 0x8D, 0x02, 0x43, // A1TL = $00
+        0xA9, 0x91, 0x8D, 0x03, 0x43, // A1TH = $91 (decoy table)
+        0xA9, 0x00, 0x8D, 0x04, 0x43, // A1B = $00
+        0xA9, 0x00, 0x8D, 0x08, 0x43, // A2A1L = $00
+        0xA9, 0x90, 0x8D, 0x09, 0x43, // A2A1H = $90 (real table)
+        0xA9, 0x01, 0x8D, 0x0A, 0x43, // NTRL1 = 1 line (pause flag)
+        0xA9, 0x27, 0x8D, 0x07, 0x42, // HTIME = 295
+        0xA9, 0x01, 0x8D, 0x08, 0x42, // HTIMEH bit0
+        0xA9, 0x0A, 0x8D, 0x09, 0x42, // VTIME = 10
+        0x9C, 0x0A, 0x42,             // VTIMEH = 0
+        0xA9, 0x31, 0x8D, 0x00, 0x42, // NMITIMEN = V+H IRQ mode 3
+        0x58,                         // CLI
+        0x80, 0xFE,                   // BRA $
+    };
+    std::memcpy(rom.data(), code, sizeof code);
+    rom[0x7FEE] = 0x00; // native IRQ vector -> $00:A000
+    rom[0x7FEF] = 0xA0;
+    const u8 handler[] = {
+        0xE2, 0x20,                   // SEP #$20
+        0xA9, 0x01,                   // LDA #$01
+        0x8D, 0x0C, 0x42,             // STA $420C (enable HDMA ch0 late)
+        0xAD, 0x11, 0x42,             // LDA $4211 (acknowledge TIMEUP)
+        0x40,                         // RTI
+    };
+    std::memcpy(rom.data() + 0x2000, handler, sizeof handler);
+
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+    SnesPpu& ppu = machine.ppu();
+    for (int py = 0; py < 8; ++py) {
+        ppu.vram()[py * 2] = 0xFF;
+        ppu.vram()[py * 2 + 1] = 0x00;
+    }
+    ppu.writeReg(0x00, 0x0F);
+    ppu.writeReg(0x05, 0x00);
+    ppu.writeReg(0x07, 0x04);
+    ppu.writeReg(0x0B, 0x00);
+    ppu.cgram()[0] = 0x001F; // backdrop red
+    ppu.cgram()[1] = 0x7C00; // BG1 blue
+    machine.runFrame(0);
+    const SnesFramebuffer& fb = machine.framebuffer();
+    EXPECT_EQ(fb.pixels[10 * SnesFramebuffer::kWidth], 0xFFFF0000u);
+    EXPECT_EQ(fb.pixels[11 * SnesFramebuffer::kWidth], 0xFFFF0000u);
+    EXPECT_EQ(fb.pixels[12 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    EXPECT_EQ(fb.pixels[139 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    EXPECT_EQ(fb.pixels[140 * SnesFramebuffer::kWidth], 0xFFFF0000u);
+    EXPECT_EQ(machine.jitStats().compileFailures, 0ull);
+}
+
 TEST(snes_machine_auto_joypad_registers_match_snes9x_layout) {
     // Snes9x 1.63 libretro reference (synthetic 65C816 ROM reading $4218 and
     // $4219 as bytes): $4218 low byte carries A/X/L/R in bits 7..4 with

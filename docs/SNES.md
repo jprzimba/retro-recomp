@@ -3,7 +3,7 @@
 **Status: experimental / in development - not validated.** The SNES core is
 implemented and the launcher can convert a SNES ROM into a self-contained
 `ReleaseSNES/<ROM>.exe` (embedded `SNESROM1` ROM, persistent `.snc` native
-cache, native 65C816 JIT). Twenty-two SNES titles (30 validated ROM variants,
+cache, native 65C816 JIT). Twenty-three SNES titles (31 validated ROM variants,
 including eight additional Super Street Fighter II - The New Challengers dumps)
 are listed with experimental evidence in `docs/SNES_GAMES.md`: Super Mario
 World, Contra III, Super
@@ -12,10 +12,16 @@ Mortal Kombat II, Mortal Kombat 3, Ultimate Mortal Kombat 3, F-Zero,
 Donkey Kong Country, Donkey Kong Country 2, Donkey Kong Country 3, Mega Man X2,
 Mega Man X3, Street Fighter II: The World Warrior, Street Fighter II Turbo:
 Hyper Fighting, Street Fighter II - The New, Street Fighter II - Fight Again,
-Street Fighter Alpha 2 and Super Mario All-Stars (Donkey Kong Country 3 and
-Mega Man X2/X3 were compiled and validated separately by the maintainer; Mega
-Man X2/X3 use the experimental Capcom Cx4 coprocessor and Street Fighter
-Alpha 2 uses the experimental S-DD1 coprocessor). The
+Street Fighter Alpha 2, Super Mario All-Stars and Super Mario World 2:
+Yoshi's Island (Donkey Kong Country 3 and Mega Man X2/X3 were compiled and
+validated separately by the maintainer; Mega Man X2/X3 use the experimental
+Capcom Cx4 coprocessor, Street Fighter Alpha 2 uses the experimental S-DD1
+coprocessor, and Yoshi's Island uses the experimental Super FX/GSU-2
+coprocessor baseline). The
+Yoshi's Island baseline boots through the title, file menu, intro pages and
+input to controllable Level 1-1, with the title logo/island and menus matching
+Snes9x 1.63 within RGB565 rounding and residual cloud/particle animation phase
+differences (`docs/SNES_YOSHIS_ISLAND_NOTES.md`). The
 current validation batch (Mega Man X, Mortal Kombat 1/2/3, Ultimate MK3,
 F-Zero, Donkey Kong Country, Donkey Kong Country 2 and the five Street Fighter
 titles plus Super Mario World regression) converted headlessly and reached first stages/fights
@@ -117,12 +123,21 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   cartridge SRAM; hardware registers routed through `SnesIo`. LoROM cartridges
   with header cartridge type `$F3` route `$6000-$7FFF` in the system banks to
   the Cx4 coprocessor.
-- `src/snes/cx4.*` — Capcom Cx4 coprocessor used by Mega Man X2/X3: 8 KiB
+- `src/snes/cx4.*` - Capcom Cx4 coprocessor used by Mega Man X2/X3: 8 KiB
   internal RAM, `$7F4F` command dispatch (including the `$0E` test-command
   family), `$7F47` ROM-to-RAM load, 24-bit LoROM pointer resolution, math
   (polar/atan/Pythagorean/trapezoid/multiply/square/sum), wireframe and line
   transforms, sprite OAM conversion, scale/rotate bitplane output and
   disintegrate/wave effects.
+- `src/snes/gsu.*` - experimental Super FX / GSU-2 coprocessor baseline used
+  by Yoshi's Island (LoROM cart types `$13/$14/$15/$1A`): `$3000-$32FF`
+  register/cache window, 128 KiB shared GSU RAM (`$00:6000-$7FFF`,
+  `$70/$71` CPU windows and GSU `$70-$73` banks), ROM bank windows
+  (`$40-$5F` and GSU-2 `$C0-$FF`), full instruction/flag/ALT coverage,
+  cache/ROM buffer, MULT/UMULT/BCD/plot/RPIX screen modes, STOP IRQ and
+  CLSR/CFGR clock costs. `SnesMachine` steps the GSU continuously in CPU
+  cycle slices (six master clocks per 65C816 cycle, including WAI) and
+  delivers its IRQ through the 65C816 vector (`docs/SNES_YOSHIS_ISLAND_NOTES.md`).
 - `src/snes/sdd1.*` - S-DD1 coprocessor used by Street Fighter Alpha 2:
   header-pair detection (`$4332`), `$4800-$4807` control/address registers,
   `$43x2-$43x6` DMA shadow registers, MMC bank windows in `$C0-$FF`, mirror
@@ -152,7 +167,10 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   uploads stay out of earlier rows; active display-band row tracking is exposed
   to the host for cropping letterbox bars), visible-frame PPU memory capture
   before the final HBlank, per-line COLDATA gradients, H/V timer IRQ and
-  SLHV/OPVCT H/V counter latch (`docs/SNES_PPU.md`). The PPU also models the
+  SLHV/OPVCT H/V counter latch (`docs/SNES_PPU.md`). HDMA setup writes are
+  applied relative to the real HDMA start point at H-counter ~1106 (dot ~276)
+  of each scanline, so a late `$420C` enable affects the next scanline rather
+  than the current one. The PPU also models the
   hardware 10-bit OAM byte address with OAMADDL/H VBlank and force-blank-clear
   reload, the `$2139`/`$213A` VRAM read prefetch register, 8-bit sprite VPos
   wrapping across the top edge, and clamps subtract-half colour-math channels
@@ -168,12 +186,14 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   echo/FIR, producing stereo 32 kHz audio resampled to 44.1 kHz and pushed to
   the shared `AudioMixer`/WASAPI output. Experimental accuracy notes are in
   `docs/SNES_AUDIO.md`.
-- `src/snes/machine.*` ? owns the CPU, JIT, bus, PPU and APU; runs one video
-  frame at a time (NTSC 59.92 Hz or PAL 50 Hz per header region; visible
+- `src/snes/machine.*` ? owns the CPU, JIT, bus, PPU, GSU and APU; runs one
+  video frame at a time (NTSC 59.92 Hz or PAL 50 Hz per header region; visible
   period, VBlank + NMI), captures VRAM/CGRAM/OAM after the last visible row's
   active pixels and renders the visible frame before VBlank/NMI so the
   completed frame state is shown (Midway's final-HBlank next-frame OAM DMA
-  stays out of the current frame), replays general HDMA register transfers per
+  stays out of the current frame), steps the experimental GSU in CPU-cycle
+  slices while the CPU runs or waits for WAI and delivers its IRQ, replays
+  general HDMA register transfers per
   scanline with a hardware-style per-channel state machine (including channels
   enabled mid-visible-frame from preloaded A2A/NTRL), handles CPU hardware
   registers (`$4200-$421F`: NMI enable, multiply/divide, VBlank/NMI flags
@@ -390,13 +410,14 @@ modes 2-6, mosaic and exact dot-level mid-frame timing remain open
 (`docs/SNES_GAMES.md`).
 ## Game list
 
-`docs/SNES_GAMES.md` lists thirty SNES dumps. Donkey Kong Country 3 and
+`docs/SNES_GAMES.md` lists thirty-one SNES dumps. Donkey Kong Country 3 and
 Mega Man X2/X3 were validated separately by the maintainer on the current
 experimental core; Mega Man X2/X3 run on the Capcom Cx4 coprocessor
 (cartridge type `$F3` mapped at `$6000-$7FFF`, 8 KiB RAM, math/wireframe/
-sprite/OAM/scale-rotate commands and `$7F47` ROM loads), while Street Fighter
-Alpha 2 uses the S-DD1 coprocessor. The eighteen titles with in-repo evidence
-recorded here are:
+sprite/OAM/scale-rotate commands and `$7F47` ROM loads), Street Fighter
+Alpha 2 uses the S-DD1 coprocessor, and Yoshi's Island uses the experimental
+Super FX/GSU-2 baseline (`docs/SNES_YOSHIS_ISLAND_NOTES.md`). The nineteen
+titles with in-repo evidence recorded here are:
 Super Mario World (title, overworld map and Yoshi's Island 1, pixel-identical
 JIT/interpreter over 400 frames; title matches Snes9x 1.63), Contra III
 (Stage 1 reachable, title matches Snes9x apart from the selected-row blink),
@@ -438,8 +459,13 @@ hardware interrupt-entry cycle fix that removed the intermittent bottom
 letterbox row (`docs/SNES_SSF2NC_NOTES.md`). Super Mario All-Stars reaches
 World 1-1 in all four compilation games with live controls and aligned Snes9x
 static parity after the `$4016/$4017` serial-shift fix
-(`docs/SNES_SMAS_NOTES.md`). SPC700/
-S-DSP audio is active in these runs with full-scale BRR/Gaussian DSP and
+(`docs/SNES_SMAS_NOTES.md`). Super Mario World 2: Yoshi's Island adds the
+experimental Super FX/GSU-2 baseline (`src/snes/gsu.*`), boots through title,
+file menu and intro pages to controllable Level 1-1, and matches the title
+logo/island and menus to Snes9x 1.63 within RGB565 rounding after correcting
+GSU SMS PC advancement and late scanline HDMA enable timing
+(`docs/SNES_YOSHIS_ISLAND_NOTES.md`). SPC700/S-DSP audio is active in these
+runs with full-scale BRR/Gaussian DSP and
 headless RMS now within ~1-2% of Snes9x 1.63 on the current batch (including
 the Mega Man X charged-shot effect), but complete gameplay/control evidence,
 exact pipeline/resampler timing and waveform-level audio validation are still

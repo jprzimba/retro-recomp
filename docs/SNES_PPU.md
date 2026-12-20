@@ -210,7 +210,7 @@ top-strip rendering defect remains unresolved, so the platform is not validated
 
 ## Evidence today
 
-- `tests/test_snes_ppu.cpp` (41 tests): colour-math window gating, W12SEL/TMW
+- `tests/test_snes_ppu.cpp` (43 tests): colour-math window gating, W12SEL/TMW
   layer window masking, hidden scanline-0 sampling, OBJ equal-priority OAM
   tie-break order, full mode-0/2-7 priority interleaving (OBJ priority 0
   behind BG1), mode-2 BG3 offset-per-tile horizontal/vertical overrides,
@@ -230,7 +230,9 @@ top-strip rendering defect remains unresolved, so the platform is not validated
   544-byte DMA stream, top-edge sprite VPos wrap, subtract-half
   negative-channel clamping, `$2139`/`$213A` VRAM read prefetch sequence,
   mid-frame HDMA enables resuming preloaded A2A/NTRL, direct mode-2 scroll
-  writes, HBlank-bounded CPU PPU-write replay, post-RDNMI NMI ordering,
+  writes, HDMA setup writes after the scanline's HDMA start point (H-counter
+  ~1106) applying to the following scanline (Yoshi's Island late enable),
+  HBlank-bounded CPU PPU-write replay, post-RDNMI NMI ordering,
   visible-period OAM/CGRAM per-scanline replay and active SNES display-band row
   tracking.
 

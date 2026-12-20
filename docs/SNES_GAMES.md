@@ -16,7 +16,7 @@ is supported today — see `docs/SNES.md`.
 
 ## Games
 
-References for rows 6-13 and 17-30 were captured with the official Snes9x 1.63
+References for rows 6-13 and 17-31 were captured with the official Snes9x 1.63
 libretro core (`1.63 af870e0`) driven headlessly (no GUI/desktop automation);
 rows 1-5 retain the evidence recorded in their original batches. Rows 15-16
 (Mega Man X2/X3, Capcom Cx4) and row 14 (Donkey Kong Country 3) were compiled
@@ -31,7 +31,11 @@ in both our core and Snes9x and is therefore not listed as working. Row 30 valid
 four compilation games reach their first levels with working controls,
 Snes9x 1.63 static-frame parity and active audio, `docs/SNES_SMAS_NOTES.md`);
 that batch also fixed the manual `$4016/$4017` serial controller shift state
-after auto-joypad so menu/gameplay input routing matches Snes9x. Row 21
+after auto-joypad so menu/gameplay input routing matches Snes9x. Row 31 is the
+experimental Super FX/GSU-2 baseline (`docs/SNES_YOSHIS_ISLAND_NOTES.md`):
+the title/file-select art matches Snes9x within RGB565 rounding and the game
+reaches controllable Level 1-1; it remains Planned with residual cloud and
+foreground animation phase differences. Row 21
 also has an optional exact-ROM-gated **Apply Patches** setting that shortens
 the retail SPC700 pre-fight sample upload pause and corrects the Sodom name
 shown as KATANA on the life bar/select/VS/results screens
@@ -74,6 +78,7 @@ measurements are marked in rows 6-13 and 17-30 and `docs/SNES_AUDIO.md`.
 28 - Super Street Fighter II - The New Challengers (U) [T+Fre]
 29 - Super Street Fighter II - The New Challengers (U)
 30 - Super Mario All-Stars (U) [!]
+31 - Super Mario World 2: Yoshi's Island (U)
 
 Rows 22-29 are the working `.smc` dumps from the nine-ROM Super Street
 Fighter II - The New Challengers batch documented in
@@ -82,6 +87,17 @@ Fighter II - The New Challengers batch documented in
 bad dump (mid-image 512-byte inserts and corrupted upper banks) that fails in
 both Retro Recomp and Snes9x; it is documented in those notes and intentionally
 not listed as working.
+
+Row 31 is `roms/Super Mario World 2 Yoshi's Island.smc` (2 MiB LoROM,
+cartridge type `$15` Super FX 2/GSU-2, SHA-256
+`bd763c1a56365c244be92e6cffefd318780a2a19eda7d5baf1c6d5bd6c1b3e06`), converted
+and validated headlessly to the title, file menu, intro story pages and
+controllable Level 1-1 (idle/jump/Right movement and in-level tutorial
+triggers) with 0 JIT compile failures and active SPC700/S-DSP audio. Title
+logo/island rows 112..223 match Snes9x 1.63 within RGB565 rounding (0 pixels
+>4, max delta 2); residual full-frame differences are animated cloud/particle
+phase. The experimental GSU baseline, HDMA late-enable timing fix and
+remaining scope limits are in `docs/SNES_YOSHIS_ISLAND_NOTES.md`.
 
 ## Evidence expected before an entry becomes "Validated"
 

@@ -13,10 +13,11 @@ within ~1-2% of Snes9x 1.63 on the current batch; host resampler and exact
 pipeline/waveform accuracy remain open), the PPU has an experimental window/colour-math/general-HDMA/
 per-scanline-CPU-replay model with H/V timer IRQ and SLHV counter latch,
 incomplete modes 2-6, no mosaic and approximate dot-level mid-frame timing, and
-an experimental Capcom Cx4 coprocessor serves Mega Man X2/X3, and an
-experimental S-DD1 coprocessor serves Street Fighter Alpha 2. Twenty-two titles
-(30 validated ROM variants, including eight additional Super Street Fighter II
-- The New Challengers dumps and Super Mario All-Stars) are listed in
+an experimental Capcom Cx4 coprocessor serves Mega Man X2/X3, an
+experimental S-DD1 coprocessor serves Street Fighter Alpha 2, and an
+experimental Super FX/GSU-2 baseline serves Super Mario World 2: Yoshi's
+Island. Twenty-three titles (31 validated ROM variants, including eight
+additional Super Street Fighter II - The New Challengers dumps) are listed in
 `docs/SNES_GAMES.md` (Donkey Kong
 Country 3 and Mega Man X2/X3 were validated separately by the maintainer), but
 no SNES game has completed
@@ -63,6 +64,7 @@ src/snes/embedded_rom.h|.cpp     SNESROM1 trailer reader/writer
 src/snes/release.h|.cpp          ReleaseSNES packaging (embed + cache)
 src/snes/bus.h|.cpp              LoROM/HiROM/WRAM/SRAM map + SnesIo hook
 src/snes/cx4.h|.cpp              Capcom Cx4 coprocessor (Mega Man X2/X3)
+src/snes/gsu.h|.cpp              Super FX/GSU-2 coprocessor baseline (Yoshi's Island)
 src/common/presentation.h        shared active-source-rect/viewport geometry
 src/snes/sdd1.h|.cpp             S-DD1 DMA decompression coprocessor (Street Fighter Alpha 2)
 src/snes/patches.h|.cpp          exact-hash in-memory game fixes (SFA2 fight-delay patch)
@@ -89,6 +91,7 @@ tests/test_snes_rom.cpp          container tests (incl. the real SMW dump)
 tests/test_snes_cpu.cpp          65C816 decoder/interpreter/analysis tests
 tests/test_snes_ppu.cpp          PPU windows, colour math, HDMA/CPU replay, H/V IRQ/counter, joypad
 tests/test_snes_cx4.cpp          Cx4 commands, bus mapping and ROM-load tests
+tests/test_snes_gsu.cpp          GSU bus/register/program/plot/IRQ tests
 tests/test_snes_sdd1.cpp         S-DD1 register/mirror/MMC/decompression tests
 tests/test_presentation.cpp      active-band crop/fill geometry tests
 tests/test_snes_jit.cpp          JIT differential, cache round-trip, SMW boot/audio
@@ -133,7 +136,12 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    `$4800-$4807` registers, `$43x2-$43x6` DMA shadow, `$C0-$FF` MMC bank
    windows and on-the-fly DMA decompression for Street Fighter Alpha 2;
    volatile `$20-$3F`/`$A0-$BF`/`$C0-$FF` blocks are excluded from the PC-keyed
-   native cache and compiled on demand under the live mapping), `ppu.*`
+   native cache and compiled on demand under the live mapping), `gsu.*`
+   (experimental Super FX/GSU-2 baseline for LoROM cart types
+   `$13/$14/$15/$1A`: `$3000-$32FF` register/cache window, 128 KiB shared GSU
+   RAM windows, `$40-$5F`/GSU-2 `$C0-$FF` ROM windows, instructions/flags/ALT/
+   cache/ROM buffer/MULT/BCD/plot/RPIX modes and STOP IRQ with CLSR/CFGR
+   costs; Yoshi's Island), `ppu.*`
    (registers, VRAM/CGRAM/OAM, modes 0/1/3/7, 16x16 BG tiles, 4bpp sprites,
    VMAIN remap/increment, windows, colour math including the CGWSEL.1 half
    transparent-subscreen fixed-colour rule, hidden scanline 0, general per-line
@@ -141,7 +149,9 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    per-channel state machine (A2A/NTRL preloads, mid-frame enables,
    repeat/pause/termination, direct/indirect cursors and mode-2 double writes),
    frame-start HDMA snapshot and per-scanline CPU register replay bounded at
-   HBlank start (dot 274), per-scanline visible-period OAM/CGRAM memory replay
+   HBlank start (dot 274), HDMA setup writes applied relative to the draw
+   transfer point at H-counter ~1106 so a late `$420C` enable affects the
+   next scanline, per-scanline visible-period OAM/CGRAM memory replay
    and active display-band tracking for host presentation, per-line COLDATA recompute,
    SLHV H/V counter latch, HVBJOY HBlank/VBlank flags, software renderer),
    `apu.*`, `apu/spc700.*`,
@@ -157,7 +167,8 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    bus-halt cycles at 8 master clocks per byte, WRAM ports, auto-joypad layout
    verified against Snes9x, manual serial joypad `$4016/$4017` shift/latch
    state (auto-joypad leaves both shift indices at 16 until manual strobe;
-   required by Super Mario All-Stars), general HDMA transfer). Planned: Snes9x
+   required by Super Mario All-Stars), GSU stepping in CPU-cycle slices
+   including WAI and GSU IRQ delivery, general HDMA transfer). Planned: Snes9x
    audio waveform/pipeline/resampler accuracy, mosaic,
    modes 2-6, dot-level mid-frame timing, HDMA to storage ports, SRAM
    persistence.
@@ -214,6 +225,11 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    Super Mario All-Stars reaches World 1-1 in all four compilation games with
    working controls, Snes9x static-screen parity and active audio after the
    `$4016/$4017` serial shift/latch fix (`docs/SNES_SMAS_NOTES.md`).
+   Super Mario World 2: Yoshi's Island uses the experimental Super FX/GSU-2
+   baseline and reaches controllable Level 1-1 through the title, file menu
+   and intro pages; title logo/island rows and menus match Snes9x 1.63 within
+   RGB565 rounding with residual cloud/particle animation phase
+   (`docs/SNES_YOSHIS_ISLAND_NOTES.md`).
    Full evidence (audio waveform/pipeline accuracy, formal controls, complete
    gameplay and broader PPU/Snes9x comparisons) is pending in
    `docs/SNES_GAMES.md`.

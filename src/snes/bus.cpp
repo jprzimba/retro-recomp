@@ -48,6 +48,54 @@ namespace RetroRecomp::snes {
 		wram_.assign(kWramSize, 0);
 	}
 
+	void SnesBus::setSuperFx(bool enabled, bool gsu2) {
+		superFx_ = enabled;
+		superFxGsu2_ = enabled && gsu2;
+		if (enabled) {
+			gsuRam_.assign(kSnesGsuRamSize, 0);
+		} else {
+			gsuRam_.clear();
+		}
+	}
+
+	u8 SnesBus::gsuRead(u32 addr) const {
+		if (!superFx_ || gsuRam_.empty()) {
+			return 0;
+		}
+		const u8 bank = static_cast<u8>((addr >> 16) & 0x7F);
+		const u16 off = static_cast<u16>(addr & 0xFFFF);
+		if (bank >= 0x70 && bank <= 0x73) {
+			const u32 ramBank = static_cast<u32>(bank - 0x70) & 1u;
+			return gsuRam_[(ramBank << 16) | off];
+		}
+		if (rom_.empty()) {
+			return 0;
+		}
+		const u32 banks64 = std::min<u32>(
+			std::max<u32>(1u, static_cast<u32>(rom_.size() / 0x10000u)), 0x20u);
+		if (bank < 0x40) {
+			const u32 b = static_cast<u32>(bank) % (banks64 * 2u);
+			const u32 linear = (b << 15) | (off & 0x7FFFu);
+			return linear < rom_.size() ? rom_[linear] : 0;
+		}
+		const u32 b = static_cast<u32>(bank) % banks64;
+		const u32 linear = (b << 16) | off;
+		return linear < rom_.size() ? rom_[linear] : 0;
+	}
+
+	void SnesBus::gsuWrite(u32 addr, u8 value) {
+		if (!superFx_ || gsuRam_.empty()) {
+			return;
+		}
+		const u8 bank = static_cast<u8>((addr >> 16) & 0x7F);
+		const u16 off = static_cast<u16>(addr & 0xFFFF);
+		if (bank >= 0x70 && bank <= 0x73) {
+			const u32 ramBank = static_cast<u32>(bank - 0x70) & 1u;
+			gsuRam_[(ramBank << 16) | off] = value;
+		}
+		// ROM and unmapped GSU addresses ignore writes.
+	}
+
 	bool SnesBus::sramOffset(u32 addr, u32 &offset) const {
 		if (sram_.empty()) {
 			return false;
@@ -120,6 +168,19 @@ namespace RetroRecomp::snes {
 					return false;
 				}
 				linear = (static_cast<u32>(bank & 0x7F) << 15) | (off & 0x7FFF);
+			} else if (superFx_) {
+				// Super FX cartridges expose linear 64 KiB ROM windows in
+				// $40-$5F and (GSU-2) $C0-$FF; $60-$7F is not a ROM window.
+				if (bank >= 0x40 && bank <= 0x5F) {
+					linear = ((static_cast<u32>(bank) - 0x40u) << 16) | off;
+				} else if (bank >= 0xC0 && (superFxGsu2_ || bank <= 0xDF)) {
+					linear = ((static_cast<u32>(bank) - 0xC0u) << 16) | off;
+				} else {
+					return false;
+				}
+				if (linear >= rom_.size()) {
+					linear %= static_cast<u32>(rom_.size());
+				}
 			} else {
 				// Banks $40-$7D and $C0-$FF expose the 32 KiB LoROM blocks
 				// mirrored across the 64 KiB bank.
@@ -172,6 +233,9 @@ namespace RetroRecomp::snes {
 				return value;
 			}
 			if (off < 0x8000) {
+				if (superFx_) {
+					return gsuRamRead(static_cast<u32>(off) - 0x6000u);
+				}
 				if (cx4_) {
 					return cx4_->read(off);
 				}
@@ -184,6 +248,9 @@ namespace RetroRecomp::snes {
 				}
 			}
 		} else if (!hiRom_) {
+			if (superFx_ && (bank == 0x70 || bank == 0x71)) {
+				return gsuRamRead((static_cast<u32>(bank - 0x70) << 16) | off);
+			}
 			u32 sramOff = 0;
 			if (sramOffset(addr, sramOff)) {
 				return sram_[sramOff];
@@ -241,6 +308,10 @@ namespace RetroRecomp::snes {
 				return;
 			}
 			if (off < 0x8000) {
+				if (superFx_) {
+					gsuRamWrite(static_cast<u32>(off) - 0x6000u, value);
+					return;
+				}
 				if (cx4_) {
 					cx4_->write(off, value, *this);
 					return;
@@ -252,6 +323,10 @@ namespace RetroRecomp::snes {
 				return;
 			}
 		} else if (!hiRom_) {
+			if (superFx_ && (bank == 0x70 || bank == 0x71)) {
+				gsuRamWrite((static_cast<u32>(bank - 0x70) << 16) | off, value);
+				return;
+			}
 			u32 sramOff = 0;
 			if (sramOffset(addr, sramOff)) {
 				sram_[sramOff] = value;

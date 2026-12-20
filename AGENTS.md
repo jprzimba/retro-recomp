@@ -216,7 +216,7 @@ baseline native x64 JIT and `.snc` cache, experimental PPU/APU/DMA machine
 PAL/NTSC timing, reverse B-bus DMA and self-modifying-WRAM block
 invalidation), `snesgame` host (settings.ini, centered/resizable window,
 F2 Extras settings panel, separate SNES controller bindings and game IDs,
-icon, `--headless` smoke mode) and `ReleaseSNES/` packaging (tested by 100
+icon, `--headless` smoke mode) and `ReleaseSNES/` packaging (tested by 108
 `snestests`), with an experimental SPC700/S-DSP audio baseline (music/SFX
 work and full-scale BRR/Gaussian DSP RMS now matches Snes9x 1.63 within ~1-2%
 on the current batch, though exact pipeline timing, resampler quality and
@@ -248,7 +248,7 @@ waveform/pipeline accuracy is not validated. PPU modes
 mosaic and exact mid-frame timing are missing, and Super Metroid's gameplay
 top-strip rendering defect is unresolved; no gameplay/control compatibility
 standard is complete yet, so the platform remains planned/unsupported for
-support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 103 `snestests`).
+support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 108 `snestests`).
 
 The current SNES validation batch (separate `snescore`, headless only) added
 five documented dumps to `docs/SNES_GAMES.md`: Mega Man X (E), Mortal Kombat
@@ -403,6 +403,13 @@ its compilation-menu/gameplay input bug was fixed by modelling manual
 left at bit 16 until a high->low strobe, per-port latched data and read
 indices), covered by `snes_machine_serial_joypad_after_auto_joypad_matches_snes9x`
 (`docs/SNES_SMAS_NOTES.md`).
+Super Mario World 2: Yoshi's Island adds the experimental Super FX/GSU-2
+baseline (`src/snes/gsu.*`, continuous CPU-slice stepping with GSU IRQ
+delivery, shared 128 KiB GSU RAM/ROM windows, late-scanline HDMA start-point
+timing) and reaches the title screen, file menu, intro story pages and
+controllable Level 1-1 with matching title/island/menu art within RGB565
+rounding (residual cloud/particle animation phase) and 0 JIT failures
+(`docs/SNES_YOSHIS_ISLAND_NOTES.md`).
 Known open SNES issues remain: PPU modes 2-6
 incomplete, mosaic and dot-level mid-frame timing missing, dynamic fight/attract
 AI/RNG and fade phases drift from Snes9x and between JIT/interpreter,
@@ -413,7 +420,7 @@ charged-shot timbre/level defect, and a global ~-4 to -7 dB RMS deficit) is
 fixed, with headless RMS within ~1-2% of Snes9x on Mega Man X/MK1/MK2/MK3/
 UMK3 (MK3 peaks at full scale like Snes9x) while host resampler/pipeline/
 waveform validation stays open. Every SNES title stays Planned and the
-platform remains experimental/unsupported; `snestests` now has 103 tests.
+platform remains experimental/unsupported; `snestests` now has 108 tests.
 
 Shinobi III boots, initializes the VDP and Z80, loads assets, renders its intro
 story screens, the title screen and attract-mode gameplay, and runs for 40,000+

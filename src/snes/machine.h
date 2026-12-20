@@ -6,6 +6,7 @@
 #include "common/audio_mixer.h"
 #include "snes/bus.h"
 #include "snes/cx4.h"
+#include "snes/gsu.h"
 #include "snes/cpu/state.h"
 #include "snes/ppu.h"
 #include "snes/recompiler/jit.h"
@@ -125,6 +126,15 @@ namespace RetroRecomp::snes {
 		const SnesCx4 &cx4() const {
 			return cx4_;
 		}
+		SnesGsu &gsu() {
+			return gsu_;
+		}
+		const SnesGsu &gsu() const {
+			return gsu_;
+		}
+		bool superFxEnabled() const {
+			return superFxEnabled_;
+		}
 		SnesApu &apu() {
 			return apu_;
 		}
@@ -168,6 +178,7 @@ namespace RetroRecomp::snes {
 		void runCpuTo(u32 targetCycles);
 		void runDma(u8 mask);
 		void prepareHdmaLineStates();
+		void advanceGsu(u32 cpuCycles);
 		void loadJoypad(u16 pad, u16 pad2 = 0);
 		void setAutoJoypadSerialState();
 		void syncApu(u32 mainCpuCycles);
@@ -180,6 +191,8 @@ namespace RetroRecomp::snes {
 		SnesBus bus_;
 		SnesPpu ppu_;
 		SnesCx4 cx4_;
+		SnesGsu gsu_;
+		bool superFxEnabled_ = false;
 		AudioMixer audioMixer_;
 		SnesApu apu_;
 		SnesCpuState cpu_;

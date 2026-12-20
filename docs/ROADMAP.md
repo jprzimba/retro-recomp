@@ -96,7 +96,7 @@ folder untouched):
   binary and BCD ALU, all addressing modes, stack, `MVN`/`MVP`, NMI/IRQ/BRK/
   COP frames and `RTI`, `WAI`/`STP`); `src/snes/bus.*` maps LoROM/HiROM ROM,
   128 KiB WRAM and SRAM with placeholder `$2000-$5FFF` registers. Evidence:
-  103 `snestests` tests, including the real Super Mario World dump (analysis:
+  108 `snestests` tests, including the real Super Mario World dump (analysis:
   1369 instructions / 172 block entries / 1 indirect site / 0 issues, plus a
   2000-instruction boot slice executed in the reference interpreter).
   `snesretrotool` gained `analyze` and `disasm` commands (`docs/SNES_CPU.md`).
@@ -211,16 +211,20 @@ folder untouched):
   Super Mario All-Stars (U) [!] reaches World 1-1 in all four compilation
   games with working controls, Snes9x static-screen parity and active audio
   (RMS 1.0008x) after fixing manual `$4016/$4017` serial shift/latch state
-  following auto-joypad (`docs/SNES_SMAS_NOTES.md`).
+  following auto-joypad (`docs/SNES_SMAS_NOTES.md`). Super Mario World 2:
+  Yoshi's Island adds the experimental Super FX/GSU-2 baseline and reaches
+  controllable Level 1-1 through the title/file menu/intro pages; title
+  logo/island rows and menus match Snes9x 1.63 within RGB565 rounding with
+  residual cloud/particle animation phase (`docs/SNES_YOSHIS_ISLAND_NOTES.md`).
   Super Metroid's gameplay top-strip rendering defect remains
   unresolved, and dynamic fight/attract timing phases plus waveform/resampler
   audio validation remain open.
-- **Tests:** `snestests` (103 tests: container/checksum/vectors including odd
+- **Tests:** `snestests` (108 tests: container/checksum/vectors including odd
   reset vectors, 65C816 decoder/interpreter/analysis, PPU windows/colour
   math/scanline timing/full BG-OBJ priority/mode-2 offset-per-tile/Mode7 affine/MPYL-VMAIN/negative OAM X/HDMA CGRAM palette
   snapshots/OBJ palette rule/HDMA late-disable snapshot/H-V timer IRQ/CPU
   register replay/last-HBlank OAM update/OAM byte address with VBlank/force-blank reload and sprite VPos wrap/DMA A1T-A1B bank wrap and CPU stall/CGWSEL half/COLDATA/HV-counter latch/HVBJOY HBlank/
-  auto-joypad layout/manual serial `$4016/$4017` shift-latch state/OBJ equal-priority OAM order, Cx4 self-test/math/bus/ROM-load, S-DD1 register/mirror/MMC/decompression/cache-bank exclusion, mid-frame HDMA A2A/NTRL resume and mode-2 double writes, HBlank-bounded CPU write replay, visible-period OAM/CGRAM per-line replay, active display band tracking, presentation crop/fill geometry, exact-hash SFA2 Apply Patches (fast upload/Sodom) overlay, post-RDNMI NMI delay, hardware NMI/IRQ interrupt-entry cycle accounting, SPC700/IPL/DSP synthetic audio including full-scale
+  auto-joypad layout/manual serial `$4016/$4017` shift-latch state/OBJ equal-priority OAM order, Cx4 self-test/math/bus/ROM-load, GSU bus/ROM/RAM windows/register masks/program arithmetic/MULT/SMS/LMS/STOP IRQ/PLOT-RPIX/CPU IRQ delivery, S-DD1 register/mirror/MMC/decompression/cache-bank exclusion, mid-frame HDMA A2A/NTRL resume and mode-2 double writes, HDMA enable after scanline start applies next line, HBlank-bounded CPU write replay, visible-period OAM/CGRAM per-line replay, active display band tracking, presentation crop/fill geometry, exact-hash SFA2 Apply Patches (fast upload/Sodom) overlay, post-RDNMI NMI delay, hardware NMI/IRQ interrupt-entry cycle accounting, SPC700/IPL/DSP synthetic audio including full-scale
   Gaussian loop-boundary/End+Mute and index-first IPL port-write timing, JIT differential/cache
   round-trip/machine 400-frame differential, embed round trip, release
   packaging, cache key, separate SNES game id, SNES settings/bindings
