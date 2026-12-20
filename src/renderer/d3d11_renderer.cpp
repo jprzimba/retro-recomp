@@ -234,9 +234,8 @@ float4 CompositePS(VSOut i) : SV_TARGET {
 #endif
 		D3D_FEATURE_LEVEL level {};
 		const D3D_FEATURE_LEVEL levels[] = { D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0 };
-		auto createDevice = [&](UINT createFlags, const D3D_FEATURE_LEVEL *tryLevels, UINT levelCount) -> HRESULT {
-			return D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, createFlags, tryLevels, levelCount,
-				D3D11_SDK_VERSION, &device_, &level, &context_);
+		auto createDevice = [&](UINT createFlags, const D3D_FEATURE_LEVEL* tryLevels, UINT levelCount) -> HRESULT {
+			return D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, createFlags, tryLevels, levelCount, D3D11_SDK_VERSION, &device_, &level, &context_);
 		};
 		HRESULT hr = createDevice(flags, levels, 2);
 		logDebug("Renderer: device hr=0x%08lX", static_cast<unsigned long>(hr));
@@ -245,8 +244,7 @@ float4 CompositePS(VSOut i) : SV_TARGET {
 			hr = createDevice(0, &levels[1], 1);
 		}
 		if (FAILED(hr)) {
-			hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, &levels[1], 1,
-				D3D11_SDK_VERSION, &device_, &level, &context_);
+			hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, &levels[1], 1, D3D11_SDK_VERSION, &device_, &level, &context_);
 		}
 		if (FAILED(hr)) {
 			logError("D3D11 device creation failed (0x%08lX)", static_cast<unsigned long>(hr));
