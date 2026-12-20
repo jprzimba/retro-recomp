@@ -48,6 +48,16 @@ namespace RetroRecomp::snes {
 			return true;
 		}
 
+		void copyOptionalDlssRuntime(const std::string &sourceGameExe, const std::string &releaseDirectory) {
+			std::error_code ec;
+			const std::filesystem::path source = std::filesystem::path(toWide(sourceGameExe)).parent_path() / L"nvngx_dlss.dll";
+			const std::filesystem::path destination = std::filesystem::path(toWide(releaseDirectory)) / L"nvngx_dlss.dll";
+			if (!std::filesystem::exists(source, ec)) {
+				return;
+			}
+			std::filesystem::copy_file(source, destination, std::filesystem::copy_options::overwrite_existing, ec);
+		}
+
 		void writeReadme(const std::string &releaseDirectory, const std::string &romPath) {
 			const std::string exe = toUtf8(
 				std::filesystem::path(toWide(snesReleaseExePath(romPath, releaseDirectory)))
@@ -64,6 +74,7 @@ namespace RetroRecomp::snes {
 			  << "  " << exe << "          self-contained game executable (ROM embedded)\n"
 			  << "  snes_cache\\          persistent native x86-64 code cache (.snc)\n"
 			  << "  settings.ini          presentation, audio and controller settings\n"
+			  << "  nvngx_dlss.dll        NVIDIA DLSS runtime for Enhanced/RTX profiles (optional)\n"
 			  << "  README.txt            this file\n\n"
 			  << "Press F2 (or Back+Start / Share+Options / L3+R3, or use the window menu's\n"
 			  << "Extras entry) while playing to open the in-game settings panel. It has a\n"
@@ -114,6 +125,7 @@ namespace RetroRecomp::snes {
 		std::error_code iniEc;
 		std::filesystem::remove(toWide(joinPath(releaseDirectory, "snes_game.ini")), iniEc);
 
+		copyOptionalDlssRuntime(sourceGameExe, releaseDirectory);
 		writeReadme(releaseDirectory, romPath);
 		return true;
 	}

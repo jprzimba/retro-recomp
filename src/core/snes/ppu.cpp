@@ -23,6 +23,10 @@ namespace RetroRecomp::snes {
 		std::memset(bgsc_, 0, sizeof bgsc_);
 		bg12nba_ = bg34nba_ = 0;
 		std::memset(scroll_, 0, sizeof scroll_);
+		for (auto &rowSc : prevLineScroll_) {
+			rowSc.fill(0);
+		}
+		sceneMotionValid_ = false;
 		ofsPrev1_ = ofsPrev2_ = 0;
 		m7sel_ = 0;
 		std::memset(m7_, 0, sizeof m7_);
@@ -733,6 +737,7 @@ namespace RetroRecomp::snes {
 		// extent so presentation never collapses to a zero-height rect.
 		fb.activeTop = 0;
 		fb.activeBottom = SnesFramebuffer::kHeight;
+		fb.scene.reset(SnesFramebuffer::kWidth, SnesFramebuffer::kHeight);
 		int firstActiveRow = SnesFramebuffer::kHeight;
 		int lastActiveRow = -1;
 		if (useLineCgram) {
@@ -743,6 +748,7 @@ namespace RetroRecomp::snes {
 			restoreRegSnapshot(lineStates[0]);
 		} else if (forcedBlank() || brightness() == 0 || (bgmode_ & 7) > 7) {
 			std::fill(fb.pixels.begin(), fb.pixels.end(), 0xFF000000u);
+			sceneMotionValid_ = false;
 			return;
 		}
 		const int mode = bgmode_ & 7;
@@ -922,6 +928,18 @@ namespace RetroRecomp::snes {
 			if (useLineCgram) {
 				std::memcpy(cgram_.data(), lineCgram + static_cast<size_t>(y) * 256, 256 * sizeof(u16));
 			}
+			s16 rowMotionX[4] {};
+			s16 rowMotionY[4] {};
+			for (int bg = 0; bg < 4; ++bg) {
+				const u16 curH = scroll_[bg * 2];
+				const u16 curV = scroll_[bg * 2 + 1];
+				if (sceneMotionValid_) {
+					rowMotionX[bg] = static_cast<s16>(-sceneScrollDelta(curH, prevLineScroll_[y][bg * 2]));
+					rowMotionY[bg] = static_cast<s16>(-sceneScrollDelta(curV, prevLineScroll_[y][bg * 2 + 1]));
+				}
+				prevLineScroll_[y][bg * 2] = curH;
+				prevLineScroll_[y][bg * 2 + 1] = curV;
+			}
 			// COLDATA ($2132) can be updated per scanline by HDMA, so recompute
 			// the fixed colour from the restored per-line registers.
 			fixedBgr = static_cast<u16>((fixedB_ << 10) | (fixedG_ << 5) | fixedR_);
@@ -987,25 +1005,32 @@ namespace RetroRecomp::snes {
 				int mainScore = -1;
 				u16 mainCg = 0;
 				int mainLayer = 5; // 0-3 BG1-4, 4 OBJ, 5 backdrop
+				u8 layerMask = 0;
 				for (int bg = 0; bg < 4; ++bg) {
 					if (!(tm_ & (1 << bg)) || bgMasked(bg, false)) {
 						continue;
 					}
 					u16 cg = 0;
 					int score = 0;
-					if (sampleBg(bg, x, srcY, cg, score) && score > mainScore) {
-						mainScore = score;
-						mainCg = cg;
-						mainLayer = bg;
+					if (sampleBg(bg, x, srcY, cg, score)) {
+						layerMask = static_cast<u8>(layerMask | (1u << bg));
+						if (score > mainScore) {
+							mainScore = score;
+							mainCg = cg;
+							mainLayer = bg;
+						}
 					}
 				}
 				if ((tm_ & 0x10) && !objMasked(false)) {
 					u16 cg = 0;
 					int score = 0;
-					if (sampleSpritePixel(x, srcY, rowSprites.data(), rowSpriteCount, cg, score) && (mainScore < 0 || score >= mainScore)) {
-						mainScore = score;
-						mainCg = cg;
-						mainLayer = 4;
+					if (sampleSpritePixel(x, srcY, rowSprites.data(), rowSpriteCount, cg, score)) {
+						layerMask = static_cast<u8>(layerMask | (1u << 4));
+						if (mainScore < 0 || score >= mainScore) {
+							mainScore = score;
+							mainCg = cg;
+							mainLayer = 4;
+						}
 					}
 				}
 				u16 bgr = mainScore >= 0 ? cgramAt(mainCg) : cgramAt(0);
@@ -1023,7 +1048,10 @@ namespace RetroRecomp::snes {
 				if (mathEnabled && mainLayer == 4 && mainCg >= 128 && ((mainCg - 128) >> 4) < 4) {
 					mathEnabled = false;
 				}
+				bool pixelMath = false;
+				bool pixelHalf = false;
 				if (mathEnabled) {
+					pixelMath = true;
 					if (clipToBlack) {
 						bgr = 0;
 					}
@@ -1057,6 +1085,7 @@ namespace RetroRecomp::snes {
 					}
 					const bool subtract = (cgadsub_ & 0x80) != 0;
 					const bool half = (cgadsub_ & 0x40) != 0;
+					pixelHalf = half;
 					// With CGWSEL.1 (subscreen mode) + half, hardware halves
 					// (Main +/- Sub) only where a real subscreen pixel exists.
 					// When the subscreen is transparent it falls back to
@@ -1102,8 +1131,32 @@ namespace RetroRecomp::snes {
 				}
 				(void)mode;
 				fb.pixels[static_cast<size_t>(y * SnesFramebuffer::kWidth + x)] = colorToArgb(bgr);
+
+				// Export scene reconstruction hints alongside the classic pixel.
+				ScenePixel &sp = fb.scene.at(x, y);
+				sp = ScenePixel {};
+				sp.layer = static_cast<u8>(mainScore >= 0 ? mainLayer : static_cast<int>(SceneLayer::Backdrop));
+				if (mainScore < 0) {
+					layerMask = static_cast<u8>(layerMask | sceneLayerBit(SceneLayer::Backdrop));
+				}
+				sp.layers = layerMask;
+				sp.depth = mainScore >= 0 ? static_cast<u8>(std::clamp(255 - mainScore * 2, 0, 255)) : 255;
+				if (mainScore >= 0) {
+					sp.flags |= SceneFlags::Opaque;
+				}
+				if (pixelMath) {
+					sp.flags |= SceneFlags::ColorMath;
+				}
+				if (pixelHalf) {
+					sp.flags |= SceneFlags::Half;
+				}
+				if (mainScore >= 0 && mainLayer >= 0 && mainLayer < 4 && mode != 7) {
+					sp.motionX = rowMotionX[mainLayer];
+					sp.motionY = rowMotionY[mainLayer];
+				}
 			}
 		}
+		sceneMotionValid_ = true;
 		if (lineStates) {
 			restoreRegSnapshot(saved);
 		}

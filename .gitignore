@@ -30,6 +30,9 @@ cmake_install.cmake
 *.opendb
 *.log
 
+# Downloaded third-party SDKs (fetched by compile.bat)
+/third_party/dlss/
+
 # Runtime output: generated recompilation caches, screenshots, diagnostics
 /cache/
 /snes_cache/

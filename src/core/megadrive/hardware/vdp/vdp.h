@@ -1,4 +1,5 @@
 #pragma once
+#include "common/scene_metadata.h"
 #include "common/types.h"
 #include <array>
 #include <cstring>
@@ -54,8 +55,10 @@ namespace RetroRecomp {
 		void endFrame();
 
 		// Render one scanline into an ARGB8888 buffer of at least 320 pixels.
-		// Returns the active width (256 or 320).
-		int renderLine(int line, u32* out);
+		// Returns the active width (256 or 320). When `sceneLine` is non-null,
+		// also fills 320 per-pixel scene metadata entries (layer/depth/masks/
+		// motion hints) for the same output row.
+		int renderLine(int line, u32* out, ScenePixel* sceneLine = nullptr);
 
 		bool displayEnabled() const {
 			return (reg_[1] & 0x40) != 0;
@@ -216,6 +219,11 @@ namespace RetroRecomp {
 		int ntTrace_ = 0;
 		std::map<u32, u32> ntHist_;
 		bool dmaBusy_ = false;
+		std::array<s16, 224> prevHscrollA_ {};
+		std::array<s16, 224> prevHscrollB_ {};
+		std::array<s16, 224> prevVscrollA_ {};
+		std::array<s16, 224> prevVscrollB_ {};
+		bool sceneMotionValid_ = false;
 		// Fill/copy DMAs keep the status DMA-busy bit asserted for the
 		// transfer duration (the 68000 is not frozen for those types, and
 		// loaders poll the bit). Data is applied up front; only the busy

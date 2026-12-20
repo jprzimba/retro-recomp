@@ -744,7 +744,10 @@ float4 CompositePS(VSOut i) : SV_TARGET {
 		// Unbind the SRVs so the next frame can bind them as render targets.
 		ID3D11ShaderResourceView* nullSrvs[2] = { nullptr, nullptr };
 		context_->PSSetShaderResources(0, 2, nullSrvs);
-		swapChain_->Present(vsync ? 1 : 0, 0);
+		HRESULT presentHr = swapChain_->Present(vsync ? 1 : 0, 0);
+		if (FAILED(presentHr)) {
+			logError("D3D11: Present failed (0x%08lX)", static_cast<unsigned long>(presentHr));
+		}
 	}
 
 	bool D3D11Renderer::fullscreen(bool enabled) {

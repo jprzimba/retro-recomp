@@ -9,6 +9,9 @@ rem   compile.bat rebuild    Delete the build directory and build from scratch
 rem   compile.bat notest     Build without running tests
 rem
 rem Requires: Visual Studio 2022/2026 with the C++ workload and CMake 3.25+.
+rem compile.bat automatically downloads the NVIDIA DLSS SDK headers/runtime
+rem (pin v310.9.16) into third_party\dlss when missing; an offline machine can
+rem still build Enhanced/DXR without DLSS.
 rem The original ROM is NOT required to build. It is required to run the game.
 rem ---------------------------------------------------------------------------
 
@@ -57,16 +60,50 @@ if errorlevel 1 (
     exit /b 1
 )
 
+rem --- Fetch optional NVIDIA DLSS SDK into third_party/dlss ---------------
+rem The SDK is not committed to this repository. compile.bat downloads the
+rem headers, x64 static loader library and nvngx_dlss.dll into the standard
+rem local dependency directory so the D3D12/DLSS path builds out of the box.
+rem If the download is unavailable (offline build), CMake still builds the
+rem D3D12/DXR renderer without DLSS.
+set "DLSS_TAG=v310.9.16"
+set "DLSS_RAW=https://raw.githubusercontent.com/NVIDIA/DLSS/%DLSS_TAG%"
+set "DLSS_ROOT=%~dp0third_party\dlss"
+echo [deps] Checking NVIDIA DLSS SDK in "%DLSS_ROOT%"...
+call :ensure_file "%DLSS_RAW%/include/nvsdk_ngx.h" "%DLSS_ROOT%\include\nvsdk_ngx.h"
+if errorlevel 1 goto :dlss_download_warning
+call :ensure_file "%DLSS_RAW%/include/nvsdk_ngx_defs.h" "%DLSS_ROOT%\include\nvsdk_ngx_defs.h"
+if errorlevel 1 goto :dlss_download_warning
+call :ensure_file "%DLSS_RAW%/include/nvsdk_ngx_params.h" "%DLSS_ROOT%\include\nvsdk_ngx_params.h"
+if errorlevel 1 goto :dlss_download_warning
+call :ensure_file "%DLSS_RAW%/include/nvsdk_ngx_helpers.h" "%DLSS_ROOT%\include\nvsdk_ngx_helpers.h"
+if errorlevel 1 goto :dlss_download_warning
+call :ensure_file "%DLSS_RAW%/include/nvsdk_ngx_helpers_d3d.h" "%DLSS_ROOT%\include\nvsdk_ngx_helpers_d3d.h"
+if errorlevel 1 goto :dlss_download_warning
+call :ensure_file "%DLSS_RAW%/include/nvsdk_ngx_helpers_cuda.h" "%DLSS_ROOT%\include\nvsdk_ngx_helpers_cuda.h"
+if errorlevel 1 goto :dlss_download_warning
+call :ensure_file "%DLSS_RAW%/lib/Windows_x86_64/x64/nvsdk_ngx_s.lib" "%DLSS_ROOT%\lib\Windows_x86_64\x64\nvsdk_ngx_s.lib"
+if errorlevel 1 goto :dlss_download_warning
+call :ensure_file "%DLSS_RAW%/lib/Windows_x86_64/rel/nvngx_dlss.dll" "%DLSS_ROOT%\lib\Windows_x86_64\rel\nvngx_dlss.dll"
+if errorlevel 1 goto :dlss_download_warning
+call :ensure_file "%DLSS_RAW%/LICENSE.txt" "%DLSS_ROOT%\LICENSE.txt"
+if errorlevel 1 goto :dlss_download_warning
+goto :deps_done
+
+:dlss_download_warning
+echo WARNING: NVIDIA DLSS SDK could not be downloaded. Building the D3D12/DXR
+echo          path without DLSS. Check your network connection and rerun
+echo          compile.bat to enable DLSS.
+:deps_done
+
 rem --- Configure ------------------------------------------------------------
-if not exist "%BUILD_DIR%\CMakeCache.txt" (
-    echo [3/4] Configuring CMake...
-    cmake -S . -B "%BUILD_DIR%" -A x64
-    if errorlevel 1 (
-        echo CMake configuration failed.
-        exit /b 1
-    )
-) else (
-    echo [3/4] Using existing CMake configuration.
+rem Always re-run CMake so newly downloaded third_party/dlss files (and any
+rem CMakeLists.txt changes) are picked up by an existing build directory.
+echo [3/4] Configuring CMake...
+cmake -S . -B "%BUILD_DIR%" -A x64
+if errorlevel 1 (
+    echo CMake configuration failed.
+    exit /b 1
 )
 
 rem --- Build ---------------------------------------------------------------
@@ -77,11 +114,18 @@ if errorlevel 1 (
     exit /b 1
 )
 
+rem Keep the DLSS runtime beside the hosts even when CMake considered the
+rem executables up to date (for example after a manual third_party refresh).
+if exist "%DLSS_ROOT%\lib\Windows_x86_64\rel\nvngx_dlss.dll" (
+    if exist "%BUILD_DIR%\%CONFIG%" copy /y "%DLSS_ROOT%\lib\Windows_x86_64\rel\nvngx_dlss.dll" "%BUILD_DIR%\%CONFIG%\nvngx_dlss.dll" >nul
+)
+
 echo.
 echo Build succeeded:
 echo   Launcher : %BUILD_DIR%\%CONFIG%\retrolauncher.exe
 echo   Tools    : %BUILD_DIR%\%CONFIG%\retrotool.exe
 echo   Tests    : %BUILD_DIR%\%CONFIG%\retrotests.exe
+echo   Probe    : %BUILD_DIR%\%CONFIG%\rtxprobe.exe %BUILD_DIR%\%CONFIG%\snesrtxprobe.exe (D3D12/DXR/DLSS self-tests)
 echo   SNES     : %BUILD_DIR%\%CONFIG%\snescore.lib %BUILD_DIR%\%CONFIG%\snesretrotool.exe %BUILD_DIR%\%CONFIG%\snestests.exe
 echo.
 echo Place a legally obtained Sega Mega Drive ROM (for example "Shinobi III.bin")
@@ -104,5 +148,16 @@ if "%RUN_TESTS%"=="1" (
 )
 
 endlocal
+exit /b 0
+
+:ensure_file
+if exist "%~2" exit /b 0
+for %%D in ("%~2") do if not exist "%%~dpD" mkdir "%%~dpD"
+echo   downloading %~nx2
+curl.exe -fsSL --retry 3 --retry-delay 2 -o "%~2" "%~1"
+if errorlevel 1 (
+    if exist "%~2" del /f /q "%~2"
+    exit /b 1
+)
 exit /b 0
 

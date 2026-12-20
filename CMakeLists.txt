@@ -19,6 +19,76 @@ else()
 endif()
 
 # ---------------------------------------------------------------------------
+# Optional third-party SDKs fetched by compile.bat into third_party/dlss.
+# ---------------------------------------------------------------------------
+set(RETRO_DLSS_ROOT "${CMAKE_SOURCE_DIR}/third_party/dlss" CACHE PATH "NVIDIA DLSS SDK root")
+set(RETRO_HAS_DLSS 0)
+set(RETRO_DLSS_INCLUDE_DIR "${RETRO_DLSS_ROOT}/include")
+set(RETRO_DLSS_LIB "${RETRO_DLSS_ROOT}/lib/Windows_x86_64/x64/nvsdk_ngx_s.lib")
+set(RETRO_DLSS_DLL "${RETRO_DLSS_ROOT}/lib/Windows_x86_64/rel/nvngx_dlss.dll")
+if(EXISTS "${RETRO_DLSS_INCLUDE_DIR}/nvsdk_ngx.h" AND EXISTS "${RETRO_DLSS_LIB}" AND EXISTS "${RETRO_DLSS_DLL}")
+    set(RETRO_HAS_DLSS 1)
+    message(STATUS "NVIDIA DLSS SDK: ${RETRO_DLSS_ROOT}")
+else()
+    message(STATUS "NVIDIA DLSS SDK not found in ${RETRO_DLSS_ROOT}; D3D12/DXR builds without DLSS (run compile.bat to fetch it)")
+endif()
+
+# Windows SDK dxc.exe compiles the DXR/DXIL shaders. Prefer PATH, then the
+# newest installed Windows 10/11 SDK (compile.bat enters vcvars first).
+if(NOT DXC_EXECUTABLE)
+    find_program(DXC_EXECUTABLE NAMES dxc)
+endif()
+if(NOT DXC_EXECUTABLE)
+    file(GLOB _retro_dxc_candidates "C:/Program Files (x86)/Windows Kits/10/bin/*/x64/dxc.exe")
+    if(_retro_dxc_candidates)
+        list(SORT _retro_dxc_candidates)
+        list(GET _retro_dxc_candidates -1 _retro_dxc_latest)
+        set(DXC_EXECUTABLE "${_retro_dxc_latest}" CACHE FILEPATH "Windows SDK dxc.exe" FORCE)
+    endif()
+endif()
+if(NOT DXC_EXECUTABLE OR NOT EXISTS "${DXC_EXECUTABLE}")
+    message(FATAL_ERROR "dxc.exe was not found. Install a Windows 10/11 SDK with the DirectX Shader Compiler (Windows Kits 10 bin x64) or pass -DDXC_EXECUTABLE=<path>.")
+endif()
+message(STATUS "DirectX Shader Compiler: ${DXC_EXECUTABLE}")
+
+set(RETRO_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+file(MAKE_DIRECTORY "${RETRO_GENERATED_DIR}")
+set(RETRO_SHADER_GEN_SRC "${RETRO_GENERATED_DIR}/rtx_shaders.cpp")
+set(RETRO_SHADER_GEN_HDR "${RETRO_GENERATED_DIR}/rtx_shaders.h")
+add_custom_command(
+    OUTPUT "${RETRO_SHADER_GEN_SRC}" "${RETRO_SHADER_GEN_HDR}"
+    COMMAND "${CMAKE_COMMAND}"
+        "-DDXC=${DXC_EXECUTABLE}"
+        "-DSHADER_DIR=${CMAKE_SOURCE_DIR}/src/renderer/shaders"
+        "-DGEN_DIR=${RETRO_GENERATED_DIR}"
+        -P "${CMAKE_SOURCE_DIR}/cmake/generate_shader_embed.cmake"
+    DEPENDS
+        "${CMAKE_SOURCE_DIR}/src/renderer/shaders/rtx.hlsl"
+        "${CMAKE_SOURCE_DIR}/src/renderer/shaders/enhanced.hlsl"
+        "${CMAKE_SOURCE_DIR}/src/renderer/shaders/blit.hlsl"
+        "${CMAKE_SOURCE_DIR}/cmake/generate_shader_embed.cmake"
+    COMMENT "Compiling D3D12/DXR shaders with dxc"
+    VERBATIM)
+add_library(rtx_shaders STATIC "${RETRO_SHADER_GEN_SRC}" "${RETRO_SHADER_GEN_HDR}")
+target_include_directories(rtx_shaders PUBLIC "${RETRO_GENERATED_DIR}")
+
+function(retro_configure_rtx_target target)
+    target_sources(${target} PRIVATE
+        src/renderer/d3d12_rtx_renderer.cpp
+        src/renderer/game_renderer.cpp)
+    target_link_libraries(${target} PRIVATE rtx_shaders d3d12)
+    target_compile_definitions(${target} PRIVATE RETRO_HAS_DLSS=${RETRO_HAS_DLSS})
+    if(RETRO_HAS_DLSS)
+        target_include_directories(${target} PRIVATE "${RETRO_DLSS_INCLUDE_DIR}")
+        target_link_libraries(${target} PRIVATE "${RETRO_DLSS_LIB}")
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                "${RETRO_DLSS_DLL}" "$<TARGET_FILE_DIR:${target}>/nvngx_dlss.dll"
+            COMMENT "Copying nvngx_dlss.dll next to ${target}")
+    endif()
+endfunction()
+
+# ---------------------------------------------------------------------------
 # Core: recompiler, hardware model, runtime.
 # ---------------------------------------------------------------------------
 add_library(retrocore STATIC
@@ -160,6 +230,7 @@ add_executable(snesgame WIN32
 target_link_libraries(snesgame PRIVATE snescore d3d11 dxgi d3dcompiler xinput dinput8 dxguid
     ole32 uuid comctl32 uxtheme dwmapi winmm)
 target_compile_definitions(snesgame PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
+retro_configure_rtx_target(snesgame)
 
 add_executable(snestests
     tests/test_main.cpp
@@ -197,6 +268,7 @@ add_executable(retrolauncher WIN32
 target_link_libraries(retrolauncher PRIVATE retrocore snescore d3d11 dxgi d3dcompiler
     xinput dinput8 dxguid ole32 uuid comctl32 comdlg32 shell32 uxtheme dwmapi)
 target_compile_definitions(retrolauncher PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
+retro_configure_rtx_target(retrolauncher)
 
 # Standalone game executable copied into the per-ROM Release folder. It has no
 # launcher/recompiler UI: it reads game.ini and settings.ini from its own folder.
@@ -212,6 +284,35 @@ add_executable(retrogame WIN32
 target_link_libraries(retrogame PRIVATE retrocore d3d11 dxgi d3dcompiler xinput dinput8 dxguid
     ole32 uuid comctl32 uxtheme dwmapi)
 target_compile_definitions(retrogame PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
+retro_configure_rtx_target(retrogame)
+
+# Offscreen D3D12/DXR/DLSS diagnostic probe. Not part of ctest because it needs
+# a DXR-capable NVIDIA GPU at runtime; compile.bat builds it for manual checks.
+add_executable(rtxprobe
+    tools/rtxprobe.cpp
+    src/common/log.cpp
+    src/common/paths.cpp
+    src/renderer/d3d11_renderer.cpp
+)
+target_link_libraries(rtxprobe PRIVATE d3d11 dxgi d3dcompiler)
+target_include_directories(rtxprobe PRIVATE src)
+target_compile_definitions(rtxprobe PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
+retro_configure_rtx_target(rtxprobe)
+set_property(TARGET rtxprobe PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+# Renders a SNES ROM headlessly for N frames and saves the RTX/DLSS frame.
+add_executable(snesrtxprobe
+    tools/snesrtxprobe.cpp
+    src/common/log.cpp
+    src/common/paths.cpp
+    src/renderer/d3d11_renderer.cpp
+)
+target_link_libraries(snesrtxprobe PRIVATE snescore d3d11 dxgi d3dcompiler)
+target_include_directories(snesrtxprobe PRIVATE src)
+target_compile_definitions(snesrtxprobe PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
+retro_configure_rtx_target(snesrtxprobe)
+set_property(TARGET snesrtxprobe PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set_property(TARGET rtx_shaders PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 set_property(TARGET retrolauncher PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set_property(TARGET retrogame PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

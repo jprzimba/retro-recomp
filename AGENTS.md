@@ -216,7 +216,7 @@ baseline native x64 JIT and `.snc` cache, experimental PPU/APU/DMA machine
 PAL/NTSC timing, reverse B-bus DMA and self-modifying-WRAM block
 invalidation), `snesgame` host (settings.ini, centered/resizable window,
 F2 Extras settings panel, separate SNES controller bindings and game IDs,
-icon, `--headless` smoke mode) and `ReleaseSNES/` packaging (tested by 111
+icon, `--headless` smoke mode) and `ReleaseSNES/` packaging (tested by 112
 `snestests`), with an experimental SPC700/S-DSP audio baseline (music/SFX
 work and full-scale BRR/Gaussian DSP RMS now matches Snes9x 1.63 within ~1-2%
 on the current batch, though exact pipeline timing, resampler quality and
@@ -248,7 +248,7 @@ waveform/pipeline accuracy is not validated. PPU modes
 mosaic and exact mid-frame timing are missing, and Super Metroid's gameplay
 top-strip rendering defect is unresolved; no gameplay/control compatibility
 standard is complete yet, so the platform remains planned/unsupported for
-support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 111 `snestests`).
+support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 112 `snestests`).
 
 The current SNES validation batch (separate `snescore`, headless only) added
 five documented dumps to `docs/SNES_GAMES.md`: Mega Man X (E), Mortal Kombat
@@ -431,7 +431,23 @@ charged-shot timbre/level defect, and a global ~-4 to -7 dB RMS deficit) is
 fixed, with headless RMS within ~1-2% of Snes9x on Mega Man X/MK1/MK2/MK3/
 UMK3 (MK3 peaks at full scale like Snes9x) while host resampler/pipeline/
 waveform validation stays open. Every SNES title stays Planned and the
-platform remains experimental/unsupported; `snestests` now has 111 tests.
+platform remains experimental/unsupported; `snestests` now has 112 tests.
+Shared rendering foundation (`docs/REMASTER.md`): `graphicsProfile` settings
+persist Classic / Enhanced / RTX Remastered profiles and `dlssMode` persists
+Off/Auto/Quality/Balanced/Performance/Ultra Performance/DLAA (launcher Video
+page, SNES Extras dialog and Mega Drive Extras menu); `SceneMetadata`
+(`src/common/scene_metadata.h`) exports per-pixel layer/depth/coverage/flags/
+motion hints alongside SNES PPU and Mega Drive VDP frames. The experimental
+D3D12 renderer implements Enhanced compute relighting, RTX Remastered DXR
+ray-traced shadows/2-probe ambient occlusion/reflections over a per-frame
+height-field BLAS/TLAS, and conditional NVIDIA DLSS Super Resolution/DLAA
+through the NGX SDK v310.9.16 that `compile.bat` fetches into gitignored
+`third_party/dlss/` (building without it keeps DLSS unavailable; D3D11
+Classic and native-resolution fallbacks remain). DLSS Frame Generation,
+Reflex and Ray Reconstruction are not implemented. Verified on the RTX 3060
+with `rtxprobe` (DXR tier 1.1, DLSS active 853x480 -> 1280x720) and a packaged
+SNES host smoke run; the classic D3D11 renderer remains the default and
+unchanged, and neither platform's support status changes.
 
 Shinobi III boots, initializes the VDP and Z80, loads assets, renders its intro
 story screens, the title screen and attract-mode gameplay, and runs for 40,000+

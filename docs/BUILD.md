@@ -27,7 +27,13 @@ the `SNESROM1` embedded-ROM trailer, the `.snc` cache extension, the
 - Windows 10 or 11 x64
 - Visual Studio 2022 or 2026, **Desktop development with C++**
 - CMake 3.25+
-- Windows 10/11 SDK (D3D11, WASAPI, XInput headers and libraries)
+- Windows 10/11 SDK (D3D11/D3D12 headers, WASAPI, XInput and `dxc.exe` for
+  compiling the DXR/Enhanced DXIL shaders)
+- Internet access for the first `compile.bat` run (downloads the NVIDIA DLSS
+  SDK v310.9.16 headers, `nvsdk_ngx_s.lib` and `nvngx_dlss.dll` into
+  gitignored `third_party/dlss/`). If the download is unavailable the build
+  still completes with `RETRO_HAS_DLSS=0`; Classic/Enhanced/DXR work and DLSS
+  reports unavailable.
 
 ## One-step build
 
@@ -39,9 +45,13 @@ The script:
 
 1. Locates Visual Studio with `vswhere`.
 2. Enters the x64 developer environment (`vcvars64.bat`).
-3. Configures CMake (`build/`, x64).
-4. Builds Release in parallel.
-5. Runs `retrotests.exe`.
+3. Downloads any missing NVIDIA DLSS SDK files into `third_party/dlss/`.
+4. Configures CMake (`build/`, x64).
+5. Generates `rtx_shaders.lib` by compiling `src/renderer/shaders/*.hlsl`
+   with the Windows SDK `dxc.exe`.
+6. Builds Release in parallel and copies `nvngx_dlss.dll` next to the hosts
+   and `rtxprobe`.
+7. Runs `retrotests.exe` and `snestests.exe`.
 
 Other modes:
 
@@ -63,13 +73,16 @@ ctest --test-dir build -C Release --output-on-failure
 | Target | Description |
 |---|---|
 | `retrocore` | Recompiler, hardware, runtime (Mega Drive) |
-| `retrolauncher` | Win32 launcher + game host (D3D11/WASAPI/XInput) |
+| `retrolauncher` | Win32 launcher + game host (D3D11 Classic, D3D12 Enhanced/RTX, WASAPI/XInput) |
 | `retrogame` | Standalone game host copied into the generated `Release/` folder |
 | `retrotool` | Headless analysis and diagnostics (Mega Drive) |
 | `retrotests` | Automated tests (Mega Drive) |
+| `rtx_shaders` | Build-time dxc compilation/embedding of the DXR/Enhanced/blit DXIL shaders |
+| `rtxprobe` | Manual D3D12/DXR/DLSS offscreen probe (synthetic scene, BMP capture, profile-switch check; not run by ctest) |
+| `snesrtxprobe` | Manual diagnostic: runs a SNES ROM headlessly to a frame and captures the D3D12/DXR/DLSS frame as BMP |
 | `snescore` | SNES platform library: container, 65C816 + JIT, PPU/APU/bus/machine, embed/cache identity (`src/core/snes/`) |
 | `snesretrotool` | SNES headless diagnostics (`info`/`validate`/`analyze`/`disasm`/`frames`/`run`) |
-| `snesgame` | Standalone SNES game host (embedded ROM + `.snc` cache, D3D11 output) |
+| `snesgame` | Standalone SNES game host (embedded ROM + `.snc` cache, D3D11/D3D12 output) |
 | `snestests` | SNES automated tests (container, 65C816, PPU, JIT/cache/machine, embed, release, cache key) |
 
 Windows resource scripts in `resources/` embed `launcher.ico` into
@@ -85,18 +98,24 @@ Regenerate them with `python tools/make_icons.py`.
 (`snescore` only for identifying and displaying SNES ROM headers) plus these
 Windows system libraries:
 
-`d3d11 dxgi d3dcompiler xinput ole32 uuid comctl32 comdlg32 shell32 uxtheme dwmapi bcrypt`
+`d3d11 d3d12 dxgi d3dcompiler xinput ole32 uuid comctl32 comdlg32 shell32 uxtheme dwmapi bcrypt`
 
 `retrogame` uses the same renderer/audio/runtime with the static MSVC runtime and
-links `d3d11 dxgi d3dcompiler xinput ole32 uuid bcrypt`. Recompilation copies it
-to `<project root>/Release/<ROM>.exe` with the ROM embedded in an `MDROM1`
-trailer, together with the cache and `d3dcompiler_47.dll` when available. An
-existing `Release/settings.ini` is preserved; a new one is created from the
-launcher options only when missing. No `game.ini` or `lastRomPath` is written
-into the release folder.
+links `d3d11 d3d12 dxgi d3dcompiler xinput ole32 uuid bcrypt`. Recompilation
+copies it to `<project root>/Release/<ROM>.exe` with the ROM embedded in an
+`MDROM1` trailer, together with the cache, `d3dcompiler_47.dll` and
+`nvngx_dlss.dll` when available. An existing `Release/settings.ini` is
+preserved; a new one is created from the launcher options only when missing.
+No `game.ini` or `lastRomPath` is written into the release folder.
 
-No DLLs need to be copied. The launcher uses the static MSVC runtime
-(`MultiThreaded`), so the VC++ redistributable is not required.
+CMake embeds the DXR/Enhanced/blit shader DXIL into `rtx_shaders.lib` using
+`dxc.exe`, so no shader files are needed at runtime. With the optional DLSS
+SDK present in `third_party/dlss/`, the hosts link `nvsdk_ngx_s.lib` and copy
+the proprietary `nvngx_dlss.dll` runtime next to their executables (and release
+packaging copies it beside the game exe). Without the SDK the build still
+succeeds with `RETRO_HAS_DLSS=0`. The launcher and hosts otherwise use the
+static MSVC runtime (`MultiThreaded`), so the VC++ redistributable is not
+required.
 
 The SNES core (`snescore`) links no extra libraries; `snesretrotool` and
 `snestests` are console targets with the same static runtime. Their release
@@ -106,7 +125,8 @@ common controls/uxtheme/winmm, static MSVC runtime, generic game icon) reads
 it, loads `settings.ini` from the release folder, provides the F2 Extras
 settings dialog and SNES control bindings, and the launcher creates an initial
 `settings.ini` when missing and updates it with the current launcher options
-on Start (`docs/SNES_ARCHITECTURE.md`). The platform-neutral PlayStation HID
+on Start (`docs/SNES_ARCHITECTURE.md`). SNES release packaging also copies
+`nvngx_dlss.dll` when present. The platform-neutral PlayStation HID
 report parser lives in `src/common/sony_pad.*` (shared by Mega Drive and SNES
 hosts); the generic DirectInput PS-style pad mapping lives in
 `src/common/generic_pad.h` and the fallback polling in

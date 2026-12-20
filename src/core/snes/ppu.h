@@ -6,7 +6,9 @@
 // (mode 0, mode 1 and a basic mode 7) and 4bpp sprites. Window masking,
 // colour math, HDMA-driven per-scanline register changes and mode 2-6
 // specifics are documented as planned (docs/SNES_PPU.md).
+#include "common/scene_metadata.h"
 #include "common/types.h"
+#include <array>
 #include <vector>
 
 namespace RetroRecomp::snes {
@@ -15,6 +17,12 @@ namespace RetroRecomp::snes {
 		static constexpr int kWidth = 256;
 		static constexpr int kHeight = 224;
 		std::vector<u32> pixels = std::vector<u32>(kWidth * kHeight, 0xFF000000);
+		// Per-pixel scene reconstruction hints exported alongside the classic
+		// frame (layer, priority depth, layer masks, colour math and motion).
+		SceneMetadata scene;
+		SnesFramebuffer() {
+			scene.reset(kWidth, kHeight);
+		}
 		// Vertical extent of the rows drawn with display on and non-zero
 		// brightness during the last render (activeBottom is exclusive). Games
 		// such as the Street Fighter titles force blank (INIDISP bit 7) on the
@@ -290,6 +298,10 @@ namespace RetroRecomp::snes {
 		u8 bgsc_[4] {};
 		u8 bg12nba_ = 0, bg34nba_ = 0;
 		u16 scroll_[8] {}; // BG1 H/V, BG2 H/V, ...
+		// Previous visible-frame scroll register values per scanline, used to
+		// emit per-pixel BG motion-vector hints in SnesFramebuffer::scene.
+		std::array<std::array<u16, 8>, SnesFramebuffer::kHeight> prevLineScroll_ {};
+		bool sceneMotionValid_ = false;
 		u8 ofsPrev1_ = 0, ofsPrev2_ = 0;
 		u8 m7sel_ = 0;
 		u16 m7_[6] {}; // A,B,C,D,X,Y

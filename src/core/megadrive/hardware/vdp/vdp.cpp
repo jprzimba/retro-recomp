@@ -52,6 +52,11 @@ namespace RetroRecomp {
 		dmaRequests_ = 0;
 		dmaRejected_ = 0;
 		lastCode_ = 0;
+		prevHscrollA_.fill(0);
+		prevHscrollB_.fill(0);
+		prevVscrollA_.fill(0);
+		prevVscrollB_.fill(0);
+		sceneMotionValid_ = false;
 		reg_[10] = 0xFF; // HInt disabled on power-up, matching hardware behavior.
 	}
 
@@ -606,8 +611,13 @@ namespace RetroRecomp {
 		}
 	} // namespace
 
-	int Vdp::renderLine(int line, u32* out) {
+	int Vdp::renderLine(int line, u32* out, ScenePixel* sceneLine) {
 		flushPendingFill();
+		if (sceneLine) {
+			for (int i = 0; i < 320; ++i) {
+				sceneLine[i] = ScenePixel {};
+			}
+		}
 		const int width = displayWidth();
 		static const bool winTrace = std::getenv("MD_WIN") != nullptr;
 		static const bool cellTrace = std::getenv("MD_CELL") != nullptr;
@@ -659,6 +669,7 @@ namespace RetroRecomp {
 			out[i] = backdrop;
 		}
 		if (!displayEnabled()) {
+			sceneMotionValid_ = false;
 			return width;
 		}
 
@@ -758,6 +769,23 @@ namespace RetroRecomp {
 		const bool columnVScroll = (reg_[11] & 0x04) != 0;
 		const int vsA0 = vscrollAt(0, 0);
 		const int vsB0 = vscrollAt(0, 1);
+		const int hsA0 = hscrollAt(line, 0);
+		const int hsB0 = hscrollAt(line, 1);
+		const int sceneRow = std::clamp(line, 0, static_cast<int>(prevHscrollA_.size()) - 1);
+		s16 motAx = 0, motAy = 0, motBx = 0, motBy = 0;
+		if (sceneMotionValid_) {
+			auto motion = [](int current, s16 previous) -> s16 {
+				return static_cast<s16>(-sceneScrollDelta(static_cast<u16>(current), static_cast<u16>(previous)));
+			};
+			motAx = motion(hsA0, prevHscrollA_[sceneRow]);
+			motAy = motion(vsA0, prevVscrollA_[sceneRow]);
+			motBx = motion(hsB0, prevHscrollB_[sceneRow]);
+			motBy = motion(vsB0, prevVscrollB_[sceneRow]);
+		}
+		prevHscrollA_[sceneRow] = static_cast<s16>(hsA0);
+		prevHscrollB_[sceneRow] = static_cast<s16>(hsB0);
+		prevVscrollA_[sceneRow] = static_cast<s16>(vsA0);
+		prevVscrollB_[sceneRow] = static_cast<s16>(vsB0);
 		if (std::getenv("MD_LINE_TRACE") && (frameCount_ % 60) == 0 && (line % 8) == 0) {
 			std::printf("LT f=%u line=%d r2=%02X r4=%02X r16=%02X rB=%02X vsA=%d vsB=%d vsram=%03X,%03X,%03X,%03X hsA=%d hsB=%d A=%04X B=%04X wyA=%d wyB=%d r12=%02X\n", frameCount_, line, reg_[2], reg_[4], reg_[16], reg_[11], vsA0, vsB0, vsram_[0], vsram_[1], vsram_[2], vsram_[3], hscrollAt(line, 0), hscrollAt(line, 1), nameA, nameB, (logicalLine + vsA0) & (static_cast<int>(planeAH) * tileH - 1), (logicalLine + vsB0) & (static_cast<int>(planeBH) * tileH - 1), reg_[12]);
 			std::fflush(stdout);
@@ -785,11 +813,15 @@ namespace RetroRecomp {
 		int planePrio[320];
 		bool planeHalf[320];
 		bool blockNormal[320];
+		u8 planeLayer[320];
+		u8 planeMask[320];
 		for (int i = 0; i < 320; ++i) {
 			planeColor[i] = backdrop;
 			planePrio[i] = -1;
 			planeHalf[i] = false;
 			blockNormal[i] = false;
+			planeLayer[i] = static_cast<u8>(SceneLayer::Backdrop);
+			planeMask[i] = 0;
 		}
 
 		// Window position registers 17/18 (MacDonald, verified on
@@ -849,6 +881,8 @@ namespace RetroRecomp {
 				// high. The window is its own tier on both sides of the
 				// sprite tiers, not a plain replacement of plane A.
 				planePrio[sx] = windowWon ? ((cell & 0x8000) ? 7 : 3) : ((cell & 0x8000) ? 5 : 1);
+				planeLayer[sx] = windowWon ? static_cast<u8>(SceneLayer::Layer2) : static_cast<u8>(SceneLayer::Layer0);
+				planeMask[sx] = static_cast<u8>(planeMask[sx] | sceneLayerBit(static_cast<SceneLayer>(planeLayer[sx])));
 			}
 			if (shadowHighlight && (cell & 0x8000)) {
 				blockNormal[sx] = true;
@@ -867,6 +901,7 @@ namespace RetroRecomp {
 			u16 bcell = static_cast<u16>(readVramWord((nameB + ((bwy >> tileShift) * planeBW + (bwx >> 3)) * 2) & 0xFFFF));
 			u32 bpix = tilePixel(vram_.data(), (bcell & 0x7FF) * tileH * 4, bwx & 7, bwy & (tileH - 1), (bcell & 0x0800) != 0, (bcell & 0x1000) != 0, tileH);
 			if (bpix) {
+				planeMask[sx] = static_cast<u8>(planeMask[sx] | sceneLayerBit(SceneLayer::Layer1));
 				int p = (bcell & 0x8000) ? 4 : 0;
 				if (p > planePrio[sx]) {
 					const int palIdx = ((bcell >> 13) & 3) * 16 + static_cast<int>(bpix);
@@ -875,6 +910,7 @@ namespace RetroRecomp {
 					planeColor[sx] = normal ? palette[palIdx] : halfColor(palette[palIdx]);
 					planeHalf[sx] = !normal;
 					planePrio[sx] = p;
+					planeLayer[sx] = static_cast<u8>(SceneLayer::Layer1);
 				}
 			}
 			if (shadowHighlight && (bcell & 0x8000)) {
@@ -1020,24 +1056,64 @@ namespace RetroRecomp {
 
 		for (int sx = 0; sx < width; ++sx) {
 			u32 color = planeColor[sx];
+			u8 topLayer = planePrio[sx] >= 0 ? planeLayer[sx] : static_cast<u8>(SceneLayer::Backdrop);
+			int topPrio = planePrio[sx];
+			u8 flags = planePrio[sx] >= 0 ? SceneFlags::Opaque : 0;
+			if (planeHalf[sx]) {
+				flags |= SceneFlags::Half;
+			}
+			if (planeLayer[sx] == static_cast<u8>(SceneLayer::Layer2) && planePrio[sx] >= 0) {
+				flags |= SceneFlags::Window;
+			}
 			if (spritePrio[sx] > planePrio[sx]) {
 				if (spriteOp[sx] == 1) {
 					// 3Eh: highlight the underlying pixel. A shadowed pixel becomes
 					// normal, a normal pixel becomes bright (the sprite itself is
 					// not drawn).
 					color = doubleColor(color);
+					flags |= SceneFlags::Highlight;
 				} else if (spriteOp[sx] == 2) {
 					// 3Fh: shadow the underlying pixel. Shadow + shadow stays
 					// shadow; it is not darkened twice.
 					if (!planeHalf[sx]) {
 						color = halfColor(color);
+						flags |= SceneFlags::Shadow;
 					}
 				} else if (spriteColor[sx]) {
 					color = spriteColor[sx];
+					topLayer = static_cast<u8>(SceneLayer::Object);
+					topPrio = spritePrio[sx];
+					flags = SceneFlags::Opaque;
 				}
 			}
 			out[xoff + sx] = color;
+			if (sceneLine) {
+				ScenePixel &sp = sceneLine[xoff + sx];
+				sp = ScenePixel {};
+				sp.layer = topLayer;
+				u8 layers = planeMask[sx];
+				if (spriteAny[sx]) {
+					layers = static_cast<u8>(layers | sceneLayerBit(SceneLayer::Object));
+				}
+				if (topLayer == static_cast<u8>(SceneLayer::Backdrop)) {
+					layers = static_cast<u8>(layers | sceneLayerBit(SceneLayer::Backdrop));
+				}
+				if (layers == 0) {
+					layers = sceneLayerBit(SceneLayer::Backdrop);
+				}
+				sp.layers = layers;
+				sp.depth = topPrio >= 0 ? static_cast<u8>(std::clamp(255 - topPrio * 32, 0, 255)) : 255;
+				sp.flags = flags;
+				if (topLayer == static_cast<u8>(SceneLayer::Layer0)) {
+					sp.motionX = motAx;
+					sp.motionY = motAy;
+				} else if (topLayer == static_cast<u8>(SceneLayer::Layer1)) {
+					sp.motionX = motBx;
+					sp.motionY = motBy;
+				}
+			}
 		}
+		sceneMotionValid_ = true;
 		return width;
 	}
 } // namespace RetroRecomp
