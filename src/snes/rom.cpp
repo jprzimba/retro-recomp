@@ -284,8 +284,7 @@ namespace RetroRecomp::snes {
 		const u32 h = chosen->offset;
 		info.title = readTitle(data, h);
 		info.cartType = data[h + 0x16];
-		info.sdd1 = (chosen->offset == 0x7FC0 && data[0x7FD5] == 0x32 &&
-		             (data[0x7FD6] == 0x43 || data[0x7FD6] == 0x45));
+		info.sdd1 = (chosen->offset == 0x7FC0 && data[0x7FD5] == 0x32 && (data[0x7FD6] == 0x43 || data[0x7FD6] == 0x45));
 		info.romSizeCode = data[h + 0x17];
 		info.sramSizeCode = data[h + 0x18];
 		info.region = data[h + 0x19];
