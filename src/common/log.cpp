@@ -75,6 +75,7 @@ namespace RetroRecomp {
 		}
 		if (file_) {
 			std::fprintf(file_, "%s\n", line.c_str());
+			std::fflush(file_);
 		}
 	}
 

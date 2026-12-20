@@ -170,7 +170,7 @@ add_executable(retrotests
     tests/test_rom.cpp
     tests/test_platform_id.cpp
 )
-target_link_libraries(retrotests PRIVATE retrocore)
+target_link_libraries(retrotests PRIVATE retrocore psxcore)
 target_compile_definitions(retrotests PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
 
 enable_testing()
@@ -250,6 +250,73 @@ target_link_libraries(snestests PRIVATE snescore)
 add_test(NAME snestests COMMAND snestests)
 
 # ---------------------------------------------------------------------------
+# PlayStation core (experimental, separate psxcore library).
+# ---------------------------------------------------------------------------
+add_library(psxcore STATIC
+    src/common/audio_mixer.cpp
+    src/common/crc32.cpp
+    src/common/paths.cpp
+    src/common/sha256.cpp
+    src/common/x64/emitter.cpp
+    src/core/psx/disc.cpp
+    src/core/psx/embedded_rom.cpp
+    src/core/psx/release.cpp
+    src/core/psx/recompiler/jit.cpp
+    src/core/psx/hardware/bios.cpp
+    src/core/psx/hardware/bus.cpp
+    src/core/psx/hardware/dma.cpp
+    src/core/psx/hardware/dma_channel.cpp
+    src/core/psx/hardware/expansion.cpp
+    src/core/psx/hardware/range.cpp
+    src/core/psx/hardware/ram.cpp
+    src/core/psx/hardware/gpu/gpu.cpp
+    src/core/psx/hardware/gpu/rasterizer.cpp
+    src/core/psx/hardware/io/cdrom_disk.cpp
+    src/core/psx/hardware/io/cdrom_drive.cpp
+    src/core/psx/hardware/io/digital_controller.cpp
+    src/core/psx/hardware/io/joypad.cpp
+    src/core/psx/hardware/io/timers.cpp
+    src/core/psx/hardware/spu/spu.cpp
+    src/core/psx/cpu/cpu.cpp
+    src/core/psx/cpu/gte.cpp
+    src/core/psx/cpu/instruction.cpp
+    src/core/psx/cpu/interrupt.cpp
+    src/core/psx/machine.cpp
+)
+target_include_directories(psxcore PUBLIC src)
+set_property(TARGET psxcore PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+add_executable(psxprobe tools/psxprobe.cpp)
+target_link_libraries(psxprobe PRIVATE psxcore)
+set_property(TARGET psxprobe PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+add_executable(psxgame WIN32
+    src/psxgame/main.cpp
+    src/common/log.cpp
+    src/common/sony_pad.cpp
+    src/launcher/settings_dialog.cpp
+    src/renderer/d3d11_renderer.cpp
+    src/renderer/wasapi_audio.cpp
+    src/renderer/input_device.cpp
+    resources/psxgame.rc
+)
+target_link_libraries(psxgame PRIVATE psxcore d3d11 dxgi d3dcompiler xinput dinput8 dxguid
+    ole32 uuid comctl32 uxtheme dwmapi winmm)
+target_compile_definitions(psxgame PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
+retro_configure_rtx_target(psxgame)
+
+add_executable(psxtests
+    tests/test_main.cpp
+    tests/test_psx_disc.cpp
+    tests/test_psx_jit.cpp
+    tests/test_psx_audio.cpp
+    tests/test_psx_release.cpp
+)
+target_link_libraries(psxtests PRIVATE psxcore)
+set_property(TARGET psxtests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+add_test(NAME psxtests COMMAND psxtests)
+
+# ---------------------------------------------------------------------------
 # Windows launcher, D3D11 renderer and WASAPI audio.
 # ---------------------------------------------------------------------------
 add_executable(retrolauncher WIN32
@@ -265,7 +332,7 @@ add_executable(retrolauncher WIN32
 # The launcher identifies the console of the selected ROM, so it links the
 # SNES core as well to display the SNES container header. Recompilation stays
 # Mega Drive-only until the SNES pipeline exists (docs/ROADMAP.md Phase 9).
-target_link_libraries(retrolauncher PRIVATE retrocore snescore d3d11 dxgi d3dcompiler
+target_link_libraries(retrolauncher PRIVATE retrocore snescore psxcore d3d11 dxgi d3dcompiler
     xinput dinput8 dxguid ole32 uuid comctl32 comdlg32 shell32 uxtheme dwmapi)
 target_compile_definitions(retrolauncher PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
 retro_configure_rtx_target(retrolauncher)
@@ -323,4 +390,7 @@ set_property(TARGET snescore PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CON
 set_property(TARGET snesgame PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set_property(TARGET snesretrotool PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set_property(TARGET snestests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set_property(TARGET psxgame PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set_property(TARGET psxprobe PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set_property(TARGET psxtests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 

@@ -6,9 +6,12 @@ platform, the first and currently only implemented one — plus the target
 platform model that additional retro platforms are expected to fit. The
 target model is a design goal, not implemented generality: see "Platform
 model" below for what is shared today and what is still Mega Drive-specific.
-A separate **SNES core** (`snescore`) is under development with its own ROM
-container, embed/cache identity and documentation, but it has no execution
-pipeline yet; see `docs/SNES_ARCHITECTURE.md`.
+A separate **SNES core** (`snescore`) is an experimental separate library with
+its own ROM container, embed/cache identity and documentation
+(`docs/SNES_ARCHITECTURE.md`). An experimental **PlayStation core**
+(`psxcore`, `src/core/psx/`) adds its own disc container, `PSXCD100` trailer,
+`.psxc` cache, `psxgame` host and `ReleasePSX/` folder; it stays
+planned/unsupported (`docs/PSX_ARCHITECTURE.md`, `docs/PSX.md`).
 
 ## Goals
 
@@ -35,8 +38,8 @@ still shaped by the (only) Mega Drive implementation:
 | Host / presentation | Launcher UI, game window, D3D11/WASAPI output, keyboard/gamepad input | Implemented for Windows x86-64; built around the Mega Drive framebuffer (320×224), pad protocol, and 59.92 Hz pacing |
 | Native host backend | Lowers IR to host machine code, JIT dispatcher, persistent cache | x86-64 emitter/codegen and cache exist, bound to the `M68KState` ABI and Windows x64 calling convention |
 | IR + reference interpreter | Architecture-independent operations, optimizer, C++ interpreter used for differential testing | IR is architecture-neutral by design; the builder/interpreter are 68000-oriented (`megadrive/recompiler/m68k`, `megadrive/recompiler/ir`) |
-| Guest CPU frontend (per platform) | Decoder, disassembler, static analysis, architectural state | Only the 68000 frontend exists (`megadrive/recompiler/m68k`); the SNES 65C816 frontend is planned in the separate `snescore` (`src/core/snes/cpu/`) |
-| Platform hardware (per platform) | ROM format/identification, bus, video, audio, input, timing, battery persistence | The Mega Drive model is validated (`src/core/megadrive/hardware/`, `megadrive/rom`, `megadrive/runtime/machine`); the SNES core has an experimental bus/PPU/APU/machine (`src/core/snes/`, windows/colour math/HDMA window lines and an experimental SPC700/S-DSP audio baseline) that stays unvalidated; the SEGA 32X is not part of it and stays unsupported |
+| Guest CPU frontend (per platform) | Decoder, disassembler, static analysis, architectural state | The 68000 frontend (`megadrive/recompiler/m68k`) is the validated one; the experimental SNES core has a 65C816 frontend (`src/core/snes/cpu/`) and the experimental PSX core has a MIPS R3000A decoder/interpreter/GTE (`src/core/psx/cpu/`) |
+| Platform hardware (per platform) | ROM format/identification, bus, video, audio, input, timing, battery persistence | The Mega Drive model is validated (`src/core/megadrive/hardware/`, `megadrive/rom`, `megadrive/runtime/machine`); the SNES core has an experimental bus/PPU/APU/machine (`src/core/snes/`) and the PSX core has an experimental ISO9660/CD, GPU, DMA/timers, SPU and joypad baseline (`src/core/psx/hardware/`); both stay unvalidated/unsupported, and the SEGA 32X is not part of them |
 
 Generalising the platform boundary — a per-platform composition of guest
 frontend + state + cache keying + hardware, selected by ROM identification in
@@ -74,6 +77,25 @@ maintenance never touches it (and vice versa):
   experimental baseline; SPC700/S-DSP audio is functional but not yet Snes9x-audio-validated, modes 2-6 are incomplete, mosaic and exact mid-frame timing remain planned,
   and formal gameplay/control validation is in progress for five booting
   titles (`docs/SNES_ARCHITECTURE.md`, `docs/SNES.md`, `docs/SNES_GAMES.md`).
+
+## PlayStation core (separate, experimental)
+
+The PlayStation core is a third **separate library** with its own artifacts:
+
+- Targets: `psxcore` (static library), `psxprobe` (headless BIOS/disc/audio
+  diagnostics), `psxgame` (standalone host using `PSXCD100` embedded discs and
+  `psx_cache/*.psxc`) and `psxtests` (10 tests). `retrolauncher` links
+  `retrocore`, `snescore` and `psxcore`, identifies PSX disc content before the
+  `.bin` fallback and routes PSX images through `ReleasePSX/`.
+- Sources: `src/core/psx/` - disc container `disc.*`, `embedded_rom.*`
+  (`PSXCD100`), `release.*`, `machine.*`, `cpu/` (MIPS R3000A, GTE, interrupts),
+  `recompiler/jit.*` (baseline x64 JIT + `.psxc` cache), `hardware/` (bus,
+  BIOS, RAM, DMA, GPU/software rasterizer, CD-ROM, timers, joypad, SPU
+  baseline), `settings.h`, `input.h`.
+- Requires a user-supplied 512 KiB BIOS; no HLE BIOS is implemented. Boots
+  Crash Bandicoot (USA) to its intro logo with a real BIOS and matches the
+  adapted MIT `pctation` reference rasterizer on checked frames, but remains
+  experimental/unsupported (`docs/PSX_ARCHITECTURE.md`, `docs/PSX.md`).
 
 ## High-level components
 

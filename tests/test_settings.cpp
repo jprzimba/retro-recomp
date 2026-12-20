@@ -232,8 +232,10 @@ TEST(settings_snes_bindings_are_separate_from_megadrive) {
 }
 
 TEST(controller_bindings_editor_is_platform_aware_and_keeps_both_pads) {
-    EXPECT_EQ(controllerActionCount(), kControllerActionCapacity);
-    for (const ControllerPlatform platform : {ControllerPlatform::MegaDrive, ControllerPlatform::Snes}) {
+    EXPECT_EQ(controllerActionCount(ControllerPlatform::MegaDrive), 12);
+    EXPECT_EQ(controllerActionCount(ControllerPlatform::Snes), 12);
+    EXPECT_EQ(controllerActionCount(ControllerPlatform::Psx), 16);
+    for (const ControllerPlatform platform : {ControllerPlatform::MegaDrive, ControllerPlatform::Snes, ControllerPlatform::Psx}) {
         // Keyboard, Xbox and PlayStation bindings are always shown for both
         // platforms; only the guest action labels differ.
         EXPECT_TRUE(controllerDeviceShown(ControllerDevice::Keyboard));
@@ -253,6 +255,15 @@ TEST(controller_bindings_editor_is_platform_aware_and_keeps_both_pads) {
     EXPECT_TRUE(std::wcscmp(snes[9], L"R") == 0);
     EXPECT_TRUE(std::wcscmp(snes[10], L"Start") == 0);
     EXPECT_TRUE(std::wcscmp(snes[11], L"Select") == 0);
+    const wchar_t* const* psx = controllerActionLabels(ControllerPlatform::Psx);
+    EXPECT_TRUE(std::wcscmp(psx[4], L"Triangle") == 0);
+    EXPECT_TRUE(std::wcscmp(psx[5], L"Circle") == 0);
+    EXPECT_TRUE(std::wcscmp(psx[6], L"Cross") == 0);
+    EXPECT_TRUE(std::wcscmp(psx[7], L"Square") == 0);
+    EXPECT_TRUE(std::wcscmp(psx[9], L"L2") == 0);
+    EXPECT_TRUE(std::wcscmp(psx[13], L"R3") == 0);
+    EXPECT_TRUE(std::wcscmp(psx[14], L"Start") == 0);
+    EXPECT_TRUE(std::wcscmp(psx[15], L"Select") == 0);
     // Mega Drive-only actions must never leak into the SNES list and
     // SNES-only L/R/Select must never leak into the Mega Drive list.
     for (int i = 0; i < kControllerActionCapacity; ++i) {
@@ -264,4 +275,5 @@ TEST(controller_bindings_editor_is_platform_aware_and_keeps_both_pads) {
     }
     EXPECT_TRUE(controllerPlatformShowsSixButton(ControllerPlatform::MegaDrive));
     EXPECT_TRUE(!controllerPlatformShowsSixButton(ControllerPlatform::Snes));
+    EXPECT_TRUE(!controllerPlatformShowsSixButton(ControllerPlatform::Psx));
 }

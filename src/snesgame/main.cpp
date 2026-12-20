@@ -179,7 +179,7 @@ namespace {
 			audio.stop();
 		}
 		SnesSettings edited = settings;
-		static_assert(kSnesActionCount == kControllerActionCapacity);
+		static_assert(kSnesActionCount <= kControllerActionCapacity);
 		EditableControllerBindings controls;
 		controls.platform = ControllerPlatform::Snes;
 		for (int p = 0; p < kControllerPlayerCount; ++p) {

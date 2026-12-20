@@ -1,10 +1,11 @@
 # Build Guide
 
-**Scope.** Retro Recomp builds the Sega Mega Drive pipeline today — the first
-and currently only validated retro platform — plus the separate SNES core's
-experimental pipeline (`snescore`, `snesretrotool`, `snesgame`, `snestests`).
-The SNES pipeline converts and runs experimentally but lacks audio and full
-PPU accuracy and is not validated; see `docs/SNES.md`.
+**Scope.** Retro Recomp builds the Sega Mega Drive pipeline today - the first
+and currently only validated retro platform - plus the separate SNES core's
+experimental pipeline (`snescore`, `snesretrotool`, `snesgame`, `snestests`)
+and the experimental PlayStation core (`psxcore`, `psxprobe`, `psxgame`,
+`psxtests`). The SNES and PSX pipelines convert and run experimentally but are
+not validated/supported; see `docs/SNES.md` and `docs/PSX.md`.
 
 The Retro Recomp rename renamed the CMake targets and outputs that used to
 be `mdcore`, `mdlauncher`, `mdgame`, `mdtool`, and `mdtests`: they are now
@@ -51,7 +52,7 @@ The script:
    with the Windows SDK `dxc.exe`.
 6. Builds Release in parallel and copies `nvngx_dlss.dll` next to the hosts
    and `rtxprobe`.
-7. Runs `retrotests.exe` and `snestests.exe`.
+7. Runs `retrotests.exe`, `snestests.exe` and `psxtests.exe`.
 
 Other modes:
 
@@ -84,6 +85,10 @@ ctest --test-dir build -C Release --output-on-failure
 | `snesretrotool` | SNES headless diagnostics (`info`/`validate`/`analyze`/`disasm`/`frames`/`run`) |
 | `snesgame` | Standalone SNES game host (embedded ROM + `.snc` cache, D3D11/D3D12 output) |
 | `snestests` | SNES automated tests (container, 65C816, PPU, JIT/cache/machine, embed, release, cache key) |
+| `psxcore` | Experimental PlayStation platform library: ISO9660/CD container, MIPS R3000A + GTE + JIT/cache, GPU/SPU/DMA/timers/CD-ROM/joypad, embed/release (`src/core/psx/`) |
+| `psxprobe` | Headless PSX disc/BIOS runner for BMP frames, JIT stats and audio RMS |
+| `psxgame` | Standalone PSX game host (embedded `PSXCD100` disc + `.psxc` cache, D3D11/D3D12 output, user BIOS) |
+| `psxtests` | PlayStation automated tests (disc, JIT differential, SPU, trailer/release, settings, cache key) |
 
 Windows resource scripts in `resources/` embed `launcher.ico` into
 `retrolauncher` (icon id 1) and the generic retro-gamepad `game.ico` into
@@ -126,7 +131,13 @@ it, loads `settings.ini` from the release folder, provides the F2 Extras
 settings dialog and SNES control bindings, and the launcher creates an initial
 `settings.ini` when missing and updates it with the current launcher options
 on Start (`docs/SNES_ARCHITECTURE.md`). SNES release packaging also copies
-`nvngx_dlss.dll` when present. The platform-neutral PlayStation HID
+`nvngx_dlss.dll` when present. The experimental PlayStation core
+(`psxcore`) similarly links `sha256`/`crc32`/`paths`/`x64` emitter helpers;
+`psxgame` links the shared renderer/WASAPI/input/settings dialog and reads the
+`PSXCD100` embedded disc trailer, `psx_cache/<key>.psxc` and
+`ReleasePSX/<disc stem>.exe`. A 512 KiB user-supplied PSX BIOS is required at
+runtime (not packaged); see `docs/PSX.md`. `psxprobe` and `psxtests` are
+console targets. The platform-neutral PlayStation HID
 report parser lives in `src/common/sony_pad.*` (shared by Mega Drive and SNES
 hosts); the generic DirectInput PS-style pad mapping lives in
 `src/common/generic_pad.h` and the fallback polling in

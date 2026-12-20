@@ -100,6 +100,52 @@ namespace RetroRecomp {
 			return ext == ".bin" || ext == ".md" || ext == ".gen" || ext == ".smd";
 		}
 
+		// PlayStation ISO9660 volume probe. Raw MODE2/2352 discs share the Mega
+		// Drive `.bin` extension, so content detection must run before the
+		// extension fallback. The full parser lives in src/core/psx/disc.cpp.
+		bool psxImageProbe(const std::vector<u8> &data, std::string *detail) {
+			if (data.size() >= 8 && std::memcmp(data.data(), "PS-X EXE", 8) == 0) {
+				if (detail) {
+					*detail = "PS-X EXE executable header";
+				}
+				return true;
+			}
+			struct Candidate {
+				size_t sectorSize;
+				size_t userOffset;
+				const char *name;
+			};
+			const Candidate candidates[] = {
+				{ 2352, 24, "raw MODE2/2352 CD image" },
+				{ 2048, 0, "ISO9660 2048-byte-sector image" },
+				{ 2352, 16, "raw MODE1/2352 CD image" },
+			};
+			for (const Candidate &c : candidates) {
+				const size_t off = 16 * c.sectorSize + c.userOffset;
+				if (data.size() < off + 40) {
+					continue;
+				}
+				const u8 *pvd = data.data() + off;
+				if (pvd[0] != 1 || std::memcmp(pvd + 1, "CD001", 5) != 0) {
+					continue;
+				}
+				bool hasPlayStation = false;
+				for (size_t i = 8; i + 11 <= 40; ++i) {
+					if (std::memcmp(pvd + i, "PLAYSTATION", 11) == 0) {
+						hasPlayStation = true;
+						break;
+					}
+				}
+				if (hasPlayStation) {
+					if (detail) {
+						*detail = std::string(c.name) + " with PLAYSTATION ISO9660 volume descriptor";
+					}
+					return true;
+				}
+			}
+			return false;
+		}
+
 	} // namespace
 
 	RomPlatformInfo identifyRomPlatform(const std::vector<u8> &data, const std::string &fileName) {
@@ -119,6 +165,28 @@ namespace RetroRecomp {
 			out.consoleName = "Sega Mega Drive";
 			out.detail = "SEGA console-name signature at $100";
 			return out;
+		}
+
+		// PlayStation evidence is content-based: raw MODE2/2352 `.bin` images
+		// share the Mega Drive `.bin` extension, so the ISO9660 PLAYSTATION
+		// volume probe must run before any extension fallback.
+		if (psxImageProbe(data, &detail)) {
+			out.platform = RomPlatform::Psx;
+			out.consoleName = "Sony PlayStation";
+			out.detail = detail;
+			return out;
+		}
+		if (ext == ".cue" && data.size() < 1024 * 1024) {
+			const std::string text(reinterpret_cast<const char *>(data.data()), data.size());
+			const bool hasFile = text.find("FILE") != std::string::npos && text.find("TRACK") != std::string::npos;
+			const bool cdMode = text.find("MODE1/2352") != std::string::npos || text.find("MODE2/2352") != std::string::npos ||
+				text.find("MODE1/2048") != std::string::npos;
+			if (hasFile && cdMode) {
+				out.platform = RomPlatform::Psx;
+				out.consoleName = "Sony PlayStation";
+				out.detail = "CUE sheet with CD data track";
+				return out;
+			}
 		}
 
 		// Headerless dumps: fall back to the file extension.

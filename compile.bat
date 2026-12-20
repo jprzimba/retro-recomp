@@ -127,6 +127,7 @@ echo   Tools    : %BUILD_DIR%\%CONFIG%\retrotool.exe
 echo   Tests    : %BUILD_DIR%\%CONFIG%\retrotests.exe
 echo   Probe    : %BUILD_DIR%\%CONFIG%\rtxprobe.exe %BUILD_DIR%\%CONFIG%\snesrtxprobe.exe (D3D12/DXR/DLSS self-tests)
 echo   SNES     : %BUILD_DIR%\%CONFIG%\snescore.lib %BUILD_DIR%\%CONFIG%\snesretrotool.exe %BUILD_DIR%\%CONFIG%\snestests.exe
+echo   PSX      : %BUILD_DIR%\%CONFIG%\psxcore.lib %BUILD_DIR%\%CONFIG%\psxgame.exe %BUILD_DIR%\%CONFIG%\psxprobe.exe %BUILD_DIR%\%CONFIG%\psxtests.exe
 echo.
 echo Place a legally obtained Sega Mega Drive ROM (for example "Shinobi III.bin")
 echo in the project root or select one in the launcher. ROMs are not distributed.
@@ -141,6 +142,11 @@ if "%RUN_TESTS%"=="1" (
     "%BUILD_DIR%\%CONFIG%\snestests.exe"
     if errorlevel 1 (
         echo SNES tests failed.
+        exit /b 1
+    )
+    "%BUILD_DIR%\%CONFIG%\psxtests.exe"
+    if errorlevel 1 (
+        echo PlayStation tests failed.
         exit /b 1
     )
 ) else (

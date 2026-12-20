@@ -3,6 +3,7 @@
 #include "common/paths.h"
 #include "core/megadrive/runtime/input.h"
 #include "core/snes/input.h"
+#include "core/psx/input.h"
 #include <array>
 #include <fstream>
 #include <string>
@@ -21,6 +22,9 @@ namespace RetroRecomp {
 		std::array<snes::SnesInputBindings, 2> snesPlayerBindings {
 			snes::defaultSnesInputBindings(), snes::defaultSnesPlayer2InputBindings()
 		};
+		std::array<psx::PsxInputBindings, 2> psxPlayerBindings {
+			psx::defaultPsxInputBindings(), psx::defaultPsxPlayer2InputBindings()
+		};
 
 		void resetBindings() {
 			playerBindings = { defaultInputBindings(), defaultPlayer2InputBindings() };
@@ -29,6 +33,11 @@ namespace RetroRecomp {
 		void resetSnesBindings() {
 			snesPlayerBindings = { snes::defaultSnesInputBindings(),
 				                   snes::defaultSnesPlayer2InputBindings() };
+		}
+
+		void resetPsxBindings() {
+			psxPlayerBindings = { psx::defaultPsxInputBindings(),
+				                  psx::defaultPsxPlayer2InputBindings() };
 		}
 
 		static std::string defaultPath() {
@@ -53,6 +62,9 @@ namespace RetroRecomp {
 				}
 				const int value = std::atoi(v.c_str());
 				if (snes::loadSnesBindingSetting(snesPlayerBindings, k, value)) {
+					continue;
+				}
+				if (psx::loadPsxBindingSetting(psxPlayerBindings, k, value)) {
 					continue;
 				}
 				// Mega Drive remappable bindings: Player 1 uses the legacy keys
@@ -106,6 +118,7 @@ namespace RetroRecomp {
 				  << "p2PadSony" << kActionNames[i] << "=" << playerBindings[1].sonyMask[i] << "\n";
 			}
 			snes::saveSnesBindings(f, snesPlayerBindings);
+			psx::savePsxBindings(f, psxPlayerBindings);
 			return true;
 		}
 

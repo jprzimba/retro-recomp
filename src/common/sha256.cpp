@@ -1,6 +1,7 @@
 // Small, dependency-free SHA-256 implementation (FIPS 180-4).
 #include "common/sha256.h"
-#include <array>
+#include <algorithm>
+#include <cstring>
 
 namespace RetroRecomp {
 	namespace {
@@ -18,90 +19,90 @@ namespace RetroRecomp {
 		constexpr u32 rotr(u32 x, int n) {
 			return (x >> n) | (x << (32 - n));
 		}
-
-		struct Ctx {
-			u32 h[8] = { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
-			u8 buf[64] {};
-			u64 total = 0;
-			size_t used = 0;
-
-			void block(const u8* p) {
-				u32 w[64];
-				for (int i = 0; i < 16; ++i) {
-					w[i] = readBE32(p + i * 4);
-				}
-				for (int i = 16; i < 64; ++i) {
-					u32 s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
-					u32 s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
-					w[i] = w[i - 16] + s0 + w[i - 7] + s1;
-				}
-				u32 a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
-				for (int i = 0; i < 64; ++i) {
-					u32 S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
-					u32 ch = (e & f) ^ (~e & g);
-					u32 t1 = hh + S1 + ch + k[i] + w[i];
-					u32 S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
-					u32 maj = (a & b) ^ (a & c) ^ (b & c);
-					u32 t2 = S0 + maj;
-					hh = g;
-					g = f;
-					f = e;
-					e = d + t1;
-					d = c;
-					c = b;
-					b = a;
-					a = t1 + t2;
-				}
-				h[0] += a;
-				h[1] += b;
-				h[2] += c;
-				h[3] += d;
-				h[4] += e;
-				h[5] += f;
-				h[6] += g;
-				h[7] += hh;
-			}
-
-			void update(const u8* p, size_t n) {
-				total += n;
-				while (n) {
-					size_t take = std::min(n, size_t(64) - used);
-					std::memcpy(buf + used, p, take);
-					used += take;
-					p += take;
-					n -= take;
-					if (used == 64) {
-						block(buf);
-						used = 0;
-					}
-				}
-			}
-		};
 	} // namespace
 
-	std::string sha256Hex(const void* data, size_t size) {
-		Ctx c;
-		c.update(static_cast<const u8*>(data), size);
-		u64 bits = c.total * 8;
-		u8 pad = 0x80;
-		c.update(&pad, 1);
+	void Sha256::block(const u8* p) {
+		u32 w[64];
+		for (int i = 0; i < 16; ++i) {
+			w[i] = readBE32(p + i * 4);
+		}
+		for (int i = 16; i < 64; ++i) {
+			u32 s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+			u32 s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+			w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+		}
+		u32 a = h_[0], b = h_[1], c = h_[2], d = h_[3], e = h_[4], f = h_[5], g = h_[6], hh = h_[7];
+		for (int i = 0; i < 64; ++i) {
+			u32 S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+			u32 ch = (e & f) ^ (~e & g);
+			u32 t1 = hh + S1 + ch + k[i] + w[i];
+			u32 S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+			u32 maj = (a & b) ^ (a & c) ^ (b & c);
+			u32 t2 = S0 + maj;
+			hh = g;
+			g = f;
+			f = e;
+			e = d + t1;
+			d = c;
+			c = b;
+			b = a;
+			a = t1 + t2;
+		}
+		h_[0] += a;
+		h_[1] += b;
+		h_[2] += c;
+		h_[3] += d;
+		h_[4] += e;
+		h_[5] += f;
+		h_[6] += g;
+		h_[7] += hh;
+	}
+
+	void Sha256::update(const void* data, size_t size) {
+		const u8* p = static_cast<const u8*>(data);
+		total_ += size;
+		while (size) {
+			const size_t take = std::min(size, size_t(64) - used_);
+			std::memcpy(buf_ + used_, p, take);
+			used_ += take;
+			p += take;
+			size -= take;
+			if (used_ == 64) {
+				block(buf_);
+				used_ = 0;
+			}
+		}
+	}
+
+	std::string Sha256::hexDigest() {
+		const u64 bits = total_ * 8;
+		const u8 pad = 0x80;
+		const u64 savedTotal = total_;
+		update(&pad, 1);
 		u8 zero = 0;
-		while (c.used != 56) {
-			c.update(&zero, 1);
+		while (used_ != 56) {
+			update(&zero, 1);
 		}
 		u8 len[8];
 		for (int i = 0; i < 8; ++i) {
 			len[i] = static_cast<u8>(bits >> (56 - i * 8));
 		}
-		c.update(len, 8);
+		update(len, 8);
+		(void)savedTotal;
 		static const char* hex = "0123456789abcdef";
 		std::string out;
 		out.reserve(64);
-		for (u32 v : c.h) {
+		for (u32 v : h_) {
 			for (int s = 28; s >= 0; s -= 4) {
 				out.push_back(hex[(v >> s) & 0xF]);
 			}
 		}
 		return out;
+	}
+
+	std::string sha256Hex(const void* data, size_t size) {
+		Sha256 c;
+		c.update(data, size);
+		return c.hexDigest();
 	}
 } // namespace RetroRecomp

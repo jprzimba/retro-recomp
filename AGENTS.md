@@ -26,10 +26,16 @@ built as a **separate `snescore` library** (`src/core/snes/`, its own `SNESROM1`
 trailer and `.snc` cache) so Mega Drive behaviour, caches and Release
 packaging are untouched; its pipeline now runs end to end experimentally but
 stays described as planned/unsupported until audio, PPU accuracy and Snes9x
-compatibility evidence exist (`docs/SNES.md`, `docs/SNES_GAMES.md`). Each
+compatibility evidence exist (`docs/SNES.md`, `docs/SNES_GAMES.md`). The
+PlayStation core is likewise a **separate `psxcore` library**
+(`src/core/psx/`, its own `PSXCD100` disc trailer, `.psxc` cache, `psxgame`
+host and `ReleasePSX/` folder); it boots Crash Bandicoot through a real BIOS
+experimentally but remains planned/unsupported and requires a user-supplied
+BIOS and further hardware/compatibility evidence (`docs/PSX.md`). Each
 platform core
-has its own directory: the Mega Drive core lives in `src/core/megadrive/` and the
-SNES core in `src/core/snes/`; `src/common/` holds only platform-neutral helpers
+has its own directory: the Mega Drive core lives in `src/core/megadrive/`, the
+SNES core in `src/core/snes/`, and the PlayStation core in `src/core/psx/`;
+`src/common/` holds only platform-neutral helpers
 (types, logging, paths, SHA-256, CRC-32, ROM console identification). The
 executables/library were
 renamed from their legacy `md*` names to `retrocore`, `retrolauncher`,
@@ -61,7 +67,8 @@ must never be modified, moved into the repository, or committed.
   ```bat
   cmake --build build --config Release
   ```
-- Run `build\Release\retrotests.exe` after every major change.
+- Run `build\Release\retrotests.exe` after every major change; SNES changes
+  also run `snestests.exe`, and PlayStation core changes run `psxtests.exe`.
 - A change to semantics requires a test. Prefer differential tests against the
   IR interpreter for new JIT behaviour.
 - Keep the build warning-free under `/W4`. Do not silence warnings that indicate
@@ -96,10 +103,12 @@ below bind the current backend until a second one exists.
 - Each guest CPU gets its own decoder, disassembler, analysis, architectural
   state, and IR lowering. Mega Drive:
   `src/core/megadrive/recompiler/m68k/` (today's only implemented CPU). SNES
-  (planned, separate core): `src/core/snes/cpu/` for the 65C816 — it must not be
+  (planned, separate core): `src/core/snes/cpu/` for the 65C816 - it must not be
   encoded into the 68000 modules, and no guest CPU may be documented as
   supported before its decoder, reference interpreter, and
-  JIT-versus-interpreter differential tests exist.
+  JIT-versus-interpreter differential tests exist. PlayStation (experimental,
+  separate core): `src/core/psx/cpu/` for the MIPS R3000A + GTE, with its own
+  JIT and `.psxc` cache keying.
 - A new platform's native path follows the Mega Drive pattern: ROM
   validation → static analysis → IR → reference interpreter → native backend
   → persistent cache → hardware model → compatibility evidence
@@ -139,7 +148,10 @@ below bind the current backend until a second one exists.
   ROM size, entry CRC-32, and a RET structural check. (Today every entry is
   a Mega Drive/68000 block; a future platform must key entries by platform
   and guest state as well, per §5, and must never serve another platform's
-  entries.)
+  entries.) The experimental SNES and PSX cores follow this rule with separate
+  `snes_cache/*.snc` and `psx_cache/*.psxc` directories, cache keys embedding
+  platform/guest-state/backend/version, and separate `SNESROM1` / `PSXCD100`
+  trailers.
 - Never execute a cache entry that fails validation.
 - Cache failures must fall back to compilation, not crash.
 - When changing generated code, invalidate older caches by bumping the version.
@@ -187,6 +199,9 @@ Mega Drive addresses, timings, or device models.
   `SNES_SF2FA_NOTES.md`, `SNES_SFA2_NOTES.md`, `SNES_SF_BARS_NOTES.md`,
   `SNES_SMAS_NOTES.md` and its
   game list is `docs/SNES_GAMES.md`; they describe only the SNES platform.
+  The PlayStation core's documents are `docs/PSX.md` and
+  `docs/PSX_ARCHITECTURE.md` (plus `src/core/psx/THIRD_PARTY_NOTICES.md`); they
+  describe only the experimental PSX platform.
 - Do not claim support without implementation and evidence (test, trace, or
   measured output). This applies to whole platforms as much as to single
   instructions: "planned" is the correct word until the pipeline in §5 runs
@@ -448,6 +463,26 @@ Reflex and Ray Reconstruction are not implemented. Verified on the RTX 3060
 with `rtxprobe` (DXR tier 1.1, DLSS active 853x480 -> 1280x720) and a packaged
 SNES host smoke run; the classic D3D11 renderer remains the default and
 unchanged, and neither platform's support status changes.
+
+An experimental PlayStation core (`src/core/psx/`, separate `psxcore` library)
+adds content-based PSX identification before the Mega Drive `.bin` fallback,
+an ISO9660/CD container and `PSXCD100` embedded-disc release format, a MIPS
+R3000A reference interpreter + GTE subset + baseline native x64 JIT with
+`.psxc` persistent cache, baseline GPU software rasterizer, DMA/timers/IRQ,
+CD-ROM, digital joypad and experimental ADPCM SPU audio, plus the `psxgame`
+host (`ReleasePSX/`, settings.ini, F2 Extras, keyboard/Xbox/PlayStation
+bindings, WASAPI audio, graphics profiles/SceneMetadata) and `psxtests`
+(10 tests). It requires a user-supplied 512 KiB BIOS (no HLE or bundled BIOS);
+OpenBIOS did not reach the game screen in the baseline. With SCPH1001.BIN and
+Crash Bandicoot (USA) it boots the BIOS, parses `SYSTEM.CNF`, loads
+`SCUS_949.00` and reaches the Naughty Dog intro logo; checked frames match the
+adapted MIT `pctation` reference rasterizer and baseline SPU audio is non-zero.
+It has not reached controllable gameplay, no ePSXe frame comparison was
+completed in this pass, and GTE commands, GPU features (lines,
+semi-transparency, 24-bit display), SPU features (reverb/noise/XA), MDEC,
+memory cards and second-player/analog input remain incomplete. The platform
+stays experimental/planned/unsupported (`docs/PSX.md`,
+`docs/PSX_ARCHITECTURE.md`, `src/core/psx/THIRD_PARTY_NOTICES.md`).
 
 Shinobi III boots, initializes the VDP and Z80, loads assets, renders its intro
 story screens, the title screen and attract-mode gameplay, and runs for 40,000+
