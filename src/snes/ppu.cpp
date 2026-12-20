@@ -723,8 +723,7 @@ namespace RetroRecomp::snes {
 		return true;
 	}
 
-	void SnesPpu::render(SnesFramebuffer &fb, const SnesPpuRegSnapshot* lineStates, const u16* lineCgram,
-	                     const u8* lineOam) {
+	void SnesPpu::render(SnesFramebuffer &fb, const SnesPpuRegSnapshot* lineStates, const u16* lineCgram, const u8* lineOam) {
 		SnesPpuRegSnapshot saved {};
 		std::array<u16, 256> savedCgram {};
 		const bool useLineCgram = lineCgram != nullptr;

@@ -748,8 +748,7 @@ namespace RetroRecomp::snes {
 		size_t nextMemWrite = 0;
 		bool memForcedBlank = (frameBaseRegs_.inidisp & 0x80) != 0;
 		auto applyMemoryPortWrites = [&](u32 endCycle) {
-			while (nextMemWrite < frameMemoryPortWrites_.size() &&
-			       frameMemoryPortWrites_[nextMemWrite].cycle <= endCycle) {
+			while (nextMemWrite < frameMemoryPortWrites_.size() && frameMemoryPortWrites_[nextMemWrite].cycle <= endCycle) {
 				const MemoryPortWrite &w = frameMemoryPortWrites_[nextMemWrite++];
 				if (w.reg == 0x00) {
 					const bool nowForced = (w.value & 0x80) != 0;

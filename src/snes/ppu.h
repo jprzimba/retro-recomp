@@ -97,13 +97,12 @@ namespace RetroRecomp::snes {
 		// current registers are used for every row. `lineCgram`, when non-null,
 		// provides a 256-colour CGRAM snapshot for each visible row (HDMA palette
 		// updates such as Mortal Kombat II's tower portraits).
-		void render(SnesFramebuffer &fb, const SnesPpuRegSnapshot* lineStates = nullptr, const u16* lineCgram = nullptr,
-		            const u8* lineOam = nullptr);
+		void render(SnesFramebuffer &fb, const SnesPpuRegSnapshot* lineStates = nullptr, const u16* lineCgram = nullptr, const u8* lineOam = nullptr);
 
 		void saveRegSnapshot(SnesPpuRegSnapshot &out) const;
 		void restoreRegSnapshot(const SnesPpuRegSnapshot &in);
 		SnesPpuMemoryPortState saveMemoryPortState() const {
-			return SnesPpuMemoryPortState{oamAddrLow_, oamAddrHigh_, oamAddr_, oamLatch_, cgramAddr_, cgramHighLatch_, cgramLatch_};
+			return SnesPpuMemoryPortState { oamAddrLow_, oamAddrHigh_, oamAddr_, oamLatch_, cgramAddr_, cgramHighLatch_, cgramLatch_ };
 		}
 		void restoreMemoryPortState(const SnesPpuMemoryPortState &state) {
 			oamAddrLow_ = state.oamAddrLow;
