@@ -1010,6 +1010,12 @@ TEST(snes_machine_cpu_register_write_replays_on_scanline) {
     const SnesFramebuffer& fb = machine.framebuffer();
     EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth], 0xFF0000FFu);
     EXPECT_EQ(fb.pixels[100 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    // The IRQ fires at the start of V=112; the handler's TM write lands
+    // before that line's HBlank (dot 274) and therefore on output row 111
+    // (output row y samples PPU line V=y+1). Row 110 must still be the old
+    // state; an end-of-line cutoff placed the write one row late on row 112.
+    EXPECT_EQ(fb.pixels[110 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    EXPECT_EQ(fb.pixels[111 * SnesFramebuffer::kWidth], 0xFFFF0000u);
     EXPECT_EQ(fb.pixels[120 * SnesFramebuffer::kWidth], 0xFFFF0000u);
     EXPECT_EQ(fb.pixels[223 * SnesFramebuffer::kWidth], 0xFFFF0000u);
     EXPECT_EQ(ppu.tm(), static_cast<u8>(0x00));
@@ -1572,4 +1578,70 @@ TEST(snes_machine_vblank_nmi_delay_lets_rdnmi_poll_win_over_ack) {
     machine.runFrame(0);
     machine.runFrame(1);
     EXPECT_EQ(machine.bus().wram()[0x0300], static_cast<u8>(0x01));
+}
+
+
+TEST(snes_machine_hdma_enabled_mid_frame_by_irq_activates_channel) {
+    // Street Fighter II Turbo's raster IRQ handler sets up DMA channels and
+    // writes $420C after line 21 to scroll the stage background, then disables
+    // HDMA again at the bottom letterbox split. HDMAEN is therefore zero at
+    // frame start; channels must resume their preloaded A2A/NTRL setup when
+    // $420C turns them on during the visible frame, not only from the
+    // frame-start value.
+    std::vector<u8> rom(0x8000, 0);
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    const u8 table[] = {0x80, 0x01, 0x00}; // non-repeat 128 lines, TM=1 once
+    std::memcpy(rom.data() + 0x1000, table, sizeof table);
+    const u8 code[] = {
+        0x78, 0x18, 0xFB,             // SEI; CLC; XCE
+        0xC2, 0x30,                   // REP #$30
+        0xE2, 0x20,                   // SEP #$20 (8-bit A)
+        0xA9, 0x00, 0x8D, 0x00, 0x43, // DMAP0 = direct 1-byte
+        0xA9, 0x2C, 0x8D, 0x01, 0x43, // BBAD0 = TM ($212C)
+        0xA9, 0x00, 0x8D, 0x02, 0x43, // A1TL = $00
+        0xA9, 0x90, 0x8D, 0x03, 0x43, // A1TH = $90
+        0xA9, 0x00, 0x8D, 0x04, 0x43, // A1B = $00
+        0xA9, 0x00, 0x8D, 0x08, 0x43, // A2A0L = $00 (preloaded table)
+        0xA9, 0x90, 0x8D, 0x09, 0x43, // A2A0H = $90
+        0xA9, 0x01, 0x8D, 0x0A, 0x43, // NTRL0 = 1 line (pause flag)
+        0xA9, 0x70, 0x8D, 0x09, 0x42, // VTIME = 112
+        0x9C, 0x0A, 0x42,             // VTIMEH = 0
+        0x9C, 0x07, 0x42,             // HTIME = 0
+        0x9C, 0x08, 0x42,             // HTIMEH = 0
+        0xA9, 0x21, 0x8D, 0x00, 0x42, // NMITIMEN = V-IRQ enabled
+        0x58,                         // CLI
+        0x80, 0xFE,                   // BRA $
+    };
+    std::memcpy(rom.data(), code, sizeof code);
+    rom[0x7FEE] = 0x00;
+    rom[0x7FEF] = 0xA0;
+    const u8 handler[] = {
+        0xE2, 0x20,                   // SEP #$20
+        0xA9, 0x01,                   // LDA #$01 (enable HDMA ch0)
+        0x8D, 0x0C, 0x42,             // STA $420C
+        0xAD, 0x11, 0x42,             // LDA $4211 (acknowledge TIMEUP)
+        0x40,                         // RTI
+    };
+    std::memcpy(rom.data() + 0x2000, handler, sizeof handler);
+
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+    SnesPpu& ppu = machine.ppu();
+    for (int py = 0; py < 8; ++py) {
+        ppu.vram()[py * 2] = 0xFF;
+        ppu.vram()[py * 2 + 1] = 0x00;
+    }
+    ppu.writeReg(0x00, 0x0F);
+    ppu.writeReg(0x05, 0x00);
+    ppu.writeReg(0x07, 0x04);
+    ppu.writeReg(0x0B, 0x00);
+    ppu.cgram()[0] = 0x001F; // red backdrop
+    ppu.cgram()[1] = 0x7C00; // blue BG1
+    machine.runFrame(0);
+    const SnesFramebuffer& fb = machine.framebuffer();
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth], 0xFFFF0000u);   // before enable
+    EXPECT_EQ(fb.pixels[100 * SnesFramebuffer::kWidth], 0xFFFF0000u); // before enable
+    EXPECT_EQ(fb.pixels[150 * SnesFramebuffer::kWidth], 0xFF0000FFu); // HDMA enabled TM=1
+    EXPECT_EQ(fb.pixels[223 * SnesFramebuffer::kWidth], 0xFF0000FFu);
 }
