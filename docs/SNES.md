@@ -3,7 +3,7 @@
 **Status: experimental / in development - not validated.** The SNES core is
 implemented and the launcher can convert a SNES ROM into a self-contained
 `ReleaseSNES/<ROM>.exe` (embedded `SNESROM1` ROM, persistent `.snc` native
-cache, native 65C816 JIT). Twenty-one SNES titles (29 validated ROM variants,
+cache, native 65C816 JIT). Twenty-eight SNES titles (36 validated ROM variants,
 including eight additional Super Street Fighter II - The New Challengers dumps)
 are listed with experimental evidence in `docs/SNES_GAMES.md`: Super Mario
 World, Contra III, Super
@@ -11,11 +11,24 @@ Castlevania IV, Chrono Trigger, Super Metroid, Mega Man X, Mortal Kombat,
 Mortal Kombat II, Mortal Kombat 3, Ultimate Mortal Kombat 3, F-Zero,
 Donkey Kong Country, Donkey Kong Country 2, Donkey Kong Country 3, Mega Man X2,
 Mega Man X3, Street Fighter II: The World Warrior, Street Fighter II Turbo:
-Hyper Fighting, Street Fighter II - The New, Street Fighter II - Fight Again
-and Street Fighter Alpha 2 (Donkey Kong Country 3 and Mega Man X2/X3 were
-compiled and validated separately by the maintainer; Mega Man X2/X3 use the
-experimental Capcom Cx4 coprocessor and Street Fighter Alpha 2 uses the
-experimental S-DD1 coprocessor). The
+Hyper Fighting, Street Fighter II - The New, Street Fighter II - Fight Again,
+Street Fighter Alpha 2, Super Mario All-Stars, Super Mario World 2:
+Yoshi's Island, Super Mario Kart, Star Fox, Star Fox 2 (Beta), Super Mario
+World Hell Edition and Super Mario World Winter (Donkey Kong Country 3 and
+Mega Man X2/X3 were compiled and validated separately by the maintainer; Mega
+Man X2/X3 use the experimental Capcom Cx4 coprocessor, Street Fighter Alpha 2
+uses the experimental S-DD1 coprocessor, Yoshi's Island uses the experimental
+Super FX/GSU-2 coprocessor baseline, Super Mario Kart uses the experimental
+DSP-1 baseline, Star Fox/Star Fox 2 run on the experimental Super FX/GSU
+baseline, and the Super Mario World hacks reuse the SMW pipeline; the
+maintainer personally validated all dumps currently in `roms/`). The
+Yoshi's Island baseline boots through the title, file menu, intro pages and
+input to controllable Level 1-1, with the title logo/island and menus matching
+Snes9x 1.63 within RGB565 rounding and residual cloud/particle animation phase
+differences (`docs/SNES_YOSHIS_ISLAND_NOTES.md`). Super Mario Kart's DSP-1
+baseline boots through the Nintendo logo, title, 1P/2P menu, GP/Time Trial
+menus, character select and 50cc class into the Mushroom Cup race with active
+audio (`docs/SNES_MARIO_KART_NOTES.md`). The
 current validation batch (Mega Man X, Mortal Kombat 1/2/3, Ultimate MK3,
 F-Zero, Donkey Kong Country, Donkey Kong Country 2 and the five Street Fighter
 titles plus Super Mario World regression) converted headlessly and reached first stages/fights
@@ -113,16 +126,37 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   the conversion workflow (`recompiler.*`: analysis → compile → persistent
   `.snc` cache). `snes_cache/<snes-cpu65c816-v1-x64-v3-sha256>.snc`
   (`kSnesCacheVersion = 3`).
-- `src/snes/bus.*` — LoROM/HiROM ROM map with mirroring, 128 KiB WRAM and
+- `src/snes/bus.*` - LoROM/HiROM ROM map with mirroring, 128 KiB WRAM and
   cartridge SRAM; hardware registers routed through `SnesIo`. LoROM cartridges
   with header cartridge type `$F3` route `$6000-$7FFF` in the system banks to
-  the Cx4 coprocessor.
-- `src/snes/cx4.*` — Capcom Cx4 coprocessor used by Mega Man X2/X3: 8 KiB
+  the Cx4 coprocessor. Super FX cartridges expose the GSU RAM/ROM windows, and
+  DSP-1 cartridges type `$03`/`$05` route their HiROM (`$00-$1F`/`$80-$9F`
+  `$6000-$7FFF`, `$7000` boundary) or LoROM DSP windows to the DSP-1 layer.
+- `src/snes/cx4.*` - Capcom Cx4 coprocessor used by Mega Man X2/X3: 8 KiB
   internal RAM, `$7F4F` command dispatch (including the `$0E` test-command
   family), `$7F47` ROM-to-RAM load, 24-bit LoROM pointer resolution, math
   (polar/atan/Pythagorean/trapezoid/multiply/square/sum), wireframe and line
   transforms, sprite OAM conversion, scale/rotate bitplane output and
   disintegrate/wave effects.
+- `src/snes/gsu.*` - experimental Super FX / GSU-2 coprocessor baseline used
+  by Yoshi's Island and Star Fox/Star Fox 2 (LoROM cart types
+  `$13/$14/$15/$1A`): `$3000-$32FF`
+  register/cache window, 128 KiB shared GSU RAM (`$00:6000-$7FFF`,
+  `$70/$71` CPU windows and GSU `$70-$73` banks), ROM bank windows
+  (`$40-$5F` and GSU-2 `$C0-$FF`), full instruction/flag/ALT coverage,
+  cache/ROM buffer, MULT/UMULT/BCD/plot/RPIX screen modes, STOP IRQ and
+  CLSR/CFGR clock costs. `SnesMachine` steps the GSU continuously in CPU
+  cycle slices (six master clocks per 65C816 cycle, including WAI) and
+  delivers its IRQ through the 65C816 vector
+  (`docs/SNES_YOSHIS_ISLAND_NOTES.md`, `docs/SNES_GAMES.md`).
+- `src/snes/dsp1.*` - experimental DSP-1 coprocessor command layer used by
+  Super Mario Kart (cartridge type `$05`; type `$03` baseline): data/status
+  handshake, command/parameter protocol, output draining and repeating
+  raster streaming, command set for multiply/inverse/sin-cos/radius/range/
+  length/rotate/polar/project/target/attitude matrices/objective & subjective
+  transforms/dot products/rotate vector/RAM & size probes, with the DSP-1
+  numeric lookup tables in `src/snes/dsp1_tables.h`
+  (`docs/SNES_MARIO_KART_NOTES.md`). DSP-2/3/4 variants remain planned.
 - `src/snes/sdd1.*` - S-DD1 coprocessor used by Street Fighter Alpha 2:
   header-pair detection (`$4332`), `$4800-$4807` control/address registers,
   `$43x2-$43x6` DMA shadow registers, MMC bank windows in `$C0-$FF`, mirror
@@ -152,7 +186,10 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   uploads stay out of earlier rows; active display-band row tracking is exposed
   to the host for cropping letterbox bars), visible-frame PPU memory capture
   before the final HBlank, per-line COLDATA gradients, H/V timer IRQ and
-  SLHV/OPVCT H/V counter latch (`docs/SNES_PPU.md`). The PPU also models the
+  SLHV/OPVCT H/V counter latch (`docs/SNES_PPU.md`). HDMA setup writes are
+  applied relative to the real HDMA start point at H-counter ~1106 (dot ~276)
+  of each scanline, so a late `$420C` enable affects the next scanline rather
+  than the current one. The PPU also models the
   hardware 10-bit OAM byte address with OAMADDL/H VBlank and force-blank-clear
   reload, the `$2139`/`$213A` VRAM read prefetch register, 8-bit sprite VPos
   wrapping across the top edge, and clamps subtract-half colour-math channels
@@ -168,12 +205,14 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   echo/FIR, producing stereo 32 kHz audio resampled to 44.1 kHz and pushed to
   the shared `AudioMixer`/WASAPI output. Experimental accuracy notes are in
   `docs/SNES_AUDIO.md`.
-- `src/snes/machine.*` ? owns the CPU, JIT, bus, PPU and APU; runs one video
-  frame at a time (NTSC 59.92 Hz or PAL 50 Hz per header region; visible
+- `src/snes/machine.*` ? owns the CPU, JIT, bus, PPU, GSU and APU; runs one
+  video frame at a time (NTSC 59.92 Hz or PAL 50 Hz per header region; visible
   period, VBlank + NMI), captures VRAM/CGRAM/OAM after the last visible row's
   active pixels and renders the visible frame before VBlank/NMI so the
   completed frame state is shown (Midway's final-HBlank next-frame OAM DMA
-  stays out of the current frame), replays general HDMA register transfers per
+  stays out of the current frame), steps the experimental GSU in CPU-cycle
+  slices while the CPU runs or waits for WAI and delivers its IRQ, replays
+  general HDMA register transfers per
   scanline with a hardware-style per-channel state machine (including channels
   enabled mid-visible-frame from preloaded A2A/NTRL), handles CPU hardware
   registers (`$4200-$421F`: NMI enable, multiply/divide, VBlank/NMI flags
@@ -184,8 +223,11 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   source/destination step fixed/inc/dec, A1T 16-bit wrapping inside the fixed
   A1B bank, DMA CPU bus-halt cycles at 8 master clocks per byte, and DMAP bit7
   direction B-bus->CPU memory for reverse fills such as Chrono Trigger's
-  Dma_ZeroFill from MPYL), WRAM ports and the
-  serial joypad. PAL-region cartridges select PAL STAT78 bit4 and a 50 Hz
+  Dma_ZeroFill from MPYL), WRAM ports and the manual serial controller ports
+  `$4016/$4017` (latched shift registers, auto-joypad leaving both shifters at
+  bit 16 until a manual high->low strobe, and per-port read indices matching
+  Snes9x; this is required by Super Mario All-Stars' game-start controller
+  routing). PAL-region cartridges select PAL STAT78 bit4 and a 50 Hz
   frame/visible cycle budget.
 - `src/snes/recompiler/jit.*` ? compiles basic blocks on demand and validates
   RAM-resident blocks against their current WRAM bytes before reuse, so
@@ -376,18 +418,25 @@ Snes9x parity and active audio; the malformed `(E) [b1]` overdump is
 documented as invalid and unsupported. The batch also fixed hardware NMI/IRQ
 entry cycle accounting (7 cycles in emulation mode, 8 in native mode), which
 eliminated an intermittent black bottom letterbox scanline (`y=214`) on those
-fight frames (`docs/SNES_SSF2NC_NOTES.md`). Dynamic
-fight AI/RNG/fade phases, detailed audio waveform/resampler validation, modes
-2-6, mosaic and exact dot-level mid-frame timing remain open (`docs/SNES_GAMES.md`).
+fight frames (`docs/SNES_SSF2NC_NOTES.md`). Super Mario All-Stars (U) [!]
+converted (896 instructions, 164 native blocks), reached World 1-1 in all four
+compilation games with working controls, matched Snes9x 1.63 static screens
+within RGB565 rounding and produced active audio (RMS ratio 1.0008); its
+gameplay input bug was fixed by modelling `$4016/$4017` serial shift indices
+after auto-joypad and on manual latch strobes (`docs/SNES_SMAS_NOTES.md`).
+Dynamic fight AI/RNG/fade phases, detailed audio waveform/resampler validation,
+modes 2-6, mosaic and exact dot-level mid-frame timing remain open
+(`docs/SNES_GAMES.md`).
 ## Game list
 
-`docs/SNES_GAMES.md` lists twenty-nine SNES dumps. Donkey Kong Country 3 and
+`docs/SNES_GAMES.md` lists thirty-six SNES dumps. Donkey Kong Country 3 and
 Mega Man X2/X3 were validated separately by the maintainer on the current
 experimental core; Mega Man X2/X3 run on the Capcom Cx4 coprocessor
 (cartridge type `$F3` mapped at `$6000-$7FFF`, 8 KiB RAM, math/wireframe/
-sprite/OAM/scale-rotate commands and `$7F47` ROM loads), while Street Fighter
-Alpha 2 uses the S-DD1 coprocessor. The eighteen titles with in-repo evidence
-recorded here are:
+sprite/OAM/scale-rotate commands and `$7F47` ROM loads), Street Fighter
+Alpha 2 uses the S-DD1 coprocessor, and Yoshi's Island uses the experimental
+Super FX/GSU-2 baseline (`docs/SNES_YOSHIS_ISLAND_NOTES.md`). The nineteen
+titles with in-repo evidence recorded here are:
 Super Mario World (title, overworld map and Yoshi's Island 1, pixel-identical
 JIT/interpreter over 400 frames; title matches Snes9x 1.63), Contra III
 (Stage 1 reachable, title matches Snes9x apart from the selected-row blink),
@@ -426,8 +475,22 @@ post-RDNMI NMI ordering and S-DD1 support (`docs/SNES_SF2*_NOTES.md`,
 Challengers variants reach their first fights with controls and audio and
 aligned Snes9x 1.63 static/fight parity within RGB565 rounding, after the
 hardware interrupt-entry cycle fix that removed the intermittent bottom
-letterbox row (`docs/SNES_SSF2NC_NOTES.md`). SPC700/
-S-DSP audio is active in these runs with full-scale BRR/Gaussian DSP and
+letterbox row (`docs/SNES_SSF2NC_NOTES.md`). Super Mario All-Stars reaches
+World 1-1 in all four compilation games with live controls and aligned Snes9x
+static parity after the `$4016/$4017` serial-shift fix
+(`docs/SNES_SMAS_NOTES.md`). Super Mario World 2: Yoshi's Island adds the
+experimental Super FX/GSU-2 baseline (`src/snes/gsu.*`), boots through title,
+file menu and intro pages to controllable Level 1-1, and matches the title
+logo/island and menus to Snes9x 1.63 within RGB565 rounding after correcting
+GSU SMS PC advancement and late scanline HDMA enable timing
+(`docs/SNES_YOSHIS_ISLAND_NOTES.md`). Super Mario Kart adds the experimental
+DSP-1 baseline (`src/snes/dsp1.*`), reaches the title, menus,
+character select, 50cc class and Mushroom Cup race with active audio
+(`docs/SNES_MARIO_KART_NOTES.md`); Star Fox and Star Fox 2 (Beta) are
+maintainer-validated on the GSU baseline, and the Super Mario World Hell
+Edition/Winter hacks are maintainer-validated on the SMW pipeline
+(`docs/SNES_GAMES.md`). SPC700/S-DSP audio is active in these
+runs with full-scale BRR/Gaussian DSP and
 headless RMS now within ~1-2% of Snes9x 1.63 on the current batch (including
 the Mega Man X charged-shot effect), but complete gameplay/control evidence,
 exact pipeline/resampler timing and waveform-level audio validation are still

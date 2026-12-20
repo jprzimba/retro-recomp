@@ -17,6 +17,7 @@ namespace RetroRecomp::snes {
 	}
 
 	SnesMachine::SnesMachine() {
+		gsu_.attach(&bus_);
 		reset();
 	}
 
@@ -24,13 +25,35 @@ namespace RetroRecomp::snes {
 		rom_ = rom;
 		pal_ = rom_.info.pal;
 		sfa2PatchesActive_ = applySfa2Patches_ && applySfa2Patches(rom_);
+		const u8 cartType = rom_.info.cartType;
+		const bool superFx = rom_.info.mapMode == SnesMapMode::LoRom && (cartType == 0x13 || cartType == 0x14 || cartType == 0x15 || cartType == 0x1A);
+		superFxEnabled_ = superFx;
+		const bool dsp1 = (rom_.info.mapMode == SnesMapMode::LoRom || rom_.info.mapMode == SnesMapMode::HiRom) && (cartType == 0x03 || cartType == 0x05);
+		dsp1Enabled_ = dsp1;
 		if (!bus_.load(rom_)) {
 			bus_.setCx4(nullptr);
+			bus_.setSuperFx(false);
+			bus_.setDsp1(nullptr);
 			sfa2PatchesActive_ = false;
 			return false;
 		}
 		// Cartridge type $F3 is Capcom's Cx4 (Mega Man X2/X3).
 		bus_.setCx4(rom.info.cartType == 0xF3 && rom.info.mapMode == SnesMapMode::LoRom ? &cx4_ : nullptr);
+		// Super FX cartridge types $13/$14/$15/$1A; $15 is the GSU-2 used by
+		// Super Mario World 2: Yoshi's Island.
+		bus_.setSuperFx(superFx, cartType == 0x15 || cartType == 0x1A);
+		// DSP-1 cartridge type $03/$05 baseline (Super Mario Kart). HiROM uses
+		// the $7000 I/O boundary; LoROM uses $C000 (<=1 MiB) or $4000 (>1 MiB).
+		if (dsp1) {
+			u16 boundary = 0xC000;
+			if (rom_.info.mapMode == SnesMapMode::HiRom) {
+				boundary = 0x7000;
+			} else if (rom_.size() > 0x100000u) {
+				boundary = 0x4000;
+			}
+			dsp1_.configure(boundary);
+		}
+		bus_.setDsp1(dsp1 ? &dsp1_ : nullptr);
 		bus_.setIo(this);
 		reset();
 		return true;
@@ -40,15 +63,21 @@ namespace RetroRecomp::snes {
 		rom_ = SnesRom {};
 		pal_ = pal;
 		sfa2PatchesActive_ = false;
+		superFxEnabled_ = false;
+		dsp1Enabled_ = false;
 		rom_.data = rawImage;
 		rom_.sha256 = "";
 		rom_.info.mapMode = hiRom ? SnesMapMode::HiRom : SnesMapMode::LoRom;
 		rom_.info.valid = true;
 		if (!bus_.loadRaw(std::move(rawImage), hiRom, sramSize)) {
 			bus_.setCx4(nullptr);
+			bus_.setSuperFx(false);
+			bus_.setDsp1(nullptr);
 			return false;
 		}
 		bus_.setCx4(nullptr);
+		bus_.setSuperFx(false);
+		bus_.setDsp1(nullptr);
 		bus_.setIo(this);
 		reset();
 		return true;
@@ -58,6 +87,8 @@ namespace RetroRecomp::snes {
 		ppu_.reset();
 		ppu_.setPal(pal_);
 		cx4_.reset();
+		dsp1_.reset();
+		gsu_.reset();
 		bus_.sdd1().reset();
 		audioMixer_.reset();
 		apu_.setAudioMixer(&audioMixer_);
@@ -99,9 +130,10 @@ namespace RetroRecomp::snes {
 		std::memset(dmaRegs_, 0xFF, sizeof dmaRegs_);
 		wmAddr_ = 0;
 		pad_ = 0;
+		pad2_ = 0;
 		std::memset(joyRegs_, 0, sizeof joyRegs_);
-		serialData_ = 0;
-		serialBit_ = 0;
+		std::memset(serialData_, 0, sizeof serialData_);
+		std::memset(serialIdx_, 0, sizeof serialIdx_);
 		serialLatch_ = false;
 		for (auto &line : hdmaLineStates_) {
 			line = SnesPpuRegSnapshot {};
@@ -114,8 +146,20 @@ namespace RetroRecomp::snes {
 		std::fill(framebuffer_.pixels.begin(), framebuffer_.pixels.end(), 0xFF000000u);
 	}
 
+	void SnesMachine::setAutoJoypadSerialState() {
+		// Hardware/Snes9x auto-joypad shifts the controller registers to bit
+		// 16, so a manual $4016/$4017 read returns bit0=1 until software
+		// strobes the latch high. Super Mario All-Stars reads $4016/$4017 once
+		// at game start to pick which auto-joypad half belongs to each player;
+		// without the auto-joypad position it mis-assigns player 1 to JOY2 and
+		// gameplay controls never reach the game engines.
+		serialIdx_[0] = 16;
+		serialIdx_[1] = 16;
+	}
+
 	void SnesMachine::loadJoypad(u16 pad, u16 pad2) {
 		pad_ = pad;
+		pad2_ = pad2;
 		if (nmitimen_ & 0x01) {
 			// Hardware auto-joypad layout (verified against the Snes9x 1.63
 			// libretro core with a synthetic ROM): $4218 low byte carries
@@ -126,6 +170,7 @@ namespace RetroRecomp::snes {
 			joyRegs_[1] = static_cast<u8>(pad >> 8);
 			joyRegs_[2] = static_cast<u8>(pad2 & 0xFF);
 			joyRegs_[3] = static_cast<u8>(pad2 >> 8);
+			setAutoJoypadSerialState();
 		}
 		for (int i = 4; i < 8; ++i) {
 			joyRegs_[i] = 0;
@@ -216,10 +261,9 @@ namespace RetroRecomp::snes {
 	}
 
 	bool SnesMachine::deliverPendingIrq() {
-		if (!timeupFlag_) {
-			return false;
-		}
-		if (((nmitimen_ >> 4) & 3u) == 0) {
+		const bool timerPending = timeupFlag_ && (((nmitimen_ >> 4) & 3u) != 0);
+		const bool gsuPending = superFxEnabled_ && gsu_.irqPending();
+		if (!timerPending && !gsuPending) {
 			return false;
 		}
 		if (cpu_.stopped) {
@@ -231,6 +275,14 @@ namespace RetroRecomp::snes {
 		}
 		const bool taken = snesCpuIrq(cpu_, bus_);
 		return taken;
+	}
+
+	void SnesMachine::advanceGsu(u32 cpuCycles) {
+		if (superFxEnabled_ && cpuCycles != 0) {
+			// SNES master clock is six 65C816 CPU cycles; GSU costs are in
+			// master clocks (matching Snes9x's per-scanline master budget).
+			gsu_.runBudget(cpuCycles * 6u);
+		}
 	}
 
 	void SnesMachine::runCpuTo(u32 targetCycles) {
@@ -253,10 +305,29 @@ namespace RetroRecomp::snes {
 				return;
 			}
 			if (cpu_.waiting) {
+				if (superFxEnabled_ && gsu_.running()) {
+					u32 wake = targetCycles;
+					if (next != kNoHvEvent && next < wake) {
+						wake = next;
+					}
+					if (wake <= cpu_.cycles) {
+						if (targetCycles <= cpu_.cycles) {
+							return;
+						}
+						cpu_.cycles = wake;
+						continue;
+					}
+					const u32 step = std::min<u32>(wake - cpu_.cycles, 228u);
+					cpu_.cycles += step;
+					advanceGsu(step);
+					continue;
+				}
 				if (next != kNoHvEvent && next <= targetCycles) {
+					advanceGsu(next > cpu_.cycles ? next - cpu_.cycles : 0);
 					cpu_.cycles = next;
 					continue;
 				}
+				advanceGsu(targetCycles > cpu_.cycles ? targetCycles - cpu_.cycles : 0);
 				cpu_.cycles = targetCycles;
 				return;
 			}
@@ -280,12 +351,15 @@ namespace RetroRecomp::snes {
 			}
 			if (limit <= cpu_.cycles) {
 				if (next == kNoHvEvent) {
+					advanceGsu(targetCycles > cpu_.cycles ? targetCycles - cpu_.cycles : 0);
 					cpu_.cycles = targetCycles;
 					return;
 				}
+				advanceGsu(next > cpu_.cycles ? next - cpu_.cycles : 0);
 				cpu_.cycles = next;
 				continue;
 			}
+			const u32 sliceStart = cpu_.cycles;
 			if (useJit_) {
 				jit_.run(limit);
 			} else {
@@ -297,6 +371,7 @@ namespace RetroRecomp::snes {
 					}
 				}
 			}
+			advanceGsu(cpu_.cycles > sliceStart ? cpu_.cycles - sliceStart : 0);
 			if (cpu_.stopped) {
 				return;
 			}
@@ -582,6 +657,16 @@ namespace RetroRecomp::snes {
 		auto rowEndCycle = [&](int y) -> u32 {
 			return static_cast<u32>((static_cast<u64>(y + 1) * frameCycles) / totalLines);
 		};
+		// HDMA transfers happen at H-counter ~1106 (dot ~276) of each scanline,
+		// near the start of HBlank, before the CPU continues writing later in
+		// HBlank. A $420C/DMA-register write after that point applies to the
+		// next scanline's HDMA transfer, not the current one (Yoshi's Island
+		// enables HDMA late in line V=12, expecting its table's first entry on
+		// output row 14 rather than row 13).
+		const u32 hdmaStartOffset = static_cast<u32>((static_cast<u64>(frameCycles) * 1106u) / (1364u * totalLines));
+		auto hdmaStartCycle = [&](int y) -> u32 {
+			return static_cast<u32>((static_cast<u64>(y) * frameCycles) / totalLines) + hdmaStartOffset;
+		};
 		// HBlank starts around dot 274 of 341. A CPU register write during the
 		// active portion of line V affects that line's pixels; a write in
 		// HBlank of line V takes effect on line V+1. Output row y samples line
@@ -725,7 +810,7 @@ namespace RetroRecomp::snes {
 		// per-channel table cursors, so first-scanline setup enables HDMA for the
 		// same frame. This also leaves disabled channels with any preloaded
 		// A2A/NTRL state written just after reset.
-		applyDmaWrites(rowEndCycle(0));
+		applyDmaWrites(hdmaStartCycle(0));
 		for (int ch = 0; ch < 8; ++ch) {
 			const bool startEnabled = (hdmaen & (1u << ch)) != 0;
 			configureChannel(ch, startEnabled);
@@ -772,9 +857,7 @@ namespace RetroRecomp::snes {
 			// persist into the next frame).
 			const u32 rowMemoryStart = static_cast<u32>((static_cast<u64>(y + 1) * frameCycles) / totalLines);
 			applyMemoryPortWrites(rowMemoryStart);
-			if (y != 0) {
-				applyDmaWrites(rowEndCycle(y));
-			}
+			applyDmaWrites(hdmaStartCycle(y));
 			for (int ch = 0; ch < 8; ++ch) {
 				Channel &c = channels[ch];
 				if (!(hdmaen & (1u << ch))) {
@@ -834,6 +917,10 @@ namespace RetroRecomp::snes {
 			}
 			h = static_cast<u32>(((pos % frameCycles) * 341u) / frameCycles);
 		};
+		if (superFxEnabled_ && off >= 0x3000 && off <= 0x32FF) {
+			const u8 rv = gsu_.readRegister(static_cast<u16>(off - 0x3000));
+			return rv;
+		}
 		if (off >= 0x2100 && off < 0x2140) {
 			if (off == 0x2137) {
 				// SLHV latches the current H/V counter for OPHCT/OPVCT.
@@ -852,16 +939,25 @@ namespace RetroRecomp::snes {
 			wmAddr_ = (wmAddr_ + 1) & 0x1FFFF;
 			return v;
 		}
-		if (off == 0x4016) {
-			u8 bit = 1;
-			if (serialBit_ < 16) {
-				bit = static_cast<u8>((serialData_ >> (15 - serialBit_)) & 1);
+		if (off == 0x4016 || off == 0x4017) {
+			// Manual serial controller ports. Reading while the latch is high
+			// exposes the first button bit; while low each read advances the
+			// shift index. After 16 bits standard pads return 1s, and the
+			// auto-joypad engine leaves both shifters at bit 16 until software
+			// strobes $4016 high->low (matching Snes9x/hardware).
+			const int port = off == 0x4017 ? 1 : 0;
+			const u8 base = port == 1 ? 0x1C : 0;
+			if (serialLatch_) {
+				return static_cast<u8>(base | ((serialData_[port] & 0x8000u) ? 1u : 0u));
 			}
-			++serialBit_;
-			return bit;
-		}
-		if (off == 0x4017) {
-			return 0x1C;
+			const u8 idx = serialIdx_[port];
+			if (idx < 255) {
+				++serialIdx_[port];
+			}
+			if (idx >= 16) {
+				return static_cast<u8>(base | 1u);
+			}
+			return static_cast<u8>(base | ((serialData_[port] >> (15 - idx)) & 1u));
 		}
 		if (off >= 0x4200 && off < 0x4220) {
 			switch (off) {
@@ -929,6 +1025,10 @@ namespace RetroRecomp::snes {
 
 	void SnesMachine::write(u32 addr, u8 value) {
 		const u16 off = static_cast<u16>(addr & 0xFFFF);
+		if (superFxEnabled_ && off >= 0x3000 && off <= 0x32FF) {
+			gsu_.writeRegister(static_cast<u16>(off - 0x3000), value);
+			return;
+		}
 		if (off >= 0x2100 && off < 0x2140) {
 			const u8 reg = static_cast<u8>(off & 0x3F);
 			if (isSnapshotPpuReg(reg)) {
@@ -957,9 +1057,12 @@ namespace RetroRecomp::snes {
 		}
 		if (off == 0x4016) {
 			const bool strobe = (value & 1) != 0;
-			if (serialLatch_ && !strobe) {
-				serialData_ = pad_;
-				serialBit_ = 0;
+			if (strobe && !serialLatch_) {
+				// Rising edge parallel-loads both controller shift registers.
+				serialData_[0] = pad_;
+				serialData_[1] = pad2_;
+				serialIdx_[0] = 0;
+				serialIdx_[1] = 0;
 			}
 			serialLatch_ = strobe;
 			return;

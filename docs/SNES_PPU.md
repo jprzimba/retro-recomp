@@ -210,7 +210,7 @@ top-strip rendering defect remains unresolved, so the platform is not validated
 
 ## Evidence today
 
-- `tests/test_snes_ppu.cpp` (41 tests): colour-math window gating, W12SEL/TMW
+- `tests/test_snes_ppu.cpp` (43 tests): colour-math window gating, W12SEL/TMW
   layer window masking, hidden scanline-0 sampling, OBJ equal-priority OAM
   tie-break order, full mode-0/2-7 priority interleaving (OBJ priority 0
   behind BG1), mode-2 BG3 offset-per-tile horizontal/vertical overrides,
@@ -224,12 +224,15 @@ top-strip rendering defect remains unresolved, so the platform is not validated
   rule, per-line COLDATA fixed colour, H/V timer IRQ once per frame, CPU PPU
   register-write replay on its scanline, last-HBlank OAM update deferred to
   the next frame, DMA A1T/A1B bank wrap and CPU DMA stall cycles, Snes9x-verified
-  auto-joypad register layout, HVBJOY HBlank/VBlank flags, SLHV H/V VBlank
+  auto-joypad register layout and manual `$4016/$4017` serial shift/latch
+  state (Super Mario All-Stars input routing), HVBJOY HBlank/VBlank flags, SLHV H/V VBlank
   latch, OAM byte-address model with VBlank/force-blank OAMADDL/H reload and
   544-byte DMA stream, top-edge sprite VPos wrap, subtract-half
   negative-channel clamping, `$2139`/`$213A` VRAM read prefetch sequence,
   mid-frame HDMA enables resuming preloaded A2A/NTRL, direct mode-2 scroll
-  writes, HBlank-bounded CPU PPU-write replay, post-RDNMI NMI ordering,
+  writes, HDMA setup writes after the scanline's HDMA start point (H-counter
+  ~1106) applying to the following scanline (Yoshi's Island late enable),
+  HBlank-bounded CPU PPU-write replay, post-RDNMI NMI ordering,
   visible-period OAM/CGRAM per-scanline replay and active SNES display-band row
   tracking.
 

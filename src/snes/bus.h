@@ -11,12 +11,16 @@
 #include "common/types.h"
 #include "snes/rom.h"
 #include "snes/sdd1.h"
+#include <algorithm>
 #include <functional>
 #include <vector>
 
 namespace RetroRecomp::snes {
 
+	inline constexpr u32 kSnesGsuRamSize = 128u * 1024u;
+
 	class SnesCx4;
+	class SnesDsp1;
 
 	// S-DD1 MMC/mirror-controlled banks can map different ROM pages as
 	// $4804-$4807 change at runtime. Native blocks keyed only by PC must not be
@@ -47,6 +51,29 @@ namespace RetroRecomp::snes {
 		void setCx4(SnesCx4* cx4) {
 			cx4_ = cx4;
 		}
+		// DSP-1 cartridge I/O mapping (Super Mario Kart and other DSP-1 titles).
+		void setDsp1(SnesDsp1* dsp1) {
+			dsp1_ = dsp1;
+		}
+		// Super FX / Super FX 2 cartridge mapping and shared 128 KiB GSU RAM.
+		void setSuperFx(bool enabled, bool gsu2 = false);
+		bool superFxEnabled() const {
+			return superFx_;
+		}
+		void clearGsuRam() {
+			std::fill(gsuRam_.begin(), gsuRam_.end(), static_cast<u8>(0));
+		}
+		u8 gsuRamRead(u32 offset) const {
+			return gsuRam_.empty() ? 0 : gsuRam_[offset & (kSnesGsuRamSize - 1)];
+		}
+		void gsuRamWrite(u32 offset, u8 value) {
+			if (!gsuRam_.empty()) {
+				gsuRam_[offset & (kSnesGsuRamSize - 1)] = value;
+			}
+		}
+		// GSU-side 24-bit bus accesses (ROM or shared RAM banks $70-$73).
+		u8 gsuRead(u32 addr) const;
+		void gsuWrite(u32 addr, u8 value);
 		// Maps the ROM image and allocates WRAM/SRAM. Returns false when the
 		// image is empty or the map mode is not LoROM/HiROM.
 		bool load(const SnesRom &rom);
@@ -126,10 +153,15 @@ namespace RetroRecomp::snes {
 		std::vector<u8> rom_;
 		std::vector<u8> wram_;
 		std::vector<u8> sram_;
+		std::vector<u8> gsuRam_;
 		bool hiRom_ = false;
 		bool fastRom_ = false;
+		bool superFx_ = false;
+		bool superFxGsu2_ = false;
 		SnesIo* io_ = nullptr;
 		SnesCx4* cx4_ = nullptr;
+		SnesDsp1* dsp1_ = nullptr;
+		bool dsp1Offset(u32 addr, u16 &offset) const;
 		// S-DD1 decompression mutates state on ROM reads, so the mapper lives
 		// behind a mutable member and SnesBus::read stays const.
 		mutable SnesSdd1 sdd1_;

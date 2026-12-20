@@ -6,6 +6,8 @@
 #include "common/audio_mixer.h"
 #include "snes/bus.h"
 #include "snes/cx4.h"
+#include "snes/dsp1.h"
+#include "snes/gsu.h"
 #include "snes/cpu/state.h"
 #include "snes/ppu.h"
 #include "snes/recompiler/jit.h"
@@ -125,6 +127,24 @@ namespace RetroRecomp::snes {
 		const SnesCx4 &cx4() const {
 			return cx4_;
 		}
+		SnesDsp1 &dsp1() {
+			return dsp1_;
+		}
+		const SnesDsp1 &dsp1() const {
+			return dsp1_;
+		}
+		bool dsp1Enabled() const {
+			return dsp1Enabled_;
+		}
+		SnesGsu &gsu() {
+			return gsu_;
+		}
+		const SnesGsu &gsu() const {
+			return gsu_;
+		}
+		bool superFxEnabled() const {
+			return superFxEnabled_;
+		}
 		SnesApu &apu() {
 			return apu_;
 		}
@@ -168,7 +188,9 @@ namespace RetroRecomp::snes {
 		void runCpuTo(u32 targetCycles);
 		void runDma(u8 mask);
 		void prepareHdmaLineStates();
+		void advanceGsu(u32 cpuCycles);
 		void loadJoypad(u16 pad, u16 pad2 = 0);
+		void setAutoJoypadSerialState();
 		void syncApu(u32 mainCpuCycles);
 		// H/V timer IRQ support ($4200 bits 5-4, $4207-$420B, $4211).
 		void rebaseHvIrq();
@@ -179,6 +201,10 @@ namespace RetroRecomp::snes {
 		SnesBus bus_;
 		SnesPpu ppu_;
 		SnesCx4 cx4_;
+		SnesDsp1 dsp1_;
+		SnesGsu gsu_;
+		bool superFxEnabled_ = false;
+		bool dsp1Enabled_ = false;
 		AudioMixer audioMixer_;
 		SnesApu apu_;
 		SnesCpuState cpu_;
@@ -211,9 +237,10 @@ namespace RetroRecomp::snes {
 		u8 dmaRegs_[8][16] {};
 		u32 wmAddr_ = 0;
 		u16 pad_ = 0;
+		u16 pad2_ = 0;
 		u8 joyRegs_[8] {};
-		u16 serialData_ = 0;
-		int serialBit_ = 0;
+		u16 serialData_[2] {};
+		u8 serialIdx_[2] {};
 		bool serialLatch_ = false;
 		// Per-scanline PPU register snapshots produced by HDMA for the current
 		// frame. Reused every frame (no per-frame allocation).
