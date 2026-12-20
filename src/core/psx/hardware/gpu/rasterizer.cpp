@@ -78,8 +78,7 @@ namespace RetroRecomp::psx::renderer {
 
 			// Mask-bit protection: when "preserve masked pixels" is enabled,
 			// pixels whose destination mask bit is set must not be modified.
-			if (m_gpu.status().preserve_masked_bits &&
-			    (m_gpu.get_vram_pos(static_cast<u16>(pos.x), static_cast<u16>(pos.y)) & 0x8000u) != 0) {
+			if (m_gpu.status().preserve_masked_bits && (m_gpu.get_vram_pos(static_cast<u16>(pos.x), static_cast<u16>(pos.y)) & 0x8000u) != 0) {
 				return;
 			}
 

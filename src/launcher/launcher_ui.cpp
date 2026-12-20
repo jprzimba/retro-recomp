@@ -1615,10 +1615,10 @@ namespace RetroRecomp {
 					return;
 				}
 				*lastPct = pct;
-				auto *msg = new TaskProgressMessage { pct, "Loading PlayStation disc (SHA-256)" };
+				auto* msg = new TaskProgressMessage { pct, "Loading PlayStation disc (SHA-256)" };
 				PostMessageW(hwnd_, WM_APP_TASK_PROGRESS, 0, reinterpret_cast<LPARAM>(msg));
 			});
-			auto *result = new PsxLoadResult;
+			auto* result = new PsxLoadResult;
 			result->ok = ok;
 			result->path = path;
 			result->detail = detail;
@@ -1974,10 +1974,10 @@ namespace RetroRecomp {
 					if (closing_.load()) {
 						return;
 					}
-					auto *msg = new TaskProgressMessage { percent, text };
+					auto* msg = new TaskProgressMessage { percent, text };
 					PostMessageW(hwnd_, WM_APP_TASK_PROGRESS, 0, reinterpret_cast<LPARAM>(msg));
 				};
-				auto *result = new PsxCompileResult;
+				auto* result = new PsxCompileResult;
 				postTask(0, "Preparing PlayStation cache");
 				std::string cachePath;
 				if (!RetroRecomp::psx::writeInitialPsxCache(discCopy, cacheDir, cachePath, result->error)) {
@@ -2531,7 +2531,7 @@ namespace RetroRecomp {
 			}
 			case WM_APP_PROGRESS: {
 				const int pct = static_cast<int>(wp);
-				auto *msgText = reinterpret_cast<std::string *>(lp);
+				auto* msgText = reinterpret_cast<std::string*>(lp);
 				if (msgText) {
 					appendLog("[Recompile] " + *msgText + " (" + std::to_string(pct) + "%)");
 					setTaskProgress(pct, *msgText);
@@ -2545,14 +2545,14 @@ namespace RetroRecomp {
 				return 0;
 			}
 			case WM_APP_TASK_PROGRESS: {
-				std::unique_ptr<TaskProgressMessage> progressMsg(reinterpret_cast<TaskProgressMessage *>(lp));
+				std::unique_ptr<TaskProgressMessage> progressMsg(reinterpret_cast<TaskProgressMessage*>(lp));
 				if (progressMsg) {
 					setTaskProgress(progressMsg->percent, progressMsg->status);
 				}
 				return 0;
 			}
 			case WM_APP_LOAD_DONE: {
-				std::unique_ptr<PsxLoadResult> result(reinterpret_cast<PsxLoadResult *>(lp));
+				std::unique_ptr<PsxLoadResult> result(reinterpret_cast<PsxLoadResult*>(lp));
 				if (loadWorker_.joinable()) {
 					loadWorker_.join();
 				}
@@ -2621,7 +2621,7 @@ namespace RetroRecomp {
 				};
 
 				if (wp == 2) {
-					std::unique_ptr<PsxCompileResult> result(reinterpret_cast<PsxCompileResult *>(lp));
+					std::unique_ptr<PsxCompileResult> result(reinterpret_cast<PsxCompileResult*>(lp));
 					if (worker_.joinable()) {
 						worker_.join();
 					}
