@@ -779,6 +779,64 @@ TEST(snes_machine_hdma_setup_within_visible_frame_replays_after_late_disable) {
     EXPECT_EQ(machine.hdmaEn(), static_cast<u8>(0x00));
 }
 
+TEST(snes_machine_hdma_enabled_mid_visible_after_frame_start_drives_lines) {
+    // Super Street Fighter II configures its HDMA channels during VBlank but
+    // writes $420C=06 only after the top black border (around scanline 22),
+    // then disables HDMA again above the bottom border. The frame-start $420C
+    // snapshot is therefore zero even though the visible play area relies on
+    // per-scanline HDMA (BG1/BG2 vertical bob and parallax). A channel enabled
+    // after the frame-start snapshot must be initialized from the $43xx setup
+    // present at its enable point instead of staying inactive for the frame.
+    // Here the CPU configures channel 0 for TM ($212C) then delays several
+    // scanlines before enabling it.
+    std::vector<u8> rom(0x8000, 0);
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    const u8 table[] = {0x80, 0x01, 0x00};
+    std::memcpy(rom.data() + 0x1000, table, sizeof table);
+    const u8 code[] = {
+        0x78, 0x18, 0xFB,             // SEI; CLC; XCE
+        0xE2, 0x30,                   // SEP #$30
+        0xA9, 0x00, 0x8D, 0x00, 0x43, // DMAP0 = direct 1-byte
+        0xA9, 0x2C, 0x8D, 0x01, 0x43, // BBAD0 = TM ($212C)
+        0xA9, 0x00, 0x8D, 0x02, 0x43, // A1TL = $00
+        0xA9, 0x90, 0x8D, 0x03, 0x43, // A1TH = $90
+        0xA9, 0x00, 0x8D, 0x04, 0x43, // A1B = $00
+        0xA2, 0x00,                   // LDX #$00 (8-bit X => 256 iterations)
+        0xCA,                         // DEX
+        0xD0, 0xFD,                   // BNE DEX
+        0xA9, 0x01, 0x8D, 0x0C, 0x42, // HDMAEN = ch0 (after several scanlines)
+        0x80, 0xFE,                   // BRA $ (idle)
+    };
+    std::memcpy(rom.data(), code, sizeof code);
+
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+    SnesPpu& ppu = machine.ppu();
+    for (int py = 0; py < 8; ++py) {
+        ppu.vram()[py * 2] = 0xFF;
+        ppu.vram()[py * 2 + 1] = 0x00;
+    }
+    ppu.writeReg(0x00, 0x0F);
+    ppu.writeReg(0x05, 0x00);
+    ppu.writeReg(0x07, 0x04);
+    ppu.writeReg(0x0B, 0x00);
+    ppu.cgram()[0] = 0x001F; // red backdrop
+    ppu.cgram()[1] = 0x7C00; // blue BG1
+    machine.runFrame(0);
+    const SnesFramebuffer& fb = machine.framebuffer();
+    // Before the delayed enable the main screen is backdrop-only (red); the
+    // HDMA transfer turned on after scanline 0 must switch TM to BG1 (blue)
+    // and latch for the remaining lines of the frame.
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth], 0xFFFF0000u);
+    EXPECT_EQ(fb.pixels[3 * SnesFramebuffer::kWidth], 0xFFFF0000u);
+    EXPECT_EQ(fb.pixels[30 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    // The 128-line non-repeat table ends later in the frame, but the last HDMA
+    // write to TM remains latched (blue) for the rest of the scanlines.
+    EXPECT_EQ(fb.pixels[200 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    EXPECT_EQ(machine.hdmaEn(), static_cast<u8>(0x01));
+}
+
 TEST(snes_machine_vertical_irq_delivers_once_per_frame) {
     // V-IRQ mode 2 (V=VTIME, H=0): $4200 bits 5-4 = 2, VTIME=10. The native
     // IRQ handler increments $0300 and acknowledges via $4211. Midway titles
