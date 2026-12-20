@@ -3,7 +3,7 @@
 **Status: experimental / in development - not validated.** The SNES core is
 implemented and the launcher can convert a SNES ROM into a self-contained
 `ReleaseSNES/<ROM>.exe` (embedded `SNESROM1` ROM, persistent `.snc` native
-cache, native 65C816 JIT). Twenty-one SNES titles (29 validated ROM variants,
+cache, native 65C816 JIT). Twenty-two SNES titles (30 validated ROM variants,
 including eight additional Super Street Fighter II - The New Challengers dumps)
 are listed with experimental evidence in `docs/SNES_GAMES.md`: Super Mario
 World, Contra III, Super
@@ -11,11 +11,11 @@ Castlevania IV, Chrono Trigger, Super Metroid, Mega Man X, Mortal Kombat,
 Mortal Kombat II, Mortal Kombat 3, Ultimate Mortal Kombat 3, F-Zero,
 Donkey Kong Country, Donkey Kong Country 2, Donkey Kong Country 3, Mega Man X2,
 Mega Man X3, Street Fighter II: The World Warrior, Street Fighter II Turbo:
-Hyper Fighting, Street Fighter II - The New, Street Fighter II - Fight Again
-and Street Fighter Alpha 2 (Donkey Kong Country 3 and Mega Man X2/X3 were
-compiled and validated separately by the maintainer; Mega Man X2/X3 use the
-experimental Capcom Cx4 coprocessor and Street Fighter Alpha 2 uses the
-experimental S-DD1 coprocessor). The
+Hyper Fighting, Street Fighter II - The New, Street Fighter II - Fight Again,
+Street Fighter Alpha 2 and Super Mario All-Stars (Donkey Kong Country 3 and
+Mega Man X2/X3 were compiled and validated separately by the maintainer; Mega
+Man X2/X3 use the experimental Capcom Cx4 coprocessor and Street Fighter
+Alpha 2 uses the experimental S-DD1 coprocessor). The
 current validation batch (Mega Man X, Mortal Kombat 1/2/3, Ultimate MK3,
 F-Zero, Donkey Kong Country, Donkey Kong Country 2 and the five Street Fighter
 titles plus Super Mario World regression) converted headlessly and reached first stages/fights
@@ -184,8 +184,11 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   source/destination step fixed/inc/dec, A1T 16-bit wrapping inside the fixed
   A1B bank, DMA CPU bus-halt cycles at 8 master clocks per byte, and DMAP bit7
   direction B-bus->CPU memory for reverse fills such as Chrono Trigger's
-  Dma_ZeroFill from MPYL), WRAM ports and the
-  serial joypad. PAL-region cartridges select PAL STAT78 bit4 and a 50 Hz
+  Dma_ZeroFill from MPYL), WRAM ports and the manual serial controller ports
+  `$4016/$4017` (latched shift registers, auto-joypad leaving both shifters at
+  bit 16 until a manual high->low strobe, and per-port read indices matching
+  Snes9x; this is required by Super Mario All-Stars' game-start controller
+  routing). PAL-region cartridges select PAL STAT78 bit4 and a 50 Hz
   frame/visible cycle budget.
 - `src/snes/recompiler/jit.*` ? compiles basic blocks on demand and validates
   RAM-resident blocks against their current WRAM bytes before reuse, so
@@ -376,12 +379,18 @@ Snes9x parity and active audio; the malformed `(E) [b1]` overdump is
 documented as invalid and unsupported. The batch also fixed hardware NMI/IRQ
 entry cycle accounting (7 cycles in emulation mode, 8 in native mode), which
 eliminated an intermittent black bottom letterbox scanline (`y=214`) on those
-fight frames (`docs/SNES_SSF2NC_NOTES.md`). Dynamic
-fight AI/RNG/fade phases, detailed audio waveform/resampler validation, modes
-2-6, mosaic and exact dot-level mid-frame timing remain open (`docs/SNES_GAMES.md`).
+fight frames (`docs/SNES_SSF2NC_NOTES.md`). Super Mario All-Stars (U) [!]
+converted (896 instructions, 164 native blocks), reached World 1-1 in all four
+compilation games with working controls, matched Snes9x 1.63 static screens
+within RGB565 rounding and produced active audio (RMS ratio 1.0008); its
+gameplay input bug was fixed by modelling `$4016/$4017` serial shift indices
+after auto-joypad and on manual latch strobes (`docs/SNES_SMAS_NOTES.md`).
+Dynamic fight AI/RNG/fade phases, detailed audio waveform/resampler validation,
+modes 2-6, mosaic and exact dot-level mid-frame timing remain open
+(`docs/SNES_GAMES.md`).
 ## Game list
 
-`docs/SNES_GAMES.md` lists twenty-nine SNES dumps. Donkey Kong Country 3 and
+`docs/SNES_GAMES.md` lists thirty SNES dumps. Donkey Kong Country 3 and
 Mega Man X2/X3 were validated separately by the maintainer on the current
 experimental core; Mega Man X2/X3 run on the Capcom Cx4 coprocessor
 (cartridge type `$F3` mapped at `$6000-$7FFF`, 8 KiB RAM, math/wireframe/
@@ -426,7 +435,10 @@ post-RDNMI NMI ordering and S-DD1 support (`docs/SNES_SF2*_NOTES.md`,
 Challengers variants reach their first fights with controls and audio and
 aligned Snes9x 1.63 static/fight parity within RGB565 rounding, after the
 hardware interrupt-entry cycle fix that removed the intermittent bottom
-letterbox row (`docs/SNES_SSF2NC_NOTES.md`). SPC700/
+letterbox row (`docs/SNES_SSF2NC_NOTES.md`). Super Mario All-Stars reaches
+World 1-1 in all four compilation games with live controls and aligned Snes9x
+static parity after the `$4016/$4017` serial-shift fix
+(`docs/SNES_SMAS_NOTES.md`). SPC700/
 S-DSP audio is active in these runs with full-scale BRR/Gaussian DSP and
 headless RMS now within ~1-2% of Snes9x 1.63 on the current batch (including
 the Mega Man X charged-shot effect), but complete gameplay/control evidence,

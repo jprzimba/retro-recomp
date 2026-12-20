@@ -16,7 +16,7 @@ is supported today — see `docs/SNES.md`.
 
 ## Games
 
-References for rows 6-13 and 17-29 were captured with the official Snes9x 1.63
+References for rows 6-13 and 17-30 were captured with the official Snes9x 1.63
 libretro core (`1.63 af870e0`) driven headlessly (no GUI/desktop automation);
 rows 1-5 retain the evidence recorded in their original batches. Rows 15-16
 (Mega Man X2/X3, Capcom Cx4) and row 14 (Donkey Kong Country 3) were compiled
@@ -27,7 +27,11 @@ and hack dumps validated in `docs/SNES_SSF2NC_NOTES.md` together with the
 shared hardware interrupt-entry cycle fix that stabilizes their bottom
 letterbox row. The ninth dump of that batch, `(E) [b1].smc`, is a malformed
 overdump (two mid-image 512-byte inserts shifting the upper banks) that fails
-in both our core and Snes9x and is therefore not listed as working. Row 21
+in both our core and Snes9x and is therefore not listed as working. Row 30 validates `Super Mario All-Stars (U) [!]` (all
+four compilation games reach their first levels with working controls,
+Snes9x 1.63 static-frame parity and active audio, `docs/SNES_SMAS_NOTES.md`);
+that batch also fixed the manual `$4016/$4017` serial controller shift state
+after auto-joypad so menu/gameplay input routing matches Snes9x. Row 21
 also has an optional exact-ROM-gated **Apply Patches** setting that shortens
 the retail SPC700 pre-fight sample upload pause and corrects the Sodom name
 shown as KATANA on the life bar/select/VS/results screens
@@ -38,7 +42,7 @@ rounding (or report no pixels differ by >4).
 Numeric WAV peak/RMS captures taken before the full-scale BRR/Gaussian DSP fix
 (rows 1-5 and the pre-fix figures kept in history) are historical: their voice
 levels are about half the current DSP output. Current-batch post-fix
-measurements are marked in rows 6-13 and 17-29 and `docs/SNES_AUDIO.md`.
+measurements are marked in rows 6-13 and 17-30 and `docs/SNES_AUDIO.md`.
 
 1 - Super Mario World
 2 - Contra III: The Alien Wars
@@ -69,6 +73,7 @@ measurements are marked in rows 6-13 and 17-29 and `docs/SNES_AUDIO.md`.
 27 - Super Street Fighter II - The New Challengers (U) [h1]
 28 - Super Street Fighter II - The New Challengers (U) [T+Fre]
 29 - Super Street Fighter II - The New Challengers (U)
+30 - Super Mario All-Stars (U) [!]
 
 Rows 22-29 are the working `.smc` dumps from the nine-ROM Super Street
 Fighter II - The New Challengers batch documented in

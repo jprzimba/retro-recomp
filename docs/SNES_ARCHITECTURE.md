@@ -14,9 +14,10 @@ pipeline/waveform accuracy remain open), the PPU has an experimental window/colo
 per-scanline-CPU-replay model with H/V timer IRQ and SLHV counter latch,
 incomplete modes 2-6, no mosaic and approximate dot-level mid-frame timing, and
 an experimental Capcom Cx4 coprocessor serves Mega Man X2/X3, and an
-experimental S-DD1 coprocessor serves Street Fighter Alpha 2. Twenty-one titles
-(29 validated ROM variants, including eight additional Super Street Fighter II
-- The New Challengers dumps) are listed in `docs/SNES_GAMES.md` (Donkey Kong
+experimental S-DD1 coprocessor serves Street Fighter Alpha 2. Twenty-two titles
+(30 validated ROM variants, including eight additional Super Street Fighter II
+- The New Challengers dumps and Super Mario All-Stars) are listed in
+`docs/SNES_GAMES.md` (Donkey Kong
 Country 3 and Mega Man X2/X3 were validated separately by the maintainer), but
 no SNES game has completed
 the compatibility evidence standard yet (`docs/SNES.md`).
@@ -154,7 +155,9 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    multiply/divide, 8 DMA channels including DMAP bit7 reverse B-bus->CPU
    transfers, A1T 16-bit offset wrap inside the fixed A1B bank and DMA CPU
    bus-halt cycles at 8 master clocks per byte, WRAM ports, auto-joypad layout
-   verified against Snes9x, joypad, general HDMA transfer). Planned: Snes9x
+   verified against Snes9x, manual serial joypad `$4016/$4017` shift/latch
+   state (auto-joypad leaves both shift indices at 16 until manual strobe;
+   required by Super Mario All-Stars), general HDMA transfer). Planned: Snes9x
    audio waveform/pipeline/resampler accuracy, mosaic,
    modes 2-6, dot-level mid-frame timing, HDMA to storage ports, SRAM
    persistence.
@@ -208,6 +211,9 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    documents the malformed `(E) [b1]` dump as invalid; its hardware NMI/IRQ
    entry cycle accounting fix (7 emulation / 8 native cycles) removes an
    intermittent black bottom letterbox row (`docs/SNES_SSF2NC_NOTES.md`).
+   Super Mario All-Stars reaches World 1-1 in all four compilation games with
+   working controls, Snes9x static-screen parity and active audio after the
+   `$4016/$4017` serial shift/latch fix (`docs/SNES_SMAS_NOTES.md`).
    Full evidence (audio waveform/pipeline accuracy, formal controls, complete
    gameplay and broader PPU/Snes9x comparisons) is pending in
    `docs/SNES_GAMES.md`.

@@ -169,6 +169,7 @@ namespace RetroRecomp::snes {
 		void runDma(u8 mask);
 		void prepareHdmaLineStates();
 		void loadJoypad(u16 pad, u16 pad2 = 0);
+		void setAutoJoypadSerialState();
 		void syncApu(u32 mainCpuCycles);
 		// H/V timer IRQ support ($4200 bits 5-4, $4207-$420B, $4211).
 		void rebaseHvIrq();
@@ -211,9 +212,10 @@ namespace RetroRecomp::snes {
 		u8 dmaRegs_[8][16] {};
 		u32 wmAddr_ = 0;
 		u16 pad_ = 0;
+		u16 pad2_ = 0;
 		u8 joyRegs_[8] {};
-		u16 serialData_ = 0;
-		int serialBit_ = 0;
+		u16 serialData_[2] {};
+		u8 serialIdx_[2] {};
 		bool serialLatch_ = false;
 		// Per-scanline PPU register snapshots produced by HDMA for the current
 		// frame. Reused every frame (no per-frame allocation).

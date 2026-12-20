@@ -728,6 +728,56 @@ TEST(snes_machine_auto_joypad_registers_match_snes9x_layout) {
     EXPECT_EQ(machine.bus().wram()[0x301], static_cast<u8>(0x00));
 }
 
+TEST(snes_machine_serial_joypad_after_auto_joypad_matches_snes9x) {
+    // Snes9x 1.63/hardware auto-joypad leaves both serial shift registers at
+    // bit 16, so a manual $4016/$4017 read returns bit0=1 until software
+    // strobes $4016 high->low. Super Mario All-Stars reads $4016/$4017 once
+    // at game start (with auto-joypad enabled) to decide which JOY half each
+    // player uses. If those reads return 0 instead, player 1 is mapped to
+    // JOY2: the compilation menu still works but every game gets no input.
+    std::vector<u8> rom(0x8000, 0);
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    rom[0x7FEA] = 0x00; // native NMI vector -> $00:A000
+    rom[0x7FEB] = 0xA0;
+    const u8 code[] = {
+        0x78, 0x18, 0xFB,             // SEI; CLC; XCE
+        0xE2, 0x30,                   // SEP #$30 (8-bit A/X)
+        0xA9, 0x81,                   // LDA #$81 (NMI + auto joypad)
+        0x8D, 0x00, 0x42,             // STA $4200
+        0x80, 0xFE,                   // BRA $
+    };
+    std::memcpy(rom.data(), code, sizeof code);
+    const u8 handler[] = {
+        0xE2, 0x30,                   // SEP #$30
+        0xAD, 0x16, 0x40,             // LDA $4016
+        0x8D, 0x00, 0x03,             // STA $0300
+        0xAD, 0x17, 0x40,             // LDA $4017
+        0x8D, 0x01, 0x03,             // STA $0301
+        0xA9, 0x01,                   // LDA #$01
+        0x8D, 0x16, 0x40,             // STA $4016 (latch high)
+        0xA9, 0x00,                   // LDA #$00
+        0x8D, 0x16, 0x40,             // STA $4016 (latch low)
+        0xAD, 0x16, 0x40,             // LDA $4016 (first manual bit = B)
+        0x8D, 0x02, 0x03,             // STA $0302
+        0x40,                         // RTI
+    };
+    std::memcpy(rom.data() + 0x2000, handler, sizeof handler);
+
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+    machine.runFrame(0);
+    machine.runFrame(kSnesPadRight);
+    EXPECT_EQ(machine.bus().wram()[0x300], static_cast<u8>(0x01));
+    EXPECT_EQ(machine.bus().wram()[0x301], static_cast<u8>(0x1D)); // 0x1C | 1
+    EXPECT_EQ(machine.bus().wram()[0x302], static_cast<u8>(0x00)); // Right, not B
+    machine.runFrame(kSnesPadB);
+    EXPECT_EQ(machine.bus().wram()[0x300], static_cast<u8>(0x01));
+    EXPECT_EQ(machine.bus().wram()[0x301], static_cast<u8>(0x1D));
+    EXPECT_EQ(machine.bus().wram()[0x302], static_cast<u8>(0x01)); // B pressed
+    EXPECT_EQ(machine.jitStats().compileFailures, 0ull);
+}
+
 TEST(snes_machine_hdma_setup_within_visible_frame_replays_after_late_disable) {
     // Games such as Mortal Kombat II enable HDMA during VBlank for the next
     // frame and disable $420C after the visible period (or during it). HDMA

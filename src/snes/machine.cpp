@@ -99,9 +99,10 @@ namespace RetroRecomp::snes {
 		std::memset(dmaRegs_, 0xFF, sizeof dmaRegs_);
 		wmAddr_ = 0;
 		pad_ = 0;
+		pad2_ = 0;
 		std::memset(joyRegs_, 0, sizeof joyRegs_);
-		serialData_ = 0;
-		serialBit_ = 0;
+		std::memset(serialData_, 0, sizeof serialData_);
+		std::memset(serialIdx_, 0, sizeof serialIdx_);
 		serialLatch_ = false;
 		for (auto &line : hdmaLineStates_) {
 			line = SnesPpuRegSnapshot {};
@@ -114,8 +115,20 @@ namespace RetroRecomp::snes {
 		std::fill(framebuffer_.pixels.begin(), framebuffer_.pixels.end(), 0xFF000000u);
 	}
 
+	void SnesMachine::setAutoJoypadSerialState() {
+		// Hardware/Snes9x auto-joypad shifts the controller registers to bit
+		// 16, so a manual $4016/$4017 read returns bit0=1 until software
+		// strobes the latch high. Super Mario All-Stars reads $4016/$4017 once
+		// at game start to pick which auto-joypad half belongs to each player;
+		// without the auto-joypad position it mis-assigns player 1 to JOY2 and
+		// gameplay controls never reach the game engines.
+		serialIdx_[0] = 16;
+		serialIdx_[1] = 16;
+	}
+
 	void SnesMachine::loadJoypad(u16 pad, u16 pad2) {
 		pad_ = pad;
+		pad2_ = pad2;
 		if (nmitimen_ & 0x01) {
 			// Hardware auto-joypad layout (verified against the Snes9x 1.63
 			// libretro core with a synthetic ROM): $4218 low byte carries
@@ -126,6 +139,7 @@ namespace RetroRecomp::snes {
 			joyRegs_[1] = static_cast<u8>(pad >> 8);
 			joyRegs_[2] = static_cast<u8>(pad2 & 0xFF);
 			joyRegs_[3] = static_cast<u8>(pad2 >> 8);
+			setAutoJoypadSerialState();
 		}
 		for (int i = 4; i < 8; ++i) {
 			joyRegs_[i] = 0;
@@ -852,16 +866,25 @@ namespace RetroRecomp::snes {
 			wmAddr_ = (wmAddr_ + 1) & 0x1FFFF;
 			return v;
 		}
-		if (off == 0x4016) {
-			u8 bit = 1;
-			if (serialBit_ < 16) {
-				bit = static_cast<u8>((serialData_ >> (15 - serialBit_)) & 1);
+		if (off == 0x4016 || off == 0x4017) {
+			// Manual serial controller ports. Reading while the latch is high
+			// exposes the first button bit; while low each read advances the
+			// shift index. After 16 bits standard pads return 1s, and the
+			// auto-joypad engine leaves both shifters at bit 16 until software
+			// strobes $4016 high->low (matching Snes9x/hardware).
+			const int port = off == 0x4017 ? 1 : 0;
+			const u8 base = port == 1 ? 0x1C : 0;
+			if (serialLatch_) {
+				return static_cast<u8>(base | ((serialData_[port] & 0x8000u) ? 1u : 0u));
 			}
-			++serialBit_;
-			return bit;
-		}
-		if (off == 0x4017) {
-			return 0x1C;
+			const u8 idx = serialIdx_[port];
+			if (idx < 255) {
+				++serialIdx_[port];
+			}
+			if (idx >= 16) {
+				return static_cast<u8>(base | 1u);
+			}
+			return static_cast<u8>(base | ((serialData_[port] >> (15 - idx)) & 1u));
 		}
 		if (off >= 0x4200 && off < 0x4220) {
 			switch (off) {
@@ -957,9 +980,12 @@ namespace RetroRecomp::snes {
 		}
 		if (off == 0x4016) {
 			const bool strobe = (value & 1) != 0;
-			if (serialLatch_ && !strobe) {
-				serialData_ = pad_;
-				serialBit_ = 0;
+			if (strobe && !serialLatch_) {
+				// Rising edge parallel-loads both controller shift registers.
+				serialData_[0] = pad_;
+				serialData_[1] = pad2_;
+				serialIdx_[0] = 0;
+				serialIdx_[1] = 0;
 			}
 			serialLatch_ = strobe;
 			return;

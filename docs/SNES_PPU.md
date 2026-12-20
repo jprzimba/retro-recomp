@@ -224,7 +224,8 @@ top-strip rendering defect remains unresolved, so the platform is not validated
   rule, per-line COLDATA fixed colour, H/V timer IRQ once per frame, CPU PPU
   register-write replay on its scanline, last-HBlank OAM update deferred to
   the next frame, DMA A1T/A1B bank wrap and CPU DMA stall cycles, Snes9x-verified
-  auto-joypad register layout, HVBJOY HBlank/VBlank flags, SLHV H/V VBlank
+  auto-joypad register layout and manual `$4016/$4017` serial shift/latch
+  state (Super Mario All-Stars input routing), HVBJOY HBlank/VBlank flags, SLHV H/V VBlank
   latch, OAM byte-address model with VBlank/force-blank OAMADDL/H reload and
   544-byte DMA stream, top-edge sprite VPos wrap, subtract-half
   negative-channel clamping, `$2139`/`$213A` VRAM read prefetch sequence,
