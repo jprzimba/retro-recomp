@@ -1,6 +1,6 @@
 #include "launcher/game_host.h"
 #include "launcher/settings_dialog.h"
-#include "renderer/d3d11_renderer.h"
+#include "renderer/game_renderer.h"
 #include "renderer/wasapi_audio.h"
 #include "renderer/input_device.h"
 #include "core/megadrive/runtime/machine.h"
@@ -19,7 +19,7 @@
 namespace RetroRecomp {
 	namespace {
 		struct HostState {
-			D3D11Renderer renderer;
+			GameRenderer renderer;
 			bool rendererReady = false;
 			bool running = true;
 			WindowMode windowMode = WindowMode::Window;
@@ -225,6 +225,12 @@ namespace RetroRecomp {
 				machine.bus().controllers().setSixButton(0, edited.sixButton);
 				machine.bus().controllers().setSixButton(1, edited.sixButton);
 				Log::instance().setDebugEnabled(edited.debugLogging);
+				if (!host.renderer.setProfile(host.settings.graphicsProfile, host.settings.dlssMode)) {
+					logError("Renderer profile change failed");
+				} else if (host.windowMode == WindowMode::Fullscreen) {
+					host.renderer.fullscreen(true);
+				}
+				logInfo("Extras: renderer %s", host.renderer.statusText().c_str());
 				if (!host.settings.save(settingsPath)) {
 					logWarn("Could not save in-game settings to %s", settingsPath.c_str());
 				}
@@ -270,7 +276,7 @@ namespace RetroRecomp {
 			};
 
 			ExtrasMenu menu;
-			menu.itemCount = [] { return 15; };
+			menu.itemCount = [] { return 17; };
 			menu.item = [&host](int i) -> ExtrasMenuItem {
 				switch (i) {
 					case 0:
@@ -303,8 +309,12 @@ namespace RetroRecomp {
 						return { "DEBUG LOG", host.settings.debugLogging ? "ON" : "OFF" };
 					case 13:
 						return { "HIGH QUALITY AUDIO", host.settings.highQualityAudio ? "ON" : "OFF" };
-					default:
+					case 14:
 						return { "BASS BOOST", host.settings.bassBoost ? "ON" : "OFF" };
+					case 15:
+						return { "GRAPHICS PROFILE", graphicsProfileName(host.settings.graphicsProfile) };
+					default:
+						return { "DLSS", dlssModeName(host.settings.dlssMode) };
 				}
 			};
 			menu.adjust = [&host, &machine, &audio, &settingsPath, applyLive, toggle, adjustInt](int i, int delta) {
@@ -366,11 +376,24 @@ namespace RetroRecomp {
 					case 13:
 						toggle(host.settings.highQualityAudio, delta);
 						break;
-					default:
+					case 14:
 						toggle(host.settings.bassBoost, delta);
 						break;
+					case 15: {
+						int profile = static_cast<int>(host.settings.graphicsProfile);
+						profile = (profile + (delta > 0 ? 1 : 2)) % 3;
+						host.settings.graphicsProfile = static_cast<GraphicsProfile>(profile);
+						break;
+					}
+					default: {
+						int mode = static_cast<int>(host.settings.dlssMode);
+						mode = (mode + (delta > 0 ? 1 : 6)) % 7;
+						host.settings.dlssMode = static_cast<DlssMode>(mode);
+						break;
+					}
 				}
 				applyLive();
+				host.renderer.setProfile(host.settings.graphicsProfile, host.settings.dlssMode);
 			};
 			return menu;
 		}
@@ -523,14 +546,15 @@ namespace RetroRecomp {
 		AddVectoredExceptionHandler(1, crashLogger);
 
 		host.rendererReady = host.renderer.init(
-			hwnd, initialPlacement.clientWidth, initialPlacement.clientHeight, settings.vsync
+			hwnd, initialPlacement.clientWidth, initialPlacement.clientHeight, settings.vsync,
+			settings.graphicsProfile, settings.dlssMode
 		);
 		if (!host.rendererReady) {
-			error = "Direct3D 11 initialization failed";
+			error = "Graphics renderer initialization failed";
 			DestroyWindow(hwnd);
 			return false;
 		}
-		logDebug("GameHost: D3D11 initialized");
+		logDebug("GameHost: renderer initialized (%s)", host.renderer.statusText().c_str());
 		if (host.settings.windowMode != WindowMode::Window) {
 			setWindowMode(host, host.settings.windowMode);
 		}
@@ -695,7 +719,7 @@ namespace RetroRecomp {
 				pcSampleCount = 0;
 				blocksSinceSample = 0;
 			}
-			host.renderer.upload(machine->framebuffer().pixels.data(), FrameBuffer::Width, FrameBuffer::Height);
+			host.renderer.upload(machine->framebuffer().pixels.data(), FrameBuffer::Width, FrameBuffer::Height, &machine->framebuffer().scene, 0, 0);
 			host.renderer.present(host.settings.vsync, host.settings.integerScale, host.settings.wideScreen, host.settings.fillWindow, host.settings.windowWidth, host.settings.windowHeight, static_cast<int>(host.settings.antiAliasing), false, false, false, machine->bus().vdp().displayWidth());
 
 			++totalFrames;
@@ -706,11 +730,12 @@ namespace RetroRecomp {
 				displayedFps = fpsFrames / (elapsed - lastFpsTime);
 				fpsFrames = 0;
 				lastFpsTime = elapsed;
-				wchar_t title[192];
+				wchar_t title[320];
+				const std::wstring resLabel = host.renderer.resolutionLabel(machine->bus().vdp().displayWidth(), FrameBuffer::Height);
 				if (host.settings.showFps) {
-					swprintf_s(title, L"%ls | %.1f FPS | %ux%u | frame %llu | F2 Extras", windowTitle.c_str(), displayedFps, FrameBuffer::Width, FrameBuffer::Height, static_cast<unsigned long long>(totalFrames));
+					swprintf_s(title, L"%ls | %.1f FPS | %ls | frame %llu | F2 Extras", windowTitle.c_str(), displayedFps, resLabel.c_str(), static_cast<unsigned long long>(totalFrames));
 				} else {
-					swprintf_s(title, L"%ls | %ux%u | F2 Extras", windowTitle.c_str(), FrameBuffer::Width, FrameBuffer::Height);
+					swprintf_s(title, L"%ls | %ls | F2 Extras", windowTitle.c_str(), resLabel.c_str());
 				}
 				SetWindowTextW(hwnd, title);
 			}

@@ -797,6 +797,38 @@ TEST(snes_machine_auto_joypad_registers_match_snes9x_layout) {
     EXPECT_EQ(machine.bus().wram()[0x301], static_cast<u8>(0x00));
 }
 
+TEST(snes_ppu_scene_metadata_layers_depth_and_motion) {
+    SnesPpu ppu;
+    setupSolidBg1(ppu);
+    ppu.writeReg(0x2C, 0x01); // TM: BG1 main screen
+    SnesFramebuffer fb;
+    ppu.render(fb);
+
+    const ScenePixel &bg1 = fb.scene.at(4, 4);
+    EXPECT_EQ(bg1.layer, static_cast<u8>(SceneLayer::Layer0));
+    EXPECT_EQ(bg1.layers, static_cast<u8>(sceneLayerBit(SceneLayer::Layer0)));
+    EXPECT_TRUE(bg1.depth < 255);
+    EXPECT_TRUE((bg1.flags & SceneFlags::Opaque) != 0);
+    EXPECT_EQ(bg1.motionX, static_cast<s16>(0));
+
+    // Scroll BG1 right by 5 source pixels: the content moves left by 5.
+    ppu.writeReg(0x0D, 0x05);
+    ppu.writeReg(0x0D, 0x00);
+    ppu.render(fb);
+    const ScenePixel &moved = fb.scene.at(4, 4);
+    EXPECT_EQ(moved.layer, static_cast<u8>(SceneLayer::Layer0));
+    EXPECT_EQ(moved.motionX, static_cast<s16>(-5));
+
+    // Disabling the layer leaves the backdrop in the metadata.
+    ppu.writeReg(0x2C, 0x00);
+    ppu.render(fb);
+    const ScenePixel &backdrop = fb.scene.at(4, 4);
+    EXPECT_EQ(backdrop.layer, static_cast<u8>(SceneLayer::Backdrop));
+    EXPECT_EQ(backdrop.layers, static_cast<u8>(sceneLayerBit(SceneLayer::Backdrop)));
+    EXPECT_EQ(backdrop.depth, static_cast<u8>(255));
+    EXPECT_EQ(backdrop.flags, static_cast<u8>(0));
+}
+
 TEST(snes_machine_serial_joypad_after_auto_joypad_matches_snes9x) {
     // Snes9x 1.63/hardware auto-joypad leaves both serial shift registers at
     // bit 16, so a manual $4016/$4017 read returns bit0=1 until software

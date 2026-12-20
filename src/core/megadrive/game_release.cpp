@@ -63,6 +63,19 @@ namespace RetroRecomp {
 			CopyFileW(source.c_str(), destination.c_str(), FALSE);
 		}
 
+		// Optional NVIDIA DLSS runtime fetched by compile.bat: copy it beside
+		// the packaged game so the standalone release can enable DLSS for the
+		// Enhanced / RTX Remastered profiles without any external setup.
+		void copyOptionalDlssRuntime(const std::string &sourceGameExe, const std::string &releaseDirectory) {
+			std::error_code ec;
+			const std::filesystem::path source = std::filesystem::path(toWide(sourceGameExe)).parent_path() / L"nvngx_dlss.dll";
+			const std::filesystem::path destination = std::filesystem::path(toWide(releaseDirectory)) / L"nvngx_dlss.dll";
+			if (!std::filesystem::exists(source, ec)) {
+				return;
+			}
+			std::filesystem::copy_file(source, destination, std::filesystem::copy_options::overwrite_existing, ec);
+		}
+
 		void writeReadme(const std::string &releaseDirectory, const std::string &romPath) {
 			const std::string exe = toUtf8(
 				std::filesystem::path(toWide(releaseExePath(romPath, releaseDirectory)))
@@ -82,7 +95,8 @@ namespace RetroRecomp {
 			  << "  input_movie.bin        last session's controller input (auto-recorded)\n"
 			  << "  game.log               run log; contains a \"Possible hang\" warning\n"
 			  << "                         with the guest PC if the game ever freezes\n"
-			  << "  d3dcompiler_47.dll     optional local copy when available\n\n"
+			  << "  d3dcompiler_47.dll     optional local copy when available\n"
+			  << "  nvngx_dlss.dll         NVIDIA DLSS runtime for Enhanced/RTX profiles (optional)\n\n"
 			  << "The ROM is embedded inside the executable, so the original ROM file is\n"
 			  << "not required to play. Do not redistribute this executable: it contains\n"
 			  << "copyrighted ROM data supplied by the user.\n"
@@ -152,6 +166,7 @@ namespace RetroRecomp {
 		std::filesystem::remove(toWide(joinPath(releaseDirectory, "game.ini")), iniEc);
 
 		copyD3DCompiler(releaseDirectory);
+		copyOptionalDlssRuntime(sourceGameExe, releaseDirectory);
 		writeReadme(releaseDirectory, romPath);
 		return true;
 	}

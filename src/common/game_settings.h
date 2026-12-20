@@ -31,6 +31,60 @@ namespace RetroRecomp {
 		Fullscreen = 2
 	};
 
+	// Graphics presentation profile. Classic preserves the raw pixel-art
+	// pipeline. Enhanced uses the D3D12 scene-relighting path; RTX Remastered
+	// enables the DXR ray-traced pipeline. Both use the shared SceneMetadata
+	// G-buffer and can optionally run DLSS Super Resolution / DLAA.
+	enum class GraphicsProfile : int {
+		Classic = 0,
+		Enhanced = 1,
+		RtxRemastered = 2
+	};
+
+	// NVIDIA DLSS mode for the Enhanced / RTX Remastered D3D12 renderer.
+	// Auto enables DLSS Quality when supported; Classic ignores this setting.
+	enum class DlssMode : int {
+		Off = 0,
+		Auto = 1,
+		Quality = 2,
+		Balanced = 3,
+		Performance = 4,
+		UltraPerformance = 5,
+		Dlaa = 6
+	};
+
+	inline const char* dlssModeName(DlssMode mode) {
+		switch (mode) {
+			case DlssMode::Off:
+				return "Off";
+			case DlssMode::Auto:
+				return "Auto";
+			case DlssMode::Quality:
+				return "Quality";
+			case DlssMode::Balanced:
+				return "Balanced";
+			case DlssMode::Performance:
+				return "Performance";
+			case DlssMode::UltraPerformance:
+				return "Ultra Performance";
+			case DlssMode::Dlaa:
+				return "DLAA";
+		}
+		return "Auto";
+	}
+
+	inline const char* graphicsProfileName(GraphicsProfile profile) {
+		switch (profile) {
+			case GraphicsProfile::Classic:
+				return "Classic";
+			case GraphicsProfile::Enhanced:
+				return "Enhanced";
+			case GraphicsProfile::RtxRemastered:
+				return "RTX Remastered";
+		}
+		return "Classic";
+	}
+
 	struct PresentationSettings {
 		int windowWidth = 1280;
 		int windowHeight = 720;
@@ -42,6 +96,8 @@ namespace RetroRecomp {
 		bool showFps = true;
 		bool audioEnabled = true;
 		AntiAliasing antiAliasing = AntiAliasing::Off;
+		GraphicsProfile graphicsProfile = GraphicsProfile::Classic;
+		DlssMode dlssMode = DlssMode::Auto;
 		float volume = 0.8f;
 		int musicVolume = 100;
 		int sfxVolume = 100;
@@ -99,6 +155,24 @@ namespace RetroRecomp {
 				aa = static_cast<int>(AntiAliasing::SmoothSharp);
 			}
 			s.antiAliasing = static_cast<AntiAliasing>(aa);
+		} else if (k == "graphicsProfile") {
+			int profile = num();
+			if (profile < 0) {
+				profile = 0;
+			}
+			if (profile > static_cast<int>(GraphicsProfile::RtxRemastered)) {
+				profile = static_cast<int>(GraphicsProfile::RtxRemastered);
+			}
+			s.graphicsProfile = static_cast<GraphicsProfile>(profile);
+		} else if (k == "dlssMode") {
+			int mode = num();
+			if (mode < 0) {
+				mode = 0;
+			}
+			if (mode > static_cast<int>(DlssMode::Dlaa)) {
+				mode = static_cast<int>(DlssMode::Dlaa);
+			}
+			s.dlssMode = static_cast<DlssMode>(mode);
 		} else if (k == "volume") {
 			s.volume = static_cast<float>(std::atof(v.c_str()));
 		} else if (k == "musicVolume") {
@@ -161,6 +235,12 @@ namespace RetroRecomp {
 		s.windowMode = static_cast<WindowMode>(
 			std::clamp(static_cast<int>(s.windowMode), 0, 2)
 		);
+		s.graphicsProfile = static_cast<GraphicsProfile>(
+			std::clamp(static_cast<int>(s.graphicsProfile), 0, 2)
+		);
+		s.dlssMode = static_cast<DlssMode>(
+			std::clamp(static_cast<int>(s.dlssMode), 0, static_cast<int>(DlssMode::Dlaa))
+		);
 	}
 
 	inline void savePresentationSettings(std::ostream &f, const PresentationSettings &s) {
@@ -174,6 +254,8 @@ namespace RetroRecomp {
 		  << "showFps=" << (s.showFps ? 1 : 0) << "\n"
 		  << "audioEnabled=" << (s.audioEnabled ? 1 : 0) << "\n"
 		  << "antiAliasing=" << static_cast<int>(s.antiAliasing) << "\n"
+		  << "graphicsProfile=" << static_cast<int>(s.graphicsProfile) << "\n"
+		  << "dlssMode=" << static_cast<int>(s.dlssMode) << "\n"
 		  << "volume=" << s.volume << "\n"
 		  << "musicVolume=" << s.musicVolume << "\n"
 		  << "sfxVolume=" << s.sfxVolume << "\n"

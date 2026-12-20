@@ -40,6 +40,8 @@ namespace RetroRecomp {
 			HWND musicVolume = nullptr;
 			HWND sfxVolume = nullptr;
 			HWND antiAliasing = nullptr;
+			HWND graphicsProfile = nullptr;
+			HWND dlssMode = nullptr;
 			HWND windowMode = nullptr;
 			HWND vsync = nullptr;
 			HWND integerScale = nullptr;
@@ -401,6 +403,10 @@ namespace RetroRecomp {
 			dlg.settings->sfxVolume = std::clamp(static_cast<int>(wcstol(buf, nullptr, 10)), 0, 100);
 			int aaSel = static_cast<int>(SendMessageW(dlg.antiAliasing, CB_GETCURSEL, 0, 0));
 			dlg.settings->antiAliasing = static_cast<AntiAliasing>(std::clamp(aaSel, 0, 2));
+			int profileSel = static_cast<int>(SendMessageW(dlg.graphicsProfile, CB_GETCURSEL, 0, 0));
+			dlg.settings->graphicsProfile = static_cast<GraphicsProfile>(std::clamp(profileSel, 0, 2));
+			int dlssSel = static_cast<int>(SendMessageW(dlg.dlssMode, CB_GETCURSEL, 0, 0));
+			dlg.settings->dlssMode = static_cast<DlssMode>(std::clamp(dlssSel, 0, 6));
 			const WindowMode windowModes[] = { WindowMode::Borderless, WindowMode::Fullscreen,
 				                               WindowMode::Window };
 			int modeSel = static_cast<int>(SendMessageW(dlg.windowMode, CB_GETCURSEL, 0, 0));
@@ -868,8 +874,16 @@ namespace RetroRecomp {
 					}
 					SendMessageW(dlg->antiAliasing, CB_SETCURSEL, static_cast<WPARAM>(dlg->settings->antiAliasing), 0);
 
-					text(0, L"Window mode", 24, 228, 170, 22);
-					dlg->windowMode = combo(0, 200, 224, 190, 120);
+					text(0, L"Graphics profile", 24, 228, 170, 22);
+					dlg->graphicsProfile = combo(0, 200, 224, 190, 140);
+					const wchar_t* graphicsProfiles[] = { L"Classic (pixel art)", L"Enhanced", L"RTX Remastered (experimental)" };
+					for (auto* m : graphicsProfiles) {
+						SendMessageW(dlg->graphicsProfile, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(m));
+					}
+					SendMessageW(dlg->graphicsProfile, CB_SETCURSEL, static_cast<WPARAM>(dlg->settings->graphicsProfile), 0);
+
+					text(0, L"Window mode", 24, 262, 170, 22);
+					dlg->windowMode = combo(0, 200, 258, 190, 120);
 					const wchar_t* windowModes[] = { L"Borderless", L"Fullscreen", L"Window" };
 					for (auto* m : windowModes) {
 						SendMessageW(dlg->windowMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(m));
@@ -888,12 +902,12 @@ namespace RetroRecomp {
 					const ControllerPlatform platform = dlg->bindings ? dlg->bindings->platform : ControllerPlatform::MegaDrive;
 					std::wstring platformText = L"Platform: ";
 					platformText += platform == ControllerPlatform::Snes ? L"Super Nintendo (SNES)" : L"Sega Mega Drive";
-					text(0, platformText.c_str(), 24, 264, 370, 22);
+					text(0, platformText.c_str(), 24, 298, 370, 22);
 
 					const bool isSnesPlatform = platform == ControllerPlatform::Snes;
 					const bool showSfa2Patches = isSnesPlatform && dlg->showSfa2Patches;
 					if (showSfa2Patches) {
-						dlg->snesFixGroup = track(0, CreateWindowExW(0, L"BUTTON", L"SNES fixes", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | BS_GROUPBOX, 24, 300, 410, 150, hwnd, nullptr, nullptr, nullptr));
+						dlg->snesFixGroup = track(0, CreateWindowExW(0, L"BUTTON", L"SNES fixes", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | BS_GROUPBOX, 24, 334, 410, 150, hwnd, nullptr, nullptr, nullptr));
 						SendMessageW(dlg->snesFixGroup, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
 						SetWindowTheme(dlg->snesFixGroup, L"DarkMode_Explorer", nullptr);
 					}
@@ -919,9 +933,17 @@ namespace RetroRecomp {
 					const int audioOptY = showSixButton ? 280 : 252;
 					dlg->highQualityAudio = check(460, audioOptY, 360, L"High quality audio", dlg->settings->highQualityAudio);
 					dlg->bassBoost = check(460, audioOptY + 28, 360, L"Bass boost", dlg->settings->bassBoost);
+
+					text(0, L"DLSS", 460, audioOptY + 66, 130, 22);
+					dlg->dlssMode = combo(0, 600, audioOptY + 62, 200, 180);
+					const wchar_t* dlssModes[] = { L"Off", L"Auto", L"Quality", L"Balanced", L"Performance", L"Ultra Performance", L"DLAA" };
+					for (auto* m : dlssModes) {
+						SendMessageW(dlg->dlssMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(m));
+					}
+					SendMessageW(dlg->dlssMode, CB_SETCURSEL, static_cast<WPARAM>(dlg->settings->dlssMode), 0);
 					if (showSfa2Patches) {
-						dlg->applySfa2Patches = check(40, 328, 380, L"Apply Patches", dlg->settings->applySfa2Patches);
-						text(0, L"Applies Street Fighter Alpha 2 (USA) patches: shortens the pre-fight SPC700 audio upload pause and restores Sodom's name (fixes KATANA). Applying resets the game.", 40, 356, 380, 76);
+						dlg->applySfa2Patches = check(40, 362, 380, L"Apply Patches", dlg->settings->applySfa2Patches);
+						text(0, L"Applies Street Fighter Alpha 2 (USA) patches: shortens the pre-fight SPC700 audio upload pause and restores Sodom's name (fixes KATANA). Applying resets the game.", 40, 390, 380, 76);
 						// Group boxes paint their background over overlapping siblings if
 						// they sit above them in z-order; keep the frame behind its text.
 						SetWindowPos(dlg->snesFixGroup, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);

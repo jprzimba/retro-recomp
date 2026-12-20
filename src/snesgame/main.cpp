@@ -13,7 +13,7 @@
 #include "common/paths.h"
 #include "common/resource_ids.h"
 #include "launcher/settings_dialog.h"
-#include "renderer/d3d11_renderer.h"
+#include "renderer/game_renderer.h"
 #include "renderer/input_device.h"
 #include "renderer/wasapi_audio.h"
 #include "core/snes/cache.h"
@@ -50,7 +50,7 @@ namespace {
 	constexpr int kStageWidth = 320;
 	constexpr UINT kExtrasCommand = 0x9000;
 
-	D3D11Renderer* g_renderer = nullptr;
+	GameRenderer* g_renderer = nullptr;
 	bool g_rendererReady = false;
 	bool g_settingsRequested = false;
 	bool g_windowModeToggle = false;
@@ -130,7 +130,7 @@ namespace {
 		return p;
 	}
 
-	void setWindowMode(HWND hwnd, D3D11Renderer &renderer, PresentationSettings &settings, WindowMode mode, WindowMode &currentMode) {
+	void setWindowMode(HWND hwnd, GameRenderer &renderer, PresentationSettings &settings, WindowMode mode, WindowMode &currentMode) {
 		if (currentMode == mode) {
 			return;
 		}
@@ -173,7 +173,7 @@ namespace {
 		machine.audioMixer().setVolume(settings.volume);
 	}
 
-	void openExtras(HINSTANCE instance, HWND hwnd, D3D11Renderer &renderer, SnesMachine &machine, WasapiAudio &audio, SnesSettings &settings, WindowMode &currentMode, const std::string &settingsPath, const SnesRom &rom, const std::string &cachePath) {
+	void openExtras(HINSTANCE instance, HWND hwnd, GameRenderer &renderer, SnesMachine &machine, WasapiAudio &audio, SnesSettings &settings, WindowMode &currentMode, const std::string &settingsPath, const SnesRom &rom, const std::string &cachePath) {
 		const PresentationSettings before = settings;
 		if (settings.audioEnabled) {
 			audio.stop();
@@ -210,6 +210,12 @@ namespace {
 			if (settings.windowMode != currentMode) {
 				setWindowMode(hwnd, renderer, settings, settings.windowMode, currentMode);
 			}
+			if (!renderer.setProfile(settings.graphicsProfile, settings.dlssMode)) {
+				Log::instance().write(LogLevel::Error, "Could not apply graphics profile");
+			} else if (currentMode == WindowMode::Fullscreen) {
+				renderer.fullscreen(true);
+			}
+			Log::instance().write(LogLevel::Info, "Renderer: " + renderer.statusText());
 			if (before.applySfa2Patches != settings.applySfa2Patches) {
 				machine.setApplySfa2Patches(settings.applySfa2Patches);
 				if (!machine.loadRom(rom)) {
@@ -315,7 +321,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 	Log::instance().setFile(joinPath(exeDir, "game.log"));
 	Log::instance().setDebugEnabled(settings.debugLogging);
 	Log::instance().write(LogLevel::Info, "SNES game starting");
-	Log::instance().write(LogLevel::Info, "Settings: window=" + std::to_string(settings.windowWidth) + "x" + std::to_string(settings.windowHeight) + " mode=" + std::to_string(static_cast<int>(settings.windowMode)) + " vsync=" + (settings.vsync ? "1" : "0") + " integerScale=" + (settings.integerScale ? "1" : "0") + " wideScreen=" + (settings.wideScreen ? "1" : "0") + " fillWindow=" + (settings.fillWindow ? "1" : "0") + " antiAliasing=" + std::to_string(static_cast<int>(settings.antiAliasing)) + " applySfa2Patches=" + (settings.applySfa2Patches ? "1" : "0"));
+	Log::instance().write(LogLevel::Info, "Settings: window=" + std::to_string(settings.windowWidth) + "x" + std::to_string(settings.windowHeight) + " mode=" + std::to_string(static_cast<int>(settings.windowMode)) + " vsync=" + (settings.vsync ? "1" : "0") + " integerScale=" + (settings.integerScale ? "1" : "0") + " wideScreen=" + (settings.wideScreen ? "1" : "0") + " fillWindow=" + (settings.fillWindow ? "1" : "0") + " antiAliasing=" + std::to_string(static_cast<int>(settings.antiAliasing)) + " graphicsProfile=" + std::to_string(static_cast<int>(settings.graphicsProfile)) + " dlssMode=" + std::to_string(static_cast<int>(settings.dlssMode)) + " applySfa2Patches=" + (settings.applySfa2Patches ? "1" : "0"));
 
 	const std::string ownPath = ownExecutablePath();
 	const SnesEmbeddedRom embedded = readEmbeddedSnesRom(ownPath);
@@ -414,12 +420,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 		AppendMenuW(sysMenu, MF_STRING, kExtrasCommand, L"Extras...\tF2");
 	}
 
-	D3D11Renderer renderer;
-	if (!renderer.init(hwnd, initialPlacement.clientWidth, initialPlacement.clientHeight, settings.vsync)) {
+	GameRenderer renderer;
+	if (!renderer.init(hwnd, initialPlacement.clientWidth, initialPlacement.clientHeight, settings.vsync, settings.graphicsProfile, settings.dlssMode)) {
 		DestroyWindow(hwnd);
 		CoUninitialize();
-		return showError(L"Direct3D 11 initialization failed.");
+		return showError(L"Graphics renderer initialization failed (Direct3D 11/12).");
 	}
+	Log::instance().write(LogLevel::Info, "Renderer: " + renderer.statusText());
 	g_renderer = &renderer;
 	g_rendererReady = true;
 	WindowMode currentMode = WindowMode::Window;
@@ -494,7 +501,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 		for (int y = 0; y < kSourceHeight; ++y) {
 			std::memcpy(stage.data() + static_cast<size_t>(y) * kStageWidth + 32, fb.data() + static_cast<size_t>(y) * fb.width(), static_cast<size_t>(kSourceWidth) * sizeof(u32));
 		}
-		renderer.upload(stage.data(), kStageWidth, kSourceHeight);
+		renderer.upload(stage.data(), kStageWidth, kSourceHeight, &fb.scene, 32, 0);
 		RECT client {};
 		GetClientRect(hwnd, &client);
 		const int clientW = client.right - client.left;
@@ -513,11 +520,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 			const double fps = titleFrames / (elapsed - lastTitleTime);
 			titleFrames = 0;
 			lastTitleTime = elapsed;
-			wchar_t titleBuf[256] {};
+			wchar_t titleBuf[384] {};
+			const std::wstring resLabel = renderer.resolutionLabel(kSourceWidth, kSourceHeight);
 			if (settings.showFps) {
-				swprintf_s(titleBuf, L"%ls | %.1f FPS | %ux%u | frame %llu | F2 Extras", baseTitle.c_str(), fps, kSourceWidth, kSourceHeight, static_cast<unsigned long long>(frames));
+				std::swprintf(titleBuf, sizeof(titleBuf) / sizeof(titleBuf[0]), L"%ls | %.1f FPS | %ls | frame %llu | F2 Extras", baseTitle.c_str(), fps, resLabel.c_str(), static_cast<unsigned long long>(frames));
 			} else {
-				swprintf_s(titleBuf, L"%ls | F2 Extras", baseTitle.c_str());
+				std::swprintf(titleBuf, sizeof(titleBuf) / sizeof(titleBuf[0]), L"%ls | %ls | F2 Extras", baseTitle.c_str(), resLabel.c_str());
 			}
 			SetWindowTextW(hwnd, titleBuf);
 		}

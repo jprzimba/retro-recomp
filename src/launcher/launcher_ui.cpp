@@ -479,6 +479,8 @@ namespace RetroRecomp {
 			Resolution,
 			Toggle,
 			AntiAliasing,
+			GraphicsProfile,
+			DlssMode,
 			Percent,
 			BindKeyboard,
 			BindXbox,
@@ -530,6 +532,8 @@ namespace RetroRecomp {
 				{ L"Wide Screen", L"Present the picture in a 16:9 frame.", RowKind::Toggle, static_cast<int>(ToggleField::WideScreen) },
 				{ L"Fill Window", L"Stretch the picture to fill the window, ignoring aspect ratio.", RowKind::Toggle, static_cast<int>(ToggleField::FillWindow) },
 				{ L"Anti-Aliasing", L"Off is pixel-sharp. FXAA softens edges; Smooth+Sharp upscales smoothly and re-sharpens.", RowKind::AntiAliasing, 0 },
+				{ L"Graphics Profile", L"Classic preserves the original D3D11 pixel-art path. Enhanced uses the D3D12 scene-relighting path. RTX Remastered uses real DXR ray-traced shadows, ambient occlusion and reflections over the reconstructed 2.5D scene.", RowKind::GraphicsProfile, 0 },
+				{ L"DLSS", L"NVIDIA DLSS Super Resolution or DLAA for Enhanced/RTX Remastered (Auto = Quality when supported). Off disables temporal upscaling; Classic ignores this setting.", RowKind::DlssMode, 0 },
 				{ L"Show FPS", L"Show the frame rate in the game window title bar.", RowKind::Toggle, static_cast<int>(ToggleField::ShowFps) },
 				{ L"Debug Logging", L"Write detailed emulator diagnostics to the log file.", RowKind::Toggle, static_cast<int>(ToggleField::DebugLogging) },
 			};
@@ -897,6 +901,14 @@ namespace RetroRecomp {
 						tickCount = 3;
 						tickIndex = static_cast<int>(settings_.antiAliasing);
 						break;
+					case RowKind::GraphicsProfile:
+						tickCount = 3;
+						tickIndex = static_cast<int>(settings_.graphicsProfile);
+						break;
+					case RowKind::DlssMode:
+						tickCount = 7;
+						tickIndex = static_cast<int>(settings_.dlssMode);
+						break;
 					case RowKind::Toggle: {
 						tickCount = 2;
 						bool on = false;
@@ -1084,6 +1096,14 @@ namespace RetroRecomp {
 				static constexpr const wchar_t* kNames[] = { L"Off", L"FXAA", L"Smooth+Sharp" };
 				return kNames[std::clamp(static_cast<int>(settings_.antiAliasing), 0, 2)];
 			}
+			case RowKind::GraphicsProfile: {
+				static constexpr const wchar_t* kNames[] = { L"Classic", L"Enhanced", L"RTX Remastered" };
+				return kNames[std::clamp(static_cast<int>(settings_.graphicsProfile), 0, 2)];
+			}
+			case RowKind::DlssMode: {
+				static constexpr const wchar_t* kNames[] = { L"Off", L"Auto", L"Quality", L"Balanced", L"Performance", L"Ultra Performance", L"DLAA" };
+				return kNames[std::clamp(static_cast<int>(settings_.dlssMode), 0, 6)];
+			}
 			case RowKind::Percent: {
 				int pct = 0;
 				switch (static_cast<PercentField>(row.param)) {
@@ -1147,6 +1167,16 @@ namespace RetroRecomp {
 			case RowKind::AntiAliasing: {
 				int v = (static_cast<int>(settings_.antiAliasing) + step + 3) % 3;
 				settings_.antiAliasing = static_cast<AntiAliasing>(v);
+				break;
+			}
+			case RowKind::GraphicsProfile: {
+				int v = (static_cast<int>(settings_.graphicsProfile) + step + 3) % 3;
+				settings_.graphicsProfile = static_cast<GraphicsProfile>(v);
+				break;
+			}
+			case RowKind::DlssMode: {
+				int v = (static_cast<int>(settings_.dlssMode) + step + 7) % 7;
+				settings_.dlssMode = static_cast<DlssMode>(v);
 				break;
 			}
 			case RowKind::Resolution: {
@@ -1947,6 +1977,8 @@ namespace RetroRecomp {
 						settings_.wideScreen = def.wideScreen;
 						settings_.fillWindow = def.fillWindow;
 						settings_.antiAliasing = def.antiAliasing;
+						settings_.graphicsProfile = def.graphicsProfile;
+						settings_.dlssMode = def.dlssMode;
 						settings_.showFps = def.showFps;
 						settings_.debugLogging = def.debugLogging;
 					} else if (settingsCategory_ == 1) {

@@ -1,4 +1,5 @@
 #pragma once
+#include "common/scene_metadata.h"
 #include "common/types.h"
 #include <vector>
 
@@ -8,9 +9,14 @@ namespace RetroRecomp {
 		static constexpr int Width = 320;
 		static constexpr int Height = 224;
 		std::vector<u32> pixels;
+		// Per-pixel scene reconstruction hints exported alongside the classic
+		// frame (layer, priority depth, layer masks, shadow/highlight motion).
+		SceneMetadata scene;
 
 		FrameBuffer() :
-			pixels(Width * Height, 0xFF000000u) { }
+			pixels(Width * Height, 0xFF000000u) {
+			scene.reset(Width, Height);
+		}
 		void clear(u32 color = 0xFF000000u) {
 			std::fill(pixels.begin(), pixels.end(), color);
 		}

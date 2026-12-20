@@ -307,6 +307,7 @@ namespace RetroRecomp {
 		bus_.controllers().setButtons(0, input.port1);
 		bus_.controllers().setButtons(1, input.port2);
 		bus_.vdp().beginFrame();
+		framebuffer_.scene.reset(FrameBuffer::Width, FrameBuffer::Height);
 
 		auto* z80 = bus_.z80();
 		auto* ym = bus_.ym2612();
@@ -387,7 +388,8 @@ namespace RetroRecomp {
 			}
 
 			if (line < kLinesPerFrameNtsc && !std::getenv("MD_NO_RENDER")) {
-				int activeWidth = bus_.vdp().renderLine(static_cast<int>(line), framebuffer_.row(std::min<int>(static_cast<int>(line), FrameBuffer::Height - 1)));
+				const int outputLine = std::min<int>(static_cast<int>(line), FrameBuffer::Height - 1);
+				int activeWidth = bus_.vdp().renderLine(static_cast<int>(line), framebuffer_.row(outputLine), framebuffer_.scene.row(outputLine));
 				(void)activeWidth;
 			}
 

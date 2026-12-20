@@ -22,6 +22,8 @@ TEST(settings_roundtrip_and_minimum_window) {
     saved.windowMode = WindowMode::Borderless;
     saved.wideScreen = true;
     saved.antiAliasing = AntiAliasing::Fxaa;
+    saved.graphicsProfile = GraphicsProfile::RtxRemastered;
+    saved.dlssMode = DlssMode::Dlaa;
     saved.musicVolume = 25;
     saved.sfxVolume = 75;
     saved.applySfa2Patches = true;
@@ -37,6 +39,10 @@ TEST(settings_roundtrip_and_minimum_window) {
     EXPECT_TRUE(loaded.wideScreen);
     EXPECT_EQ(static_cast<int>(loaded.antiAliasing),
               static_cast<int>(AntiAliasing::Fxaa));
+    EXPECT_EQ(static_cast<int>(loaded.graphicsProfile),
+              static_cast<int>(GraphicsProfile::RtxRemastered));
+    EXPECT_EQ(static_cast<int>(loaded.dlssMode),
+              static_cast<int>(DlssMode::Dlaa));
     EXPECT_EQ(loaded.musicVolume, 25);
     EXPECT_EQ(loaded.sfxVolume, 75);
     EXPECT_TRUE(loaded.applySfa2Patches);
@@ -49,6 +55,8 @@ TEST(settings_roundtrip_and_minimum_window) {
     // bicubic SmoothSharp mode that replaced it.
     Settings fresh;
     EXPECT_EQ(static_cast<int>(fresh.antiAliasing), static_cast<int>(AntiAliasing::Off));
+    EXPECT_EQ(static_cast<int>(fresh.graphicsProfile), static_cast<int>(GraphicsProfile::Classic));
+    EXPECT_EQ(static_cast<int>(fresh.dlssMode), static_cast<int>(DlssMode::Auto));
     {
         std::ofstream f(path, std::ios::trunc);
         f << "antiAliasing=2\n";

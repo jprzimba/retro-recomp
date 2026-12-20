@@ -215,6 +215,57 @@ TEST(vdp_plane_render) {
     v.renderLine(0, line);
     EXPECT_EQ(line[0], 0xFFFFFFFFu);}
 
+TEST(vdp_scene_metadata_layers_depth_and_motion) {
+    Rom rom;
+    rom.data.assign(0x1000, 0);
+    Bus bus;
+    bus.init(&rom);
+    Vdp& v = bus.vdp();
+    v.reset();
+    writeReg(v, 0, 0x04);
+    writeReg(v, 1, 0x44);      // display on, mode 5, no VInt
+    writeReg(v, 2, 0x00);      // plane A at 0
+    writeReg(v, 4, 0x07);      // plane B at 0xE000
+    writeReg(v, 5, 0x00);      // sprite table at 0
+    writeReg(v, 7, 0x00);
+    writeReg(v, 12, 0x81);     // H40 (320px, no x offset)
+    writeReg(v, 13, 0x3F);     // hscroll at 0xFC00
+    writeReg(v, 15, 2);
+    writeReg(v, 16, 0x11);     // 64x64 planes
+    setVramAddress(v, 0xFC00);
+    for (int i = 0; i < 8; ++i) v.writeData(0);
+    setVramAddress(v, 0xE000);
+    v.writeData(0);            // plane B cell 0 transparent
+    setVramAddress(v, 0x0000);
+    v.writeData(0x0001);       // plane A cell 0: tile 1 palette 0
+    setVramAddress(v, 0x0020);
+    v.writeData(0xF000);       // tile 1 pixel (0,0) = colour 15
+    for (int i = 1; i < 16; ++i) v.writeData(0);
+    setCramAddress(v, 0x1E);
+    v.writeData(0x0EEE);       // CRAM 15 = white
+
+    u32 line[320] {};
+    ScenePixel scene[320] {};
+    v.renderLine(0, line, scene);
+    EXPECT_EQ(scene[0].layer, static_cast<u8>(SceneLayer::Layer0));
+    EXPECT_EQ(scene[0].layers, static_cast<u8>(sceneLayerBit(SceneLayer::Layer0)));
+    EXPECT_EQ(scene[0].depth, static_cast<u8>(255 - 32)); // priority 1
+    EXPECT_TRUE((scene[0].flags & SceneFlags::Opaque) != 0);
+    EXPECT_EQ(scene[0].motionX, static_cast<s16>(0));
+    EXPECT_EQ(scene[100].layer, static_cast<u8>(SceneLayer::Backdrop));
+    EXPECT_EQ(scene[100].depth, static_cast<u8>(255));
+    EXPECT_TRUE((scene[100].layers & sceneLayerBit(SceneLayer::Backdrop)) != 0);
+
+    // Shift plane A horizontally by +2 pixels: pixel 0 wraps in at x=2 and
+    // the scene motion hint is -2 source pixels.
+    setVramAddress(v, 0xFC00);
+    v.writeData(0x0002);
+    ScenePixel moved[320] {};
+    v.renderLine(0, line, moved);
+    EXPECT_EQ(moved[2].layer, static_cast<u8>(SceneLayer::Layer0));
+    EXPECT_EQ(moved[2].motionX, static_cast<s16>(-2));
+}
+
 TEST(vdp_shadow_highlight_operator_sense) {
     Rom rom;
     rom.data.assign(0x1000, 0);
