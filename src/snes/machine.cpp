@@ -54,6 +54,7 @@ namespace RetroRecomp::snes {
 		ppu_.reset();
 		ppu_.setPal(pal_);
 		cx4_.reset();
+		bus_.sdd1().reset();
 		audioMixer_.reset();
 		apu_.setAudioMixer(&audioMixer_);
 		apu_.reset();
@@ -472,7 +473,19 @@ namespace RetroRecomp::snes {
 		if (nmitimen_ & 0x80) {
 			nmiFlag_ = true;
 			if (!cpu_.stopped) {
-				snesCpuNmi(cpu_, bus_);
+				// Hardware asserts the VBlank NMI a few master clocks after the
+				// RDNMI ($4210) flag becomes readable, so the instruction in
+				// flight can observe bit7 set before the NMI vector is taken.
+				// That ordering matters for games whose NMI handler
+				// acknowledges $4210 while the main thread polls it for VBlank
+				// (Street Fighter Alpha 2's WaitVBlank otherwise spins forever
+				// because the handler clears the flag first).
+				if (!cpu_.waiting) {
+					runCpuTo(cpu_.cycles + 4);
+				}
+				if (!cpu_.stopped) {
+					snesCpuNmi(cpu_, bus_);
+				}
 			}
 		}
 		runCpuTo(frameCycles);
@@ -543,8 +556,22 @@ namespace RetroRecomp::snes {
 		std::memcpy(dmaRegs, frameBaseDmaRegs_, sizeof dmaRegs);
 		size_t nextDmaWrite = 0;
 		Channel channels[8] {};
+		// DMA/HDMA control writes during PPU line V=y take effect at that
+		// line's HBlank, so they are available when building snapshot row y
+		// (output row y samples PPU V=y+1). CPU PPU register writes on line
+		// V=y+1 affect the pixels of that same output row, so their replay
+		// boundary is one line later.
 		auto rowEndCycle = [&](int y) -> u32 {
 			return static_cast<u32>((static_cast<u64>(y + 1) * frameCycles) / totalLines);
+		};
+		// HBlank starts around dot 274 of 341. A CPU register write during the
+		// active portion of line V affects that line's pixels; a write in
+		// HBlank of line V takes effect on line V+1. Output row y samples line
+		// V=y+1, so its register snapshot spans the interval from HBlank of
+		// line y to HBlank of line y+1.
+		const u32 hblankOffset = static_cast<u32>((static_cast<u64>(frameCycles) * 274u) / (341u * totalLines));
+		auto cpuWriteEndCycle = [&](int y) -> u32 {
+			return static_cast<u32>((static_cast<u64>(y + 1) * frameCycles) / totalLines) + hblankOffset;
 		};
 		auto configureChannel = [&](int ch, bool startOfFrame) {
 			Channel &c = channels[ch];
@@ -734,7 +761,7 @@ namespace RetroRecomp::snes {
 			// CPU register writes made during the visible period take effect on
 			// their scanline (for example MK2's H/V-IRQ forced-blank split).
 			// Output row y corresponds to PPU V-counter line y+1.
-			const u32 rowEnd = rowEndCycle(y);
+			const u32 rowEnd = cpuWriteEndCycle(y);
 			while (nextWrite < framePpuWrites_.size() && framePpuWrites_[nextWrite].cycle <= rowEnd) {
 				const PpuRegWrite &w = framePpuWrites_[nextWrite++];
 				ppu_.writeReg(w.reg, w.value);

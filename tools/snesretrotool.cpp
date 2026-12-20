@@ -48,7 +48,8 @@ void printInfo(const SnesRom& rom) {
                 i.fastRom ? " (FastROM)" : "");
     std::printf("Header offset:    $%06X\n", i.headerOffset);
     std::printf("Title:            %s\n", i.title.c_str());
-    std::printf("Cartridge type:   $%02X\n", i.cartType);
+    std::printf("Cartridge type:   $%02X%s\n", i.cartType,
+                i.sdd1 ? " (S-DD1 decompression + MMC)" : "");
     std::printf("ROM size:         code $%02X -> %u bytes\n", i.romSizeCode, i.romSize);
     std::printf("SRAM size:        code $%02X -> %u bytes\n", i.sramSizeCode, i.sramSize);
     std::printf("Region:           $%02X (%s)\n", i.region, i.regionName.c_str());

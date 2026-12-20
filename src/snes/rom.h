@@ -37,6 +37,10 @@ namespace RetroRecomp::snes {
 		std::string title; // 21-byte field, trailing spaces trimmed
 		SnesMapMode mapMode = SnesMapMode::Unknown;
 		bool fastRom = false;
+		// Cartridge type $43/$45 with map-mode byte $32 is an S-DD1 game
+		// (Street Fighter Alpha 2, Star Ocean). The container maps it as LoROM
+		// with the S-DD1 MMC/decompressor enabled in SnesBus.
+		bool sdd1 = false;
 		u8 cartType = 0;
 		u8 romSizeCode = 0;
 		u32 romSize = 0; // declared size, 1 << (romSizeCode + 10)

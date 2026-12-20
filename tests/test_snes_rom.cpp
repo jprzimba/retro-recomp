@@ -171,6 +171,33 @@ TEST(snes_corrupt_map_byte_falls_back_to_matching_checksum) {
 }
 
 
+TEST(snes_sdd1_map_byte_is_detected_as_lorom_coprocessor) {
+    // Street Fighter Alpha 2 / Star Ocean declare map-mode byte $32 with
+    // cartridge type $43 (or $45). Snes9x keys on the pair $4332/$4532; the
+    // container must accept it as LoROM (FastROM bit 4 set) and flag S-DD1.
+    std::vector<u8> raw = makeSnesImage(0x8000, 0x32, "STREET FIGHTER ALPHA2", 0x4000);
+    raw[0x7FD6] = 0x43;
+    raw[0x7FDC] = raw[0x7FDD] = raw[0x7FDE] = raw[0x7FDF] = 0;
+    u16 sum = 0;
+    for (u8 b : raw) sum = static_cast<u16>(sum + b);
+    const u16 stored = static_cast<u16>(sum + 0x1FE);
+    raw[0x7FDE] = static_cast<u8>(stored & 0xFF);
+    raw[0x7FDF] = static_cast<u8>(stored >> 8);
+    raw[0x7FDC] = static_cast<u8>((stored ^ 0xFFFF) & 0xFF);
+    raw[0x7FDD] = static_cast<u8>(((stored ^ 0xFFFF) >> 8) & 0xFF);
+
+    SnesRom rom;
+    EXPECT_TRUE(rom.loadFromMemory(raw, "sfa2.sfc"));
+    EXPECT_TRUE(rom.info.valid);
+    EXPECT_TRUE(rom.info.mapMode == SnesMapMode::LoRom);
+    EXPECT_TRUE(rom.info.fastRom);
+    EXPECT_TRUE(rom.info.sdd1);
+    EXPECT_EQ(rom.info.cartType, 0x43u);
+    EXPECT_EQ(rom.info.headerOffset, 0x7FC0u);
+    EXPECT_TRUE(rom.info.checksumMatches);
+    EXPECT_TRUE(rom.info.validationMessage.find("map-mode") == std::string::npos);
+}
+
 TEST(snes_pal_region_header_is_detected) {
     std::vector<u8> raw = makeSnesImage(0x8000, 0x20, "PAL TEST", 0x4000);
     raw[0x7FD9] = 0x02; // Europe/PAL

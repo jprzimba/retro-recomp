@@ -10,6 +10,7 @@
 // address through.
 #include "common/types.h"
 #include "snes/rom.h"
+#include "snes/sdd1.h"
 #include <functional>
 #include <vector>
 
@@ -95,6 +96,15 @@ namespace RetroRecomp::snes {
 		const std::vector<u8> &rom() const {
 			return rom_;
 		}
+		SnesSdd1 &sdd1() {
+			return sdd1_;
+		}
+		const SnesSdd1 &sdd1() const {
+			return sdd1_;
+		}
+		bool sdd1Enabled() const {
+			return sdd1Enabled_;
+		}
 
 		// Optional diagnostic hook for hardware-register accesses in the
 		// system banks ($2000-$5FFF). Not used by the emulation path itself.
@@ -111,6 +121,10 @@ namespace RetroRecomp::snes {
 		bool fastRom_ = false;
 		SnesIo* io_ = nullptr;
 		SnesCx4* cx4_ = nullptr;
+		// S-DD1 decompression mutates state on ROM reads, so the mapper lives
+		// behind a mutable member and SnesBus::read stays const.
+		mutable SnesSdd1 sdd1_;
+		bool sdd1Enabled_ = false;
 	};
 
 } // namespace RetroRecomp::snes

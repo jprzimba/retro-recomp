@@ -122,6 +122,7 @@ add_library(snescore STATIC
     src/snes/apu/dsp.cpp
     src/snes/bus.cpp
     src/snes/cx4.cpp
+    src/snes/sdd1.cpp
     src/snes/cpu/analysis.cpp
     src/snes/cpu/decoder.cpp
     src/snes/cpu/disasm.cpp
@@ -161,6 +162,7 @@ add_executable(snestests
     tests/test_snes_rom.cpp
     tests/test_snes_cpu.cpp
     tests/test_snes_ppu.cpp
+    tests/test_snes_sdd1.cpp
     tests/test_snes_cx4.cpp
     tests/test_snes_jit.cpp
     tests/test_snes_audio.cpp

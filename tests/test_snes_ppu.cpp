@@ -1,4 +1,4 @@
-#include "test_framework.h"
+﻿#include "test_framework.h"
 #include "snes/ppu.h"
 #include "snes/machine.h"
 #include <cstring>
@@ -1462,4 +1462,114 @@ TEST(snes_ppu_sprite_y_wraps_across_top_edge) {
     for (int y = 3; y < 8; ++y) {
         EXPECT_EQ(fb.pixels[static_cast<size_t>(y * SnesFramebuffer::kWidth + 10)], 0xFF000000u);
     }
+}
+
+
+TEST(snes_machine_cpu_ppu_write_replay_respects_hblank_boundary) {
+    // Output row y samples PPU line V=y+1. A CPU write during the active
+    // portion of line V=112 affects output row 111; a write at HBlank of that
+    // same line takes effect on line V=113, i.e. output row 112. The SFA2
+    // letterbox (INIDISP on/off bars) relies on this one-line distinction.
+    auto buildRom = [](u8 htimeLow, u8 htimeHigh, u8 modeBits) {
+        std::vector<u8> rom(0x8000, 0);
+        rom[0x7FFC] = 0x00;
+        rom[0x7FFD] = 0x80;
+        rom[0x7FEE] = 0x00; // native IRQ vector -> $A000
+        rom[0x7FEF] = 0xA0;
+        const u8 code[] = {
+            0x78, 0x18, 0xFB,             // SEI; CLC; XCE
+            0xC2, 0x30,                   // REP #$30
+            0xE2, 0x20,                   // SEP #$20
+            0xA9, 0x70, 0x8D, 0x09, 0x42, // VTIME low = 112
+            0x9C, 0x0A, 0x42,             // VTIME high = 0
+            0xA9, htimeLow, 0x8D, 0x07, 0x42,
+            0xA9, htimeHigh, 0x8D, 0x08, 0x42,
+            0xA9, modeBits, 0x8D, 0x00, 0x42,
+            0xC2, 0x20,                   // REP #$20
+            0x58,                         // CLI
+            0x80, 0xFE,                   // BRA $ (idle)
+        };
+        std::memcpy(rom.data(), code, sizeof code);
+        const u8 handler[] = {
+            0xE2, 0x20,                   // SEP #$20
+            0xA9, 0x00,                   // LDA #$00
+            0x8D, 0x2C, 0x21,             // STA $212C (TM = 0)
+            0xAD, 0x11, 0x42,             // LDA $4211
+            0x40,                         // RTI
+        };
+        std::memcpy(rom.data() + 0x2000, handler, sizeof handler);
+        return rom;
+    };
+    auto runCase = [&](const std::vector<u8>& rom) {
+        SnesMachine machine;
+        EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+        SnesPpu& ppu = machine.ppu();
+        for (int py = 0; py < 8; ++py) {
+            ppu.vram()[py * 2] = 0xFF;
+            ppu.vram()[py * 2 + 1] = 0x00;
+        }
+        ppu.writeReg(0x00, 0x0F);
+        ppu.writeReg(0x05, 0x00);
+        ppu.writeReg(0x07, 0x04);
+        ppu.writeReg(0x0B, 0x00);
+        ppu.cgram()[0] = 0x001F; // backdrop red
+        ppu.cgram()[1] = 0x7C00; // BG1 blue
+        ppu.writeReg(0x2C, 0x01);
+        machine.runFrame(0);
+        return machine.framebuffer().pixels;
+    };
+
+    // V-IRQ mode 2 (V=112, H=0): write lands in active display -> row 111.
+    const std::vector<u32> active = runCase(buildRom(0x00, 0x00, 0x21));
+    EXPECT_EQ(active[110 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    EXPECT_EQ(active[111 * SnesFramebuffer::kWidth], 0xFFFF0000u);
+    EXPECT_EQ(active[112 * SnesFramebuffer::kWidth], 0xFFFF0000u);
+
+    // H+V IRQ mode 3 (V=112, H=280 = HBlank): same handler lands in HBlank
+    // -> write applies to the next line, output row 112.
+    const std::vector<u32> hblank = runCase(buildRom(0x18, 0x01, 0x31));
+    EXPECT_EQ(hblank[111 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    EXPECT_EQ(hblank[112 * SnesFramebuffer::kWidth], 0xFFFF0000u);
+    EXPECT_EQ(hblank[113 * SnesFramebuffer::kWidth], 0xFFFF0000u);
+}
+
+TEST(snes_machine_vblank_nmi_delay_lets_rdnmi_poll_win_over_ack) {
+    // Street Fighter Alpha 2's WaitVBlank first clears a stale RDNMI bit and
+    // then polls $4210 bit7 for the next VBlank while its NMI handler also
+    // reads $4210 to acknowledge. If NMI is taken before the CPU gets to run
+    // its in-flight poll after the flag rises, the handler clears bit7 first
+    // and the main thread spins forever. Hardware asserts NMI a few master
+    // clocks after the flag becomes visible, letting the poll observe bit7.
+    std::vector<u8> rom(0x8000, 0);
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    rom[0x7FEA] = 0x00; // native NMI vector -> $A000
+    rom[0x7FEB] = 0xA0;
+    const u8 code[] = {
+        0x78, 0x18, 0xFB,             // SEI; CLC; XCE
+        0xE2, 0x30,                   // SEP #$30
+        0xA9, 0x80, 0x8D, 0x00, 0x42, // NMITIMEN = $80 (NMI enable)
+        0xAD, 0x10, 0x42,             // poll1: LDA $4210 (clear stale bit7)
+        0x29, 0x80,                   // AND #$80
+        0xD0, 0xF9,                   // BNE poll1
+        0xAD, 0x10, 0x42,             // poll2: LDA $4210
+        0x29, 0x80,                   // AND #$80
+        0xF0, 0xF9,                   // BEQ poll2 (wait for bit7 set)
+        0xA9, 0x01,                   // LDA #$01
+        0x8D, 0x00, 0x03,             // STA $0300 (mark success)
+        0x80, 0xFE,                   // BRA $ (idle)
+    };
+    std::memcpy(rom.data(), code, sizeof code);
+    const u8 handler[] = {
+        0x48,                         // PHA
+        0xAD, 0x10, 0x42,             // LDA $4210 (ack clears bit7)
+        0x68,                         // PLA
+        0x40,                         // RTI
+    };
+    std::memcpy(rom.data() + 0x2000, handler, sizeof handler);
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+    machine.runFrame(0);
+    machine.runFrame(1);
+    EXPECT_EQ(machine.bus().wram()[0x0300], static_cast<u8>(0x01));
 }

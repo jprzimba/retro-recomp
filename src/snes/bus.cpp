@@ -21,6 +21,10 @@ namespace RetroRecomp::snes {
 		}
 		resetStorage();
 		sram_.assign(rom.info.sramSize, 0);
+		sdd1Enabled_ = rom.info.sdd1 && !hiRom_;
+		sdd1_.attachRom(&rom_);
+		sdd1_.setEnabled(sdd1Enabled_);
+		sdd1_.reset();
 		return true;
 	}
 
@@ -33,6 +37,10 @@ namespace RetroRecomp::snes {
 		fastRom_ = false;
 		resetStorage();
 		sram_.assign(sramSize, 0);
+		sdd1Enabled_ = false;
+		sdd1_.attachRom(&rom_);
+		sdd1_.setEnabled(false);
+		sdd1_.reset();
 		return true;
 	}
 
@@ -74,6 +82,26 @@ namespace RetroRecomp::snes {
 		const u16 off = static_cast<u16>(addr & 0xFFFF);
 		if (bank == 0x7E || bank == 0x7F) {
 			return false;
+		}
+		if (sdd1Enabled_ && !hiRom_) {
+			const bool systemBank = bank <= 0x3F || (bank >= 0x80 && bank <= 0xBF);
+			if (systemBank) {
+				if (off < 0x8000) {
+					return false;
+				}
+				offset = sdd1_.bankedOffset(addr);
+				return true;
+			}
+			if (bank >= 0xC0) {
+				offset = sdd1_.mmcOffset(addr);
+				return true;
+			}
+			if (bank >= 0x60) {
+				// Snes9x maps $60-$7F as linear HiROM-style banks for S-DD1
+				// titles (used only as bulk data windows).
+				offset = (((static_cast<u32>(bank) - 0x60u) << 16) | off) % static_cast<u32>(rom_.size());
+				return true;
+			}
 		}
 
 		u32 linear = 0;
@@ -127,6 +155,13 @@ namespace RetroRecomp::snes {
 				return wram_[off]; // WRAM mirror of the first 8 KiB
 			}
 			if (off < 0x6000) { // hardware registers
+				if (sdd1Enabled_ && off >= 0x4800 && off < 0x4810) {
+					const u8 value = sdd1_.readReg(off - 0x4800);
+					if (ioObserver) {
+						ioObserver(addr, value, false);
+					}
+					return value;
+				}
 				u8 value = 0;
 				if (io_) {
 					value = io_->read(addr);
@@ -155,6 +190,15 @@ namespace RetroRecomp::snes {
 			}
 		}
 
+		if (sdd1Enabled_ && !hiRom_) {
+			const bool systemBank2 = bank <= 0x3F || (bank >= 0x80 && bank <= 0xBF);
+			if (systemBank2 && off >= 0x8000) {
+				return sdd1_.readBanked(addr);
+			}
+			if (bank >= 0xC0) {
+				return sdd1_.readMcu(addr);
+			}
+		}
 		u32 offset = 0;
 		if (romOffset(addr, offset)) {
 			return rom_[offset];
@@ -178,6 +222,16 @@ namespace RetroRecomp::snes {
 				return;
 			}
 			if (off < 0x6000) { // hardware registers
+				if (sdd1Enabled_ && off >= 0x4800 && off < 0x4810) {
+					sdd1_.writeReg(off - 0x4800, value);
+					if (ioObserver) {
+						ioObserver(addr, value, true);
+					}
+					return;
+				}
+				if (sdd1Enabled_ && off >= 0x4300 && off < 0x4380) {
+					sdd1_.onDmaRegWrite(static_cast<u16>(off), value);
+				}
 				if (io_) {
 					io_->write(addr, value);
 				}
