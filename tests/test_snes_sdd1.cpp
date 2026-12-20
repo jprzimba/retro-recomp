@@ -1,7 +1,12 @@
 #include "test_framework.h"
+#include "common/paths.h"
 #include "snes/bus.h"
+#include "snes/cpu/state.h"
 #include "snes/machine.h"
+#include "snes/recompiler/jit.h"
 #include "snes/rom.h"
+#include <filesystem>
+#include <string>
 #include <vector>
 
 using namespace RetroRecomp;
@@ -128,4 +133,48 @@ TEST(snes_sdd1_decompression_zero_stream) {
         EXPECT_EQ(bus.read(0xC01000), static_cast<u8>(0x00));
     }
     EXPECT_EQ(bus.sdd1().r4801(), static_cast<u8>(0x00));
+}
+
+TEST(snes_sdd1_native_cache_skips_volatile_mmc_banks) {
+    // S-DD1 remaps $20-$3F/$A0-$BF/$C0-$FF at runtime. A cached block keyed
+    // only by PC from those banks can execute wrong ROM bytes (Street Fighter
+    // Alpha 2 executes from $C0 after the MMC bank registers change), so the
+    // persistent cache must keep stable-bank blocks only and compile volatile
+    // banks on demand.
+    std::vector<u8> data(0x10000, 0xEA);
+    data[0] = 0xEA; // NOP
+    data[1] = 0xDB; // STP ends the block
+    SnesRom rom = makeSdd1Rom(std::move(data));
+    rom.sha256 = std::string(64, 'a');
+    rom.info.cartType = 0x43;
+    SnesBus bus;
+    EXPECT_TRUE(bus.load(rom));
+    EXPECT_FALSE(snesSdd1StableRomAddress(0x208000));
+    EXPECT_FALSE(snesSdd1StableRomAddress(0xA08000));
+    EXPECT_FALSE(snesSdd1StableRomAddress(0xC00000));
+    EXPECT_TRUE(snesSdd1StableRomAddress(0x008000));
+    EXPECT_TRUE(snesSdd1StableRomAddress(0x408000));
+    EXPECT_TRUE(snesSdd1StableRomAddress(0x808000));
+
+    SnesCpuState state;
+    SnesJit jit;
+    jit.init(&bus, &state);
+    EXPECT_TRUE(jit.compile(0x008000, 0) != nullptr);
+    EXPECT_TRUE(jit.compile(0xC00000, 0) != nullptr);
+
+    const std::string path = joinPath(findProjectRoot(), "build\\snes_test_sdd1_cache.snc");
+    std::error_code ec;
+    std::filesystem::remove(toWide(path), ec);
+    std::string err;
+    EXPECT_TRUE(saveSnesCache(jit, bus, rom, path, err));
+
+    SnesJit loaded;
+    SnesCpuState state2;
+    loaded.init(&bus, &state2);
+    const SnesCacheResult result = loadSnesCache(loaded, rom, path);
+    EXPECT_TRUE(result.ok);
+    EXPECT_EQ(result.entries, static_cast<u32>(1));
+    EXPECT_TRUE(loaded.find(0x008000, 0) != nullptr);
+    EXPECT_TRUE(loaded.find(0xC00000, 0) == nullptr);
+    std::filesystem::remove(toWide(path), ec);
 }

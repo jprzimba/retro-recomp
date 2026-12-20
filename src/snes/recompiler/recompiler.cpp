@@ -73,8 +73,14 @@ namespace RetroRecomp::snes {
 		const u32 total = static_cast<u32>(entries.size());
 		u32 done = 0;
 		for (u32 addr : entries) {
+			// S-DD1 remaps $20-$3F/$A0-$BF/$C0-$FF at runtime; precompiling
+			// those banks from reset-time mapping would install stale native
+			// blocks (Street Fighter Alpha 2 executes from $C0 mapped through
+			// the S-DD1 MMC after boot). Let the runtime JIT compile them on
+			// demand under the live mapping; cache only stable banks.
+			const bool cacheable = !rom.info.sdd1 || snesSdd1StableRomAddress(addr);
 			for (u8 widthBits : { static_cast<u8>(0), static_cast<u8>(1) }) {
-				if (jit.find(addr, widthBits)) {
+				if (!cacheable || jit.find(addr, widthBits)) {
 					continue;
 				}
 				std::string err;

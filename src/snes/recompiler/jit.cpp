@@ -378,6 +378,11 @@ namespace RetroRecomp::snes {
 				result.error = "native code failed structural validation";
 				return result;
 			}
+			if (rom.info.sdd1 && !snesSdd1StableRomAddress(start)) {
+				// Old caches may contain blocks from the S-DD1 MMC banks;
+				// ignore them so the live mapping compiles on demand.
+				continue;
+			}
 			SnesCompiledBlock b;
 			b.start = start;
 			b.widthBits = static_cast<u8>(widthBits);
@@ -394,7 +399,7 @@ namespace RetroRecomp::snes {
 			jit.put(std::move(b));
 		}
 		result.ok = true;
-		result.entries = count;
+		result.entries = static_cast<u32>(loaded.size());
 		return result;
 	}
 
@@ -416,6 +421,9 @@ namespace RetroRecomp::snes {
 			if (!blk || !blk->code || !blk->codeSize || blk->ramCode) {
 				continue;
 			}
+			if (bus.sdd1Enabled() && !snesSdd1StableRomAddress(blk->start)) {
+				continue;
+			}
 			u32 off = 0;
 			if (!bus.romOffset(blk->start, off)) {
 				continue;
@@ -425,6 +433,9 @@ namespace RetroRecomp::snes {
 		writeU32(f, count);
 		for (const auto &[key, blk] : jit.blocks()) {
 			if (!blk || !blk->code || !blk->codeSize || blk->ramCode) {
+				continue;
+			}
+			if (bus.sdd1Enabled() && !snesSdd1StableRomAddress(blk->start)) {
 				continue;
 			}
 			u32 off = 0;
