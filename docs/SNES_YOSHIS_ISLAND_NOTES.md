@@ -162,4 +162,4 @@ model; aligned captures are compared at the closest game-state frame.
   Super FX/Super FX 2 titles remain unvalidated.
 - Known PPU/audio limitations from `docs/SNES.md` (PPU modes 2-6, mosaic,
   exact dot-level mid-frame timing, audio waveform/resampler validation)
-  remain open. `docs/SNES_GAMES.md` lists row 31 for this title.
+  remain open. Validation evidence for this title is recorded in `docs/SNES.md`.

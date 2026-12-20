@@ -96,6 +96,9 @@ namespace RetroRecomp::psx::memory {
 						case DmaPort::Cdrom:
 							src_word = m_cdrom.read_word();
 							break;
+						case DmaPort::Spu:
+							src_word = m_spu.dmaRead();
+							break;
 						default:
 							LOG_WARN("DMA transfer to unimplemented port {} requested", static_cast<u8>(port));
 					}

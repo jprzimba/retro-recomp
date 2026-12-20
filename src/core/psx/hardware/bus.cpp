@@ -112,6 +112,10 @@ namespace RetroRecomp::psx::bus {
 		if (memory::map::SCRATCHPAD.contains(addr, addr_rebased)) {
 			return m_scratchpad.read<u8>(addr_rebased);
 		}
+		if (memory::map::SPU.contains(addr, addr_rebased)) {
+			const u16 reg = m_spu.readReg(addr_rebased & ~1u);
+			return (addr_rebased & 1u) ? static_cast<u8>(reg >> 8) : static_cast<u8>(reg & 0xFF);
+		}
 		if (memory::map::BIOS.contains(addr, addr_rebased)) {
 			return m_bios.read<u8>(addr_rebased);
 		}
@@ -268,6 +272,14 @@ namespace RetroRecomp::psx::bus {
 		}
 		if (memory::map::SCRATCHPAD.contains(addr, addr_rebased)) {
 			return m_scratchpad.write<u8>(addr_rebased, val);
+		}
+		if (memory::map::SPU.contains(addr, addr_rebased)) {
+			// SPU is a 16-bit bus: odd byte writes are ignored, even byte
+			// writes act as a 16-bit write to that register.
+			if ((addr_rebased & 1u) == 0) {
+				m_spu.writeReg(addr_rebased, static_cast<u16>(val));
+			}
+			return;
 		}
 		if (memory::map::JOYPAD.contains(addr, addr_rebased)) {
 			LOG_TRACE_JOYPAD("8-bit write of {:02X} to {}", val, io::Joypad::addr_to_reg_name(addr_rebased));

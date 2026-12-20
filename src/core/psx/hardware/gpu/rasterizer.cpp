@@ -76,6 +76,13 @@ namespace RetroRecomp::psx::renderer {
 				out_color.word = static_cast<u16>((out_color.word & 0x8000) | nr | (ng << 5) | (nb << 10));
 			}
 
+			// Mask-bit protection: when "preserve masked pixels" is enabled,
+			// pixels whose destination mask bit is set must not be modified.
+			if (m_gpu.status().preserve_masked_bits &&
+			    (m_gpu.get_vram_pos(static_cast<u16>(pos.x), static_cast<u16>(pos.y)) & 0x8000u) != 0) {
+				return;
+			}
+
 			// PSX semi-transparency: ABE must be set on the primitive and, for
 			// textured pixels, the texel mask bit (bit 15) must be set. The
 			// blend mode comes from GP0(E1) bits 5-6.
@@ -118,6 +125,11 @@ namespace RetroRecomp::psx::renderer {
 				out_color.word = static_cast<u16>((out_color.word & 0x8000u) | r | (g << 5) | (b << 10));
 			}
 
+			// GP0(E6).0 forces the mask bit on every drawn pixel; otherwise the
+			// primitive/texel mask bit is carried through.
+			if (m_gpu.status().force_set_mask_bit) {
+				out_color.word = static_cast<u16>(out_color.word | 0x8000u);
+			}
 			m_gpu.set_vram_pos<false>(pos.x, pos.y, out_color.word);
 		}
 
@@ -311,6 +323,7 @@ namespace RetroRecomp::psx::renderer {
 				if (is_textured) { // Textured
 					if (tri_idx == QuadTriangleIndex::Second) { // rendering second triangle
 						tri_positions = tri_positions_second;
+						tri_colors = tri_colors_second;
 					}
 					tex_info.update_active_triangle(tri_idx);
 
@@ -335,7 +348,9 @@ namespace RetroRecomp::psx::renderer {
 			for (auto v_idx = 0; v_idx < vertex_count; ++v_idx) {
 				positions[v_idx] = Position::from_gp0(gp0_cmd[arg_idx++]);
 
-				if (polygon.texture_mode == DrawCommand::TextureMode::Blended && (polygon.shading == DrawCommand::Shading::Flat || v_idx == 0)) {
+				// Vertex color words are present for raw textures too, and for
+				// untextured primitives the raw-texture flag has no meaning.
+				if (polygon.shading == DrawCommand::Shading::Flat || v_idx == 0) {
 					colors[v_idx] = Color::from_gp0(gp0_cmd[0]);
 				}
 				if (polygon.texture_mapping) {

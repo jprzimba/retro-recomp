@@ -3,7 +3,7 @@
 **Status: experimental / Planned (not supported).** This document records the
 presentation investigation and fix for the reported black bars in the five
 Street Fighter SNES titles. It does not change the experimental status of the
-SNES platform or of any title (`docs/SNES.md`, `docs/SNES_GAMES.md`).
+SNES platform or of any title (`docs/SNES.md`).
 
 ## Symptom
 

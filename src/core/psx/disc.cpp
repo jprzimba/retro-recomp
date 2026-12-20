@@ -196,7 +196,7 @@ namespace RetroRecomp::psx {
 		return false;
 	}
 
-	std::string psxDiscSha256ForPath(const std::string &path) {
+	std::string psxDiscSha256ForPath(const std::string &path, PsxProgressCallback progress) {
 		std::string imagePath = path;
 		if (extensionLower(path) == ".cue") {
 			std::string mode;
@@ -209,19 +209,33 @@ namespace RetroRecomp::psx {
 		if (!f) {
 			return {};
 		}
+		u64 total = 0;
+		std::error_code szEc;
+		const auto size = std::filesystem::file_size(std::filesystem::path(imagePath), szEc);
+		if (!szEc) {
+			total = static_cast<u64>(size);
+		}
 		Sha256 sha;
 		std::vector<char> buf(1 << 20);
+		u64 done = 0;
+		if (progress) {
+			progress(0, total);
+		}
 		while (f) {
 			f.read(buf.data(), static_cast<std::streamsize>(buf.size()));
 			const std::streamsize got = f.gcount();
 			if (got > 0) {
 				sha.update(buf.data(), static_cast<size_t>(got));
+				done += static_cast<u64>(got);
+				if (progress) {
+					progress(done, total);
+				}
 			}
 		}
 		return sha.hexDigest();
 	}
 
-	bool PsxDisc::load(const std::string &discPath) {
+	bool PsxDisc::load(const std::string &discPath, PsxProgressCallback progress) {
 		path = discPath;
 		fileName = std::filesystem::path(discPath).filename().string();
 		info = {};
@@ -276,7 +290,7 @@ namespace RetroRecomp::psx {
 			return false;
 		}
 
-		sha256 = psxDiscSha256ForPath(discPath);
+		sha256 = psxDiscSha256ForPath(discPath, progress);
 
 		if (!parseIso9660()) {
 			return false;

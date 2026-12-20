@@ -76,7 +76,7 @@ maintenance never touches it (and vice versa):
   experimental PPU/APU/DMA machine → `snesgame` host) is implemented as an
   experimental baseline; SPC700/S-DSP audio is functional but not yet Snes9x-audio-validated, modes 2-6 are incomplete, mosaic and exact mid-frame timing remain planned,
   and formal gameplay/control validation is in progress for five booting
-  titles (`docs/SNES_ARCHITECTURE.md`, `docs/SNES.md`, `docs/SNES_GAMES.md`).
+  titles (`docs/SNES_ARCHITECTURE.md`, `docs/SNES.md`).
 
 ## PlayStation core (separate, experimental)
 
@@ -84,7 +84,7 @@ The PlayStation core is a third **separate library** with its own artifacts:
 
 - Targets: `psxcore` (static library), `psxprobe` (headless BIOS/disc/audio
   diagnostics), `psxgame` (standalone host using `PSXCD100` embedded discs and
-  `psx_cache/*.psxc`) and `psxtests` (10 tests). `retrolauncher` links
+  `psx_cache/*.psxc`) and `psxtests` (24 tests). `retrolauncher` links
   `retrocore`, `snescore` and `psxcore`, identifies PSX disc content before the
   `.bin` fallback and routes PSX images through `ReleasePSX/`.
 - Sources: `src/core/psx/` - disc container `disc.*`, `embedded_rom.*`

@@ -221,7 +221,7 @@ mask.
   output; waveform-level/pipeline equivalence is not claimed.
 - PPU modes 2–6 completeness, mosaic, exact dot-level mid-frame timing and
   Super Metroid's top-strip defect remain outside this title's validated path
-  (`docs/SNES.md`, `docs/SNES_PPU.md`, `docs/SNES_GAMES.md`).
+  (`docs/SNES.md`, `docs/SNES_PPU.md`).
 
 ## Combined-branch integration (final)
 

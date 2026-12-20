@@ -284,8 +284,9 @@ namespace RetroRecomp::psx::gpu {
 	void Gpu::gp0_mask_bit(u32 cmd) {
 		// GPUSTAT.11 = GP0(E6h).0
 		m_gpustat.force_set_mask_bit = cmd & 1;
-		// GPUSTAT.12 = GP0(E6h).1
-		m_gpustat.preserve_masked_bits = cmd & 0b10 >> 1;
+		// GPUSTAT.12 = GP0(E6h).1 (shift before masking: `cmd & 0b10 >> 1`
+		// parses as `cmd & 1` because shift binds tighter than `&`).
+		m_gpustat.preserve_masked_bits = (cmd >> 1) & 1;
 	}
 
 	void Gpu::gp0_gpu_irq(u32 cmd) {

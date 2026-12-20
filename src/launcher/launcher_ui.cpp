@@ -55,6 +55,8 @@ namespace RetroRecomp {
 		constexpr int WM_APP_PROGRESS = WM_APP + 2;
 		constexpr int WM_APP_RECOMPILE_DONE = WM_APP + 3;
 		constexpr int WM_APP_GAME_DONE = WM_APP + 4;
+		constexpr int WM_APP_TASK_PROGRESS = WM_APP + 5;
+		constexpr int WM_APP_LOAD_DONE = WM_APP + 6;
 
 		LauncherWindow* g_launcher = nullptr;
 
@@ -64,9 +66,24 @@ namespace RetroRecomp {
 			std::string workingDirectory;
 		};
 
+		struct TaskProgressMessage {
+			int percent = 0;
+			std::string status;
+		};
+
+		struct PsxLoadResult {
+			bool ok = false;
+			std::string path;
+			std::string detail;
+			RetroRecomp::psx::PsxDisc disc;
+			std::string error;
+		};
+
 		struct PsxCompileResult {
 			bool ok = false;
+			bool packaged = false;
 			std::string cachePath;
+			std::string releaseExe;
 			std::string error;
 		};
 
@@ -232,7 +249,7 @@ namespace RetroRecomp {
 			return CreateWindowExW(0, L"STATIC", t, WS_CHILD | WS_VISIBLE | style, 0, 0, 10, 10, hwnd_, nullptr, instance_, nullptr);
 		};
 		title_ = text(L"RETRO RECOMP", SS_LEFT);
-		subtitle_ = text(L"Retro platforms \x2192 native PC code \x2022 Mega Drive: 68000 \x2192 x86-64 \x2022 SNES: 65C816 \x2192 x86-64", SS_LEFT);
+		subtitle_ = text(L"Retro platforms \x2192 native PC code \x2022 Mega Drive: 68000 \x2192 x86-64 \x2022 SNES: 65C816 \x2192 x86-64 \x2022 PlayStation: MIPS R3000A \x2192 x86-64", SS_LEFT);
 		SendMessageW(title_, WM_SETFONT, reinterpret_cast<WPARAM>(titleFont_), TRUE);
 		SendMessageW(subtitle_, WM_SETFONT, reinterpret_cast<WPARAM>(subtitleFont_), TRUE);
 
@@ -300,7 +317,7 @@ namespace RetroRecomp {
 			MoveWindow(start_, margin + 162, buttonY, 150, 40, TRUE);
 			MoveWindow(settingsButton_, margin + 324, buttonY, 120, 40, TRUE);
 			MoveWindow(clearCache_, margin + 456, buttonY, 120, 40, TRUE);
-			MoveWindow(progress_, margin, buttonY + 52, wdt - margin * 2, 14, TRUE);
+			MoveWindow(progress_, margin, buttonY + 50, wdt - margin * 2, 18, TRUE);
 			MoveWindow(status_, margin, buttonY + 72, wdt - margin * 2, 22, TRUE);
 			const int queueY = buttonY + 104;
 			MoveWindow(queueList_, margin, queueY, wdt - margin * 2 - 250, 84, TRUE);
@@ -419,7 +436,7 @@ namespace RetroRecomp {
 			oldFont = SelectObject(dc, subtitleFont_);
 			SetTextColor(dc, RGB(170, 182, 205));
 			RECT subRect { 28, 52, rc.right - 28, 74 };
-			DrawTextW(dc, L"Retro platforms \x2192 native PC code \x2022 Mega Drive: 68000 \x2192 x86-64 \x2022 SNES: 65C816 \x2192 x86-64", -1, &subRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+			DrawTextW(dc, L"Retro platforms \x2192 native PC code \x2022 Mega Drive: 68000 \x2192 x86-64 \x2022 SNES: 65C816 \x2192 x86-64 \x2022 PlayStation: MIPS R3000A \x2192 x86-64", -1, &subRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 			SelectObject(dc, oldFont);
 			oldFont = SelectObject(dc, subtitleFont_);
 			SetTextColor(dc, RGB(130, 170, 255));
@@ -458,12 +475,12 @@ namespace RetroRecomp {
 		}
 		// Custom progress bar (the themed progress control is hidden).
 		{
-			RECT track { 28, 340, rc.right - 28, 354 };
-			fillRoundGradient(dc, track, RGB(34, 40, 56), RGB(24, 28, 40), 7);
-			const int pos = static_cast<int>(SendMessageW(progress_, PBM_GETPOS, 0, 0));
+			RECT track { 28, 338, rc.right - 28, 356 };
+			fillRoundGradient(dc, track, RGB(34, 40, 56), RGB(24, 28, 40), 8);
+			const int pos = std::clamp(static_cast<int>(SendMessageW(progress_, PBM_GETPOS, 0, 0)), 0, 100);
 			if (pos > 0) {
 				RECT fill = track;
-				fill.right = track.left + (track.right - track.left) * std::clamp(pos, 0, 100) / 100;
+				fill.right = track.left + (track.right - track.left) * pos / 100;
 				if (fill.right > fill.left + 8) {
 					fillGradient(dc, fill, RGB(60, 170, 255), RGB(0, 110, 225));
 				}
@@ -471,10 +488,21 @@ namespace RetroRecomp {
 			HPEN pen = CreatePen(PS_SOLID, 1, RGB(58, 70, 98));
 			HGDIOBJ oldPen = SelectObject(dc, pen);
 			HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(NULL_BRUSH));
-			RoundRect(dc, track.left, track.top, track.right, track.bottom, 7, 7);
+			RoundRect(dc, track.left, track.top, track.right, track.bottom, 8, 8);
 			SelectObject(dc, oldBrush);
 			SelectObject(dc, oldPen);
 			DeleteObject(pen);
+			if (loading_ || working_ || pos > 0) {
+				wchar_t pctBuf[16] {};
+				std::swprintf(pctBuf, sizeof(pctBuf) / sizeof(pctBuf[0]), L"%d%%", pos);
+				HGDIOBJ oldFont = SelectObject(dc, logFont_);
+				SetBkMode(dc, TRANSPARENT);
+				SetTextColor(dc, RGB(235, 242, 255));
+				RECT pctRect = track;
+				pctRect.right -= 10;
+				DrawTextW(dc, pctBuf, -1, &pctRect, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+				SelectObject(dc, oldFont);
+			}
 		}
 	}
 
@@ -1524,15 +1552,15 @@ namespace RetroRecomp {
 
 	void LauncherWindow::updateButtons() {
 		const bool hasQueued = firstQueuedIndex() >= 0;
-		EnableWindow(recompile_, (romLoaded_ || hasQueued) && !working_ && !gameRunning_);
-		EnableWindow(start_, compiled_ && !working_ && !gameRunning_);
-		EnableWindow(browse_, !working_ && !gameRunning_);
-		EnableWindow(settingsButton_, !working_ && !gameRunning_);
-		EnableWindow(clearCache_, !working_ && !gameRunning_);
-		EnableWindow(queueList_, !working_ && !gameRunning_);
+		EnableWindow(recompile_, (romLoaded_ || hasQueued) && !loading_ && !working_ && !gameRunning_);
+		EnableWindow(start_, compiled_ && !loading_ && !working_ && !gameRunning_);
+		EnableWindow(browse_, !loading_ && !working_ && !gameRunning_);
+		EnableWindow(settingsButton_, !loading_ && !working_ && !gameRunning_);
+		EnableWindow(clearCache_, !loading_ && !working_ && !gameRunning_);
+		EnableWindow(queueList_, !loading_ && !working_ && !gameRunning_);
 		const int sel = queueList_ ? static_cast<int>(SendMessageW(queueList_, LB_GETCURSEL, 0, 0)) : -1;
-		EnableWindow(queueRemove_, !working_ && !gameRunning_ && sel >= 0);
-		EnableWindow(queueClear_, !working_ && !gameRunning_ && !queue_.empty());
+		EnableWindow(queueRemove_, !loading_ && !working_ && !gameRunning_ && sel >= 0);
+		EnableWindow(queueClear_, !loading_ && !working_ && !gameRunning_ && !queue_.empty());
 	}
 
 	void LauncherWindow::setStatus(const std::string &text) {
@@ -1553,44 +1581,102 @@ namespace RetroRecomp {
 		SendMessageW(logEdit_, EM_SCROLLCARET, 0, 0);
 	}
 
+	void LauncherWindow::setTaskProgress(int percent, const std::string &status) {
+		const int pct = std::clamp(percent, 0, 100);
+		if (progress_) {
+			SendMessageW(progress_, PBM_SETPOS, static_cast<WPARAM>(pct), 0);
+		}
+		statusText_ = status + " (" + std::to_string(pct) + "%)";
+		if (hwnd_) {
+			InvalidateRect(hwnd_, nullptr, TRUE);
+		}
+	}
+
+	void LauncherWindow::loadPsxDiscAsync(const std::string &path, const std::string &detail) {
+		if (loadWorker_.joinable()) {
+			loadWorker_.join();
+		}
+		loading_ = true;
+		romLoaded_ = false;
+		compiled_ = false;
+		report_ = {};
+		snesReport_ = {};
+		SetWindowTextW(romEdit_, w(path).c_str());
+		infoText_ = "Loading PlayStation disc image...";
+		updateButtons();
+		setTaskProgress(0, "Loading PlayStation disc image");
+		appendLog("[ROM] Loading PlayStation disc: " + std::filesystem::path(toWide(path)).filename().string() + " ...");
+		loadWorker_ = std::thread([this, path, detail]() {
+			RetroRecomp::psx::PsxDisc disc;
+			auto lastPct = std::make_shared<int>(-1);
+			const bool ok = disc.load(path, [this, lastPct](u64 done, u64 total) {
+				const int pct = total ? static_cast<int>((done * 100) / total) : 0;
+				if (pct == *lastPct || closing_.load()) {
+					return;
+				}
+				*lastPct = pct;
+				auto *msg = new TaskProgressMessage { pct, "Loading PlayStation disc (SHA-256)" };
+				PostMessageW(hwnd_, WM_APP_TASK_PROGRESS, 0, reinterpret_cast<LPARAM>(msg));
+			});
+			auto *result = new PsxLoadResult;
+			result->ok = ok;
+			result->path = path;
+			result->detail = detail;
+			result->disc = std::move(disc);
+			result->error = result->disc.info.validationMessage;
+			PostMessageW(hwnd_, WM_APP_LOAD_DONE, ok ? 1 : 0, reinterpret_cast<LPARAM>(result));
+		});
+	}
+
+	void LauncherWindow::finishPsxDiscLoad(bool ok, const std::string &path, const std::string &detail, const RetroRecomp::psx::PsxDisc &disc, const std::string &error) {
+		if (!ok) {
+			romLoaded_ = compiled_ = false;
+			SetWindowTextW(romEdit_, w(path).c_str());
+			infoText_ = "PlayStation disc image could not be loaded: " + (error.empty() ? disc.info.validationMessage : error);
+			setStatus("PSX disc load failed.");
+			appendLog("[ROM] PlayStation disc load failed: " + infoText_);
+			if (progress_) {
+				SendMessageW(progress_, PBM_SETPOS, 0, 0);
+			}
+			updateButtons();
+			return;
+		}
+		psxDisc_ = disc;
+		snesRom_ = RetroRecomp::snes::SnesRom {};
+		rom_ = Rom {};
+		rom_.path = path;
+		rom_.fileName = std::filesystem::path(toWide(path)).filename().string();
+		platformInfo_.platform = RomPlatform::Psx;
+		platformInfo_.consoleName = "Sony PlayStation";
+		platformInfo_.detail = detail.empty() ? "PLAYSTATION ISO9660 volume" : detail;
+		romLoaded_ = true;
+		report_ = {};
+		snesReport_ = {};
+		SetWindowTextW(romEdit_, w(rom_.path).c_str());
+		writeLastRomPath(rom_.path);
+		updateRomInfo();
+		const std::string releaseDir = joinPath(findProjectRoot(), "ReleasePSX");
+		compiled_ = RetroRecomp::psx::psxReleaseBuildMatches(releaseDir, rom_.path, psxDisc_.sha256);
+		updateButtons();
+		appendLog("[ROM] Loaded " + rom_.fileName + " (" + std::to_string(psxDisc_.info.fileSize) + " bytes)");
+		appendLog("[ROM] Console identified: " + platformInfo_.consoleName + " - " + platformInfo_.detail);
+		appendLog("[ROM] PSX disc: " + psxDisc_.info.volumeId + " (" + psxDisc_.info.region + "), boot " + psxDisc_.info.bootFile + ", entry $" + [&] { char b[16]; std::snprintf(b, sizeof b, "%08X", psxDisc_.info.entryPc); return std::string(b); }());
+		if (compiled_) {
+			appendLog("[Release] Existing PSX build ready: " + RetroRecomp::psx::psxReleaseExePath(rom_.path, releaseDir));
+			setStatus("Ready to play. Start Game is enabled.");
+		} else {
+			setStatus("PlayStation disc loaded. Recompile disc to create the ReleasePSX build (a 512 KiB BIOS is required at runtime).");
+		}
+		if (progress_) {
+			SendMessageW(progress_, PBM_SETPOS, 100, 0);
+		}
+		InvalidateRect(hwnd_, nullptr, TRUE);
+	}
+
 	void LauncherWindow::loadRom(const std::string &path) {
 		std::string psxDetail;
 		if (RetroRecomp::psx::probePsxImageFile(path, &psxDetail)) {
-			RetroRecomp::psx::PsxDisc disc;
-			if (!disc.load(path)) {
-				romLoaded_ = compiled_ = false;
-				SetWindowTextW(romEdit_, w(path).c_str());
-				infoText_ = "PlayStation disc image could not be loaded: " + disc.info.validationMessage;
-				setStatus("PSX disc load failed.");
-				updateButtons();
-				return;
-			}
-			psxDisc_ = disc;
-			snesRom_ = RetroRecomp::snes::SnesRom {};
-			rom_ = Rom {};
-			rom_.path = path;
-			rom_.fileName = std::filesystem::path(toWide(path)).filename().string();
-			platformInfo_.platform = RomPlatform::Psx;
-			platformInfo_.consoleName = "Sony PlayStation";
-			platformInfo_.detail = psxDetail.empty() ? "PLAYSTATION ISO9660 volume" : psxDetail;
-			romLoaded_ = true;
-			report_ = {};
-			snesReport_ = {};
-			SetWindowTextW(romEdit_, w(rom_.path).c_str());
-			writeLastRomPath(rom_.path);
-			updateRomInfo();
-			const std::string releaseDir = joinPath(findProjectRoot(), "ReleasePSX");
-			compiled_ = RetroRecomp::psx::psxReleaseBuildMatches(releaseDir, rom_.path, psxDisc_.sha256);
-			updateButtons();
-			appendLog("[ROM] Loaded " + rom_.fileName + " (" + std::to_string(psxDisc_.info.fileSize) + " bytes)");
-			appendLog("[ROM] Console identified: " + platformInfo_.consoleName + " - " + platformInfo_.detail);
-			appendLog("[ROM] PSX disc: " + psxDisc_.info.volumeId + " (" + psxDisc_.info.region + "), boot " + psxDisc_.info.bootFile + ", entry $" + [&] { char b[16]; std::snprintf(b, sizeof b, "%08X", psxDisc_.info.entryPc); return std::string(b); }());
-			if (compiled_) {
-				appendLog("[Release] Existing PSX build ready: " + RetroRecomp::psx::psxReleaseExePath(rom_.path, releaseDir));
-				setStatus("Ready to play. Start Game is enabled.");
-			} else {
-				setStatus("PlayStation disc loaded. Recompile disc to create the ReleasePSX build (a 512 KiB BIOS is required at runtime).");
-			}
+			loadPsxDiscAsync(path, psxDetail);
 			return;
 		}
 
@@ -1879,12 +1965,52 @@ namespace RetroRecomp {
 		}
 		if (platformInfo_.platform == RomPlatform::Psx) {
 			const RetroRecomp::psx::PsxDisc discCopy = psxDisc_;
+			const std::string discPath = rom_.path;
 			const std::string cacheDir = joinPath(findProjectRoot(), RetroRecomp::psx::kPsxCacheDirName);
-			worker_ = std::thread([this, discCopy, cacheDir]() mutable {
+			const std::string releaseDir = joinPath(findProjectRoot(), "ReleasePSX");
+			const std::string gameExe = joinPath(executableDirectory(), "psxgame.exe");
+			worker_ = std::thread([this, discCopy, discPath, cacheDir, releaseDir, gameExe]() mutable {
+				auto postTask = [this](int percent, const std::string &text) {
+					if (closing_.load()) {
+						return;
+					}
+					auto *msg = new TaskProgressMessage { percent, text };
+					PostMessageW(hwnd_, WM_APP_TASK_PROGRESS, 0, reinterpret_cast<LPARAM>(msg));
+				};
+				auto *result = new PsxCompileResult;
+				postTask(0, "Preparing PlayStation cache");
 				std::string cachePath;
-				std::string error;
-				const bool ok = RetroRecomp::psx::writeInitialPsxCache(discCopy, cacheDir, cachePath, error);
-				auto* result = new PsxCompileResult { ok, cachePath, error };
+				if (!RetroRecomp::psx::writeInitialPsxCache(discCopy, cacheDir, cachePath, result->error)) {
+					PostMessageW(hwnd_, WM_APP_RECOMPILE_DONE, 2, reinterpret_cast<LPARAM>(result));
+					return;
+				}
+				result->cachePath = cachePath;
+				postTask(5, "Packaging ReleasePSX disc image");
+				auto lastPct = std::make_shared<int>(-1);
+				const bool packaged = RetroRecomp::psx::writePsxReleaseBuild(
+					gameExe, releaseDir, discPath, discCopy, cachePath, result->error,
+					[this, lastPct, &postTask](u64 done, u64 total) {
+						const int pct = 5 + (total ? static_cast<int>((done * 94) / total) : 0);
+						if (pct <= *lastPct) {
+							return;
+						}
+						*lastPct = pct;
+						postTask(pct, "Packaging ReleasePSX disc image");
+					}
+				);
+				result->packaged = packaged;
+				if (packaged) {
+					result->releaseExe = RetroRecomp::psx::psxReleaseExePath(discPath, releaseDir);
+					result->ok = RetroRecomp::psx::psxReleaseBuildMatches(releaseDir, discPath, discCopy.sha256);
+					if (!result->ok && result->error.empty()) {
+						result->error = "release build verification failed";
+					}
+				} else if (result->error.empty()) {
+					result->error = "release packaging failed";
+				}
+				if (result->ok) {
+					postTask(100, "PlayStation release package ready");
+				}
 				PostMessageW(hwnd_, WM_APP_RECOMPILE_DONE, 2, reinterpret_cast<LPARAM>(result));
 			});
 			return;
@@ -1924,6 +2050,12 @@ namespace RetroRecomp {
 			queue_[idx].status = "Converting";
 			refreshQueueList();
 			loadRom(queue_[idx].path);
+			if (loading_) {
+				// PSX disc hashing/parsing runs asynchronously; conversion starts
+				// from WM_APP_LOAD_DONE once the disc is ready.
+				pendingConvertAfterLoad_ = true;
+				return true;
+			}
 			if (!romLoaded_) {
 				queue_[idx].status = "Failed";
 				appendLog("[Queue] Could not load " + queue_[idx].fileName + "; skipping.");
@@ -1936,7 +2068,7 @@ namespace RetroRecomp {
 	}
 
 	void LauncherWindow::startRecompile() {
-		if (working_) {
+		if (working_ || loading_) {
 			return;
 		}
 		if (queue_.empty()) {
@@ -1968,7 +2100,7 @@ namespace RetroRecomp {
 	}
 
 	void LauncherWindow::startGame() {
-		if (!compiled_ || gameRunning_) {
+		if (!compiled_ || gameRunning_ || loading_ || working_) {
 			return;
 		}
 		const std::string root = findProjectRoot();
@@ -2398,13 +2530,61 @@ namespace RetroRecomp {
 				return 0;
 			}
 			case WM_APP_PROGRESS: {
-				auto* msgText = reinterpret_cast<std::string*>(lp);
+				const int pct = static_cast<int>(wp);
+				auto *msgText = reinterpret_cast<std::string *>(lp);
 				if (msgText) {
-					appendLog("[Recompile] " + *msgText + " (" + std::to_string(wp) + "%)");
+					appendLog("[Recompile] " + *msgText + " (" + std::to_string(pct) + "%)");
+					setTaskProgress(pct, *msgText);
 					delete msgText;
+				} else {
+					if (progress_) {
+						SendMessageW(progress_, PBM_SETPOS, wp, 0);
+					}
+					InvalidateRect(hwnd_, nullptr, TRUE);
 				}
-				SendMessageW(progress_, PBM_SETPOS, wp, 0);
-				setStatus(wp < 100 ? "Recompiling..." : "Finalizing...");
+				return 0;
+			}
+			case WM_APP_TASK_PROGRESS: {
+				std::unique_ptr<TaskProgressMessage> progressMsg(reinterpret_cast<TaskProgressMessage *>(lp));
+				if (progressMsg) {
+					setTaskProgress(progressMsg->percent, progressMsg->status);
+				}
+				return 0;
+			}
+			case WM_APP_LOAD_DONE: {
+				std::unique_ptr<PsxLoadResult> result(reinterpret_cast<PsxLoadResult *>(lp));
+				if (loadWorker_.joinable()) {
+					loadWorker_.join();
+				}
+				loading_ = false;
+				const bool convertPending = pendingConvertAfterLoad_;
+				pendingConvertAfterLoad_ = false;
+				if (result) {
+					finishPsxDiscLoad(result->ok, result->path, result->detail, result->disc, result->error);
+					if (convertPending) {
+						if (result->ok) {
+							if (convertingIndex_ >= 0 && convertingIndex_ < static_cast<int>(queue_.size())) {
+								beginConvertCurrent();
+							} else {
+								updateButtons();
+							}
+						} else if (convertingIndex_ >= 0 && convertingIndex_ < static_cast<int>(queue_.size())) {
+							const std::string failedName = queue_[convertingIndex_].fileName;
+							queue_[convertingIndex_].status = "Failed";
+							appendLog("[Queue] Could not load " + failedName + "; skipping.");
+							convertingIndex_ = -1;
+							refreshQueueList();
+							updateButtons();
+							if (!closing_.load()) {
+								startNextInQueue();
+							}
+						} else {
+							updateButtons();
+						}
+					}
+				} else {
+					updateButtons();
+				}
 				return 0;
 			}
 			case WM_APP_RECOMPILE_DONE: {
@@ -2441,7 +2621,7 @@ namespace RetroRecomp {
 				};
 
 				if (wp == 2) {
-					std::unique_ptr<PsxCompileResult> result(reinterpret_cast<PsxCompileResult*>(lp));
+					std::unique_ptr<PsxCompileResult> result(reinterpret_cast<PsxCompileResult *>(lp));
 					if (worker_.joinable()) {
 						worker_.join();
 					}
@@ -2452,34 +2632,24 @@ namespace RetroRecomp {
 							appendLog("[Recompile] PSX disc validated; native JIT baseline compiles blocks on demand and persists them on exit.");
 							appendLog("[Recompile] Cache: " + result->cachePath);
 							const std::string releaseDir = joinPath(findProjectRoot(), "ReleasePSX");
-							const std::string gameExe = joinPath(executableDirectory(), "psxgame.exe");
-							std::string buildError;
-							const bool packaged = RetroRecomp::psx::writePsxReleaseBuild(
-								gameExe, releaseDir, rom_.path, psxDisc_, result->cachePath, buildError
-							);
-							if (packaged) {
-								const std::string releaseSettings = joinPath(releaseDir, "settings.ini");
-								if (!std::filesystem::exists(toWide(releaseSettings))) {
-									settings_.save(releaseSettings);
-									appendLog("[Recompile] Created initial ReleasePSX settings: " + releaseSettings);
-								} else {
-									appendLog("[Recompile] Preserved existing ReleasePSX settings: " + releaseSettings);
-								}
-								appendLog("[Recompile] Release build: " + RetroRecomp::psx::psxReleaseExePath(rom_.path, releaseDir));
+							const std::string releaseSettings = joinPath(releaseDir, "settings.ini");
+							if (!std::filesystem::exists(toWide(releaseSettings))) {
+								settings_.save(releaseSettings);
+								appendLog("[Recompile] Created initial ReleasePSX settings: " + releaseSettings);
 							} else {
-								appendLog("[Recompile] Release build failed: " + buildError);
+								appendLog("[Recompile] Preserved existing ReleasePSX settings: " + releaseSettings);
 							}
-							compiled_ = RetroRecomp::psx::psxReleaseBuildMatches(releaseDir, rom_.path, psxDisc_.sha256);
-							if (compiled_) {
-								setStatus("PlayStation release build ready. Start Game is enabled (BIOS required at runtime).");
-							} else {
-								setStatus("PSX disc validated, but the release build is not ready: " + buildError);
+							appendLog("[Recompile] Release build: " + result->releaseExe);
+							setStatus("PlayStation release build ready. Start Game is enabled (BIOS required at runtime).");
+							if (progress_) {
+								SendMessageW(progress_, PBM_SETPOS, 100, 0);
 							}
-							SendMessageW(progress_, PBM_SETPOS, 100, 0);
 						} else {
 							appendLog("[Recompile] FAILED: " + result->error);
 							setStatus("PSX recompilation failed: " + result->error);
-							SendMessageW(progress_, PBM_SETPOS, 0, 0);
+							if (progress_) {
+								SendMessageW(progress_, PBM_SETPOS, 0, 0);
+							}
 						}
 						updateButtons();
 						finishQueueItem();
@@ -2611,7 +2781,7 @@ namespace RetroRecomp {
 				return 0;
 			}
 			case WM_CLOSE:
-				if (gameRunning_ || working_) {
+				if (gameRunning_ || working_ || loading_) {
 					if (MessageBoxW(hwnd_, L"A background task is running. Close anyway?", L"Retro Recomp", MB_ICONQUESTION | MB_YESNO) != IDYES) {
 						return 0;
 					}
@@ -2619,6 +2789,9 @@ namespace RetroRecomp {
 				closing_.store(true);
 				if (worker_.joinable()) {
 					worker_.join();
+				}
+				if (loadWorker_.joinable()) {
+					loadWorker_.join();
 				}
 				if (gameThread_) {
 					WaitForSingleObject(gameThread_, 5000);

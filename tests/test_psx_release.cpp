@@ -117,6 +117,57 @@ TEST(psx_release_build_packages_embedded_disc_cache_and_readme) {
     std::filesystem::remove_all(dir, ec);
 }
 
+TEST(psx_progress_callbacks_report_bytes) {
+    const auto dir = std::filesystem::temp_directory_path() / "retrorecomp_psx_progress_test";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir, ec);
+    const std::string imagePath = (dir / "image.bin").string();
+    const std::string sourceExe = (dir / "source.exe").string();
+    const std::string packedExe = (dir / "packed.exe").string();
+    {
+        std::ofstream f(imagePath, std::ios::binary | std::ios::trunc);
+        std::vector<char> chunk(256 * 1024, static_cast<char>(0x5A));
+        for (int i = 0; i < 10; ++i) {
+            f.write(chunk.data(), static_cast<std::streamsize>(chunk.size()));
+        }
+    }
+    {
+        std::ofstream f(sourceExe, std::ios::binary | std::ios::trunc);
+        f << "dummy-host";
+    }
+    u64 lastDone = 0, lastTotal = 0;
+    u64 calls = 0;
+    bool monotonic = true;
+    const std::string hash = psxDiscSha256ForPath(imagePath, [&](u64 done, u64 total) {
+        if (calls > 0 && done < lastDone) {
+            monotonic = false;
+        }
+        lastDone = done;
+        lastTotal = total;
+        ++calls;
+    });
+    EXPECT_EQ(hash.size(), static_cast<size_t>(64));
+    EXPECT_TRUE(calls >= 3);
+    EXPECT_TRUE(monotonic);
+    EXPECT_EQ(lastDone, lastTotal);
+    EXPECT_EQ(lastTotal, static_cast<u64>(10 * 256 * 1024));
+
+    calls = 0;
+    lastDone = 0;
+    lastTotal = 0;
+    std::string error;
+    EXPECT_TRUE(appendEmbeddedPsxDisc(sourceExe, packedExe, imagePath, hash, error, [&](u64 done, u64 total) {
+        lastDone = done;
+        lastTotal = total;
+        ++calls;
+    }));
+    EXPECT_TRUE(calls >= 2);
+    EXPECT_EQ(lastDone, lastTotal);
+    EXPECT_TRUE(lastTotal > static_cast<u64>(10 * 256 * 1024));
+    std::filesystem::remove_all(dir, ec);
+}
+
 TEST(psx_cache_key_is_platform_and_state_versioned) {
     const std::string key = psxCacheKey("deadbeef");
     EXPECT_TRUE(key.find("psx-") == 0);

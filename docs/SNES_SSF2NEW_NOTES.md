@@ -243,7 +243,7 @@ worktree, so the JIT differential was also checked on this title:
   and pipeline timing are not validated.
 - PPU modes 2–6 completeness, mosaic, exact dot-level mid-frame timing and
   Super Metroid's top-strip defect remain outside this title's validated path
-  (`docs/SNES.md`, `docs/SNES_GAMES.md`).
+  (`docs/SNES.md`).
 
 ## Combined-branch integration (final)
 

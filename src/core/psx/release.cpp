@@ -115,7 +115,7 @@ namespace RetroRecomp::psx {
 		return savePsxCache(emptyJit, disc, cachePath, error);
 	}
 
-	bool writePsxReleaseBuild(const std::string &sourceGameExe, const std::string &releaseDirectory, const std::string &discPath, const PsxDisc &disc, const std::string &cacheSource, std::string &error) {
+	bool writePsxReleaseBuild(const std::string &sourceGameExe, const std::string &releaseDirectory, const std::string &discPath, const PsxDisc &disc, const std::string &cacheSource, std::string &error, PsxProgressCallback progress) {
 		if (!disc.info.valid) {
 			error = "disc image is not a valid PlayStation disc";
 			return false;
@@ -133,7 +133,7 @@ namespace RetroRecomp::psx {
 		// Embed the actual BIN/ISO image (not the CUE text) when the caller
 		// selected a CUE sheet.
 		const std::string imagePath = disc.imagePath.empty() ? discPath : disc.imagePath;
-		if (!appendEmbeddedPsxDisc(sourceGameExe, gameExe, imagePath, disc.sha256, error)) {
+		if (!appendEmbeddedPsxDisc(sourceGameExe, gameExe, imagePath, disc.sha256, error, progress)) {
 			return false;
 		}
 		if (!copyFile(cacheSource, joinPath(cacheDir, fileName(cacheSource)), error)) {

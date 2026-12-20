@@ -101,6 +101,7 @@ resources/psxgame.rc  standalone icon resource
 
 `psxtests` (target `psxtests`, run by `compile.bat` and CTest) covers disc
 parsing, JIT/interpreter differential execution, RAM code recompilation, cache
-round-trip, baseline SPU key-on/silence, `PSXCD100` trailer and `ReleasePSX`
-packaging, settings/controller round-trip and cache keying. Platform
-identification tests live in `retrotests`.
+round-trip, GPU textured-Gouraud/mask-bit behaviour, SPU key-on/silence and
+register/DMA/ADSR regressions, `PSXCD100` trailer and `ReleasePSX` packaging,
+disc/embed progress callbacks, settings/controller round-trip and cache keying.
+Platform identification tests live in `retrotests`.

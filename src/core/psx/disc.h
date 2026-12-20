@@ -48,7 +48,7 @@ namespace RetroRecomp::psx {
 		std::string sha256;
 		PsxDiscInfo info;
 
-		bool load(const std::string &discPath);
+		bool load(const std::string &discPath, PsxProgressCallback progress = {});
 		// Loads already-read bytes (tests / embedded images). The bytes are kept
 		// in `embeddedData` and read through the same layout path.
 		bool loadFromMemory(std::vector<u8> bytes, const std::string &sourceName);
@@ -84,6 +84,7 @@ namespace RetroRecomp::psx {
 	bool probePsxImageFile(const std::string &path, std::string* detail = nullptr);
 
 	// Canonical SHA-256 string for a disc path (CUE resolves to its BIN file).
-	std::string psxDiscSha256ForPath(const std::string &path);
+	// `progress` receives streaming byte counts when supplied.
+	std::string psxDiscSha256ForPath(const std::string &path, PsxProgressCallback progress = {});
 
 } // namespace RetroRecomp::psx

@@ -56,7 +56,7 @@ namespace RetroRecomp::psx {
 		}
 	} // namespace
 
-	bool appendEmbeddedPsxDisc(const std::string &sourceExe, const std::string &destination, const std::string &discImagePath, const std::string &sha256, std::string &error) {
+	bool appendEmbeddedPsxDisc(const std::string &sourceExe, const std::string &destination, const std::string &discImagePath, const std::string &sha256, std::string &error, PsxProgressCallback progress) {
 		std::error_code ec;
 		const auto discPath = std::filesystem::path(toWide(discImagePath));
 		const u64 discSize = std::filesystem::exists(discPath, ec) ? static_cast<u64>(std::filesystem::file_size(discPath, ec)) : 0;
@@ -92,11 +92,22 @@ namespace RetroRecomp::psx {
 		}
 
 		std::vector<char> buffer(1 << 20);
+		const u64 exeSize = static_cast<u64>(inExe.seekg(0, std::ios::end).tellg());
+		inExe.seekg(0, std::ios::beg);
+		const u64 totalBytes = exeSize + discSize;
+		u64 copied = 0;
+		if (progress) {
+			progress(0, totalBytes);
+		}
 		while (inExe) {
 			inExe.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
 			const std::streamsize got = inExe.gcount();
 			if (got > 0) {
 				out.write(buffer.data(), got);
+				copied += static_cast<u64>(got);
+				if (progress) {
+					progress(copied, totalBytes);
+				}
 			}
 		}
 		while (inDisc) {
@@ -104,6 +115,10 @@ namespace RetroRecomp::psx {
 			const std::streamsize got = inDisc.gcount();
 			if (got > 0) {
 				out.write(buffer.data(), got);
+				copied += static_cast<u64>(got);
+				if (progress) {
+					progress(copied, totalBytes);
+				}
 			}
 		}
 		if (inExe.bad() || inDisc.bad() || !out) {

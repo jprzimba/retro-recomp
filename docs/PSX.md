@@ -10,10 +10,10 @@ level beyond the evidence listed below.
 > Status: **experimental / planned / unsupported**. No PS1 title has completed
 > the compatibility-evidence standard in `AGENTS.md` §8. The core boots the
 > Crash Bandicoot (USA, SCUS-94900) image through a real PS1 BIOS, loads the
-> boot executable from ISO9660/CD, renders the intro logo sequence and produces
-> non-zero baseline SPU audio, but it has not yet been validated through
-> interactive gameplay and several hardware blocks remain incomplete. The
-> platform is not described as supported.
+> boot executable from ISO9660/CD, renders the intro logo sequence and plays
+> continuous BIOS and Crash intro/attract SPU music and effects, but it has not
+> yet been validated through interactive gameplay and several hardware blocks
+> remain incomplete. The platform is not described as supported.
 
 ## Implemented in the experimental baseline
 
@@ -41,8 +41,12 @@ level beyond the evidence listed below.
   CD-ROM, SPU, OTC, MDEC stub), three timers, interrupt controller, digital
   joypad, GPU command parser and software triangle/rectangle rasterizer into
   VRAM (BGR555), CD-ROM drive with ISO sectors/DMA reads, and an experimental
-  SPU baseline (24 ADPCM voices, key-on/off, simple ADSR, volumes, 44.1 kHz
-  stereo mixing into the shared `AudioMixer`).
+  SPU baseline (24 ADPCM voices, CPU FIFO and DMA4 SPU RAM uploads/readback,
+  independent KON/KOFF halves, hardware-rate ADSR and linear/exponential
+  volume sweeps, direct signed 16-bit volume scaling, 4-point Gaussian pitch
+  interpolation, loop-start/end/repeat flags, live ENDX/ENVX/STATX and current
+  volume readback, block-address SPU IRQ, 44.1 kHz stereo mixing into the
+  shared `AudioMixer`).
 - **Host integration**: `psxgame` reads the embedded `PSXCD100` disc, discovers
   a user-supplied 512 KiB BIOS (`biosPath` in `settings.ini`, `PSX_BIOS`,
   `bios/SCPH1001.BIN`/`scph7502.bin` next to the executable/project root),
@@ -50,9 +54,12 @@ level beyond the evidence listed below.
   through `GameRenderer` (Classic/Enhanced/RTX/DLSS profiles; flat 2D
   `SceneMetadata`), outputs through WASAPI, and opens the F2 Extras dialog with
   Video/Audio and PlayStation Controls pages.
-- **Launcher**: identifies PS1 content, displays disc info, validates discs on
-  Recompile, initializes `psx_cache/`, packages `ReleasePSX/<disc stem>.exe`
-  with the embedded `PSXCD100` trailer and cache, and starts `psxgame.exe`.
+- **Launcher**: identifies PS1 content, displays disc info, streams PSX
+  hashing/ISO9660 loading on a worker thread with live percentage progress,
+  validates discs on Recompile, initializes `psx_cache/`, packages
+  `ReleasePSX/<disc stem>.exe` with the embedded `PSXCD100` trailer and cache
+  on the conversion worker (byte-level progress updates keep the UI
+  responsive), and starts `psxgame.exe`.
 - **Controller bindings**: separate `psxKey*`/`psxPad*` keys and 16 PlayStation
   actions (D-Pad, Triangle/Circle/Cross/Square, L1/L2/R1/R2, L3/R3, Start,
   Select) with keyboard, Xbox (including virtual LT/RT trigger bits) and
@@ -97,15 +104,34 @@ build\Release\psxtests.exe
   640x480 interlaced video; fixing `get_resolution` to report the 480-line
   vertical mode (instead of cropping it to 240) shows the complete Sony
   Computer Entertainment logo centered on both axes as expected. Latest
-  600-frame headless probe: ~5.9 s, `res=640x240` for the PS-logo phase,
-  `audio frames=441000`, `rms=2673.22`, `peak=20948`.
+  600-frame headless probe: `res=640x240` for the PS-logo phase,
+  `audio frames=441000 generated=441000 rms=4071.22 peak=26484`, zero
+  clipped samples; after the 50,236-sample initial boot silence the BIOS
+  intro has no zero-run gaps. Before the SPU fixes the same probe reported
+  `rms=2673.22 peak=20948` with a 109,637-sample (2.49 s) drop-out inside the
+  intro.
+- 4000-frame headless probe (BIOS intro through Crash intro/attract):
+  `audio frames=2940000 generated=2940000 rms=2830.84 peak=26484`, zero
+  clipped samples, no sample-to-sample jump above 11,310. BIOS audio spans
+  frames 68-725, the disc load gap is frames 726-952, and Crash audio spans
+  frames 953-3995 (2,238,844 samples, `rms=2684.42 peak=23403`, maximum zero
+  run 341 samples; frames 1704-4000 have `rms=2775.13 peak=23403`, maximum
+  zero run 7 samples). Disc inspection found no XA-ADPCM sectors in this
+  Crash image; its music/SFX are uploaded to SPU RAM via DMA4 channel 4 and
+  CPU FIFO writes and played back by the 24 voices.
 - `psxgame` Classic window smoke test: opens and runs a full intro sequence
   at ~59.8-60.6 FPS (`320x240 -> 1280x720 Classic`), with full 240-line
   output (no vertical crop) via the dynamic D3D11 source texture.
-- `psxtests`: 10 tests covering synthetic ISO9660 disc parsing, JIT vs
+- `psxtests`: 24 tests covering synthetic ISO9660 disc parsing, JIT vs
   interpreter differential execution, self-modifying RAM recompilation, cache
-  round-trip, SPU key-on/silence, `PSXCD100` trailer round-trip, settings/bios
-  binding round-trip, `ReleasePSX` packaging, and cache key versioning.
+  round-trip, `PSXCD100` trailer round-trip, settings/bios binding round-trip,
+  `ReleasePSX` packaging, disc/embed progress callbacks, cache key versioning,
+  GPU textured-Gouraud/mask-bit regressions, and 12 SPU audio regressions
+  (key-on/silence, mute gating, DMA4 4-byte upload/readback addressing, 32-bit
+  FIFO writes not corrupting control, independent KON0/KON1 halves, one-shot
+  End+Mute with ENDX/ENDX-clear, loop repeat, ADSR2 release rate, sustain-level
+  decay, live STATX/ENVX/volume readback, and negative direct-volume phase
+  inversion).
 - `ReleasePSX` smoke test: a packaged `Crash Bandicoot.exe` with the
   `PSXCD100` trailer and a local `bios/SCPH1001.BIN` ran
   `--headless 600` with exit 0, `nonblack=153360`, `jit_failures=0`,
@@ -133,10 +159,11 @@ build\Release\psxtests.exe
   bugs were fixed (title-screen lighting now matches Crash's expected orange
   colors), but GTE commands `OP`, `INTPL`, `CDP` and `DCPL` are still
   placeholders and full GTE accuracy is not verified against hardware.
-- **GPU**: software polygons/triangles/rectangles, VMEM transfers and baseline
-  ABE semi-transparency blending (all four PSX blend modes) plus texture
-  wrapping; line commands, dithering, 24-bit display, mask-bit/exact
-  rasterization rules and VRAM-to-CPU readback timing are incomplete. The
+- **GPU**: software polygons/triangles/rectangles, VMEM transfers, baseline
+  ABE semi-transparency blending (all four PSX blend modes), texture wrapping,
+  textured-Gouraud quad colour interpolation and GP0(E6) mask-bit set/preserve
+  semantics; line commands, dithering, 24-bit display and exact rasterization
+  rules remain incomplete. The
   `SceneMetadata` exported to Enhanced/RTX/DLSS is a flat 2D layer per pixel,
   not reconstructed depth/object metadata. Both Classic and D3D12 paths
   receive an active 320x224 stage (PS1 240/480-line output has its overscan
@@ -144,11 +171,14 @@ build\Release\psxtests.exe
   480 lines) so games fill the window without black overscan borders.
 - **CD-ROM**: single data track; CUE audio tracks and CD-DA/XA-ADPCM are not
   modelled. Sector timing/commands cover the BIOS boot and intro read path.
-- **SPU**: experimental baseline voices only; no reverb, noise, pitch
-  modulation, sweep, CD-XA streaming, SPU IRQ timing or accurate ADSR rates.
-  Main/voice volume controls exist; High Quality Audio and Bass Boost are
-  accepted host options but the experimental SPU path does not implement their
-  DSP shaping yet.
+- **SPU**: experimental baseline; no reverb, noise generator, pitch modulation
+  (PMON), CD-XA/CD-DA streaming, capture buffers or exact per-cycle SPU IRQ
+  timing (IRQ9 is raised on matching ADPCM block reads only). ADSR/volume
+  sweeps use the hardware shift/step/counter formulas with the all-ones rate
+  quirk approximated, and Volume/FIFO writes apply immediately rather than
+  after the documented 44.1 kHz I/O delay. High Quality Audio and Bass Boost
+  are accepted host options but the experimental SPU path does not implement
+  their DSP shaping yet.
 - **Peripherals**: no memory cards, no multitap, no analog/DualShock modes, no
   Player 2 input in the machine path.
 - **MDEC/other**: MDEC FMV decoding and expansion-port devices are stubs.

@@ -5,7 +5,7 @@ baseline native x64 JIT are implemented; the platform is still experimental.**
 The SNES console's CPU is the WDC 65C816 (a 16-bit extension of the
 65C802/65C02). Super Mario World boots through the native JIT in the standalone
 host; full SNES support still requires audio, PPU accuracy and validation
-evidence (`docs/SNES.md`, `docs/SNES_GAMES.md`).
+evidence (`docs/SNES.md`).
 
 ## Implemented (`src/core/snes/cpu/`, `src/core/snes/recompiler/`)
 

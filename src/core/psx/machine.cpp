@@ -58,6 +58,8 @@ namespace RetroRecomp::psx {
 		interrupts_.reset();
 		gpu_.reset();
 		spu_.reset();
+		audioMixer_.reset();
+		audioFramesGenerated_ = 0;
 		joypad_.reset();
 		cdrom_.reset();
 		timers_.reset();

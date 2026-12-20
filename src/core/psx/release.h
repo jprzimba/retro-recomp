@@ -12,7 +12,7 @@ namespace RetroRecomp::psx {
 
 	std::string psxReleaseExePath(const std::string &discPath, const std::string &releaseDirectory);
 
-	bool writePsxReleaseBuild(const std::string &sourceGameExe, const std::string &releaseDirectory, const std::string &discPath, const PsxDisc &disc, const std::string &cacheSource, std::string &error);
+	bool writePsxReleaseBuild(const std::string &sourceGameExe, const std::string &releaseDirectory, const std::string &discPath, const PsxDisc &disc, const std::string &cacheSource, std::string &error, PsxProgressCallback progress = {});
 	bool psxReleaseBuildMatches(const std::string &releaseDirectory, const std::string &discPath, const std::string &sha256);
 
 	// Validates the disc and writes an initial empty native cache entry for the

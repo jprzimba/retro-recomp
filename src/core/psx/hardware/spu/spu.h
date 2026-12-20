@@ -1,9 +1,10 @@
 #pragma once
 // Experimental PlayStation SPU baseline: 24 ADPCM voices, register bank at
-// $1F801C00-$1F801DFF, 512 KiB sample RAM, key-on/off, simple ADSR envelope,
-// main/voice volume and 44.1 kHz stereo mixing into the shared AudioMixer.
+// $1F801C00-$1F801DFF, 512 KiB sample RAM, key-on/off, hardware-rate ADSR and
+// volume sweeps, 4-point Gaussian interpolation, main/voice volume and
+// 44.1 kHz stereo mixing into the shared AudioMixer.
 // Reverb, noise, pitch modulation and CD-XA/ADPCM streaming are not yet
-// implemented.
+// implemented; CD audio inputs are accepted as zero when enabled.
 #include "core/psx/psx_types.h"
 #include <array>
 #include <vector>
@@ -35,8 +36,10 @@ namespace RetroRecomp::psx::spu {
 		void writeReg32(u32 offset, u32 value);
 
 		// DMA word write to the SPU RAM data port ($1DA8); auto-increments the
-		// transfer address like hardware.
+		// transfer address like hardware (four bytes per 32-bit word).
 		void dmaWrite(u32 word);
+		// DMA word read from SPU RAM (DMA4 RAM -> CPU direction).
+		u32 dmaRead();
 
 		// Advances generation by `systemCycles`, pushing mixed stereo frames into
 		// the internal output queue.
@@ -55,48 +58,74 @@ namespace RetroRecomp::psx::spu {
 		}
 
 	private:
+		enum class AdsrPhase : u8 {
+			Off,
+			Attack,
+			Decay,
+			Sustain,
+			Release,
+		};
+
+		// Voice/main volume register state: direct 15-bit signed level or a
+		// linear/exponential sweep envelope stepped at 44.1 kHz.
+		struct VolumeState {
+			u16 reg = 0;
+			s32 level = 0; // -0x8000..+0x7FFF (hardware 16-bit volume)
+			u32 counter = 0;
+		};
+
 		struct Voice {
-			u16 volumeLeft = 0;
-			u16 volumeRight = 0;
-			u16 pitch = 0x1000;
-			u16 startAddress = 0; // in 8-byte units
-			u16 adsrLow = 0;
-			u16 adsrHigh = 0;
-			u16 adsrCurrent = 0;
-			u16 adsrMode = 0;
+			VolumeState volumeLeft {};
+			VolumeState volumeRight {};
+			u16 pitch = 0;
+			u16 startAddress = 0; // SSA in 8-byte units
+			u16 adsrLow = 0; // ADSR1: attack/decay/sustain-level
+			u16 adsrHigh = 0; // ADSR2: sustain/release
+			u16 repeatAddress = 0; // LSAX register in 8-byte units
+			AdsrPhase phase = AdsrPhase::Off;
 			bool active = false;
-			bool releasing = false;
-			u32 curAddress = 0; // byte address in SPU RAM
-			u32 loopAddress = 0;
-			s16 hist1 = 0;
+			bool blockLoaded = false;
+			u32 curAddress = 0; // next ADPCM block byte address in SPU RAM
+			u32 blockAddress = 0; // current ADPCM block byte address (for IRQ)
+			u8 blockFlags = 0; // flags of the block currently being played
+			s16 hist1 = 0; // ADPCM predictor history
 			s16 hist2 = 0;
-			s16 decoded[28] = {};
-			u32 blockSampleIndex = 28;
-			u32 frac = 0; // 12-bit pitch fraction
-			s32 env = 0; // 0..0x7FFF
-			u32 envPhaseSamples = 0;
+			s16 decoded[28] = {}; // decoded samples of current block
+			s16 tail[3] = {}; // last 3 samples of previous block
+			u32 pitchCounter = 0; // bit 12+ sample index, bits 4-11 Gauss index
+			s32 env = 0; // ADSR level 0..0x7FFF
+			u32 envCounter = 0; // ADSR rate counter (bit 15 fires)
 		};
 
 		void keyOn(u32 voiceMask);
 		void keyOff(u32 voiceMask);
 		bool decodeBlock(Voice &v);
+		void stepEnvelope(Voice &v);
+		void stepVolume(VolumeState &volume);
+		void writeVolume(VolumeState &volume, u16 value);
 		void renderSample();
-		u8 readRamByte(u32 addr) const;
-		void writeRamByte(u32 addr, u8 value);
+		void triggerIrqIfMatched(u32 blockAddress);
+		void writeRamByte(u32 addr, u8 value) {
+			ram_[addr & (kRamSize - 1)] = value;
+		}
 		u32 transferAddress() const {
-			return transferAddress_ & 0x7FFFF;
+			return transferAddress_ & (kRamSize - 1);
 		}
 
 		std::vector<u8> ram_ = std::vector<u8>(kRamSize, 0);
 		std::array<Voice, kVoiceCount> voices_ {};
-		std::array<u16, 0x200> regs_ {}; // register shadow for reads/current values
+		std::array<u16, 0x200> regs_ {}; // register shadow for reads
+		VolumeState mainVolumeLeft_ {};
+		VolumeState mainVolumeRight_ {};
 		cpu::Interrupts* interrupts_ = nullptr;
 		u32 transferAddress_ = 0;
 		u16 control_ = 0;
 		u16 status_ = 0;
 		u16 irqAddress_ = 0;
+		bool irqPending_ = false;
 		u32 cycleAccumulator_ = 0;
 		u32 voiceOnMask_ = 0;
+		u32 endx_ = 0; // voice loop-end flags (ENDX0/ENDX1)
 		std::vector<s16> pending_; // interleaved L/R
 		u32 mixedFrames_ = 0;
 	};

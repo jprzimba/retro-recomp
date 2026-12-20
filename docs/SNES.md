@@ -5,7 +5,7 @@ implemented and the launcher can convert a SNES ROM into a self-contained
 `ReleaseSNES/<ROM>.exe` (embedded `SNESROM1` ROM, persistent `.snc` native
 cache, native 65C816 JIT). Twenty-eight SNES titles (36 validated ROM variants,
 including eight additional Super Street Fighter II - The New Challengers dumps)
-are listed with experimental evidence in `docs/SNES_GAMES.md`: Super Mario
+are listed with experimental evidence in `docs/SNES.md`: Super Mario
 World, Contra III, Super
 Castlevania IV, Chrono Trigger, Super Metroid, Mega Man X, Mortal Kombat,
 Mortal Kombat II, Mortal Kombat 3, Ultimate Mortal Kombat 3, F-Zero,
@@ -48,7 +48,7 @@ compatibility evidence standard.
 
 This document describes the SNES core only. The Mega Drive platform has its
 own documents (`docs/MEGA_DRIVE_HARDWARE.md`, `docs/M68K.md`, `docs/VDP.md`,
-`docs/Z80.md`, `docs/AUDIO.md`, `docs/COMPATIBILITY.md`, `GAMES.md`); they are
+`docs/Z80.md`, `docs/AUDIO.md`, `docs/COMPATIBILITY.md`); they are
 never re-scoped to SNES.
 
 ## ROM format and validation
@@ -148,7 +148,7 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   CLSR/CFGR clock costs. `SnesMachine` steps the GSU continuously in CPU
   cycle slices (six master clocks per 65C816 cycle, including WAI) and
   delivers its IRQ through the 65C816 vector
-  (`docs/SNES_YOSHIS_ISLAND_NOTES.md`, `docs/SNES_GAMES.md`).
+  (`docs/SNES_YOSHIS_ISLAND_NOTES.md`, `docs/SNES.md`).
 - `src/core/snes/dsp1.*` - experimental DSP-1 coprocessor command layer used by
   Super Mario Kart (cartridge type `$05`; type `$03` baseline): data/status
   handshake, command/parameter protocol, output draining and repeating
@@ -426,10 +426,10 @@ gameplay input bug was fixed by modelling `$4016/$4017` serial shift indices
 after auto-joypad and on manual latch strobes (`docs/SNES_SMAS_NOTES.md`).
 Dynamic fight AI/RNG/fade phases, detailed audio waveform/resampler validation,
 modes 2-6, mosaic and exact dot-level mid-frame timing remain open
-(`docs/SNES_GAMES.md`).
-## Game list
+(`docs/SNES.md`).
+## Validation evidence
 
-`docs/SNES_GAMES.md` lists thirty-six SNES dumps. Donkey Kong Country 3 and
+The current SNES validation batch covers thirty-six SNES dumps. Donkey Kong Country 3 and
 Mega Man X2/X3 were validated separately by the maintainer on the current
 experimental core; Mega Man X2/X3 run on the Capcom Cx4 coprocessor
 (cartridge type `$F3` mapped at `$6000-$7FFF`, 8 KiB RAM, math/wireframe/
@@ -449,7 +449,7 @@ Mortal Kombat (Round 1 and ROUND 2 reached with controls and draining sound
 queue), Mortal Kombat II (story/title and Round 1 fight reached, select fade,
 tower palette animation and secret-intro edge sprite fixed, movement control
 diff verified), Mortal Kombat 3 and Ultimate Mortal Kombat 3 (both
-converted and driven headlessly to first fight; see the game list). UMK3's
+converted and driven headlessly to first fight). UMK3's
 menu icon animation, mode-selector border transition and character-select
 large-sprite preview now match Snes9x after the visible-frame PPU memory
 capture fix. F-Zero (PAL) reached the first Grand Prix race at Mute City with
@@ -489,7 +489,7 @@ character select, 50cc class and Mushroom Cup race with active audio
 (`docs/SNES_MARIO_KART_NOTES.md`); Star Fox and Star Fox 2 (Beta) are
 maintainer-validated on the GSU baseline, and the Super Mario World Hell
 Edition/Winter hacks are maintainer-validated on the SMW pipeline
-(`docs/SNES_GAMES.md`). SPC700/S-DSP audio is active in these
+(`docs/SNES.md`). SPC700/S-DSP audio is active in these
 runs with full-scale BRR/Gaussian DSP and
 headless RMS now within ~1-2% of Snes9x 1.63 on the current batch (including
 the Mega Man X charged-shot effect), but complete gameplay/control evidence,
@@ -508,6 +508,6 @@ claimed supported.
 3. JIT optimization: inline hot operations natively (the baseline backend
    currently calls semantic helpers per instruction from native blocks).
 4. Controls/input validation and SRAM persistence (`ReleaseSNES` `.srm`).
-5. SNES compatibility evidence in `docs/SNES_GAMES.md` (headless frames,
+5. SNES compatibility evidence in this document (headless frames,
    control diffs, audio probes, JIT/interpreter checks, Snes9x captures) before
    any SNES game or the platform is described as supported.

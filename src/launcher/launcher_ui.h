@@ -48,6 +48,9 @@ namespace RetroRecomp {
 		void createControls();
 		void layout();
 		void loadRom(const std::string &path);
+		void loadPsxDiscAsync(const std::string &path, const std::string &detail);
+		void finishPsxDiscLoad(bool ok, const std::string &path, const std::string &detail, const RetroRecomp::psx::PsxDisc &disc, const std::string &error);
+		void setTaskProgress(int percent, const std::string &status);
 		void browseRom();
 		void startRecompile();
 		void refreshQueueList();
@@ -87,11 +90,14 @@ namespace RetroRecomp {
 		RetroRecomp::psx::PsxDisc psxDisc_;
 		bool romLoaded_ = false;
 		bool compiled_ = false;
+		bool loading_ = false;
+		bool pendingConvertAfterLoad_ = false;
 		bool working_ = false;
 		bool gameRunning_ = false;
 		RecompileReport report_;
 		RetroRecomp::snes::SnesRecompileReport snesReport_;
 		std::thread worker_;
+		std::thread loadWorker_;
 		std::atomic<bool> closing_ { false };
 		HANDLE gameThread_ = nullptr;
 

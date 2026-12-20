@@ -308,6 +308,7 @@ retro_configure_rtx_target(psxgame)
 add_executable(psxtests
     tests/test_main.cpp
     tests/test_psx_disc.cpp
+    tests/test_psx_gpu.cpp
     tests/test_psx_jit.cpp
     tests/test_psx_audio.cpp
     tests/test_psx_release.cpp
