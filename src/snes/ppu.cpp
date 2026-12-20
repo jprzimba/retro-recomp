@@ -727,6 +727,14 @@ namespace RetroRecomp::snes {
 		SnesPpuRegSnapshot saved {};
 		std::array<u16, 256> savedCgram {};
 		const bool useLineCgram = lineCgram != nullptr;
+		// Default to the full picture; the per-line loop narrows these bounds
+		// when top/bottom rows are force-blanked (or brightness 0) and at least
+		// one visible row remains. A completely blank frame keeps the full
+		// extent so presentation never collapses to a zero-height rect.
+		fb.activeTop = 0;
+		fb.activeBottom = SnesFramebuffer::kHeight;
+		int firstActiveRow = SnesFramebuffer::kHeight;
+		int lastActiveRow = -1;
 		if (useLineCgram) {
 			std::memcpy(savedCgram.data(), cgram_.data(), 256 * sizeof(u16));
 		}
@@ -929,6 +937,10 @@ namespace RetroRecomp::snes {
 					decodeSprites(lastOam.data());
 				}
 			}
+			if (firstActiveRow == SnesFramebuffer::kHeight) {
+				firstActiveRow = y;
+			}
+			lastActiveRow = y;
 			const u8 wh0 = wh_[0];
 			const u8 wh1 = wh_[1];
 			const u8 wh2 = wh_[2];
@@ -1097,6 +1109,10 @@ namespace RetroRecomp::snes {
 		}
 		if (useLineCgram) {
 			std::memcpy(cgram_.data(), savedCgram.data(), 256 * sizeof(u16));
+		}
+		if (lastActiveRow >= firstActiveRow) {
+			fb.activeTop = firstActiveRow;
+			fb.activeBottom = lastActiveRow + 1;
 		}
 	}
 

@@ -485,7 +485,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 		GetClientRect(hwnd, &client);
 		const int clientW = client.right - client.left;
 		const int clientH = client.bottom - client.top;
-		renderer.present(settings.vsync, settings.integerScale, settings.wideScreen, settings.fillWindow, clientW, clientH, static_cast<int>(settings.antiAliasing), false, false, false, kSourceWidth);
+		// Present only the rows the PPU actually displayed this frame. SF2 and
+		// SFA2 force blank on the top/bottom overscan rows; passing the active
+		// band lets the renderer crop those black bars (and lets Fill Window
+		// stretch the visible picture to the window without bars).
+		renderer.present(settings.vsync, settings.integerScale, settings.wideScreen, settings.fillWindow, clientW, clientH, static_cast<int>(settings.antiAliasing), false, false, false, kSourceWidth, fb.activeTop, fb.activeHeight());
 		++frames;
 
 		QueryPerformanceCounter(&now);

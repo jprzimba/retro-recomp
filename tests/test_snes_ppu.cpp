@@ -1471,6 +1471,60 @@ TEST(snes_ppu_sprite_y_wraps_across_top_edge) {
 }
 
 
+TEST(snes_ppu_tracks_active_display_rows_for_forced_blank_bands) {
+    // Street Fighter titles force blank on the top/bottom overscan rows. The
+    // renderer still produces a 256x224 framebuffer, but records the active
+    // display band (display on and brightness > 0) so the host can crop the
+    // black bars without touching unrelated full-height screens.
+    SnesPpu ppu;
+    setupSolidBg1(ppu);
+    ppu.writeReg(0x2C, 0x01); // TM: BG1
+    SnesPpuRegSnapshot base{};
+    ppu.saveRegSnapshot(base);
+    SnesPpuRegSnapshot lines[SnesFramebuffer::kHeight];
+    for (int y = 0; y < SnesFramebuffer::kHeight; ++y) {
+        lines[y] = base;
+        lines[y].inidisp = (y >= 24 && y <= 214) ? 0x0F : 0x80;
+    }
+    SnesFramebuffer fb;
+    ppu.render(fb, lines);
+    EXPECT_EQ(fb.activeTop, 24);
+    EXPECT_EQ(fb.activeBottom, 215);
+    EXPECT_EQ(fb.activeHeight(), 191);
+    EXPECT_EQ(fb.pixels[23 * SnesFramebuffer::kWidth], 0xFF000000u);
+    EXPECT_EQ(fb.pixels[24 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    EXPECT_EQ(fb.pixels[214 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    EXPECT_EQ(fb.pixels[215 * SnesFramebuffer::kWidth], 0xFF000000u);
+
+    // Brightness 0 (INIDISP bit 7 clear) is also blanked by the renderer and
+    // counts as a display-off row; it crops away the same way as forced blank.
+    for (int y = 0; y < SnesFramebuffer::kHeight; ++y) {
+        lines[y].inidisp = (y >= 10 && y <= 209) ? 0x0F : 0x00;
+    }
+    ppu.render(fb, lines);
+    EXPECT_EQ(fb.activeTop, 10);
+    EXPECT_EQ(fb.activeBottom, 210);
+
+    // A full-height display-enabled picture keeps all 224 rows.
+    for (int y = 0; y < SnesFramebuffer::kHeight; ++y) {
+        lines[y].inidisp = 0x0F;
+    }
+    ppu.render(fb, lines);
+    EXPECT_EQ(fb.activeTop, 0);
+    EXPECT_EQ(fb.activeBottom, SnesFramebuffer::kHeight);
+
+    // A completely blank frame falls back to the full extent rather than an
+    // empty/zero-height source rectangle.
+    for (int y = 0; y < SnesFramebuffer::kHeight; ++y) {
+        lines[y].inidisp = 0x80;
+    }
+    ppu.render(fb, lines);
+    EXPECT_EQ(fb.activeTop, 0);
+    EXPECT_EQ(fb.activeBottom, SnesFramebuffer::kHeight);
+    EXPECT_EQ(fb.activeHeight(), SnesFramebuffer::kHeight);
+    EXPECT_EQ(fb.pixels[0], 0xFF000000u);
+}
+
 TEST(snes_machine_cpu_ppu_write_replay_respects_hblank_boundary) {
     // Output row y samples PPU line V=y+1. A CPU write during the active
     // portion of line V=112 affects output row 111; a write at HBlank of that

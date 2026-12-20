@@ -15,11 +15,22 @@ namespace RetroRecomp::snes {
 		static constexpr int kWidth = 256;
 		static constexpr int kHeight = 224;
 		std::vector<u32> pixels = std::vector<u32>(kWidth * kHeight, 0xFF000000);
+		// Vertical extent of the rows drawn with display on and non-zero
+		// brightness during the last render (activeBottom is exclusive). Games
+		// such as the Street Fighter titles force blank (INIDISP bit 7) on the
+		// top/bottom overscan rows; the host presents this active band so those
+		// black bars are cropped instead of being stretched with the picture.
+		// When the whole frame is blank the extent covers all 224 rows.
+		int activeTop = 0;
+		int activeBottom = kHeight;
 		int width() const {
 			return kWidth;
 		}
 		int height() const {
 			return kHeight;
+		}
+		[[nodiscard]] int activeHeight() const {
+			return activeBottom - activeTop;
 		}
 		u32* data() {
 			return pixels.data();

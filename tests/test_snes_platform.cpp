@@ -167,6 +167,7 @@ TEST(snes_settings_roundtrip_bindings_and_defaults) {
     saved.windowHeight = 900;
     saved.windowMode = WindowMode::Borderless;
     saved.wideScreen = true;
+    saved.fillWindow = true;
     saved.antiAliasing = AntiAliasing::SmoothSharp;
     saved.audioEnabled = false;
     saved.volume = 0.35f;
@@ -186,6 +187,7 @@ TEST(snes_settings_roundtrip_bindings_and_defaults) {
     EXPECT_EQ(loaded.windowHeight, 900);
     EXPECT_EQ(static_cast<int>(loaded.windowMode), static_cast<int>(WindowMode::Borderless));
     EXPECT_TRUE(loaded.wideScreen);
+    EXPECT_TRUE(loaded.fillWindow);
     EXPECT_EQ(static_cast<int>(loaded.antiAliasing), static_cast<int>(AntiAliasing::SmoothSharp));
     EXPECT_TRUE(!loaded.audioEnabled);
     EXPECT_TRUE(loaded.volume > 0.34f && loaded.volume < 0.36f);

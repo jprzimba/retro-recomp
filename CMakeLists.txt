@@ -88,6 +88,7 @@ add_executable(retrotests
     tests/test_x64.cpp
     tests/test_vdp.cpp
     tests/test_settings.cpp
+    tests/test_presentation.cpp
     tests/test_game_release.cpp
     tests/test_embedded_rom.cpp
     tests/test_controllers.cpp
