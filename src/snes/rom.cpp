@@ -200,6 +200,13 @@ namespace RetroRecomp::snes {
 		if (data.size() >= 0x8000 && (data[0x7FD5] & 0x20) != 0 && layoutNibble(data[0x7FD5]) == 0x0) {
 			candidates.push_back({ 0x7FC0, SnesMapMode::LoRom, data[0x7FD5] });
 		}
+		// S-DD1 cartridges declare map-mode byte $32 with cartridge type $43 or
+		// $45 (Snes9x keys on the pair $4332/$4532). The S-DD1 is LoROM-based;
+		// banks $C0-$FF are remapped through its MMC, so keep it as LoROM and
+		// flag the coprocessor for SnesBus.
+		if (data.size() >= 0x8000 && data[0x7FD5] == 0x32 && (data[0x7FD6] == 0x43 || data[0x7FD6] == 0x45)) {
+			candidates.push_back({ 0x7FC0, SnesMapMode::LoRom, data[0x7FD5] });
+		}
 		if (data.size() >= 0x10000 && (data[0xFFD5] & 0x20) != 0 && layoutNibble(data[0xFFD5]) == 0x1) {
 			candidates.push_back({ 0xFFC0, SnesMapMode::HiRom, data[0xFFD5] });
 		}
@@ -277,6 +284,7 @@ namespace RetroRecomp::snes {
 		const u32 h = chosen->offset;
 		info.title = readTitle(data, h);
 		info.cartType = data[h + 0x16];
+		info.sdd1 = (chosen->offset == 0x7FC0 && data[0x7FD5] == 0x32 && (data[0x7FD6] == 0x43 || data[0x7FD6] == 0x45));
 		info.romSizeCode = data[h + 0x17];
 		info.sramSizeCode = data[h + 0x18];
 		info.region = data[h + 0x19];

@@ -96,7 +96,7 @@ folder untouched):
   binary and BCD ALU, all addressing modes, stack, `MVN`/`MVP`, NMI/IRQ/BRK/
   COP frames and `RTI`, `WAI`/`STP`); `src/snes/bus.*` maps LoROM/HiROM ROM,
   128 KiB WRAM and SRAM with placeholder `$2000-$5FFF` registers. Evidence:
-  86 `snestests` tests, including the real Super Mario World dump (analysis:
+  100 `snestests` tests, including the real Super Mario World dump (analysis:
   1369 instructions / 172 block entries / 1 indirect site / 0 issues, plus a
   2000-instruction boot slice executed in the reference interpreter).
   `snesretrotool` gained `analyze` and `disasm` commands (`docs/SNES_CPU.md`).
@@ -107,14 +107,22 @@ folder untouched):
   OAM, modes 0/1/3/7 + 4bpp sprites, windows, colour math (including the
   CGWSEL.1 half transparent-subscreen fixed-colour rule), hidden scanline 0,
   per-line general HDMA register updates (including Window/scroll/TM/BGMODE/
-  colour-math/COLDATA destinations), HDMA frame-start snapshots, visible-frame
-  PPU memory capture before the final HBlank and CPU
-  PPU-register write replay per scanline, H/V timer IRQ (`$4200` bits 5-4, `$4207-$420A`, `$4211`) and SLHV/OPVCT H/V counter latch), `snes/apu.*` + `snes/apu/spc700.*` +
+  colour-math/COLDATA destinations), HDMA frame-start snapshots plus a
+  per-channel state machine (A2A/NTRL preloads, mid-frame enables,
+  repeat/pause/termination, direct/indirect cursors and mode-2 double writes),
+  visible-frame PPU memory capture before the final HBlank and CPU
+  PPU-register write replay bounded at HBlank start (dot 274), H/V timer IRQ
+  (`$4200` bits 5-4, `$4207-$420A`, `$4211`) and SLHV/OPVCT H/V counter latch),
+  `snes/sdd1.*` (S-DD1 `$4800-$4807` registers, `$43x2-$43x6` DMA shadow,
+  `$C0-$FF` MMC bank windows and on-the-fly DMA decompression for Street
+  Fighter Alpha 2, with volatile S-DD1 banks excluded from the PC-keyed native
+  cache and compiled on demand under the live mapping), `snes/apu.*` + `snes/apu/spc700.*` +
   `snes/apu/dsp.*` (SPC700 CPU, IPL upload/echo/entry protocol including
   re-entry, hardware timers, 64 KiB ARAM, 8-voice S-DSP full-scale BRR/Gaussian/ADSR/noise/echo
   audio, 32 kHz->44.1 kHz resampling and host audio options), `snes/machine.*`
-  (frame loop, VBlank/NMI, HVBJOY VBlank/HBlank flags, multiply/divide, Cx4
-  coprocessor RAM/commands for cartridge type `$F3`, 8 DMA
+  (frame loop, VBlank/NMI with post-RDNMI assertion delay, HVBJOY
+  VBlank/HBlank flags, multiply/divide, Cx4 coprocessor RAM/commands for
+  cartridge type `$F3`, S-DD1 bus/DMA decompression, 8 DMA
   channels including reverse B-bus->CPU DMAP bit7 transfers, WRAM ports,
   auto-joypad layout verified against Snes9x, NTSC/PAL frame timing with real
   VBlank lengths, H/V timer IRQ, APU CONTROL input-latch/timer fixes and IPL
@@ -173,15 +181,24 @@ folder untouched):
   sprite-wrap fixes (`docs/SNES_DKC2_NOTES.md`). Mega Man X2/X3 use the new
   experimental Capcom Cx4 coprocessor (cartridge type `$F3` at `$6000-$7FFF`);
   its self-test passes and both titles are listed in `docs/SNES_GAMES.md` after
-  maintainer compile/gameplay validation. Super Metroid's gameplay top-strip rendering defect remains
+  maintainer compile/gameplay validation. The five Street Fighter titles
+  (World Warrior, Turbo, The New, Fight Again, SFA2) reach first fights with
+  controls/audio; aligned fight frames match Snes9x 1.63 at 0 px >4 (VRAM
+  identical) after per-channel mid-frame HDMA replay, HBlank-bounded CPU PPU
+  write replay, post-RDNMI NMI ordering and S-DD1 support
+  (`docs/SNES_SF2*_NOTES.md`, `docs/SNES_SFA2_NOTES.md`). Follow-up
+  fixes replay visible-period OAM/CGRAM uploads per scanline (fixing sprite
+  frame-early jitter across the Street Fighter titles) and present the active
+  display band so Fill Window stretches past forced-blank top/bottom bars
+  (`docs/SNES_SF_BARS_NOTES.md`). Super Metroid's gameplay top-strip rendering defect remains
   unresolved, and dynamic fight/attract timing phases plus waveform/resampler
   audio validation remain open.
-- **Tests:** `snestests` (86 tests: container/checksum/vectors including odd
+- **Tests:** `snestests` (100 tests: container/checksum/vectors including odd
   reset vectors, 65C816 decoder/interpreter/analysis, PPU windows/colour
   math/scanline timing/full BG-OBJ priority/mode-2 offset-per-tile/Mode7 affine/MPYL-VMAIN/negative OAM X/HDMA CGRAM palette
   snapshots/OBJ palette rule/HDMA late-disable snapshot/H-V timer IRQ/CPU
   register replay/last-HBlank OAM update/OAM byte address with VBlank/force-blank reload and sprite VPos wrap/DMA A1T-A1B bank wrap and CPU stall/CGWSEL half/COLDATA/HV-counter latch/HVBJOY HBlank/
-  auto-joypad layout/OBJ equal-priority OAM order, Cx4 self-test/math/bus/ROM-load, SPC700/IPL/DSP synthetic audio including full-scale
+  auto-joypad layout/OBJ equal-priority OAM order, Cx4 self-test/math/bus/ROM-load, S-DD1 register/mirror/MMC/decompression/cache-bank exclusion, mid-frame HDMA A2A/NTRL resume and mode-2 double writes, HBlank-bounded CPU write replay, visible-period OAM/CGRAM per-line replay, active display band tracking, presentation crop/fill geometry, post-RDNMI NMI delay, SPC700/IPL/DSP synthetic audio including full-scale
   Gaussian loop-boundary/End+Mute and index-first IPL port-write timing, JIT differential/cache
   round-trip/machine 400-frame differential, embed round trip, release
   packaging, cache key, separate SNES game id, SNES settings/bindings

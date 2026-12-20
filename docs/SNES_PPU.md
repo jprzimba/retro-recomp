@@ -4,12 +4,15 @@
 file, memories and a scanline-oriented software renderer sufficient to boot and
 render scenes in Super Mario World, Contra III, Super Castlevania IV, Chrono
 Trigger, Super Metroid, Mega Man X, Mortal Kombat, Mortal Kombat II, Mortal
-Kombat 3, Ultimate Mortal Kombat 3, F-Zero, Donkey Kong Country and Donkey
-Kong Country 2 (see `docs/SNES_GAMES.md`). Windows,
-colour math, per-line general HDMA register updates (direct/indirect tables,
-1/2/4-byte units, destinations across the PPU register file), per-scanline CPU
-register-write replay, visible-frame PPU memory capture before the final HBlank,
-HDMA frame-start snapshots, per-line COLDATA recompute,
+Kombat 3, Ultimate Mortal Kombat 3, F-Zero, Donkey Kong Country, Donkey Kong
+Country 2 and the five Street Fighter titles (see `docs/SNES_GAMES.md`).
+Windows, colour math, per-line general HDMA register updates (direct/indirect
+tables, 1/2/4-byte units, destinations across the PPU register file) with a
+per-channel state machine (A2A/NTRL preloads, mid-frame enables,
+repeat/pause/termination, mode-2 double writes), per-scanline CPU
+register-write replay bounded at HBlank start (dot 274), visible-frame PPU
+memory capture before the final HBlank, HDMA frame-start snapshots, per-line
+COLDATA recompute,
 per-scanline CGRAM snapshots for HDMA palette animation, BG3 offset-per-tile
 per-column scroll overrides for modes 2/4/6, Mode 7 13-bit affine transforms,
 VMAIN 8/9/10-bit address rotations and the PPU general multiply result, CGWSEL
@@ -119,7 +122,15 @@ top-strip rendering defect remains unresolved, so the platform is not validated
     per line. CPU writes to snapshot PPU registers during the visible slice are
     replayed on their scanline; `$420C`/`$43xx` HDMA control writes are replayed
     by cycle so a late frame-start enable/disable does not drop the frame's
-    HDMA. Header semantics follow Fullsnes: `00h` terminates, `01h..80h`
+    HDMA. CPU PPU-register replay uses the HBlank-to-HBlank output-row interval
+    (dot 274 boundary): a write in active line V affects output row V-1, while
+    a write in HBlank of line V affects the next row. HDMA channels follow the
+    hardware/Snes9x per-channel model: channels disabled at frame start retain
+    CPU-preloaded A2A (`$43x8/$43x9`) and NTRL (`$43xA`) state, and a mid-frame
+    `$420C` enable resumes that state (consuming the preloaded line count and
+    reading the table header, with direct/indirect cursors, pause/repeat
+    cadence and `00h` termination) instead of staying inactive. Header
+    semantics follow Fullsnes: `00h` terminates, `01h..80h`
     transfers one unit on the first line then pauses for count-1 lines (`80h`
     is non-repeat 128, used by Contra III title), and `81h..FFh` repeats one
     unit per line for `hdr-80h` lines. PPU storage ports `$2104` (OAMDATA) and
@@ -195,7 +206,7 @@ top-strip rendering defect remains unresolved, so the platform is not validated
 
 ## Evidence today
 
-- `tests/test_snes_ppu.cpp` (32 tests): colour-math window gating, W12SEL/TMW
+- `tests/test_snes_ppu.cpp` (41 tests): colour-math window gating, W12SEL/TMW
   layer window masking, hidden scanline-0 sampling, OBJ equal-priority OAM
   tie-break order, full mode-0/2-7 priority interleaving (OBJ priority 0
   behind BG1), mode-2 BG3 offset-per-tile horizontal/vertical overrides,
@@ -212,7 +223,11 @@ top-strip rendering defect remains unresolved, so the platform is not validated
   auto-joypad register layout, HVBJOY HBlank/VBlank flags, SLHV H/V VBlank
   latch, OAM byte-address model with VBlank/force-blank OAMADDL/H reload and
   544-byte DMA stream, top-edge sprite VPos wrap, subtract-half
-  negative-channel clamping and `$2139`/`$213A` VRAM read prefetch sequence.
+  negative-channel clamping, `$2139`/`$213A` VRAM read prefetch sequence,
+  mid-frame HDMA enables resuming preloaded A2A/NTRL, direct mode-2 scroll
+  writes, HBlank-bounded CPU PPU-write replay, post-RDNMI NMI ordering,
+  visible-period OAM/CGRAM per-scanline replay and active SNES display-band row
+  tracking.
 
 - Super Mario World reaches its title screen through the native JIT and the
   reference JIT/interpreter differential is pixel-identical over 400 frames
@@ -287,6 +302,16 @@ top-strip rendering defect remains unresolved, so the platform is not validated
   bytes; JIT vs interpreter at frame 6800 is pixel-identical; 7,600-frame
   audio RMS 2,119.87 vs Snes9x 2,121.18 (0.999x, 0 dropped). The three PPU
   fixes and controls evidence are in `docs/SNES_DKC1_NOTES.md`.
+- Street Fighter follow-up: visible-period CPU/DMA writes to $2104 OAMDATA and
+  $2122 CGDATA (the Street Fighter titles upload OAM/CGRAM in the bottom
+  forced-blank border) are replayed per output scanline instead of being
+  sampled once at end-of-visible; frame N's earlier rows keep old OAM/CGRAM and
+  frame N+1 shows the upload (regression
+  `snes_machine_visible_period_oam_cgram_writes_replay_per_scanline`).
+  `SnesFramebuffer` also records the active display rows; the host crops those
+  forced-blank bars for presentation (active bands 22..213 / 22..214 / 24..214
+  for the Street Fighter batch, all 224 rows for SMW/DKC/F-Zero/Mega Man X/MK1;
+  see `docs/SNES_SF_BARS_NOTES.md`).
 - Donkey Kong Country 2 (U) [!]: the Pirate Panic deck frame 3600 aligned to
   Snes9x 1.63 frame 3662 matches Snes9x within RGB565 rounding outside Diddy's
   idle-pose box x=28..67, y=131..167 (0 px >4, max delta 2); 519 px >4 remain
@@ -295,3 +320,13 @@ top-strip rendering defect remains unresolved, so the platform is not validated
   (463 bytes). The 4,500-frame audio RMS is 1,962.03 vs Snes9x 1,960.72
   (1.0007x, 0 dropped). Fixes and controls evidence are in
   `docs/SNES_DKC2_NOTES.md`.
+- Street Fighter batch (World Warrior, Turbo, The New, Fight Again, Alpha 2):
+  all reach their first fights with controls/audio; aligned title/menu/VS/select
+  and fight frames match Snes9x 1.63 within RGB565 rounding (0 px >4, max delta
+  2; VRAM identical at checked frames). Fight Again's reported in-fight glitch
+  was BG2 vertical scroll 0 instead of 240 because mid-frame-enabled HDMA
+  channels were not replayed; World Warrior, Turbo and The New likewise rely on
+  mid-visible HDMA enables, while Alpha 2 adds S-DD1 and HBlank-bounded raster
+  replay. Fixes, scripts and measurements are in `docs/SNES_SF2WW_NOTES.md`,
+  `docs/SNES_SF2T_NOTES.md`, `docs/SNES_SSF2NEW_NOTES.md`,
+  `docs/SNES_SF2FA_NOTES.md` and `docs/SNES_SFA2_NOTES.md`.

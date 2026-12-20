@@ -1,4 +1,4 @@
-#include "test_framework.h"
+﻿#include "test_framework.h"
 #include "snes/ppu.h"
 #include "snes/machine.h"
 #include <cstring>
@@ -430,6 +430,141 @@ TEST(snes_machine_general_hdma_updates_non_window_register_per_line) {
 
 
 
+TEST(snes_machine_midframe_hdma_enable_resumes_preloaded_a2a_ntrl) {
+    // Street Fighter II (Fight Again) preloads HDMA channel A2A/NTRL during
+    // VBlank with $420C disabled, then writes $420C within the visible frame to
+    // enable the channels only for the drawn band. Hardware keeps the preloaded
+    // A2A cursor/NTRL counter for channels disabled at V=0; enabling mid-frame
+    // must resume that state (first line consumes the preloaded NTRL count and
+    // reads the table header, subsequent lines follow its repeat/pause cadence).
+    // Here A1T points at a deliberately different table so using A1T or
+    // restarting the header immediately would produce the wrong TM sequence.
+    std::vector<u8> rom(0x8000, 0);
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    const u8 tableA1T[] = {0x01, 0x00, 0x00}; // would set TM=0 (red)
+    const u8 tableA2A[] = {
+        0x84,             // repeat 4 lines, one 1-byte unit per line
+        0x00, 0x01, 0x00, 0x01, // TM red, blue, red, blue
+        0x00,             // terminate
+    };
+    std::memcpy(rom.data() + 0x1100, tableA1T, sizeof tableA1T); // $00:9100
+    std::memcpy(rom.data() + 0x1200, tableA2A, sizeof tableA2A); // $00:9200
+    const u8 code[] = {
+        0x78, 0x18, 0xFB,             // SEI; CLC; XCE
+        0xE2, 0x30,                   // SEP #$30
+        0xA9, 0x00, 0x8D, 0x00, 0x43, // DMAP0 = direct mode 0 (1 byte)
+        0xA9, 0x2C, 0x8D, 0x01, 0x43, // BBAD0 = TM ($212C)
+        0xA9, 0x00, 0x8D, 0x02, 0x43, // A1T0L = $00
+        0xA9, 0x91, 0x8D, 0x03, 0x43, // A1T0H = $91
+        0xA9, 0x00, 0x8D, 0x04, 0x43, // A1B0 = $00
+        0xA9, 0x00, 0x8D, 0x08, 0x43, // A2A0L = $00
+        0xA9, 0x92, 0x8D, 0x09, 0x43, // A2A0H = $92 (preloaded table)
+        0xA9, 0x01, 0x8D, 0x0A, 0x43, // NTRL0 = 1 line (pause flag)
+        0xA2, 0xC0,                   // LDX #$C0: delay enable into the frame
+        0xCA,                         // DEX
+        0xD0, 0xFD,                   // BNE DEX
+        0xA9, 0x01, 0x8D, 0x0C, 0x42, // HDMAEN = ch0 (mid-frame)
+        0x80, 0xFE,                   // BRA $ (idle)
+    };
+    std::memcpy(rom.data(), code, sizeof code);
+
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+    SnesPpu& ppu = machine.ppu();
+    for (int py = 0; py < 8; ++py) {
+        ppu.vram()[py * 2] = 0xFF;
+        ppu.vram()[py * 2 + 1] = 0x00;
+    }
+    ppu.writeReg(0x00, 0x0F);
+    ppu.writeReg(0x05, 0x00);
+    ppu.writeReg(0x07, 0x04); // BG1SC map base $0800
+    ppu.writeReg(0x0B, 0x00);
+    ppu.writeReg(0x2C, 0x01); // TM: BG1 main screen (blue)
+    ppu.cgram()[0] = 0x001F; // backdrop red
+    ppu.cgram()[1] = 0x7C00; // BG1 colour 1 blue
+    machine.runFrame(0);
+    const SnesFramebuffer& fb = machine.framebuffer();
+    const int redRow = [&]() {
+        for (int y = 0; y < SnesFramebuffer::kHeight; ++y) {
+            if (fb.pixels[y * SnesFramebuffer::kWidth] == 0xFFFF0000u) return y;
+        }
+        return -1;
+    }();
+    EXPECT_TRUE(redRow >= 5);          // enable happened inside the visible frame
+    EXPECT_TRUE(redRow <= 40);         // ... and before the first transfer line
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth], 0xFF0000FFu); // A1T not used
+    if (redRow >= 5) {
+        EXPECT_EQ(fb.pixels[(redRow - 1) * SnesFramebuffer::kWidth], 0xFF0000FFu);
+        EXPECT_EQ(fb.pixels[redRow * SnesFramebuffer::kWidth], 0xFFFF0000u);       // TM=0
+        EXPECT_EQ(fb.pixels[(redRow + 1) * SnesFramebuffer::kWidth], 0xFF0000FFu); // TM=1
+        EXPECT_EQ(fb.pixels[(redRow + 2) * SnesFramebuffer::kWidth], 0xFFFF0000u); // TM=0
+        EXPECT_EQ(fb.pixels[(redRow + 3) * SnesFramebuffer::kWidth], 0xFF0000FFu); // TM=1
+        // 00h terminator must stop the channel; otherwise stray table bytes
+        // would keep clearing TM below the entry.
+        EXPECT_EQ(fb.pixels[(redRow + 4) * SnesFramebuffer::kWidth], 0xFF0000FFu);
+        EXPECT_EQ(fb.pixels[(redRow + 40) * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    }
+}
+
+TEST(snes_machine_hdma_direct_mode2_writes_scroll_register_twice) {
+    // SF2's vertical HDMA channels use DMAP mode 2 (two bytes to the same
+    // B-bus address): the two data bytes are two writes to BG1VOFS/BG2VOFS, so
+    // a table unit F0h,FFh programs scroll 0xFFF0 (effective vertical offset
+    // 240). The second byte must go through the write-twice scroll latch, not a
+    // plain byte store.
+    std::vector<u8> rom(0x8000, 0);
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    const u8 table[] = {0x04, 0xF0, 0xFF, 0x00};
+    std::memcpy(rom.data() + 0x1000, table, sizeof table); // $00:9000
+    const u8 code[] = {
+        0x78, 0x18, 0xFB,             // SEI; CLC; XCE
+        0xE2, 0x30,                   // SEP #$30
+        0xA9, 0x02, 0x8D, 0x00, 0x43, // DMAP0 = direct mode 2 (2 bytes same addr)
+        0xA9, 0x0E, 0x8D, 0x01, 0x43, // BBAD0 = BG1VOFS ($210E)
+        0xA9, 0x00, 0x8D, 0x02, 0x43, // A1T0L = $00
+        0xA9, 0x90, 0x8D, 0x03, 0x43, // A1T0H = $90
+        0xA9, 0x00, 0x8D, 0x04, 0x43, // A1B0 = $00
+        0xA9, 0x01, 0x8D, 0x0C, 0x42, // HDMAEN = ch0
+        0x80, 0xFE,                   // BRA $ (idle)
+    };
+    std::memcpy(rom.data(), code, sizeof code);
+
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+    SnesPpu& ppu = machine.ppu();
+    // BG1 tile 0 = colour 1 (blue), tile 1 = colour 2 (red).
+    for (int py = 0; py < 8; ++py) {
+        ppu.vram()[py * 2] = 0xFF;
+        ppu.vram()[py * 2 + 1] = 0x00;
+        ppu.vram()[16 + py * 2] = 0x00;
+        ppu.vram()[16 + py * 2 + 1] = 0xFF;
+    }
+    // Map row 0 uses tile 1 (red); all other rows default to tile 0 (blue).
+    for (int tx = 0; tx < 32; ++tx) {
+        ppu.vram()[0x0800 + tx * 2] = 0x01;
+        ppu.vram()[0x0800 + tx * 2 + 1] = 0x00;
+    }
+    ppu.writeReg(0x00, 0x0F);
+    ppu.writeReg(0x05, 0x00); // mode 0
+    ppu.writeReg(0x07, 0x04); // BG1SC map base $0800, 32x32
+    ppu.writeReg(0x0B, 0x00);
+    ppu.writeReg(0x2C, 0x01); // BG1 main screen
+    ppu.cgram()[0] = 0x03E0;  // backdrop green
+    ppu.cgram()[1] = 0x7C00;  // blue
+    ppu.cgram()[2] = 0x001F;  // red
+    machine.runFrame(0);
+    const SnesFramebuffer& fb = machine.framebuffer();
+    // Scroll 0xFFF0 has effective low 8 bits 0xF0: pattern row y+1+240 wraps
+    // map row 0 into output rows 15..22.
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    EXPECT_EQ(fb.pixels[14 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    EXPECT_EQ(fb.pixels[15 * SnesFramebuffer::kWidth], 0xFFFF0000u);
+    EXPECT_EQ(fb.pixels[22 * SnesFramebuffer::kWidth], 0xFFFF0000u);
+    EXPECT_EQ(fb.pixels[23 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+}
+
 TEST(snes_machine_hdma_cgram_palette_changes_per_scanline) {
     // Synthetic LoROM: HDMA channel 4 in direct mode 3 with BBAD=$21 writes
     // [$2121,$2121,$2122,$2122] per line (CGRAM address followed by a 16-bit
@@ -480,6 +615,81 @@ TEST(snes_machine_hdma_cgram_palette_changes_per_scanline) {
     EXPECT_EQ(fb.pixels[1 * SnesFramebuffer::kWidth], 0xFF00FF00u); // green
     EXPECT_EQ(fb.pixels[2 * SnesFramebuffer::kWidth], 0xFF0000FFu); // blue
     EXPECT_EQ(fb.pixels[3 * SnesFramebuffer::kWidth], 0xFFFFFFFFu); // white
+}
+
+TEST(snes_machine_midframe_hdma_enable_uses_a2ax_and_starts_next_scanline) {
+    // Street Fighter II: The World Warrior enables HDMA channels during the
+    // visible period (around scanline 21) after preloading the live A2Ax/NTRL
+    // table pointer registers in the previous VBlank. The replay must
+    // initialize channels enabled by a mid-frame $420C write from A2Ax (not
+    // only channels active at frame start) and start transferring on the
+    // following scanline. Here a V-IRQ at V=10 writes $420C=01; A1T points to
+    // a decoy table (TM=0) while A2A1 points to the real table (TM=1). Rows
+    // 0..10 stay on the backdrop and row 11 onwards enable BG1.
+    std::vector<u8> rom(0x8000, 0);
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    const u8 table[] = {0x80, 0x01, 0x01, 0x00, 0x00};
+    std::memcpy(rom.data() + 0x1000, table, sizeof table); // $00:9000 (A2A1)
+    const u8 decoy[] = {0x80, 0x00, 0x00};
+    std::memcpy(rom.data() + 0x1100, decoy, sizeof decoy); // $00:9100 (A1T)
+    const u8 code[] = {
+        0x78, 0x18, 0xFB,             // SEI; CLC; XCE
+        0xC2, 0x30,                   // REP #$30
+        0xE2, 0x20,                   // SEP #$20
+        0xA9, 0x00, 0x8D, 0x00, 0x43, // DMAP0 = direct 1-byte
+        0xA9, 0x2C, 0x8D, 0x01, 0x43, // BBAD0 = TM ($212C)
+        0xA9, 0x00, 0x8D, 0x02, 0x43, // A1TL = $00
+        0xA9, 0x91, 0x8D, 0x03, 0x43, // A1TH = $91 (decoy table)
+        0xA9, 0x00, 0x8D, 0x04, 0x43, // A1B = $00
+        0xA9, 0x00, 0x8D, 0x08, 0x43, // A2A1L = $00
+        0xA9, 0x90, 0x8D, 0x09, 0x43, // A2A1H = $90 (real table)
+        0xA9, 0x01, 0x8D, 0x0A, 0x43, // NTRL1 = 1 line (pause flag)
+        0xA9, 0x0A,                   // VTIME = 10
+        0x8D, 0x09, 0x42,
+        0x9C, 0x0A, 0x42,
+        0x9C, 0x07, 0x42,
+        0x9C, 0x08, 0x42,
+        0xA9, 0x21,                   // V-IRQ mode 2 + joypad
+        0x8D, 0x00, 0x42,
+        0xC2, 0x20,                   // REP #$20
+        0x58,                         // CLI
+        0x80, 0xFE,                   // BRA $
+    };
+    std::memcpy(rom.data(), code, sizeof code);
+    rom[0x7FEE] = 0x00; // native IRQ vector -> $00:A000
+    rom[0x7FEF] = 0xA0;
+    const u8 handler[] = {
+        0x48,                         // PHA (16-bit A)
+        0xA9, 0x01, 0x00,             // LDA #$0001
+        0x8D, 0x0C, 0x42,             // STA $420C (enable HDMA ch0)
+        0xAD, 0x11, 0x42,             // LDA $4211 (ack)
+        0x68,                         // PLA
+        0x40,                         // RTI
+    };
+    std::memcpy(rom.data() + 0x2000, handler, sizeof handler);
+
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+    SnesPpu& ppu = machine.ppu();
+    for (int py = 0; py < 8; ++py) {
+        ppu.vram()[py * 2] = 0xFF;
+        ppu.vram()[py * 2 + 1] = 0x00;
+    }
+    ppu.writeReg(0x00, 0x0F);
+    ppu.writeReg(0x05, 0x00);
+    ppu.writeReg(0x07, 0x04);
+    ppu.writeReg(0x0B, 0x00);
+    ppu.cgram()[0] = 0x001F; // backdrop red
+    ppu.cgram()[1] = 0x7C00; // BG1 blue
+    machine.runFrame(0);
+    const SnesFramebuffer& fb = machine.framebuffer();
+    EXPECT_EQ(fb.pixels[10 * SnesFramebuffer::kWidth], 0xFFFF0000u);  // old TM=0
+    EXPECT_EQ(fb.pixels[11 * SnesFramebuffer::kWidth], 0xFF0000FFu);  // TM=1 from next row
+    EXPECT_EQ(fb.pixels[138 * SnesFramebuffer::kWidth], 0xFF0000FFu); // 128 lines from row 11
+    EXPECT_EQ(fb.pixels[139 * SnesFramebuffer::kWidth], 0xFFFF0000u); // 1-line TM=0 entry
+    EXPECT_EQ(machine.hdmaEn(), static_cast<u8>(0x01));
+    EXPECT_EQ(machine.jitStats().compileFailures, 0ull);
 }
 
 TEST(snes_machine_auto_joypad_registers_match_snes9x_layout) {
@@ -567,6 +777,67 @@ TEST(snes_machine_hdma_setup_within_visible_frame_replays_after_late_disable) {
     EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth], 0xFF0000FFu);
     EXPECT_EQ(fb.pixels[200 * SnesFramebuffer::kWidth], 0xFF0000FFu);
     EXPECT_EQ(machine.hdmaEn(), static_cast<u8>(0x00));
+}
+
+TEST(snes_machine_hdma_enabled_mid_visible_after_frame_start_drives_lines) {
+    // Super Street Fighter II configures its HDMA channels during VBlank but
+    // writes $420C=06 only after the top black border (around scanline 22),
+    // then disables HDMA again above the bottom border. The frame-start $420C
+    // snapshot is therefore zero even though the visible play area relies on
+    // per-scanline HDMA (BG1/BG2 vertical bob and parallax). A channel enabled
+    // after the frame-start snapshot must be initialized from the $43xx setup
+    // present at its enable point instead of staying inactive for the frame.
+    // Here the CPU preloads channel 0 A2A/NTRL for TM ($212C) then delays
+    // several scanlines before enabling it.
+    std::vector<u8> rom(0x8000, 0);
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    const u8 table[] = {0x80, 0x01, 0x00};
+    std::memcpy(rom.data() + 0x1000, table, sizeof table);
+    const u8 code[] = {
+        0x78, 0x18, 0xFB,             // SEI; CLC; XCE
+        0xE2, 0x30,                   // SEP #$30
+        0xA9, 0x00, 0x8D, 0x00, 0x43, // DMAP0 = direct 1-byte
+        0xA9, 0x2C, 0x8D, 0x01, 0x43, // BBAD0 = TM ($212C)
+        0xA9, 0x00, 0x8D, 0x02, 0x43, // A1TL = $00
+        0xA9, 0x90, 0x8D, 0x03, 0x43, // A1TH = $90
+        0xA9, 0x00, 0x8D, 0x04, 0x43, // A1B = $00
+        0xA9, 0x00, 0x8D, 0x08, 0x43, // A2A0L = $00 (preloaded table)
+        0xA9, 0x90, 0x8D, 0x09, 0x43, // A2A0H = $90
+        0xA9, 0x01, 0x8D, 0x0A, 0x43, // NTRL0 = 1 line (pause flag)
+        0xA2, 0x00,                   // LDX #$00 (8-bit X => 256 iterations)
+        0xCA,                         // DEX
+        0xD0, 0xFD,                   // BNE DEX
+        0xA9, 0x01, 0x8D, 0x0C, 0x42, // HDMAEN = ch0 (after several scanlines)
+        0x80, 0xFE,                   // BRA $ (idle)
+    };
+    std::memcpy(rom.data(), code, sizeof code);
+
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+    SnesPpu& ppu = machine.ppu();
+    for (int py = 0; py < 8; ++py) {
+        ppu.vram()[py * 2] = 0xFF;
+        ppu.vram()[py * 2 + 1] = 0x00;
+    }
+    ppu.writeReg(0x00, 0x0F);
+    ppu.writeReg(0x05, 0x00);
+    ppu.writeReg(0x07, 0x04);
+    ppu.writeReg(0x0B, 0x00);
+    ppu.cgram()[0] = 0x001F; // red backdrop
+    ppu.cgram()[1] = 0x7C00; // blue BG1
+    machine.runFrame(0);
+    const SnesFramebuffer& fb = machine.framebuffer();
+    // Before the delayed enable the main screen is backdrop-only (red); the
+    // HDMA transfer turned on after scanline 0 must switch TM to BG1 (blue)
+    // and latch for the remaining lines of the frame.
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth], 0xFFFF0000u);
+    EXPECT_EQ(fb.pixels[3 * SnesFramebuffer::kWidth], 0xFFFF0000u);
+    EXPECT_EQ(fb.pixels[30 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    // The 128-line non-repeat table ends later in the frame, but the last HDMA
+    // write to TM remains latched (blue) for the rest of the scanlines.
+    EXPECT_EQ(fb.pixels[200 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    EXPECT_EQ(machine.hdmaEn(), static_cast<u8>(0x01));
 }
 
 TEST(snes_machine_vertical_irq_delivers_once_per_frame) {
@@ -739,6 +1010,12 @@ TEST(snes_machine_cpu_register_write_replays_on_scanline) {
     const SnesFramebuffer& fb = machine.framebuffer();
     EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth], 0xFF0000FFu);
     EXPECT_EQ(fb.pixels[100 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    // The IRQ fires at the start of V=112; the handler's TM write lands
+    // before that line's HBlank (dot 274) and therefore on output row 111
+    // (output row y samples PPU line V=y+1). Row 110 must still be the old
+    // state; an end-of-line cutoff placed the write one row late on row 112.
+    EXPECT_EQ(fb.pixels[110 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    EXPECT_EQ(fb.pixels[111 * SnesFramebuffer::kWidth], 0xFFFF0000u);
     EXPECT_EQ(fb.pixels[120 * SnesFramebuffer::kWidth], 0xFFFF0000u);
     EXPECT_EQ(fb.pixels[223 * SnesFramebuffer::kWidth], 0xFFFF0000u);
     EXPECT_EQ(ppu.tm(), static_cast<u8>(0x00));
@@ -1191,4 +1468,312 @@ TEST(snes_ppu_sprite_y_wraps_across_top_edge) {
     for (int y = 3; y < 8; ++y) {
         EXPECT_EQ(fb.pixels[static_cast<size_t>(y * SnesFramebuffer::kWidth + 10)], 0xFF000000u);
     }
+}
+
+
+TEST(snes_ppu_tracks_active_display_rows_for_forced_blank_bands) {
+    // Street Fighter titles force blank on the top/bottom overscan rows. The
+    // renderer still produces a 256x224 framebuffer, but records the active
+    // display band (display on and brightness > 0) so the host can crop the
+    // black bars without touching unrelated full-height screens.
+    SnesPpu ppu;
+    setupSolidBg1(ppu);
+    ppu.writeReg(0x2C, 0x01); // TM: BG1
+    SnesPpuRegSnapshot base{};
+    ppu.saveRegSnapshot(base);
+    SnesPpuRegSnapshot lines[SnesFramebuffer::kHeight];
+    for (int y = 0; y < SnesFramebuffer::kHeight; ++y) {
+        lines[y] = base;
+        lines[y].inidisp = (y >= 24 && y <= 214) ? 0x0F : 0x80;
+    }
+    SnesFramebuffer fb;
+    ppu.render(fb, lines);
+    EXPECT_EQ(fb.activeTop, 24);
+    EXPECT_EQ(fb.activeBottom, 215);
+    EXPECT_EQ(fb.activeHeight(), 191);
+    EXPECT_EQ(fb.pixels[23 * SnesFramebuffer::kWidth], 0xFF000000u);
+    EXPECT_EQ(fb.pixels[24 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    EXPECT_EQ(fb.pixels[214 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    EXPECT_EQ(fb.pixels[215 * SnesFramebuffer::kWidth], 0xFF000000u);
+
+    // Brightness 0 (INIDISP bit 7 clear) is also blanked by the renderer and
+    // counts as a display-off row; it crops away the same way as forced blank.
+    for (int y = 0; y < SnesFramebuffer::kHeight; ++y) {
+        lines[y].inidisp = (y >= 10 && y <= 209) ? 0x0F : 0x00;
+    }
+    ppu.render(fb, lines);
+    EXPECT_EQ(fb.activeTop, 10);
+    EXPECT_EQ(fb.activeBottom, 210);
+
+    // A full-height display-enabled picture keeps all 224 rows.
+    for (int y = 0; y < SnesFramebuffer::kHeight; ++y) {
+        lines[y].inidisp = 0x0F;
+    }
+    ppu.render(fb, lines);
+    EXPECT_EQ(fb.activeTop, 0);
+    EXPECT_EQ(fb.activeBottom, SnesFramebuffer::kHeight);
+
+    // A completely blank frame falls back to the full extent rather than an
+    // empty/zero-height source rectangle.
+    for (int y = 0; y < SnesFramebuffer::kHeight; ++y) {
+        lines[y].inidisp = 0x80;
+    }
+    ppu.render(fb, lines);
+    EXPECT_EQ(fb.activeTop, 0);
+    EXPECT_EQ(fb.activeBottom, SnesFramebuffer::kHeight);
+    EXPECT_EQ(fb.activeHeight(), SnesFramebuffer::kHeight);
+    EXPECT_EQ(fb.pixels[0], 0xFF000000u);
+}
+
+TEST(snes_machine_cpu_ppu_write_replay_respects_hblank_boundary) {
+    // Output row y samples PPU line V=y+1. A CPU write during the active
+    // portion of line V=112 affects output row 111; a write at HBlank of that
+    // same line takes effect on line V=113, i.e. output row 112. The SFA2
+    // letterbox (INIDISP on/off bars) relies on this one-line distinction.
+    auto buildRom = [](u8 htimeLow, u8 htimeHigh, u8 modeBits) {
+        std::vector<u8> rom(0x8000, 0);
+        rom[0x7FFC] = 0x00;
+        rom[0x7FFD] = 0x80;
+        rom[0x7FEE] = 0x00; // native IRQ vector -> $A000
+        rom[0x7FEF] = 0xA0;
+        const u8 code[] = {
+            0x78, 0x18, 0xFB,             // SEI; CLC; XCE
+            0xC2, 0x30,                   // REP #$30
+            0xE2, 0x20,                   // SEP #$20
+            0xA9, 0x70, 0x8D, 0x09, 0x42, // VTIME low = 112
+            0x9C, 0x0A, 0x42,             // VTIME high = 0
+            0xA9, htimeLow, 0x8D, 0x07, 0x42,
+            0xA9, htimeHigh, 0x8D, 0x08, 0x42,
+            0xA9, modeBits, 0x8D, 0x00, 0x42,
+            0xC2, 0x20,                   // REP #$20
+            0x58,                         // CLI
+            0x80, 0xFE,                   // BRA $ (idle)
+        };
+        std::memcpy(rom.data(), code, sizeof code);
+        const u8 handler[] = {
+            0xE2, 0x20,                   // SEP #$20
+            0xA9, 0x00,                   // LDA #$00
+            0x8D, 0x2C, 0x21,             // STA $212C (TM = 0)
+            0xAD, 0x11, 0x42,             // LDA $4211
+            0x40,                         // RTI
+        };
+        std::memcpy(rom.data() + 0x2000, handler, sizeof handler);
+        return rom;
+    };
+    auto runCase = [&](const std::vector<u8>& rom) {
+        SnesMachine machine;
+        EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+        SnesPpu& ppu = machine.ppu();
+        for (int py = 0; py < 8; ++py) {
+            ppu.vram()[py * 2] = 0xFF;
+            ppu.vram()[py * 2 + 1] = 0x00;
+        }
+        ppu.writeReg(0x00, 0x0F);
+        ppu.writeReg(0x05, 0x00);
+        ppu.writeReg(0x07, 0x04);
+        ppu.writeReg(0x0B, 0x00);
+        ppu.cgram()[0] = 0x001F; // backdrop red
+        ppu.cgram()[1] = 0x7C00; // BG1 blue
+        ppu.writeReg(0x2C, 0x01);
+        machine.runFrame(0);
+        return machine.framebuffer().pixels;
+    };
+
+    // V-IRQ mode 2 (V=112, H=0): write lands in active display -> row 111.
+    const std::vector<u32> active = runCase(buildRom(0x00, 0x00, 0x21));
+    EXPECT_EQ(active[110 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    EXPECT_EQ(active[111 * SnesFramebuffer::kWidth], 0xFFFF0000u);
+    EXPECT_EQ(active[112 * SnesFramebuffer::kWidth], 0xFFFF0000u);
+
+    // H+V IRQ mode 3 (V=112, H=280 = HBlank): same handler lands in HBlank
+    // -> write applies to the next line, output row 112.
+    const std::vector<u32> hblank = runCase(buildRom(0x18, 0x01, 0x31));
+    EXPECT_EQ(hblank[111 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+    EXPECT_EQ(hblank[112 * SnesFramebuffer::kWidth], 0xFFFF0000u);
+    EXPECT_EQ(hblank[113 * SnesFramebuffer::kWidth], 0xFFFF0000u);
+}
+
+TEST(snes_machine_vblank_nmi_delay_lets_rdnmi_poll_win_over_ack) {
+    // Street Fighter Alpha 2's WaitVBlank first clears a stale RDNMI bit and
+    // then polls $4210 bit7 for the next VBlank while its NMI handler also
+    // reads $4210 to acknowledge. If NMI is taken before the CPU gets to run
+    // its in-flight poll after the flag rises, the handler clears bit7 first
+    // and the main thread spins forever. Hardware asserts NMI a few master
+    // clocks after the flag becomes visible, letting the poll observe bit7.
+    std::vector<u8> rom(0x8000, 0);
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    rom[0x7FEA] = 0x00; // native NMI vector -> $A000
+    rom[0x7FEB] = 0xA0;
+    const u8 code[] = {
+        0x78, 0x18, 0xFB,             // SEI; CLC; XCE
+        0xE2, 0x30,                   // SEP #$30
+        0xA9, 0x80, 0x8D, 0x00, 0x42, // NMITIMEN = $80 (NMI enable)
+        0xAD, 0x10, 0x42,             // poll1: LDA $4210 (clear stale bit7)
+        0x29, 0x80,                   // AND #$80
+        0xD0, 0xF9,                   // BNE poll1
+        0xAD, 0x10, 0x42,             // poll2: LDA $4210
+        0x29, 0x80,                   // AND #$80
+        0xF0, 0xF9,                   // BEQ poll2 (wait for bit7 set)
+        0xA9, 0x01,                   // LDA #$01
+        0x8D, 0x00, 0x03,             // STA $0300 (mark success)
+        0x80, 0xFE,                   // BRA $ (idle)
+    };
+    std::memcpy(rom.data(), code, sizeof code);
+    const u8 handler[] = {
+        0x48,                         // PHA
+        0xAD, 0x10, 0x42,             // LDA $4210 (ack clears bit7)
+        0x68,                         // PLA
+        0x40,                         // RTI
+    };
+    std::memcpy(rom.data() + 0x2000, handler, sizeof handler);
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+    machine.runFrame(0);
+    machine.runFrame(1);
+    EXPECT_EQ(machine.bus().wram()[0x0300], static_cast<u8>(0x01));
+}
+
+
+TEST(snes_machine_hdma_enabled_mid_frame_by_irq_activates_channel) {
+    // Street Fighter II Turbo's raster IRQ handler sets up DMA channels and
+    // writes $420C after line 21 to scroll the stage background, then disables
+    // HDMA again at the bottom letterbox split. HDMAEN is therefore zero at
+    // frame start; channels must resume their preloaded A2A/NTRL setup when
+    // $420C turns them on during the visible frame, not only from the
+    // frame-start value.
+    std::vector<u8> rom(0x8000, 0);
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    const u8 table[] = {0x80, 0x01, 0x00}; // non-repeat 128 lines, TM=1 once
+    std::memcpy(rom.data() + 0x1000, table, sizeof table);
+    const u8 code[] = {
+        0x78, 0x18, 0xFB,             // SEI; CLC; XCE
+        0xC2, 0x30,                   // REP #$30
+        0xE2, 0x20,                   // SEP #$20 (8-bit A)
+        0xA9, 0x00, 0x8D, 0x00, 0x43, // DMAP0 = direct 1-byte
+        0xA9, 0x2C, 0x8D, 0x01, 0x43, // BBAD0 = TM ($212C)
+        0xA9, 0x00, 0x8D, 0x02, 0x43, // A1TL = $00
+        0xA9, 0x90, 0x8D, 0x03, 0x43, // A1TH = $90
+        0xA9, 0x00, 0x8D, 0x04, 0x43, // A1B = $00
+        0xA9, 0x00, 0x8D, 0x08, 0x43, // A2A0L = $00 (preloaded table)
+        0xA9, 0x90, 0x8D, 0x09, 0x43, // A2A0H = $90
+        0xA9, 0x01, 0x8D, 0x0A, 0x43, // NTRL0 = 1 line (pause flag)
+        0xA9, 0x70, 0x8D, 0x09, 0x42, // VTIME = 112
+        0x9C, 0x0A, 0x42,             // VTIMEH = 0
+        0x9C, 0x07, 0x42,             // HTIME = 0
+        0x9C, 0x08, 0x42,             // HTIMEH = 0
+        0xA9, 0x21, 0x8D, 0x00, 0x42, // NMITIMEN = V-IRQ enabled
+        0x58,                         // CLI
+        0x80, 0xFE,                   // BRA $
+    };
+    std::memcpy(rom.data(), code, sizeof code);
+    rom[0x7FEE] = 0x00;
+    rom[0x7FEF] = 0xA0;
+    const u8 handler[] = {
+        0xE2, 0x20,                   // SEP #$20
+        0xA9, 0x01,                   // LDA #$01 (enable HDMA ch0)
+        0x8D, 0x0C, 0x42,             // STA $420C
+        0xAD, 0x11, 0x42,             // LDA $4211 (acknowledge TIMEUP)
+        0x40,                         // RTI
+    };
+    std::memcpy(rom.data() + 0x2000, handler, sizeof handler);
+
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+    SnesPpu& ppu = machine.ppu();
+    for (int py = 0; py < 8; ++py) {
+        ppu.vram()[py * 2] = 0xFF;
+        ppu.vram()[py * 2 + 1] = 0x00;
+    }
+    ppu.writeReg(0x00, 0x0F);
+    ppu.writeReg(0x05, 0x00);
+    ppu.writeReg(0x07, 0x04);
+    ppu.writeReg(0x0B, 0x00);
+    ppu.cgram()[0] = 0x001F; // red backdrop
+    ppu.cgram()[1] = 0x7C00; // blue BG1
+    machine.runFrame(0);
+    const SnesFramebuffer& fb = machine.framebuffer();
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth], 0xFFFF0000u);   // before enable
+    EXPECT_EQ(fb.pixels[100 * SnesFramebuffer::kWidth], 0xFFFF0000u); // before enable
+    EXPECT_EQ(fb.pixels[150 * SnesFramebuffer::kWidth], 0xFF0000FFu); // HDMA enabled TM=1
+    EXPECT_EQ(fb.pixels[223 * SnesFramebuffer::kWidth], 0xFF0000FFu);
+}
+
+TEST(snes_machine_visible_period_oam_cgram_writes_replay_per_scanline) {
+    // Street Fighter titles upload OAM/CGRAM in the bottom forced-blank border
+    // during the visible period. A scanline renderer must keep the old sprites
+    // and palette for earlier rows of that frame, then show the new OAM/CGRAM
+    // on the following frame (replaying visible memory-port writes by cycle).
+    std::vector<u8> rom(0x8000, 0);
+    rom[0x7FFC] = 0x00;
+    rom[0x7FFD] = 0x80;
+    const u8 code[] = {
+        0x78, 0x18, 0xFB,             // SEI; CLC; XCE
+        0xC2, 0x30,                   // REP #$30
+        0xE2, 0x20,                   // SEP #$20
+        0xA9, 0xD8,                   // LDA #$D8 (VTIME=216)
+        0x8D, 0x09, 0x42,             // STA $4209
+        0x9C, 0x0A, 0x42,             // STZ $420A
+        0x9C, 0x07, 0x42,             // STZ $4207
+        0x9C, 0x08, 0x42,             // STZ $4208
+        0xA9, 0x21,                   // LDA #$21 (V-IRQ mode 2 + joypad)
+        0x8D, 0x00, 0x42,             // STA $4200
+        0xC2, 0x20,                   // REP #$20
+        0x58,                         // CLI
+        0x80, 0xFE,                   // BRA $
+    };
+    std::memcpy(rom.data(), code, sizeof code);
+    rom[0x7FEE] = 0x00; // native IRQ vector -> $00:A000
+    rom[0x7FEF] = 0xA0;
+    const u8 handler[] = {
+        0xE2, 0x20,                   // SEP #$20
+        0xA9, 0x00,                   // OAMADDL/H = 0
+        0x8D, 0x02, 0x21,
+        0x8D, 0x03, 0x21,
+        0xA9, 0x1E,                   // new sprite X = 30
+        0x8D, 0x04, 0x21,
+        0xA9, 0x00,                   // Y = 0, tile = 0, attr = 0
+        0x8D, 0x04, 0x21,
+        0x8D, 0x04, 0x21,
+        0x8D, 0x04, 0x21,
+        0xA9, 0x81,                   // CGADD = OBJ palette 0 colour 1
+        0x8D, 0x21, 0x21,
+        0xA9, 0x00,                   // CGDATA low = 0
+        0x8D, 0x22, 0x21,
+        0xA9, 0x7C,                   // CGDATA high = $7C -> blue $7C00
+        0x8D, 0x22, 0x21,
+        0xAD, 0x11, 0x42,             // acknowledge TIMEUP
+        0x40,                         // RTI
+    };
+    std::memcpy(rom.data() + 0x2000, handler, sizeof handler);
+
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRomData(rom, false, 0));
+    SnesPpu& ppu = machine.ppu();
+    for (int py = 0; py < 8; ++py) ppu.vram()[py * 2] = 0xFF; // tile 0 colour 1
+    ppu.writeReg(0x00, 0x0F); // display on
+    ppu.writeReg(0x01, 0x00); // OBSEL 8x8 OBJ base 0
+    ppu.writeReg(0x05, 0x00); // mode 0
+    ppu.writeReg(0x2C, 0x10); // TM: OBJ
+    ppu.cgram()[0] = 0x0000;
+    ppu.cgram()[128 + 1] = 0x001F; // OBJ palette 0 colour 1: red
+    for (int i = 0; i < 128; ++i) ppu.oam()[i * 4 + 1] = 0xE8;
+    ppu.oam()[0] = 10;
+    ppu.oam()[1] = 0;
+    ppu.oam()[2] = 0;
+    ppu.oam()[3] = 0;
+    ppu.oam()[512] = 0;
+
+    machine.runFrame(0);
+    const SnesFramebuffer& fb = machine.framebuffer();
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 10], 0xFFFF0000u); // old red
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 30], 0xFF000000u); // no new sprite yet
+    EXPECT_EQ(ppu.oam()[0], static_cast<u8>(30)); // persisted for next frame
+    EXPECT_EQ(ppu.cgram()[128 + 1], static_cast<u16>(0x7C00));
+
+    machine.runFrame(0);
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 10], 0xFF000000u);
+    EXPECT_EQ(fb.pixels[0 * SnesFramebuffer::kWidth + 30], 0xFF0000FFu); // new blue sprite
+    EXPECT_EQ(machine.jitStats().compileFailures, 0ull);
 }

@@ -48,7 +48,8 @@ void printInfo(const SnesRom& rom) {
                 i.fastRom ? " (FastROM)" : "");
     std::printf("Header offset:    $%06X\n", i.headerOffset);
     std::printf("Title:            %s\n", i.title.c_str());
-    std::printf("Cartridge type:   $%02X\n", i.cartType);
+    std::printf("Cartridge type:   $%02X%s\n", i.cartType,
+                i.sdd1 ? " (S-DD1 decompression + MMC)" : "");
     std::printf("ROM size:         code $%02X -> %u bytes\n", i.romSizeCode, i.romSize);
     std::printf("SRAM size:        code $%02X -> %u bytes\n", i.sramSizeCode, i.sramSize);
     std::printf("Region:           $%02X (%s)\n", i.region, i.regionName.c_str());
@@ -281,6 +282,10 @@ int main(int argc, char** argv) {
         for (u32 px : machine.framebuffer().pixels) if ((px & 0x00FFFFFF) != 0) ++nonBlack;
         std::printf("Framebuffer:      %u non-black pixels of %u\n", nonBlack,
                     static_cast<u32>(machine.framebuffer().pixels.size()));
+        const SnesFramebuffer& fb = machine.framebuffer();
+        std::printf("Active display:   rows %d..%d (%d lines)\n", fb.activeTop,
+                    fb.activeBottom > fb.activeTop ? fb.activeBottom - 1 : -1,
+                    fb.activeHeight());
         const SnesPpu& ppu = machine.ppu();
         std::printf("PPU:              bgmode=$%02X inidisp=$%02X tm=$%02X ts=$%02X cgwsel=$%02X cgadsub=$%02X "
                     "hdmaen=$%02X w12=$%02X w34=$%02X wobj=$%02X wh=%u/%u/%u/%u wblog=$%02X wojlog=$%02X tmw=$%02X tsw=$%02X fixed=$%02X/%02X/%02X\n",

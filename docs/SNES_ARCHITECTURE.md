@@ -13,7 +13,8 @@ within ~1-2% of Snes9x 1.63 on the current batch; host resampler and exact
 pipeline/waveform accuracy remain open), the PPU has an experimental window/colour-math/general-HDMA/
 per-scanline-CPU-replay model with H/V timer IRQ and SLHV counter latch,
 incomplete modes 2-6, no mosaic and approximate dot-level mid-frame timing, and
-an experimental Capcom Cx4 coprocessor serves Mega Man X2/X3. Sixteen titles
+an experimental Capcom Cx4 coprocessor serves Mega Man X2/X3, and an
+experimental S-DD1 coprocessor serves Street Fighter Alpha 2. Twenty-one titles
 are listed in `docs/SNES_GAMES.md` (Donkey Kong Country 3 and Mega Man X2/X3
 were validated separately by the maintainer), but no SNES game has completed
 the compatibility evidence standard yet (`docs/SNES.md`).
@@ -59,6 +60,8 @@ src/snes/embedded_rom.h|.cpp     SNESROM1 trailer reader/writer
 src/snes/release.h|.cpp          ReleaseSNES packaging (embed + cache)
 src/snes/bus.h|.cpp              LoROM/HiROM/WRAM/SRAM map + SnesIo hook
 src/snes/cx4.h|.cpp              Capcom Cx4 coprocessor (Mega Man X2/X3)
+src/common/presentation.h        shared active-source-rect/viewport geometry
+src/snes/sdd1.h|.cpp             S-DD1 DMA decompression coprocessor (Street Fighter Alpha 2)
 src/snes/cpu/state.h             SnesCpuState + flags (ABI field order)
 src/snes/cpu/decoder.h|.cpp      65C816 decoder (all 256 opcodes)
 src/snes/cpu/disasm.h|.cpp       65C816 disassembler
@@ -82,6 +85,8 @@ tests/test_snes_rom.cpp          container tests (incl. the real SMW dump)
 tests/test_snes_cpu.cpp          65C816 decoder/interpreter/analysis tests
 tests/test_snes_ppu.cpp          PPU windows, colour math, HDMA/CPU replay, H/V IRQ/counter, joypad
 tests/test_snes_cx4.cpp          Cx4 commands, bus mapping and ROM-load tests
+tests/test_snes_sdd1.cpp         S-DD1 register/mirror/MMC/decompression tests
+tests/test_presentation.cpp      active-band crop/fill geometry tests
 tests/test_snes_jit.cpp          JIT differential, cache round-trip, SMW boot/audio
 tests/test_snes_audio.cpp        synthetic SPC700/IPL/DSP audio tests
 tests/test_snes_platform.cpp     embed + release + cache-key + game-id + SNES settings tests
@@ -120,12 +125,20 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
 7. **Hardware model** (done baseline): `bus.*` (ROM/WRAM/SRAM/MMIO),
    `cx4.*` (Capcom Cx4 coprocessor for LoROM cart type `$F3`: 8 KiB RAM at
    `$6000-$7FFF` in system banks, ROM reader, math/wireframe/sprite/OAM
-   commands including the `$0E` self-test commands), `ppu.*`
+   commands including the `$0E` self-test commands), `sdd1.*` (S-DD1
+   `$4800-$4807` registers, `$43x2-$43x6` DMA shadow, `$C0-$FF` MMC bank
+   windows and on-the-fly DMA decompression for Street Fighter Alpha 2;
+   volatile `$20-$3F`/`$A0-$BF`/`$C0-$FF` blocks are excluded from the PC-keyed
+   native cache and compiled on demand under the live mapping), `ppu.*`
    (registers, VRAM/CGRAM/OAM, modes 0/1/3/7, 16x16 BG tiles, 4bpp sprites,
    VMAIN remap/increment, windows, colour math including the CGWSEL.1 half
    transparent-subscreen fixed-colour rule, hidden scanline 0, general per-line
-   HDMA register updates into per-row PPU snapshots with frame-start HDMA
-   snapshot and per-scanline CPU register replay, per-line COLDATA recompute,
+   HDMA register updates into per-row PPU snapshots with a hardware-style
+   per-channel state machine (A2A/NTRL preloads, mid-frame enables,
+   repeat/pause/termination, direct/indirect cursors and mode-2 double writes),
+   frame-start HDMA snapshot and per-scanline CPU register replay bounded at
+   HBlank start (dot 274), per-scanline visible-period OAM/CGRAM memory replay
+   and active display-band tracking for host presentation, per-line COLDATA recompute,
    SLHV H/V counter latch, HVBJOY HBlank/VBlank flags, software renderer),
    `apu.*`, `apu/spc700.*`,
    `apu/dsp.*` (SPC700 CPU, IPL upload/re-entry, timers, mailbox, 8-voice S-DSP
@@ -133,7 +146,8 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    options, IPL high-level transfer waiting on both progress/data port
    writes so index-first uploaders work under per-instruction interpreter
    sync), `machine.*` (NTSC/PAL frame timing with real VBlank lengths,
-   VBlank/NMI flags, H/V timer IRQ (`$4200` bits 5-4, `$4207-$420A`, `$4211`),
+   VBlank/NMI flags with a short post-RDNMI assertion delay, H/V timer IRQ
+   (`$4200` bits 5-4, `$4207-$420A`, `$4211`),
    multiply/divide, 8 DMA channels including DMAP bit7 reverse B-bus->CPU
    transfers, A1T 16-bit offset wrap inside the fixed A1B bank and DMA CPU
    bus-halt cycles at 8 master clocks per byte, WRAM ports, auto-joypad layout
@@ -155,7 +169,11 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    framebuffer via
    D3D11 with the generic game icon; the launcher converts SNES ROMs to
    `ReleaseSNES/<ROM>.exe`, switches Settings > Controls to SNES remapping when
-   a SNES ROM is loaded, writes/updates `settings.ini`, and launches them.
+   a SNES ROM is loaded, writes/updates `settings.ini`, and launches them. The
+   shared `common/presentation.h` + D3D11 presenter crop the active SNES display
+   band (`SnesFramebuffer::activeTop/activeBottom`) so Fill Window/wide-screen
+   modes stretch/crop forced-blank top/bottom bars; Mega Drive keeps full
+   320x224 geometry (active rows 22..214 in the Street Fighter batch).
 9. **Compatibility evidence** (in progress): Super Mario World, Contra III,
    Super Castlevania IV, Chrono Trigger and Super Metroid convert and reach a
    first playable screen on the experimental core; the Super Mario World title
@@ -169,7 +187,12 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    IRQ; MK3/UMK3 title/story match after RGB565 quantisation, bottom HBlank
    rows match Snes9x, and both JIT and interpreter reach live fights after
    the APU IPL port-write fix; HVBJOY HBlank bit6 blanks Midway bottom rows
-   correctly). Full evidence (audio waveform/pipeline accuracy, formal controls, complete
+   correctly). F-Zero, Donkey Kong Country/2 and the five Street Fighter titles
+   (World Warrior, Turbo, The New, Fight Again, Alpha 2) reach first
+   races/stages/fights; the Street Fighter batch adds mid-frame HDMA channel
+   replay, HBlank-bounded CPU PPU-write replay, post-RDNMI NMI ordering and
+   S-DD1 decompression (`docs/SNES_SF2*_NOTES.md`, `docs/SNES_SFA2_NOTES.md`).
+   Full evidence (audio waveform/pipeline accuracy, formal controls, complete
    gameplay and broader PPU/Snes9x comparisons) is pending in
    `docs/SNES_GAMES.md`.
 

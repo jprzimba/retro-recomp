@@ -1,5 +1,6 @@
 #include "renderer/d3d11_renderer.h"
 #include "common/log.h"
+#include "common/presentation.h"
 #include <d3d11.h>
 #include <d3dcompiler.h>
 #include <algorithm>
@@ -546,7 +547,7 @@ float4 CompositePS(VSOut i) : SV_TARGET {
 		return true;
 	}
 
-	void D3D11Renderer::present(bool vsync, bool integerScale, bool wideScreen, bool fillWindow, int windowWidth, int windowHeight, int antiAliasing, bool bloomOn, bool crtOn, bool sharpenOn, int srcWidth) {
+	void D3D11Renderer::present(bool vsync, bool integerScale, bool wideScreen, bool fillWindow, int windowWidth, int windowHeight, int antiAliasing, bool bloomOn, bool crtOn, bool sharpenOn, int srcWidth, int srcTop, int srcHeight) {
 		if (!rtv_ || !swapChain_) {
 			return;
 		}
@@ -576,7 +577,10 @@ float4 CompositePS(VSOut i) : SV_TARGET {
 		context_->IASetInputLayout(nullptr);
 		context_->VSSetShader(vs_.Get(), nullptr, 0);
 
-		// Pass 1: scale the 320x224 image into the window-sized scene target.
+		// Pass 1: scale the active source rectangle of the 320x224 staging
+		// texture into the window-sized scene target. Source rows/columns
+		// outside that rectangle (H32 side borders or SNES forced-blank
+		// overscan rows) are cropped instead of being stretched as bars.
 		ID3D11RenderTargetView* scene = sceneRtv_.Get();
 		context_->ClearRenderTargetView(scene, clear);
 		context_->OMSetRenderTargets(1, &scene, nullptr);
@@ -604,47 +608,26 @@ float4 CompositePS(VSOut i) : SV_TARGET {
 			context_->PSSetSamplers(0, 1, sampler_.GetAddressOf());
 		}
 
-		float vpWidth = 0.0f, vpHeight = 0.0f;
-		// Wide screen fills a 16:9 (or wider) window completely; on a narrower
-		// window it letterboxes the 16:9 image. Fill window always fills.
-		const bool wideFill = wideScreen && (static_cast<float>(w) / static_cast<float>(h) >= (16.0f / 9.0f) - 0.001f);
-		if (fillWindow || wideFill) {
-			vpWidth = static_cast<float>(w);
-			vpHeight = static_cast<float>(h);
-		} else {
-			// The native pixel grid is srcWidth x 224 (320x224 normally, but
-			// 256x224 in H32 mode, where the framebuffer carries 32px
-			// backdrop borders on both sides); Wide screen presents it at
-			// 16:9 so it fills a 16:9 window instead of leaving side bars.
-			const float nativeAspect = static_cast<float>(srcWidth) / 224.0f;
-			const float targetAspect = wideScreen ? (16.0f / 9.0f) : nativeAspect;
-			const float baseWidth = static_cast<float>(srcWidth);
-			const float baseHeight = baseWidth / targetAspect; // 224 native, 180 wide
-			if (integerScale) {
-				int scale = std::max(1, std::min(static_cast<int>(w / baseWidth), static_cast<int>(h / baseHeight)));
-				vpWidth = baseWidth * static_cast<float>(scale);
-				vpHeight = baseHeight * static_cast<float>(scale);
-			} else if (static_cast<float>(w) / static_cast<float>(h) > targetAspect) {
-				vpHeight = static_cast<float>(h);
-				vpWidth = vpHeight * targetAspect;
-			} else {
-				vpWidth = static_cast<float>(w);
-				vpHeight = vpWidth / targetAspect;
-			}
-		}
-		// H32 sources are centred in the 320-wide framebuffer with backdrop
-		// borders on both sides. Expand the pass-1 viewport by 320/srcWidth
-		// around the centre so the rasteriser crops those borders out of
-		// the presented image (negative origin is clipped to the target),
-		// instead of stretching them into wide blue bars around the game.
-		if (srcWidth > 0 && srcWidth < 320) {
-			vpWidth *= 320.0f / static_cast<float>(srcWidth);
-		}
+		// The active picture is centred horizontally in the staging texture
+		// (256-wide H32/SNES pictures carry 32-pixel side borders); vertically
+		// SNES supplies the active display band inside the 224-row texture.
+		const int activeW = std::clamp(srcWidth, 1, kPresentTextureWidth);
+		const int activeTop = std::clamp(srcTop, 0, kPresentTextureHeight - 1);
+		const int activeH = std::clamp(srcHeight, 1, kPresentTextureHeight - activeTop);
+		const PresentSourceRect source {
+			(kPresentTextureWidth - activeW) / 2,
+			activeTop,
+			activeW,
+			activeH
+		};
+		const PresentViewport viewport = computePresentViewport(
+			w, h, source, integerScale, wideScreen, fillWindow
+		);
 		D3D11_VIEWPORT vp {};
-		vp.Width = vpWidth;
-		vp.Height = vpHeight;
-		vp.TopLeftX = (static_cast<float>(w) - vp.Width) * 0.5f;
-		vp.TopLeftY = (static_cast<float>(h) - vp.Height) * 0.5f;
+		vp.TopLeftX = viewport.x;
+		vp.TopLeftY = viewport.y;
+		vp.Width = viewport.width;
+		vp.Height = viewport.height;
 		vp.MaxDepth = 1.0f;
 		context_->RSSetViewports(1, &vp);
 		context_->Draw(3, 0);

@@ -205,8 +205,10 @@ namespace RetroRecomp::snes {
 		// Per-scanline PPU register snapshots produced by HDMA for the current
 		// frame. Reused every frame (no per-frame allocation).
 		SnesPpuRegSnapshot hdmaLineStates_[SnesFramebuffer::kHeight] {};
-		// Per-scanline CGRAM snapshots after HDMA CGRAM updates (resized once).
+		// Per-scanline CGRAM and OAM snapshots after visible-period CPU/DMA
+		// memory writes and HDMA CGRAM updates (resized once).
 		std::vector<u16> hdmaLineCgram_;
+		std::vector<u8> hdmaLineOam_;
 		// PPU memory snapshots for the visible frame, captured after the last
 		// visible scanline's active pixels and before its HBlank. Midway titles
 		// (UMK3's menu icon, mode selector and character-select preview) start
@@ -217,6 +219,8 @@ namespace RetroRecomp::snes {
 		std::vector<u8> renderVram_, visibleEndVram_;
 		std::vector<u16> renderCgram_, visibleEndCgram_;
 		std::vector<u8> renderOam_, visibleEndOam_;
+		SnesPpuMemoryPortState frameBaseMemPort_ {};
+		SnesPpuMemoryPortState visibleEndMemPort_ {};
 		// Visible-frame rendering base (state after the previous VBlank/NMI) and
 		// CPU PPU-register writes made during the visible period. The renderer
 		// replays these per scanline together with HDMA so raster splits, forced
@@ -241,6 +245,16 @@ namespace RetroRecomp::snes {
 		u8 frameBaseHdmaen_ = 0;
 		u8 frameBaseDmaRegs_[8][16] {};
 		std::vector<DmaRegWrite> frameDmaWrites_;
+		// CPU/DMA writes to the stateful PPU memory ports ($2100 force-blank
+		// clear, $2102/$2103 OAMADDR, $2104 OAMDATA, $2121 CGADD, $2122 CGDATA)
+		// made during the visible period; replayed per scanline so bottom-border
+		// sprite/palette uploads do not re-render earlier visible rows.
+		struct MemoryPortWrite {
+			u32 cycle = 0;
+			u8 reg = 0;
+			u8 value = 0;
+		};
+		std::vector<MemoryPortWrite> frameMemoryPortWrites_;
 		u64 frames_ = 0;
 		u64 totalCycles_ = 0;
 	};

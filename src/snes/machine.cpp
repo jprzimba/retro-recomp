@@ -1,4 +1,4 @@
-#include "snes/machine.h"
+﻿#include "snes/machine.h"
 #include "snes/cpu/interp.h"
 #include <algorithm>
 #include <cstring>
@@ -54,6 +54,7 @@ namespace RetroRecomp::snes {
 		ppu_.reset();
 		ppu_.setPal(pal_);
 		cx4_.reset();
+		bus_.sdd1().reset();
 		audioMixer_.reset();
 		apu_.setAudioMixer(&audioMixer_);
 		apu_.reset();
@@ -86,6 +87,8 @@ namespace RetroRecomp::snes {
 		framePpuWrites_.reserve(4096);
 		frameDmaWrites_.clear();
 		frameDmaWrites_.reserve(256);
+		frameMemoryPortWrites_.clear();
+		frameMemoryPortWrites_.reserve(4096);
 		ppu_.saveRegSnapshot(frameBaseRegs_);
 		hdmaen_ = 0;
 		memsel_ = 0;
@@ -421,6 +424,7 @@ namespace RetroRecomp::snes {
 		hvLastEventCycle_ = 0;
 		framePpuWrites_.clear();
 		frameDmaWrites_.clear();
+		frameMemoryPortWrites_.clear();
 		ppu_.saveRegSnapshot(frameBaseRegs_);
 		frameBaseHdmaen_ = hdmaen_;
 		std::memcpy(frameBaseDmaRegs_, dmaRegs_, sizeof dmaRegs_);
@@ -432,6 +436,13 @@ namespace RetroRecomp::snes {
 			renderOam_.resize(ppu_.oam().size());
 			visibleEndOam_.resize(ppu_.oam().size());
 		}
+		// Frame-start CGRAM/OAM and memory-port latches are the base for this
+		// frame's scanout; visible-period writes are replayed per scanline by
+		// prepareHdmaLineStates so bottom-border OAM/palette uploads (Street
+		// Fighter) do not retroactively replace earlier rows.
+		frameBaseMemPort_ = ppu_.saveMemoryPortState();
+		std::memcpy(renderCgram_.data(), ppu_.cgram().data(), renderCgram_.size() * sizeof(u16));
+		std::memcpy(renderOam_.data(), ppu_.oam().data(), renderOam_.size());
 		frameApuMainCycles_ = 0;
 		// Visible display period: the game prepares the current frame right
 		// after the previous NMI (HDMA tables, palettes, scrolls) and then idles.
@@ -444,24 +455,28 @@ namespace RetroRecomp::snes {
 		const u32 activeEndCycles = static_cast<u32>((static_cast<u64>(SnesFramebuffer::kHeight) * frameCycles) / totalLines);
 		runCpuTo(activeEndCycles);
 		std::memcpy(renderVram_.data(), ppu_.vram().data(), renderVram_.size());
-		std::memcpy(renderCgram_.data(), ppu_.cgram().data(), renderCgram_.size() * sizeof(u16));
-		std::memcpy(renderOam_.data(), ppu_.oam().data(), renderOam_.size());
 		runCpuTo(visibleCycles);
 		std::memcpy(visibleEndVram_.data(), ppu_.vram().data(), visibleEndVram_.size());
 		std::memcpy(visibleEndCgram_.data(), ppu_.cgram().data(), visibleEndCgram_.size() * sizeof(u16));
 		std::memcpy(visibleEndOam_.data(), ppu_.oam().data(), visibleEndOam_.size());
+		visibleEndMemPort_ = ppu_.saveMemoryPortState();
 		std::memcpy(ppu_.vram().data(), renderVram_.data(), renderVram_.size());
 		std::memcpy(ppu_.cgram().data(), renderCgram_.data(), renderCgram_.size() * sizeof(u16));
 		std::memcpy(ppu_.oam().data(), renderOam_.data(), renderOam_.size());
+		ppu_.restoreMemoryPortState(frameBaseMemPort_);
 		ppu_.setVBlank(false);
 		prepareHdmaLineStates();
 		if (hdmaLineCgram_.size() < static_cast<size_t>(SnesFramebuffer::kHeight) * 256) {
 			hdmaLineCgram_.resize(static_cast<size_t>(SnesFramebuffer::kHeight) * 256, 0);
 		}
-		ppu_.render(framebuffer_, hdmaLineStates_, hdmaLineCgram_.data());
+		if (hdmaLineOam_.size() < static_cast<size_t>(SnesFramebuffer::kHeight) * 544) {
+			hdmaLineOam_.resize(static_cast<size_t>(SnesFramebuffer::kHeight) * 544, 0);
+		}
+		ppu_.render(framebuffer_, hdmaLineStates_, hdmaLineCgram_.data(), hdmaLineOam_.data());
 		std::memcpy(ppu_.vram().data(), visibleEndVram_.data(), visibleEndVram_.size());
 		std::memcpy(ppu_.cgram().data(), visibleEndCgram_.data(), visibleEndCgram_.size() * sizeof(u16));
 		std::memcpy(ppu_.oam().data(), visibleEndOam_.data(), visibleEndOam_.size());
+		ppu_.restoreMemoryPortState(visibleEndMemPort_);
 
 		// VBlank / NMI for the following frame.
 		ppu_.setVBlank(true);
@@ -472,7 +487,19 @@ namespace RetroRecomp::snes {
 		if (nmitimen_ & 0x80) {
 			nmiFlag_ = true;
 			if (!cpu_.stopped) {
-				snesCpuNmi(cpu_, bus_);
+				// Hardware asserts the VBlank NMI a few master clocks after the
+				// RDNMI ($4210) flag becomes readable, so the instruction in
+				// flight can observe bit7 set before the NMI vector is taken.
+				// That ordering matters for games whose NMI handler
+				// acknowledges $4210 while the main thread polls it for VBlank
+				// (Street Fighter Alpha 2's WaitVBlank otherwise spins forever
+				// because the handler clears the flag first).
+				if (!cpu_.waiting) {
+					runCpuTo(cpu_.cycles + 4);
+				}
+				if (!cpu_.stopped) {
+					snesCpuNmi(cpu_, bus_);
+				}
 			}
 		}
 		runCpuTo(frameCycles);
@@ -496,6 +523,16 @@ namespace RetroRecomp::snes {
 		// are excluded because those memories are not part of the per-line register
 		// snapshot; CGRAM data writes are replayed and snapshotted per line below
 		// (Mortal Kombat II's HDMA-animated portrait palettes).
+		//
+		// Per-channel state follows the hardware/Snes9x model: channels enabled at
+		// frame start (or by setup writes in the first scanline) are initialized
+		// from their $43x2/$43x3 start address, while channels disabled at that
+		// point keep the current table cursor/NTRL state written by the CPU. A
+		// later $420C write can enable such a channel mid-frame: it resumes from the
+		// preloaded $43x8/$43x9 (A2A) cursor and $43xA (NTRL) line counter without
+		// re-reading the first header. Street Fighter II (Fight Again) preloads
+		// A2A/NTRL during VBlank with HDMA disabled, enables channels 1-4 during
+		// forced blank just before the visible band and disables them after it.
 		SnesPpuRegSnapshot live {};
 		ppu_.saveRegSnapshot(live);
 		ppu_.restoreRegSnapshot(frameBaseRegs_);
@@ -503,14 +540,12 @@ namespace RetroRecomp::snes {
 		const u32 totalLines = pal_ ? 312u : 262u;
 		size_t nextWrite = 0;
 		struct Channel {
-			bool active = false;
 			bool indirect = false;
-			bool multi = false;
-			bool done = false;
+			bool repeatPause = true; // true: transfer once then pause for count-1 lines
 			int mode = 0;
 			int unit = 1;
-			int remaining = 0;
-			int entryCount = 0;
+			int lineCount = 0;
+			bool doTransfer = false;
 			u8 bbad = 0;
 			u8 tableBank = 0;
 			u16 tableAddr = 0;
@@ -530,42 +565,170 @@ namespace RetroRecomp::snes {
 			{ 0, 0, 1, 1 },
 		};
 		u8 hdmaen = frameBaseHdmaen_;
+		u8 endedMask = 0;
 		u8 dmaRegs[8][16];
 		std::memcpy(dmaRegs, frameBaseDmaRegs_, sizeof dmaRegs);
 		size_t nextDmaWrite = 0;
+		Channel channels[8] {};
+		// DMA/HDMA control writes during PPU line V=y take effect at that
+		// line's HBlank, so they are available when building snapshot row y
+		// (output row y samples PPU V=y+1). CPU PPU register writes on line
+		// V=y+1 affect the pixels of that same output row, so their replay
+		// boundary is one line later.
 		auto rowEndCycle = [&](int y) -> u32 {
 			return static_cast<u32>((static_cast<u64>(y + 1) * frameCycles) / totalLines);
 		};
-		auto applyDmaWrites = [&](u32 endCycle) {
-			while (nextDmaWrite < frameDmaWrites_.size() && frameDmaWrites_[nextDmaWrite].cycle <= endCycle) {
-				const DmaRegWrite &w = frameDmaWrites_[nextDmaWrite++];
-				if (w.off == 0x420C) {
-					hdmaen = w.value;
-				} else if (w.off >= 0x4300 && w.off < 0x4380) {
-					dmaRegs[(w.off - 0x4300) >> 4][w.off & 0x0F] = w.value;
-				}
-			}
+		// HBlank starts around dot 274 of 341. A CPU register write during the
+		// active portion of line V affects that line's pixels; a write in
+		// HBlank of line V takes effect on line V+1. Output row y samples line
+		// V=y+1, so its register snapshot spans the interval from HBlank of
+		// line y to HBlank of line y+1.
+		const u32 hblankOffset = static_cast<u32>((static_cast<u64>(frameCycles) * 274u) / (341u * totalLines));
+		auto cpuWriteEndCycle = [&](int y) -> u32 {
+			return static_cast<u32>((static_cast<u64>(y + 1) * frameCycles) / totalLines) + hblankOffset;
 		};
-		// Apply setup writes that occurred early in the visible slice (the first
-		// frame starts executing its HDMA setup at reset) before initializing the
-		// per-channel table cursors.
-		applyDmaWrites(rowEndCycle(0));
-		Channel channels[8];
-		for (int ch = 0; ch < 8; ++ch) {
-			if (!(hdmaen & (1u << ch))) {
-				continue;
-			}
+		auto configureChannel = [&](int ch, bool startOfFrame) {
 			Channel &c = channels[ch];
-			c.active = true;
 			const u8 ctrl = dmaRegs[ch][0];
 			c.bbad = dmaRegs[ch][1];
 			c.indirect = (ctrl & 0x40) != 0;
 			c.mode = ctrl & 7;
 			c.unit = kUnit[c.mode];
 			c.tableBank = dmaRegs[ch][4];
-			c.tableAddr = static_cast<u16>(dmaRegs[ch][2] | (dmaRegs[ch][3] << 8));
 			c.dataBankFixed = dmaRegs[ch][7];
-			c.dataBank = c.dataBankFixed;
+			c.dataBank = c.indirect ? c.dataBankFixed : c.tableBank;
+			c.doTransfer = false;
+			if (startOfFrame) {
+				c.tableAddr = static_cast<u16>(dmaRegs[ch][2] | (dmaRegs[ch][3] << 8));
+			} else {
+				// A channel that was disabled at frame start keeps the
+				// CPU-written A2A cursor and NTRL line counter until $420C
+				// enables it mid-frame.
+				c.tableAddr = static_cast<u16>(dmaRegs[ch][8] | (dmaRegs[ch][9] << 8));
+				c.dataAddr = static_cast<u16>(dmaRegs[ch][5] | (dmaRegs[ch][6] << 8));
+				const u8 nltr = dmaRegs[ch][0x0A];
+				if (nltr & 0x7F) {
+					c.lineCount = nltr & 0x7F;
+					c.repeatPause = (nltr & 0x80) == 0;
+				} else {
+					c.lineCount = 128;
+					c.repeatPause = (nltr & 0x80) != 0;
+				}
+			}
+		};
+		auto readLineCount = [&](Channel &c) -> bool {
+			const u8 hdr = bus_.read((static_cast<u32>(c.tableBank) << 16) | c.tableAddr);
+			++c.tableAddr;
+			if (hdr == 0) {
+				// 00h terminates this channel until the next frame.
+				c.repeatPause = false;
+				c.lineCount = 128;
+				c.doTransfer = false;
+				return false;
+			}
+			// HDMA header: 01h..80h transfers one unit on the first line then
+			// pauses for count-1 lines; 81h..FFh repeats one unit per line for
+			// count lines. 80h is non-repeat 128, not repeat 128 (Contra III's
+			// title keeps BGMODE/TM constant for 128 rows).
+			if (hdr == 0x80) {
+				c.repeatPause = true;
+				c.lineCount = 128;
+			} else {
+				c.repeatPause = (hdr & 0x80) == 0;
+				c.lineCount = hdr & 0x7F;
+			}
+			c.doTransfer = true;
+			if (c.indirect) {
+				const u8 lo = bus_.read((static_cast<u32>(c.tableBank) << 16) | c.tableAddr);
+				++c.tableAddr;
+				const u8 hi = bus_.read((static_cast<u32>(c.tableBank) << 16) | c.tableAddr);
+				++c.tableAddr;
+				c.dataAddr = static_cast<u16>(lo | (hi << 8));
+				c.dataBank = c.dataBankFixed;
+			} else {
+				c.dataAddr = c.tableAddr;
+				c.dataBank = c.tableBank;
+			}
+			return true;
+		};
+		const auto updateChannelFromWrite = [&](int ch, int reg, u8 value) {
+			Channel &c = channels[ch];
+			switch (reg) {
+				case 0x0:
+					c.indirect = (value & 0x40) != 0;
+					c.mode = value & 7;
+					c.unit = kUnit[c.mode];
+					c.dataBank = c.indirect ? c.dataBankFixed : c.tableBank;
+					break;
+				case 0x1:
+					c.bbad = value;
+					break;
+				case 0x4:
+					c.tableBank = value;
+					if (!c.indirect) {
+						c.dataBank = value;
+					}
+					break;
+				case 0x5:
+					c.dataAddr = static_cast<u16>((c.dataAddr & 0xFF00) | value);
+					break;
+				case 0x6:
+					c.dataAddr = static_cast<u16>((c.dataAddr & 0x00FF) | (static_cast<u16>(value) << 8));
+					break;
+				case 0x7:
+					c.dataBankFixed = value;
+					if (c.indirect) {
+						c.dataBank = value;
+					}
+					break;
+				case 0x8:
+					c.tableAddr = static_cast<u16>((c.tableAddr & 0xFF00) | value);
+					break;
+				case 0x9:
+					c.tableAddr = static_cast<u16>((c.tableAddr & 0x00FF) | (static_cast<u16>(value) << 8));
+					break;
+				case 0xA:
+					if (value & 0x7F) {
+						c.lineCount = value & 0x7F;
+						c.repeatPause = (value & 0x80) == 0;
+					} else {
+						c.lineCount = 128;
+						c.repeatPause = (value & 0x80) != 0;
+					}
+					break;
+				default:
+					break;
+			}
+		};
+		auto applyDmaWrites = [&](u32 endCycle) {
+			while (nextDmaWrite < frameDmaWrites_.size() && frameDmaWrites_[nextDmaWrite].cycle <= endCycle) {
+				const DmaRegWrite &w = frameDmaWrites_[nextDmaWrite++];
+				if (w.off == 0x420C) {
+					// PPU.HDMA = written value minus channels that already
+					// terminated this frame; enabling a bit mid-frame resumes
+					// that channel's preloaded A2A/NTRL state.
+					hdmaen = static_cast<u8>(w.value & ~endedMask);
+				} else if (w.off >= 0x4300 && w.off < 0x4380) {
+					const int ch = (w.off - 0x4300) >> 4;
+					const int reg = w.off & 0x0F;
+					dmaRegs[ch][reg] = w.value;
+					updateChannelFromWrite(ch, reg, w.value);
+				}
+			}
+		};
+		// Apply setup writes that occurred early in the visible slice (the first
+		// frame starts executing its HDMA setup at reset) before initializing the
+		// per-channel table cursors, so first-scanline setup enables HDMA for the
+		// same frame. This also leaves disabled channels with any preloaded
+		// A2A/NTRL state written just after reset.
+		applyDmaWrites(rowEndCycle(0));
+		for (int ch = 0; ch < 8; ++ch) {
+			const bool startEnabled = (hdmaen & (1u << ch)) != 0;
+			configureChannel(ch, startEnabled);
+			if (startEnabled && !readLineCount(channels[ch])) {
+				endedMask |= static_cast<u8>(1u << ch);
+				hdmaen &= static_cast<u8>(~(1u << ch));
+			}
 		}
 		// OAM/VRAM data ports are storage FIFOs rather than scalar register
 		// state and are excluded from per-line replay. CGRAM data ($2122) is
@@ -576,51 +739,44 @@ namespace RetroRecomp::snes {
 		auto isMemoryPort = [](u8 reg) {
 			return reg == 0x04 || reg == 0x18 || reg == 0x19;
 		};
+		if (hdmaLineCgram_.size() < static_cast<size_t>(SnesFramebuffer::kHeight) * 256) {
+			hdmaLineCgram_.resize(static_cast<size_t>(SnesFramebuffer::kHeight) * 256, 0);
+		}
+		if (hdmaLineOam_.size() < static_cast<size_t>(SnesFramebuffer::kHeight) * 544) {
+			hdmaLineOam_.resize(static_cast<size_t>(SnesFramebuffer::kHeight) * 544, 0);
+		}
+		size_t nextMemWrite = 0;
+		bool memForcedBlank = (frameBaseRegs_.inidisp & 0x80) != 0;
+		auto applyMemoryPortWrites = [&](u32 endCycle) {
+			while (nextMemWrite < frameMemoryPortWrites_.size() && frameMemoryPortWrites_[nextMemWrite].cycle <= endCycle) {
+				const MemoryPortWrite &w = frameMemoryPortWrites_[nextMemWrite++];
+				if (w.reg == 0x00) {
+					const bool nowForced = (w.value & 0x80) != 0;
+					if (memForcedBlank && !nowForced) {
+						ppu_.reloadOamAddress();
+					}
+					memForcedBlank = nowForced;
+				} else {
+					ppu_.writeReg(w.reg, w.value);
+				}
+			}
+		};
 		for (int y = 0; y < SnesFramebuffer::kHeight; ++y) {
+			// Memory writes take effect on the scanline whose active pixels are
+			// sampled by output row y (PPU V=y+1); writes after that line start
+			// appear on later rows (bottom-border uploads land on black rows and
+			// persist into the next frame).
+			const u32 rowMemoryStart = static_cast<u32>((static_cast<u64>(y + 1) * frameCycles) / totalLines);
+			applyMemoryPortWrites(rowMemoryStart);
 			if (y != 0) {
 				applyDmaWrites(rowEndCycle(y));
 			}
 			for (int ch = 0; ch < 8; ++ch) {
 				Channel &c = channels[ch];
-				if (!c.active || c.done || !(hdmaen & (1u << ch))) {
+				if (!(hdmaen & (1u << ch))) {
 					continue;
 				}
-				if (c.remaining == 0) {
-					const u8 hdr = bus_.read((static_cast<u32>(c.tableBank) << 16) | c.tableAddr);
-					++c.tableAddr;
-					if (hdr == 0) {
-						c.done = true;
-						continue;
-					}
-					// HDMA header: 00h terminates; 01h..80h transfers one
-					// unit on the first line then pauses for count-1 lines;
-					// 81h..FFh transfers (hdr-80h) units on as many lines.
-					// 80h is non-repeat 128 (not repeat 128), which is how
-					// Contra III's title keeps BGMODE/TM constant for 128 rows.
-					if (hdr <= 0x80) {
-						c.multi = false;
-						c.remaining = hdr; // 1..128
-					} else {
-						c.multi = true;
-						c.remaining = hdr - 0x80; // 1..127
-					}
-					c.entryCount = c.remaining;
-					if (c.indirect) {
-						const u8 lo = bus_.read((static_cast<u32>(c.tableBank) << 16) | c.tableAddr);
-						++c.tableAddr;
-						const u8 hi = bus_.read((static_cast<u32>(c.tableBank) << 16) | c.tableAddr);
-						++c.tableAddr;
-						c.dataAddr = static_cast<u16>(lo | (hi << 8));
-						c.dataBank = c.dataBankFixed;
-					} else {
-						c.dataBank = c.tableBank;
-						c.dataAddr = c.tableAddr;
-						const u32 advance = static_cast<u32>(c.unit) * (c.multi ? static_cast<u32>(c.remaining) : 1u);
-						c.tableAddr = static_cast<u16>(c.tableAddr + advance);
-					}
-				}
-				const bool transfer = c.multi || c.remaining == c.entryCount;
-				if (transfer) {
+				if (c.doTransfer) {
 					for (int j = 0; j < c.unit; ++j) {
 						const u8 val = bus_.read((static_cast<u32>(c.dataBank) << 16) | static_cast<u16>(c.dataAddr + j));
 						const u8 reg = static_cast<u8>((c.bbad + kPattern[c.mode][j]) & 0xFF);
@@ -628,23 +784,33 @@ namespace RetroRecomp::snes {
 							ppu_.writeReg(reg, val);
 						}
 					}
-					c.dataAddr = static_cast<u16>(c.dataAddr + c.unit);
+					if (c.indirect) {
+						c.dataAddr = static_cast<u16>(c.dataAddr + c.unit);
+					} else {
+						c.tableAddr = static_cast<u16>(c.tableAddr + c.unit);
+						c.dataAddr = c.tableAddr;
+					}
 				}
-				--c.remaining;
+				c.doTransfer = !c.repeatPause;
+				if (c.lineCount > 0) {
+					--c.lineCount;
+				}
+				if (c.lineCount == 0 && !readLineCount(c)) {
+					endedMask |= static_cast<u8>(1u << ch);
+					hdmaen &= static_cast<u8>(~(1u << ch));
+				}
 			}
 			// CPU register writes made during the visible period take effect on
 			// their scanline (for example MK2's H/V-IRQ forced-blank split).
 			// Output row y corresponds to PPU V-counter line y+1.
-			const u32 rowEnd = rowEndCycle(y);
+			const u32 rowEnd = cpuWriteEndCycle(y);
 			while (nextWrite < framePpuWrites_.size() && framePpuWrites_[nextWrite].cycle <= rowEnd) {
 				const PpuRegWrite &w = framePpuWrites_[nextWrite++];
 				ppu_.writeReg(w.reg, w.value);
 			}
 			ppu_.saveRegSnapshot(hdmaLineStates_[y]);
-			if (hdmaLineCgram_.size() < static_cast<size_t>(SnesFramebuffer::kHeight) * 256) {
-				hdmaLineCgram_.resize(static_cast<size_t>(SnesFramebuffer::kHeight) * 256, 0);
-			}
 			std::memcpy(&hdmaLineCgram_[static_cast<size_t>(y) * 256], ppu_.cgram().data(), 256 * sizeof(u16));
+			std::memcpy(&hdmaLineOam_[static_cast<size_t>(y) * 544], ppu_.oam().data(), 544);
 		}
 		ppu_.restoreRegSnapshot(live);
 	}
@@ -763,6 +929,9 @@ namespace RetroRecomp::snes {
 			const u8 reg = static_cast<u8>(off & 0x3F);
 			if (isSnapshotPpuReg(reg)) {
 				framePpuWrites_.push_back({ cpu_.cycles, reg, value });
+			}
+			if (reg == 0x00 || reg == 0x02 || reg == 0x03 || reg == 0x04 || reg == 0x21 || reg == 0x22) {
+				frameMemoryPortWrites_.push_back({ cpu_.cycles, reg, value });
 			}
 			ppu_.writeReg(reg, value);
 			return;

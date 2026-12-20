@@ -10,12 +10,22 @@
 // address through.
 #include "common/types.h"
 #include "snes/rom.h"
+#include "snes/sdd1.h"
 #include <functional>
 #include <vector>
 
 namespace RetroRecomp::snes {
 
 	class SnesCx4;
+
+	// S-DD1 MMC/mirror-controlled banks can map different ROM pages as
+	// $4804-$4807 change at runtime. Native blocks keyed only by PC must not be
+	// persisted/preloaded from those windows ($20-$3F, $A0-$BF, $C0-$FF);
+	// bank $00-$1F, $40-$7F and $80-$9F have stable S-DD1 mappings.
+	[[nodiscard]] inline constexpr bool snesSdd1StableRomAddress(u32 addr) {
+		const u8 bank = static_cast<u8>((addr >> 16) & 0xFFu);
+		return bank <= 0x1Fu || (bank >= 0x40u && bank <= 0x7Fu) || (bank >= 0x80u && bank <= 0x9Fu);
+	}
 
 	// Hardware-register bus (PPU/APU/CPU/DMA) hooked at $2000-$5FFF of the
 	// system banks. Without an attached SnesIo the bus returns 0 and ignores
@@ -95,6 +105,15 @@ namespace RetroRecomp::snes {
 		const std::vector<u8> &rom() const {
 			return rom_;
 		}
+		SnesSdd1 &sdd1() {
+			return sdd1_;
+		}
+		const SnesSdd1 &sdd1() const {
+			return sdd1_;
+		}
+		bool sdd1Enabled() const {
+			return sdd1Enabled_;
+		}
 
 		// Optional diagnostic hook for hardware-register accesses in the
 		// system banks ($2000-$5FFF). Not used by the emulation path itself.
@@ -111,6 +130,10 @@ namespace RetroRecomp::snes {
 		bool fastRom_ = false;
 		SnesIo* io_ = nullptr;
 		SnesCx4* cx4_ = nullptr;
+		// S-DD1 decompression mutates state on ROM reads, so the mapper lives
+		// behind a mutable member and SnesBus::read stays const.
+		mutable SnesSdd1 sdd1_;
+		bool sdd1Enabled_ = false;
 	};
 
 } // namespace RetroRecomp::snes

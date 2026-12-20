@@ -15,11 +15,22 @@ namespace RetroRecomp::snes {
 		static constexpr int kWidth = 256;
 		static constexpr int kHeight = 224;
 		std::vector<u32> pixels = std::vector<u32>(kWidth * kHeight, 0xFF000000);
+		// Vertical extent of the rows drawn with display on and non-zero
+		// brightness during the last render (activeBottom is exclusive). Games
+		// such as the Street Fighter titles force blank (INIDISP bit 7) on the
+		// top/bottom overscan rows; the host presents this active band so those
+		// black bars are cropped instead of being stretched with the picture.
+		// When the whole frame is blank the extent covers all 224 rows.
+		int activeTop = 0;
+		int activeBottom = kHeight;
 		int width() const {
 			return kWidth;
 		}
 		int height() const {
 			return kHeight;
+		}
+		[[nodiscard]] int activeHeight() const {
+			return activeBottom - activeTop;
 		}
 		u32* data() {
 			return pixels.data();
@@ -56,6 +67,17 @@ namespace RetroRecomp::snes {
 		u8 setini = 0;
 	};
 
+	// Stateful PPU memory-port latches ($2102-$2104 OAM, $2121/$2122 CGRAM)
+	// needed when replaying visible-period CPU/DMA memory writes per scanline.
+	struct SnesPpuMemoryPortState {
+		u8 oamAddrLow = 0, oamAddrHigh = 0;
+		u16 oamAddr = 0;
+		u8 oamLatch = 0;
+		u8 cgramAddr = 0;
+		bool cgramHighLatch = false;
+		u8 cgramLatch = 0;
+	};
+
 	class SnesPpu {
 	public:
 		SnesPpu();
@@ -86,10 +108,22 @@ namespace RetroRecomp::snes {
 		// current registers are used for every row. `lineCgram`, when non-null,
 		// provides a 256-colour CGRAM snapshot for each visible row (HDMA palette
 		// updates such as Mortal Kombat II's tower portraits).
-		void render(SnesFramebuffer &fb, const SnesPpuRegSnapshot* lineStates = nullptr, const u16* lineCgram = nullptr);
+		void render(SnesFramebuffer &fb, const SnesPpuRegSnapshot* lineStates = nullptr, const u16* lineCgram = nullptr, const u8* lineOam = nullptr);
 
 		void saveRegSnapshot(SnesPpuRegSnapshot &out) const;
 		void restoreRegSnapshot(const SnesPpuRegSnapshot &in);
+		SnesPpuMemoryPortState saveMemoryPortState() const {
+			return SnesPpuMemoryPortState { oamAddrLow_, oamAddrHigh_, oamAddr_, oamLatch_, cgramAddr_, cgramHighLatch_, cgramLatch_ };
+		}
+		void restoreMemoryPortState(const SnesPpuMemoryPortState &state) {
+			oamAddrLow_ = state.oamAddrLow;
+			oamAddrHigh_ = state.oamAddrHigh;
+			oamAddr_ = state.oamAddr;
+			oamLatch_ = state.oamLatch;
+			cgramAddr_ = state.cgramAddr;
+			cgramHighLatch_ = state.cgramHighLatch;
+			cgramLatch_ = state.cgramLatch;
+		}
 
 		// At the start of VBlank the PPU reloads the internal OAM byte
 		// address from the OAMADDL/H reload value (shifted left one bit,

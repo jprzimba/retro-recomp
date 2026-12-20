@@ -13,7 +13,7 @@ namespace RetroRecomp {
 		void shutdown();
 		bool resize(int width, int height);
 		bool upload(const u32* pixels, int width, int height);
-		void present(bool vsync, bool integerScale, bool wideScreen, bool fillWindow, int windowWidth, int windowHeight, int antiAliasing, bool bloom, bool crt, bool sharpen, int srcWidth = 320);
+		void present(bool vsync, bool integerScale, bool wideScreen, bool fillWindow, int windowWidth, int windowHeight, int antiAliasing, bool bloom, bool crt, bool sharpen, int srcWidth = 320, int srcTop = 0, int srcHeight = 224);
 		bool fullscreen(bool enabled);
 		bool valid() const {
 			return device_ && swapChain_ && texture_;
