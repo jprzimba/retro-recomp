@@ -709,8 +709,7 @@ namespace RetroRecomp::snes {
 				}
 				if (c.doTransfer) {
 					for (int j = 0; j < c.unit; ++j) {
-						const u8 val = bus_.read((static_cast<u32>(c.dataBank) << 16) |
-						                         static_cast<u16>(c.dataAddr + j));
+						const u8 val = bus_.read((static_cast<u32>(c.dataBank) << 16) | static_cast<u16>(c.dataAddr + j));
 						const u8 reg = static_cast<u8>((c.bbad + kPattern[c.mode][j]) & 0xFF);
 						if (reg <= 0x3F && !isMemoryPort(reg)) {
 							ppu_.writeReg(reg, val);
