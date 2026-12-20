@@ -251,3 +251,13 @@ The combined branch keeps the full per-channel HDMA state machine from Fight
 Again; the synthetic regression preloads `A2A`/`NTRL` as the game does.
 Rechecked on the combined branch: aligned fight frame 4320 matches Snes9x 1.63
 with 0 px >4 and max delta 2; `snestests` has 101 tests passing.
+
+## Super Street Fighter II - The New Challengers variant batch follow-up
+
+Additional region, translation and hack variants of this title are documented
+in `docs/SNES_SSF2NC_NOTES.md`. That batch's hardware NMI/IRQ entry cycle fix
+(7 emulation / 8 native cycles in `snesCpuNmi`/`snesCpuIrq`) stabilizes the
+timed `INIDISP` letterbox boundary on the fight frames and removes the
+intermittent black bottom active row (`y=214`); the aligned `(E) [f1]` frame
+4320 matches Snes9x 1.63 with 0 px >4 and max delta 2 and no `y=158` artifact.
+`snestests` now has 102 tests passing.

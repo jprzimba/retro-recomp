@@ -183,9 +183,9 @@ Mega Drive addresses, timings, or device models.
   SNES core's documents are `docs/SNES.md`, `SNES_ARCHITECTURE.md`,
   `SNES_CPU.md`, `SNES_PPU.md`, `SNES_AUDIO.md`, `SNES_F_ZERO.md`,
   `SNES_DKC1_NOTES.md`, `SNES_DKC2_NOTES.md`, `SNES_SF2WW_NOTES.md`,
-  `SNES_SF2T_NOTES.md`, `SNES_SSF2NEW_NOTES.md`, `SNES_SF2FA_NOTES.md`,
-  `SNES_SFA2_NOTES.md`, `SNES_SF_BARS_NOTES.md` and its game list is `docs/SNES_GAMES.md`; they
-  describe only the SNES platform.
+  `SNES_SF2T_NOTES.md`, `SNES_SSF2NEW_NOTES.md`, `SNES_SSF2NC_NOTES.md`,
+  `SNES_SF2FA_NOTES.md`, `SNES_SFA2_NOTES.md`, `SNES_SF_BARS_NOTES.md` and its
+  game list is `docs/SNES_GAMES.md`; they describe only the SNES platform.
 - Do not claim support without implementation and evidence (test, trace, or
   measured output). This applies to whole platforms as much as to single
   instructions: "planned" is the correct word until the pipeline in §5 runs
@@ -247,7 +247,7 @@ waveform/pipeline accuracy is not validated. PPU modes
 mosaic and exact mid-frame timing are missing, and Super Metroid's gameplay
 top-strip rendering defect is unresolved; no gameplay/control compatibility
 standard is complete yet, so the platform remains planned/unsupported for
-support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 101 `snestests`).
+support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 102 `snestests`).
 
 The current SNES validation batch (separate `snescore`, headless only) added
 five documented dumps to `docs/SNES_GAMES.md`: Mega Man X (E), Mortal Kombat
@@ -383,6 +383,17 @@ persistent cache. `snestests` covers the exact-hash gate, sound-patch spans,
 Sodom spans and runtime overlay; packaged SFA2 with the option enabled logs
 `SFA2 patches: applied` and exits 0 in `--headless 3000` with
 `jit_failures=0` (`docs/SNES_SFA2_NOTES.md`).
+The Super Street Fighter II - The New Challengers variant batch validated eight
+additional ROMs (Europe `[f1]`, Italian, Spanish v0.95/v1.00, Japan, clean USA,
+French and the `(U) [h1]` hack) through their first fights with controls,
+Snes9x 1.63 parity and active audio; the ninth dump, `(E) [b1]`, is a
+malformed overdump with two mid-image 512-byte inserts that fails in both our
+core and Snes9x and is documented as invalid/unsupported. The batch also fixed
+hardware NMI/IRQ entry cycle accounting (7 cycles in emulation mode, 8 in
+native mode in `snesCpuNmi`/`snesCpuIrq`), which eliminated an intermittent
+black bottom letterbox scanline (`y=214`) on those fight frames; the new
+`snes_cpu_hardware_interrupt_entry_cycles` regression covers it, and
+`docs/SNES_SSF2NC_NOTES.md` records the per-ROM evidence.
 Known open SNES issues remain: PPU modes 2-6
 incomplete, mosaic and dot-level mid-frame timing missing, dynamic fight/attract
 AI/RNG and fade phases drift from Snes9x and between JIT/interpreter,
@@ -393,7 +404,7 @@ charged-shot timbre/level defect, and a global ~-4 to -7 dB RMS deficit) is
 fixed, with headless RMS within ~1-2% of Snes9x on Mega Man X/MK1/MK2/MK3/
 UMK3 (MK3 peaks at full scale like Snes9x) while host resampler/pipeline/
 waveform validation stays open. Every SNES title stays Planned and the
-platform remains experimental/unsupported; `snestests` now has 101 tests.
+platform remains experimental/unsupported; `snestests` now has 102 tests.
 
 Shinobi III boots, initializes the VDP and Z80, loads assets, renders its intro
 story screens, the title screen and attract-mode gameplay, and runs for 40,000+

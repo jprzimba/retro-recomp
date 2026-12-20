@@ -15,8 +15,10 @@ per-scanline-CPU-replay model with H/V timer IRQ and SLHV counter latch,
 incomplete modes 2-6, no mosaic and approximate dot-level mid-frame timing, and
 an experimental Capcom Cx4 coprocessor serves Mega Man X2/X3, and an
 experimental S-DD1 coprocessor serves Street Fighter Alpha 2. Twenty-one titles
-are listed in `docs/SNES_GAMES.md` (Donkey Kong Country 3 and Mega Man X2/X3
-were validated separately by the maintainer), but no SNES game has completed
+(29 validated ROM variants, including eight additional Super Street Fighter II
+- The New Challengers dumps) are listed in `docs/SNES_GAMES.md` (Donkey Kong
+Country 3 and Mega Man X2/X3 were validated separately by the maintainer), but
+no SNES game has completed
 the compatibility evidence standard yet (`docs/SNES.md`).
 
 ## Core separation
@@ -201,6 +203,11 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    races/stages/fights; the Street Fighter batch adds mid-frame HDMA channel
    replay, HBlank-bounded CPU PPU-write replay, post-RDNMI NMI ordering and
    S-DD1 decompression (`docs/SNES_SF2*_NOTES.md`, `docs/SNES_SFA2_NOTES.md`).
+   The Super Street Fighter II - The New Challengers variant batch adds eight
+   working region/translation/hack ROMs with first-fight/Snes9x parity and
+   documents the malformed `(E) [b1]` dump as invalid; its hardware NMI/IRQ
+   entry cycle accounting fix (7 emulation / 8 native cycles) removes an
+   intermittent black bottom letterbox row (`docs/SNES_SSF2NC_NOTES.md`).
    Full evidence (audio waveform/pipeline accuracy, formal controls, complete
    gameplay and broader PPU/Snes9x comparisons) is pending in
    `docs/SNES_GAMES.md`.

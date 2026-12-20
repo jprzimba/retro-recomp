@@ -624,6 +624,60 @@ TEST(snes_cpu_nmi_emulation_pushes_b_clear) {
     EXPECT_EQ(env.cpu.s, 0x01FF);
 }
 
+TEST(snes_cpu_hardware_interrupt_entry_cycles) {
+    // Hardware IRQ/NMI entry takes 7 cycles in emulation mode and 8 in native
+    // mode (PBR push). Games time mid-visible PPU register writes from H/V-IRQ
+    // handlers, so omitting these cycles shifts handler stores earlier by a
+    // few dots (Street Fighter's bottom INIDISP force-blank write lands on the
+    // wrong side of the HBlank boundary and blanks row 214).
+    CpuEnv emuNmi;
+    emuNmi.put16Rom(0x00FFFA, 0x9000);
+    emuNmi.putCode(0x009000, {0x40}); // RTI
+    emuNmi.boot();
+    emuNmi.cpu.pc = 0x8123;
+    emuNmi.cpu.p = 0x34;
+    EXPECT_TRUE(snesCpuNmi(emuNmi.cpu, emuNmi.bus));
+    EXPECT_EQ(emuNmi.cpu.cycles, 7u);
+    EXPECT_EQ(emuNmi.cpu.totalCycles, 7u);
+
+    CpuEnv emuIrq;
+    emuIrq.put16Rom(0x00FFFE, 0x9100);
+    emuIrq.putCode(0x009100, {0x40});
+    emuIrq.boot();
+    emuIrq.cpu.pc = 0x8240;
+    emuIrq.cpu.p = 0x30; // I clear -> IRQ accepted
+    EXPECT_TRUE(snesCpuIrq(emuIrq.cpu, emuIrq.bus));
+    EXPECT_EQ(emuIrq.cpu.cycles, 7u);
+    EXPECT_EQ(emuIrq.cpu.totalCycles, 7u);
+
+    CpuEnv natNmi;
+    natNmi.put16Rom(0x00FFEA, 0x9000);
+    natNmi.putCode(0x009000, {0x40});
+    natNmi.nativeStart();
+    EXPECT_TRUE(snesCpuNmi(natNmi.cpu, natNmi.bus));
+    EXPECT_EQ(natNmi.cpu.cycles, 8u);
+    EXPECT_EQ(natNmi.cpu.totalCycles, 8u);
+
+    CpuEnv natIrq;
+    natIrq.put16Rom(0x00FFEE, 0x9100);
+    natIrq.putCode(0x009100, {0x40});
+    natIrq.nativeStart();
+    natIrq.cpu.p = kCpuFlagM | kCpuFlagX; // I clear, native mode
+    EXPECT_TRUE(snesCpuIrq(natIrq.cpu, natIrq.bus));
+    EXPECT_EQ(natIrq.cpu.cycles, 8u);
+    EXPECT_EQ(natIrq.cpu.totalCycles, 8u);
+
+    // Software BRK still charges its decoder base cycles exactly once.
+    CpuEnv brk;
+    brk.put16Rom(0x00FFFE, 0x9000);
+    brk.putCode(0x009000, {0x40});
+    brk.putCode(0x008000, {0x00, 0xEA});
+    brk.boot();
+    brk.cpu.p = 0x34;
+    EXPECT_TRUE(brk.step());
+    EXPECT_EQ(brk.cpu.cycles, 8u);
+}
+
 TEST(snes_cpu_brk_and_cop_vectors) {
     CpuEnv env;
     env.put16Rom(0x00FFFE, 0x9000); // emulation IRQ/BRK
