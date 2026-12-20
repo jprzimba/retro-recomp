@@ -518,7 +518,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 		const int srcStep = interlaced ? 2 : 1;
 		for (int y = 0; y < kStageHeight; ++y) {
 			const int sy = standard ? std::clamp(srcTop + y * srcStep, 0, height - 1)
-			                        : std::clamp((y * height) / kStageHeight, 0, height - 1);
+									: std::clamp((y * height) / kStageHeight, 0, height - 1);
 			for (int x = 0; x < kStageWidth; ++x) {
 				const int sx = std::clamp((x * width) / kStageWidth, 0, width - 1);
 				stage[static_cast<size_t>(y) * kStageWidth + x] = rgba[static_cast<size_t>(sy) * width + sx];

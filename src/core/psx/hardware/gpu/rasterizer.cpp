@@ -89,13 +89,25 @@ namespace RetroRecomp::psx::renderer {
 				const int dr = dstColor.r, dg = dstColor.g, db = dstColor.b;
 				switch (mode) {
 					case 0: // 0.5 * back + 0.5 * front
-						r = (dr + sr) / 2; g = (dg + sg) / 2; b = (db + sb) / 2; break;
+						r = (dr + sr) / 2;
+						g = (dg + sg) / 2;
+						b = (db + sb) / 2;
+						break;
 					case 1: // back + front
-						r = dr + sr; g = dg + sg; b = db + sb; break;
+						r = dr + sr;
+						g = dg + sg;
+						b = db + sb;
+						break;
 					case 2: // back - front
-						r = dr - sr; g = dg - sg; b = db - sb; break;
+						r = dr - sr;
+						g = dg - sg;
+						b = db - sb;
+						break;
 					default: // back + 0.25 * front
-						r = dr + sr / 4; g = dg + sg / 4; b = db + sb / 4; break;
+						r = dr + sr / 4;
+						g = dg + sg / 4;
+						b = db + sb / 4;
+						break;
 				}
 				r = std::clamp(r, 0, 31);
 				g = std::clamp(g, 0, 31);
@@ -175,9 +187,11 @@ namespace RetroRecomp::psx::renderer {
 			// Signed interpolation, then wrap to the 256x256 texture page with a
 			// bit mask so negative coordinates cannot index outside VRAM.
 			texel.x = static_cast<s32>(std::floor(
-				static_cast<float>(bar.a * uv[0].x + bar.b * uv[1].x + bar.c * uv[2].x) / static_cast<float>(area)));
+				static_cast<float>(bar.a * uv[0].x + bar.b * uv[1].x + bar.c * uv[2].x) / static_cast<float>(area)
+			));
 			texel.y = static_cast<s32>(std::floor(
-				static_cast<float>(bar.a * uv[0].y + bar.b * uv[1].y + bar.c * uv[2].y) / static_cast<float>(area)));
+				static_cast<float>(bar.a * uv[0].y + bar.b * uv[1].y + bar.c * uv[2].y) / static_cast<float>(area)
+			));
 
 			// Texture repeats
 			texel.x &= 0xFF;
