@@ -26,42 +26,42 @@ add_library(retrocore STATIC
     src/common/crc32.cpp
     src/common/log.cpp
     src/common/paths.cpp
-    src/megadrive/embedded_rom.cpp
-    src/megadrive/game_release.cpp
-    src/megadrive/game_id.cpp
+    src/core/megadrive/embedded_rom.cpp
+    src/core/megadrive/game_release.cpp
+    src/core/megadrive/game_id.cpp
     src/common/platform_id.cpp
-    src/megadrive/rom.cpp
+    src/core/megadrive/rom.cpp
     src/common/sha256.cpp
 
-    src/megadrive/recompiler/m68k/decoder.cpp
-    src/megadrive/recompiler/m68k/disasm.cpp
-    src/megadrive/recompiler/m68k/analysis.cpp
-    src/megadrive/recompiler/m68k/state.cpp
+    src/core/megadrive/recompiler/m68k/decoder.cpp
+    src/core/megadrive/recompiler/m68k/disasm.cpp
+    src/core/megadrive/recompiler/m68k/analysis.cpp
+    src/core/megadrive/recompiler/m68k/state.cpp
 
-    src/megadrive/recompiler/ir/ir.cpp
-    src/megadrive/recompiler/ir/ir_builder.cpp
-    src/megadrive/recompiler/ir/ir_interp.cpp
-    src/megadrive/recompiler/ir/optimizer.cpp
+    src/core/megadrive/recompiler/ir/ir.cpp
+    src/core/megadrive/recompiler/ir/ir_builder.cpp
+    src/core/megadrive/recompiler/ir/ir_interp.cpp
+    src/core/megadrive/recompiler/ir/optimizer.cpp
 
     src/common/x64/emitter.cpp
-    src/megadrive/recompiler/x64/codegen.cpp
-    src/megadrive/recompiler/jit.cpp
-    src/megadrive/recompiler/cache.cpp
-    src/megadrive/recompiler/recompiler.cpp
+    src/core/megadrive/recompiler/x64/codegen.cpp
+    src/core/megadrive/recompiler/jit.cpp
+    src/core/megadrive/recompiler/cache.cpp
+    src/core/megadrive/recompiler/recompiler.cpp
 
-    src/megadrive/hardware/memory/bus.cpp
-    src/megadrive/hardware/vdp/vdp.cpp
-    src/megadrive/hardware/dma/dma.cpp
-    src/megadrive/hardware/controllers/controllers.cpp
-    src/megadrive/hardware/audio/ym2612.cpp
-    src/megadrive/hardware/audio/psg.cpp
-    src/megadrive/hardware/z80/z80.cpp
+    src/core/megadrive/hardware/memory/bus.cpp
+    src/core/megadrive/hardware/vdp/vdp.cpp
+    src/core/megadrive/hardware/dma/dma.cpp
+    src/core/megadrive/hardware/controllers/controllers.cpp
+    src/core/megadrive/hardware/audio/ym2612.cpp
+    src/core/megadrive/hardware/audio/psg.cpp
+    src/core/megadrive/hardware/z80/z80.cpp
 
-    src/megadrive/runtime/machine.cpp
-    src/megadrive/runtime/framebuffer.cpp
-    src/megadrive/runtime/input.cpp
+    src/core/megadrive/runtime/machine.cpp
+    src/core/megadrive/runtime/framebuffer.cpp
+    src/core/megadrive/runtime/input.cpp
     src/common/sony_pad.cpp
-    src/megadrive/runtime/game_mods.cpp
+    src/core/megadrive/runtime/game_mods.cpp
 )
 target_include_directories(retrocore PUBLIC src)
 target_link_libraries(retrocore PUBLIC bcrypt)
@@ -118,29 +118,29 @@ add_library(snescore STATIC
     src/common/paths.cpp
     src/common/sha256.cpp
     src/common/x64/emitter.cpp
-    src/snes/apu.cpp
-    src/snes/apu/spc700.cpp
-    src/snes/apu/dsp.cpp
-    src/snes/bus.cpp
-    src/snes/cx4.cpp
-    src/snes/dsp1.cpp
-    src/snes/gsu.cpp
-    src/snes/sdd1.cpp
-    src/snes/cpu/analysis.cpp
-    src/snes/cpu/decoder.cpp
-    src/snes/cpu/disasm.cpp
-    src/snes/cpu/interp.cpp
-    src/snes/embedded_rom.cpp
-    src/snes/machine.cpp
-    src/snes/patches.cpp
-    src/snes/ppu.cpp
-    src/snes/recompiler/ir.cpp
-    src/snes/recompiler/jit.cpp
-    src/snes/recompiler/recompiler.cpp
-    src/snes/release.cpp
-    src/snes/rom.cpp
-    src/snes/cache.cpp
-    src/snes/game_id.cpp
+    src/core/snes/apu.cpp
+    src/core/snes/apu/spc700.cpp
+    src/core/snes/apu/dsp.cpp
+    src/core/snes/bus.cpp
+    src/core/snes/cx4.cpp
+    src/core/snes/dsp1.cpp
+    src/core/snes/gsu.cpp
+    src/core/snes/sdd1.cpp
+    src/core/snes/cpu/analysis.cpp
+    src/core/snes/cpu/decoder.cpp
+    src/core/snes/cpu/disasm.cpp
+    src/core/snes/cpu/interp.cpp
+    src/core/snes/embedded_rom.cpp
+    src/core/snes/machine.cpp
+    src/core/snes/patches.cpp
+    src/core/snes/ppu.cpp
+    src/core/snes/recompiler/ir.cpp
+    src/core/snes/recompiler/jit.cpp
+    src/core/snes/recompiler/recompiler.cpp
+    src/core/snes/release.cpp
+    src/core/snes/rom.cpp
+    src/core/snes/cache.cpp
+    src/core/snes/game_id.cpp
 )
 target_include_directories(snescore PUBLIC src)
 

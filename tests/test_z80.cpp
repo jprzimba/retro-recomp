@@ -1,6 +1,6 @@
 #include "test_framework.h"
 #include "test_util.h"
-#include "megadrive/hardware/z80/z80.h"
+#include "core/megadrive/hardware/z80/z80.h"
 
 using namespace RetroRecomp;
 

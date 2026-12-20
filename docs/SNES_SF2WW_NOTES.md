@@ -83,7 +83,7 @@ initialized channels whose `$420C` bits were already set in
 layer offsets and without the sunset gradient: at frame 2320 vs aligned
 Snes9x frame 2326 the frame differed by 34,928 pixels >16 (max delta 247).
 
-Fix (`src/snes/machine.cpp`, `prepareHdmaLineStates`):
+Fix (`src/core/snes/machine.cpp`, `prepareHdmaLineStates`):
 
 - Channels newly enabled by a replayed mid-frame `$420C` write are now
   initialized from the live DMA channel registers at that scanline, using the

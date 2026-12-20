@@ -121,7 +121,7 @@ start of VBlank (and when leaving forced blank during that first VBlank
 line). The old word-index model never reloaded, so after the first frame
 every OAM DMA stuck in the high-table alias, leaving the main 512-byte table
 stale: DK, Diddy and bananas were missing and stale sprites rendered.
-Fix: `src/snes/ppu.{h,cpp}` (`reloadOamAddress`, `writeOam`, `readOam`,
+Fix: `src/core/snes/ppu.{h,cpp}` (`reloadOamAddress`, `writeOam`, `readOam`,
 `setVBlank`, INIDISP forced-blank release). Regression test:
 `snes_ppu_oam_byte_address_and_vblank_reload` in `tests/test_snes_ppu.cpp`.
 
@@ -132,7 +132,7 @@ Channels whose 5-bit value is below 4 produced negative intermediates; the
 old code right-shifted the negative int and packed it into the 15-bit BGR
 word, turning dark BG2 tree foliage into white/blue pixels. The fix clamps
 each channel to 0 before the half divide (`std::max(0, rr) >> 1`) in
-`src/snes/ppu.cpp`. Regression test:
+`src/core/snes/ppu.cpp`. Regression test:
 `snes_ppu_subtract_half_clamps_negative_channels`.
 
 ### 3. Missing VRAM read-prefetch semantics (`$2139`/`$213A`)
@@ -146,7 +146,7 @@ the address on the dummy read without re-prefetching, so the entire copied
 tilemap was shifted by one word (8 pixels), visibly shifting the BG2
 background trees. The fix adds the 16-bit prefetch buffer, updates it on
 `$2116/$2117` writes and before each address increment in `readVram`, and
-returns its bytes from `$2139/$213A` (`src/snes/ppu.{h,cpp}`). Regression
+returns its bytes from `$2139/$213A` (`src/core/snes/ppu.{h,cpp}`). Regression
 test: `snes_ppu_vram_read_prefetch_matches_hardware_sequence`.
 
 ## Verification after fixes

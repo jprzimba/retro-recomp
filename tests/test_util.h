@@ -1,10 +1,10 @@
 #pragma once
-#include "megadrive/rom.h"
-#include "megadrive/hardware/memory/bus.h"
-#include "megadrive/recompiler/m68k/state.h"
-#include "megadrive/recompiler/ir/ir_builder.h"
-#include "megadrive/recompiler/ir/ir_interp.h"
-#include "megadrive/recompiler/ir/optimizer.h"
+#include "core/megadrive/rom.h"
+#include "core/megadrive/hardware/memory/bus.h"
+#include "core/megadrive/recompiler/m68k/state.h"
+#include "core/megadrive/recompiler/ir/ir_builder.h"
+#include "core/megadrive/recompiler/ir/ir_interp.h"
+#include "core/megadrive/recompiler/ir/optimizer.h"
 #include <cstring>
 #include <vector>
 

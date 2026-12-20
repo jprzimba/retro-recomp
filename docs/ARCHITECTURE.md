@@ -35,8 +35,8 @@ still shaped by the (only) Mega Drive implementation:
 | Host / presentation | Launcher UI, game window, D3D11/WASAPI output, keyboard/gamepad input | Implemented for Windows x86-64; built around the Mega Drive framebuffer (320×224), pad protocol, and 59.92 Hz pacing |
 | Native host backend | Lowers IR to host machine code, JIT dispatcher, persistent cache | x86-64 emitter/codegen and cache exist, bound to the `M68KState` ABI and Windows x64 calling convention |
 | IR + reference interpreter | Architecture-independent operations, optimizer, C++ interpreter used for differential testing | IR is architecture-neutral by design; the builder/interpreter are 68000-oriented (`megadrive/recompiler/m68k`, `megadrive/recompiler/ir`) |
-| Guest CPU frontend (per platform) | Decoder, disassembler, static analysis, architectural state | Only the 68000 frontend exists (`megadrive/recompiler/m68k`); the SNES 65C816 frontend is planned in the separate `snescore` (`src/snes/cpu/`) |
-| Platform hardware (per platform) | ROM format/identification, bus, video, audio, input, timing, battery persistence | The Mega Drive model is validated (`src/megadrive/hardware/`, `megadrive/rom`, `megadrive/runtime/machine`); the SNES core has an experimental bus/PPU/APU/machine (`src/snes/`, windows/colour math/HDMA window lines and an experimental SPC700/S-DSP audio baseline) that stays unvalidated; the SEGA 32X is not part of it and stays unsupported |
+| Guest CPU frontend (per platform) | Decoder, disassembler, static analysis, architectural state | Only the 68000 frontend exists (`megadrive/recompiler/m68k`); the SNES 65C816 frontend is planned in the separate `snescore` (`src/core/snes/cpu/`) |
+| Platform hardware (per platform) | ROM format/identification, bus, video, audio, input, timing, battery persistence | The Mega Drive model is validated (`src/core/megadrive/hardware/`, `megadrive/rom`, `megadrive/runtime/machine`); the SNES core has an experimental bus/PPU/APU/machine (`src/core/snes/`, windows/colour math/HDMA window lines and an experimental SPC700/S-DSP audio baseline) that stays unvalidated; the SEGA 32X is not part of it and stays unsupported |
 
 Generalising the platform boundary — a per-platform composition of guest
 frontend + state + cache keying + hardware, selected by ROM identification in
@@ -56,12 +56,12 @@ maintenance never touches it (and vice versa):
   `retrolauncher` links both `retrocore` and `snescore`, identifies the
   console of the selected ROM and routes SNES images through the SNES
   conversion pipeline (`snes_cache/`, `ReleaseSNES/<ROM>.exe`).
-- Sources: `src/snes/` — ROM container `rom.*`, cache identity `cache.*`,
+- Sources: `src/core/snes/` — ROM container `rom.*`, cache identity `cache.*`,
   `embedded_rom.*` (SNESROM1 trailer), `release.*` (`ReleaseSNES/` packaging),
   `bus.*`, `ppu.*`, `apu.*`, `machine.*`, `cpu/` (65C816 decoder,
   disassembler, analysis, interpreter) and `recompiler/` (SNES IR, native x64
   JIT, `.snc` cache, conversion workflow). The whole SNES core lives in
-  `src/snes/` next to the Mega Drive core in `src/megadrive/`;
+  `src/core/snes/` next to the Mega Drive core in `src/core/megadrive/`;
   `src/common/` holds only platform-neutral helpers. Console identification
   lives in the neutral `src/common/platform_id.*` (compiled into `retrocore`):
   the SNES internal-header probe runs first, then the Mega Drive `SEGA`
@@ -118,11 +118,11 @@ Current Mega Drive system:
 
 ## Modules
 
-Directory layout: each platform core lives under `src/<platform>/`; the Mega
-Drive core is `src/megadrive/` and the SNES core is `src/snes/`; `src/common/`
+Directory layout: each platform core lives under `src/core/<platform>/`; the Mega
+Drive core is `src/core/megadrive/` and the SNES core is `src/core/snes/`; `src/common/`
 holds only platform-neutral helpers.
 
-As implemented today (the Mega Drive platform, `src/megadrive/`):
+As implemented today (the Mega Drive platform, `src/core/megadrive/`):
 
 ### common (platform-neutral)
 SHA-256, CRC-32, path helpers, logging, console identification
@@ -256,9 +256,9 @@ Audio output is decoupled only through the ring buffer.
 
 ## Limitations
 
-- Only one platform is implemented: the Mega Drive core in `src/megadrive/`
+- Only one platform is implemented: the Mega Drive core in `src/core/megadrive/`
   (`recompiler/m68k/`, `hardware/`, the Mega Drive-shaped `Machine`/`Bus`/`Rom`)
-  reflects that. The SNES core in `src/snes/` currently has only its container,
+  reflects that. The SNES core in `src/core/snes/` currently has only its container,
   embed/cache identity and release packaging (no execution pipeline). The
   platform model above is the target shape for additional retro platforms,
   not a description of existing generality.

@@ -1,7 +1,7 @@
 #include "test_framework.h"
-#include "snes/bus.h"
-#include "snes/dsp1.h"
-#include "snes/machine.h"
+#include "core/snes/bus.h"
+#include "core/snes/dsp1.h"
+#include "core/snes/machine.h"
 #include <initializer_list>
 #include <vector>
 

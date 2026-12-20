@@ -1,10 +1,10 @@
 #pragma once
 #include "launcher/settings.h"
 #include "common/platform_id.h"
-#include "megadrive/rom.h"
-#include "megadrive/recompiler/recompiler.h"
-#include "snes/recompiler/recompiler.h"
-#include "snes/rom.h"
+#include "core/megadrive/rom.h"
+#include "core/megadrive/recompiler/recompiler.h"
+#include "core/snes/recompiler/recompiler.h"
+#include "core/snes/rom.h"
 #include <windows.h>
 #include <atomic>
 #include <memory>

@@ -1,5 +1,5 @@
 #include "test_framework.h"
-#include "megadrive/hardware/controllers/controllers.h"
+#include "core/megadrive/hardware/controllers/controllers.h"
 
 using namespace RetroRecomp;
 

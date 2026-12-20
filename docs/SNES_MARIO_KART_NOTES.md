@@ -24,8 +24,8 @@ modified, moved into the repository or committed.
 ## DSP-1 baseline
 
 Super Mario Kart uses the Nintendo DSP-1 coprocessor, not Super FX. The
-baseline is implemented in `src/snes/dsp1.h|.cpp` with the numeric lookup
-tables in `src/snes/dsp1_tables.h`:
+baseline is implemented in `src/core/snes/dsp1.h|.cpp` with the numeric lookup
+tables in `src/core/snes/dsp1_tables.h`:
 
 - Cartridge detection in `SnesMachine::loadRom`: LoROM/HiROM cartridge type
   `$03` or `$05` enables the experimental DSP-1 baseline (`dsp1Enabled()`).

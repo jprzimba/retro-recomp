@@ -1,5 +1,5 @@
 #include "test_framework.h"
-#include "megadrive/embedded_rom.h"
+#include "core/megadrive/embedded_rom.h"
 #include <cstring>
 #include <filesystem>
 #include <fstream>

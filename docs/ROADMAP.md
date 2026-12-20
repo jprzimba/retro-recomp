@@ -63,9 +63,9 @@ Implemented so far (additive only; Mega Drive behaviour, caches and Release
 folder untouched):
 
 - **Separate core target** `snescore` with the whole SNES core under
-  `src/snes/` (`rom`, `cache`, `embedded_rom`, `release`), plus
+  `src/core/snes/` (`rom`, `cache`, `embedded_rom`, `release`), plus
   `snesretrotool` and `snestests` (`docs/SNES_ARCHITECTURE.md`). The Mega
-  Drive core was moved into `src/megadrive/` at the same time, so each
+  Drive core was moved into `src/core/megadrive/` at the same time, so each
   platform core has its own directory and `src/common/` holds only
   platform-neutral helpers; the top-level namespace was renamed from `md` to
   `RetroRecomp` (`RetroRecomp::snes` for the SNES core).
@@ -90,11 +90,11 @@ folder untouched):
   earlier are fixed and tested: the SMD `$AABB` copier-header marker no longer
   deinterleaves SNES images, and the SNES container's ExLoROM/ExHiROM check no
   longer reads past the end of images smaller than 4 MiB.
-- **65C816 frontend + memory map:** `src/snes/cpu/` implements the full
+- **65C816 frontend + memory map:** `src/core/snes/cpu/` implements the full
   256-opcode decoder, disassembler, `SnesCpuState`, recursive-descent static
   analysis with M/X width tracking, and the reference interpreter (8/16-bit
   binary and BCD ALU, all addressing modes, stack, `MVN`/`MVP`, NMI/IRQ/BRK/
-  COP frames and `RTI`, `WAI`/`STP`); `src/snes/bus.*` maps LoROM/HiROM ROM,
+  COP frames and `RTI`, `WAI`/`STP`); `src/core/snes/bus.*` maps LoROM/HiROM ROM,
   128 KiB WRAM and SRAM with placeholder `$2000-$5FFF` registers. Evidence:
   111 `snestests` tests, including the real Super Mario World dump (analysis:
   1369 instructions / 172 block entries / 1 indirect site / 0 issues, plus a

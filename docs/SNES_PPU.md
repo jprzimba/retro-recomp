@@ -1,6 +1,6 @@
 # SNES PPU (experimental baseline, accuracy in progress)
 
-**Status: experimental baseline.** `src/snes/ppu.*` implements the register
+**Status: experimental baseline.** `src/core/snes/ppu.*` implements the register
 file, memories and a scanline-oriented software renderer sufficient to boot and
 render scenes in Super Mario World, Contra III, Super Castlevania IV, Chrono
 Trigger, Super Metroid, Mega Man X, Mortal Kombat, Mortal Kombat II, Mortal

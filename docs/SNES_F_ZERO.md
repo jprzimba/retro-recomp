@@ -66,7 +66,7 @@ tile fragments. VRAM comparison with Snes9x showed the lower half and
 background tiles identical, with 4,417 differing bytes confined to the
 OBJ tile area `$8000-$AB3F`.
 
-Fix (`src/snes/machine.cpp`, `runDma`): keep A1T as a 16-bit offset that
+Fix (`src/core/snes/machine.cpp`, `runDma`): keep A1T as a 16-bit offset that
 wraps inside the fixed A1B bank, and write only A1T/DAS back after transfer.
 Regression test:
 `snes_machine_dma_wrap_preserves_a1b_and_charges_cpu_cycles` in
@@ -87,7 +87,7 @@ IRQs alongside the NMI (`$4200 = $B1`). The old `runDma` returned immediately
 without charging CPU cycles for the bus halt, so the game's IRQ/main-loop
 schedule ran ahead of real hardware and the camera/raster update path drifted.
 
-Fix (`src/snes/machine.cpp`, `runDma`): charge the CPU for DMA bus time at
+Fix (`src/core/snes/machine.cpp`, `runDma`): charge the CPU for DMA bus time at
 8 master clocks per byte (8/6 = 4/3 CPU cycles per byte), adding the stall to
 `cpu_.cycles` and `cpu_.totalCycles` for both A→B and reverse B→A transfers.
 This keeps the existing cycle accounting for normal CPU instructions and

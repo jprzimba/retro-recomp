@@ -1,7 +1,7 @@
 #include "test_framework.h"
 #include "test_util.h"
-#include "megadrive/recompiler/jit.h"
-#include "megadrive/recompiler/cache.h"
+#include "core/megadrive/recompiler/jit.h"
+#include "core/megadrive/recompiler/cache.h"
 #include "common/paths.h"
 #include <filesystem>
 #include <fstream>

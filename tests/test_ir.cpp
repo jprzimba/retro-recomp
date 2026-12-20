@@ -1,6 +1,6 @@
 #include "test_framework.h"
 #include "test_util.h"
-#include "megadrive/recompiler/ir/optimizer.h"
+#include "core/megadrive/recompiler/ir/optimizer.h"
 
 using namespace RetroRecomp;
 

@@ -396,7 +396,7 @@ tests/                     Automated tests (retrotests, snestests)
 docs/                      Technical documentation
 ```
 
-Each platform core lives under `src/<platform>/`; `src/common/` holds only
+Each platform core lives under `src/core/<platform>/`; `src/common/` holds only
 platform-neutral code, so Mega Drive and SNES never share platform files. The
 Mega Drive is the only platform validated end to end; the SNES directory holds
 an experimental end-to-end pipeline (container, 65C816 + JIT, experimental

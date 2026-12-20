@@ -1,7 +1,7 @@
 #include "test_framework.h"
-#include "megadrive/hardware/audio/ym2612.h"
-#include "megadrive/hardware/audio/psg.h"
-#include "megadrive/runtime/machine.h"
+#include "core/megadrive/hardware/audio/ym2612.h"
+#include "core/megadrive/hardware/audio/psg.h"
+#include "core/megadrive/runtime/machine.h"
 #include <algorithm>
 #include <cstdlib>
 #include <vector>

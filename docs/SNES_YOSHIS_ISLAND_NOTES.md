@@ -30,7 +30,7 @@ moved into the repository or committed.
 
 ## Super FX / GSU baseline
 
-`src/snes/gsu.h|.cpp` adds a dedicated Super FX / GSU-2 interpreter used by
+`src/core/snes/gsu.h|.cpp` adds a dedicated Super FX / GSU-2 interpreter used by
 the machine independently of the 65C816 frontend:
 
 - CPU-visible GSU registers and cache RAM at `$3000-$32FF` (six system-bank
@@ -40,14 +40,14 @@ the machine independently of the 65C816 frontend:
 - Shared 128 KiB GSU RAM: CPU system-bank `$00:6000-$7FFF` and `$70/$71`
   windows (`$72/$73` mirror), GSU-side `$70-$73` banks, plus LoROM GSU ROM
   banking and CPU Super FX `$40-$5F`/GSU-2 `$C0-$FF` linear ROM windows
-  (`src/snes/bus.*`).
+  (`src/core/snes/bus.*`).
 - GSU execution: IWT/IBT/LMS/LM/SMS/SM/SBK/LDW/LDW-byte/STW/STB/LDB,
   BCD/binary add/sub/cmp/add-carry/sub-carry, AND/OR/XOR/BIC, MULT/UMULT
   (register and immediate forms), Fmult/Lmult/SEX, shifts/rotates/swap/merge,
   ALT1/ALT2/ALT3/B flags, branches/loop/jump/link, cache, ROM buffer
   GETB/GETC, COLOR/CMODE/PLOT/RPIX screen modes 0-3, STOP/IRQ and CLSR/CFGR
   clock/cost selection.
-- `src/snes/machine.*` advances the GSU continuously in CPU-cycle slices
+- `src/core/snes/machine.*` advances the GSU continuously in CPU-cycle slices
   (`advanceGsu`, six master clocks per 65C816 cycle), including while the CPU
   is in WAI, and delivers the GSU IRQ through the 65C816 IRQ vector once it is
   unmasked. This avoids the old "only at scanline end" batch behavior and

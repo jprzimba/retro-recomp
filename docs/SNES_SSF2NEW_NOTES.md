@@ -93,7 +93,7 @@ against Snes9x 1.63 at the same frames with the script above: frame 4240 had
 pixels >4, frame 4320 14,343 pixels >4; after the fix the aligned static fight
 frame 4320 differs only on one scanline (158 pixels, see below).
 
-Fix (`src/snes/machine.cpp`, `prepareHdmaLineStates`): added
+Fix (`src/core/snes/machine.cpp`, `prepareHdmaLineStates`): added
 `initChannel(ch)` / `syncEnabledChannels()`. Whenever the replayed `$420C`
 mask turns a channel on during visible time, the channel is initialised from
 the current replayed `$43xx` registers (DMAP, BBAD, A1T/A1B, mode/unit,

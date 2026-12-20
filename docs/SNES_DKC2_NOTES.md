@@ -69,7 +69,7 @@ Diddy or bananas. Hardware reloads the internal OAM address from the last
 `$2102/$2103` values at the start of VBlank when not in force-blank, and on the
 1→0 transition of `$2100` bit 7 (Fullsnes/Anomie, *OAM Address Reset*).
 
-Fix (`src/snes/ppu.h`, `src/snes/ppu.cpp`): the OAM address reload
+Fix (`src/core/snes/ppu.h`, `src/core/snes/ppu.cpp`): the OAM address reload
 (`SnesPpu::reloadOamAddress()`) and start-of-VBlank reload added while
 validating Donkey Kong Country are shared by this title. `setVBlank(true)`
 reloads the internal byte address from `$2102/$2103` when not force-blanked,

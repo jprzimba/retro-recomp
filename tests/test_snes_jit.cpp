@@ -1,9 +1,9 @@
 #include "test_framework.h"
 #include "common/paths.h"
-#include "snes/machine.h"
-#include "snes/recompiler/jit.h"
-#include "snes/recompiler/recompiler.h"
-#include "snes/rom.h"
+#include "core/snes/machine.h"
+#include "core/snes/recompiler/jit.h"
+#include "core/snes/recompiler/recompiler.h"
+#include "core/snes/rom.h"
 #include <cstring>
 #include <filesystem>
 #include <fstream>
