@@ -244,3 +244,10 @@ worktree, so the JIT differential was also checked on this title:
 - PPU modes 2–6 completeness, mosaic, exact dot-level mid-frame timing and
   Super Metroid's top-strip defect remain outside this title's validated path
   (`docs/SNES.md`, `docs/SNES_GAMES.md`).
+
+## Combined-branch integration (final)
+
+The combined branch keeps the full per-channel HDMA state machine from Fight
+Again; the synthetic regression preloads `A2A`/`NTRL` as the game does.
+Rechecked on the combined branch: aligned fight frame 4320 matches Snes9x 1.63
+with 0 px >4 and max delta 2; `snestests` has 98 tests passing.

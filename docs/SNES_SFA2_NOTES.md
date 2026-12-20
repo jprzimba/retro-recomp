@@ -26,16 +26,28 @@ under `AGENTS.md` §8 and `docs/SNES.md`.
   rest of the game code through the S-DD1 MMC (previously the reset
   `JML $C00000` landed in raw LoROM offset `$200000` and analysis stopped
   after 74 instructions).
-- Recompile (`.snc` cache version 3): 178 blocks precompiled, 21,722 native
-  bytes, 0 failed; reconversion uses 178 cache hits. Cache entry:
+- Recompile (`.snc` cache version 3, final combined branch): the persistent
+  cache stores 28 stable-bank blocks (`$00-$1F`, `$40-$7F`, `$80-$9F`); the
+  static-analysis blocks in S-DD1 MMC bank `$C0` are deliberately compiled on
+  demand under the live bank mapping instead of being precompiled from the
+  reset-time mapping. Cache entry:
   `snes_cache/snes-cpu65c816-v1-x64-v3-910a29f834199c63c22beddc749baba746da9922196a553255deade59f4fc127.snc`.
 - Packaged build: `ReleaseSNES/Street Fighter Alpha 2 (U) [!].exe`
-  (4,884,048 bytes, embedded `SNESROM1` ROM + `.snc` cache). Packaged
+  (4,884,560 bytes, embedded `SNESROM1` ROM + stable `.snc` cache). Packaged
   `--headless 3000` exits 0; `ReleaseSNES/game.log` records
-  `Native cache loaded: 178 blocks` and `Headless run: frames=3000
+  `Native cache loaded: 28 blocks` and `Headless run: frames=3000
   nonblack=48896 jit_failures=0 audio_frames=2209043`. (No-input
   `--headless 4500` lands on a black attract transition, so the host smoke
   predicate reports `nonblack=0` and returns 1 even though `jit_failures=0`.)
+- Cache-bank discovery during final integration: the original static cache
+  contained 158 `$C0` blocks precompiled with default MMC bank registers. SFA2
+  reprograms `$4804-$4807` before executing code from `$C0`, so loading those
+  PC-keyed blocks made the packaged run render black at frame 3000 (`nonblack=0`,
+  exit 1) while on-demand compilation worked. Fixed by restricting
+  precompile/save/load of the persistent cache for S-DD1 ROMs to stable banks
+  (`snesSdd1StableRomAddress`); `tests/test_snes_sdd1.cpp` adds
+  `snes_sdd1_native_cache_skips_volatile_mmc_banks`. After the fix the packaged
+  run exits 0 with 48,896 non-black pixels and 0 JIT failures.
 
 ## Input script and first fight
 
@@ -227,14 +239,14 @@ Same-frame baseline vs held-input diffs in our build (input starts at frame
   failures. At frame 4300 the opponent already diverges (JIT Zangief vs
   interpreter Rolento) because of timing/RNG sensitivity, so a full-run
   pixel-identical claim is not made; VRAM is pixel-consistent at boot/menus.
-- `build\Release\snestests.exe`: **93 tests passed** (7 new tests added for
-  S-DD1 header/MMC/decompression and the NMI, HDMA mid-frame enable and
-  HBlank write-replay fixes).
+- `build\Release\snestests.exe`: **93 tests passed** at this title's
+  validation (98 on the combined branch, including the S-DD1 cache-bank
+  exclusion regression).
 - `build\Release\retrotests.exe`: all tests passed.
 - `ctest --test-dir build -C Release --output-on-failure`: 2/2 passed
   (`retrotests`, `snestests`).
-- `snesretrotool convert "<ROM>"`: COMPLETE analysis, 178 blocks, 0 failed,
-  `ReleaseSNES\Street Fighter Alpha 2 (U) [!].exe` ready.
+- `snesretrotool convert "<ROM>"`: COMPLETE analysis, 28 stable cache blocks,
+  0 failed, `ReleaseSNES\Street Fighter Alpha 2 (U) [!].exe` ready.
 - Packaged `ReleaseSNES\Street Fighter Alpha 2 (U) [!].exe --headless 3000`:
   exit 0, `jit_failures=0`.
 
@@ -258,3 +270,11 @@ Same-frame baseline vs held-input diffs in our build (input starts at frame
 - General SNES scope limits remain: PPU modes 2-6 completeness, mosaic,
   dot-level mid-frame raster timing, and full compatibility evidence under
   `AGENTS.md` §8.
+
+## Combined-branch integration (final)
+
+The combined branch keeps the S-DD1 support, delayed VBlank NMI ordering and
+HBlank-bounded CPU PPU-write replay from this work, while its HDMA replay uses
+the full per-channel state machine added for Fight Again. Rechecked on the
+combined branch: aligned empty-stage frame 4300 matches Snes9x 1.63 with 0 px
+>4 and max delta 2 (VRAM identical); `snestests` has 98 tests passing.

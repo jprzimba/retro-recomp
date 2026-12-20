@@ -233,3 +233,11 @@ recompiled JIT path with zero CPU exceptions.
 - PPU modes 2-6 completeness, mosaic, exact dot-level mid-frame timing and
   Super Metroid's top-strip defect remain outside this title's validated path
   (`docs/SNES.md`, `docs/SNES_PPU.md`).
+
+## Combined-branch integration (final)
+
+This branch's full per-channel HDMA state machine and HBlank-bounded CPU PPU
+write replay (`dot 274`) are also used by World Warrior, Turbo, The New and
+Street Fighter Alpha 2 in the combined branch. Rechecked actual SF2 Fight Again
+aligned fight frames still match Snes9x 1.63 at 0 px >4 / max delta 2;
+`snestests` has 98 tests passing.

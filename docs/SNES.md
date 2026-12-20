@@ -3,17 +3,20 @@
 **Status: experimental / in development - not validated.** The SNES core is
 implemented and the launcher can convert a SNES ROM into a self-contained
 `ReleaseSNES/<ROM>.exe` (embedded `SNESROM1` ROM, persistent `.snc` native
-cache, native 65C816 JIT). Sixteen SNES titles are listed with experimental
+cache, native 65C816 JIT). Twenty-one SNES titles are listed with experimental
 evidence in `docs/SNES_GAMES.md`: Super Mario World, Contra III, Super
 Castlevania IV, Chrono Trigger, Super Metroid, Mega Man X, Mortal Kombat,
 Mortal Kombat II, Mortal Kombat 3, Ultimate Mortal Kombat 3, F-Zero,
-Donkey Kong Country, Donkey Kong Country 2, Donkey Kong Country 3, Mega Man X2
-and Mega Man X3 (Donkey Kong Country 3 and Mega Man X2/X3 were compiled and
-validated separately by the maintainer; Mega Man X2/X3 use the new experimental
-Capcom Cx4 coprocessor). The
+Donkey Kong Country, Donkey Kong Country 2, Donkey Kong Country 3, Mega Man X2,
+Mega Man X3, Street Fighter II: The World Warrior, Street Fighter II Turbo:
+Hyper Fighting, Street Fighter II - The New, Street Fighter II - Fight Again
+and Street Fighter Alpha 2 (Donkey Kong Country 3 and Mega Man X2/X3 were
+compiled and validated separately by the maintainer; Mega Man X2/X3 use the
+experimental Capcom Cx4 coprocessor and Street Fighter Alpha 2 uses the
+experimental S-DD1 coprocessor). The
 current validation batch (Mega Man X, Mortal Kombat 1/2/3, Ultimate MK3,
-F-Zero, Donkey Kong Country, Donkey Kong Country 2 plus Super Mario World
-regression) converted headlessly and reached first stages/fights
+F-Zero, Donkey Kong Country, Donkey Kong Country 2 and the five Street Fighter
+titles plus Super Mario World regression) converted headlessly and reached first stages/fights
 with active SPC700/S-DSP audio, 0 JIT failures and Snes9x 1.63 headless
 comparisons, but the platform is not "supported" yet: audio now uses
 full-scale BRR samples and hardware Gaussian interpolation (headless whole-run
@@ -118,13 +121,24 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   (polar/atan/Pythagorean/trapezoid/multiply/square/sum), wireframe and line
   transforms, sprite OAM conversion, scale/rotate bitplane output and
   disintegrate/wave effects.
+- `src/snes/sdd1.*` - S-DD1 coprocessor used by Street Fighter Alpha 2:
+  header-pair detection (`$4332`), `$4800-$4807` control/address registers,
+  `$43x2-$43x6` DMA shadow registers, MMC bank windows in `$C0-$FF`, mirror
+  flags and on-the-fly DMA decompression from ROM to WRAM (SFA2 previously
+  hung at `$00:FFAC` on a black screen without it). S-DD1 volatile MMC/mirror
+  banks (`$20-$3F`, `$A0-$BF`, `$C0-$FF`) are excluded from the PC-keyed native
+  cache and compiled on demand under the live mapping, since SFA2 executes
+  code from `$C0` after remapping the MMC registers.
 - `src/snes/ppu.*` — 64 KiB VRAM, CGRAM (256 colours), OAM (544 bytes),
   register file, DMA-writable ports and a scanline software renderer for modes
   0, 1, 3, 7, 4bpp sprites, 16x16 BG tiles, layer windows, colour math
   (including CGWSEL.1 half transparent-subscreen fixed colour), general
-  per-line HDMA register updates with frame-start snapshots and per-scanline
-  CPU register-write replay, visible-frame PPU memory capture before the final
-  HBlank, per-line COLDATA gradients, H/V timer IRQ and
+  per-line HDMA register updates with frame-start snapshots, a per-channel HDMA
+  state machine (A2A/NTRL preloads, mid-frame enables, repeat/pause/termination,
+  direct/indirect cursors and mode-2 double writes) and per-scanline CPU
+  register-write replay bounded at HBlank start (dot 274), visible-frame PPU
+  memory capture before the final HBlank, per-line COLDATA gradients, H/V timer
+  IRQ and
   SLHV/OPVCT H/V counter latch (`docs/SNES_PPU.md`). The PPU also models the
   hardware 10-bit OAM byte address with OAMADDL/H VBlank and force-blank-clear
   reload, the `$2139`/`$213A` VRAM read prefetch register, 8-bit sprite VPos
@@ -146,9 +160,12 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   period, VBlank + NMI), captures VRAM/CGRAM/OAM after the last visible row's
   active pixels and renders the visible frame before VBlank/NMI so the
   completed frame state is shown (Midway's final-HBlank next-frame OAM DMA
-  stays out of the current frame), replays general HDMA
-  register transfers per scanline into per-row PPU snapshots, handles CPU hardware
-  registers (`$4200-$421F`: NMI enable, multiply/divide, VBlank/NMI flags,
+  stays out of the current frame), replays general HDMA register transfers per
+  scanline with a hardware-style per-channel state machine (including channels
+  enabled mid-visible-frame from preloaded A2A/NTRL), handles CPU hardware
+  registers (`$4200-$421F`: NMI enable, multiply/divide, VBlank/NMI flags
+  with a short post-flag NMI assertion delay so an in-flight RDNMI poll can
+  observe VBlank before an acknowledging handler clears it,
   HVBJOY including VBlank bit7/HBlank bit6, auto-joypad layout verified
   against Snes9x, H/V timer IRQ modes), 8 DMA channels (`$420B`, modes 0-7,
   source/destination step fixed/inc/dec, A1T 16-bit wrapping inside the fixed
@@ -302,17 +319,32 @@ aligned Snes9x 1.63 frames match outside Diddy's idle-pose box (0 px >4, max
 delta 2 outside the box; 519 px >4 confined to that box), OAM equals its WRAM
 shadow and the 4,500-frame audio RMS ratio is 1.0007 after fixing
 start-of-VBlank/force-blank OAM address reload and 8-bit sprite VPos wrap
-(`docs/SNES_DKC2_NOTES.md`). Dynamic fight AI/RNG/fade phases,
-detailed audio waveform/resampler validation, modes 2-6, mosaic and exact
-dot-level mid-frame timing remain open (`docs/SNES_GAMES.md`).
+(`docs/SNES_DKC2_NOTES.md`). The Street Fighter batch (five dumps) reached the
+first fights with controls and active audio: SF2 World Warrior aligned
+title/menu/select/VS/ROUND 1 frames match Snes9x 1.63 within RGB565 rounding
+(0 px >4, max delta 2; VRAM identical; audio RMS 0.977x) after mid-frame HDMA
+enable replay; SF2 Turbo static screens are pixel-identical and its fight
+frame matches outside the animated elephant sprites (audio 1.019x); SF2 The New
+(Europe, PAL 50 Hz) aligned fight frame 4320 matches Snes9x with 0 px >4 and
+identical VRAM (audio 0.992x); SF2 Fight Again's reported in-fight glitch
+(BG2 vertical scroll 0 instead of 240 from mid-frame-enabled HDMA) is fixed,
+with aligned fight frames 3450/3500/3600 at 0 px >4 and identical VRAM (audio
+0.988x); Street Fighter Alpha 2 gained S-DD1, NMI/DMA/raster fixes, matches
+Snes9x at title/VS/empty stage 4300 with 0 px >4 and identical VRAM (audio
+0.998x), leaving only a one-scanline HDMA window-boundary difference in
+character select (`docs/SNES_SF2WW_NOTES.md`, `SNES_SF2FA_NOTES.md`,
+`SNES_SF2T_NOTES.md`, `SNES_SSF2NEW_NOTES.md`, `SNES_SFA2_NOTES.md`). Dynamic
+fight AI/RNG/fade phases, detailed audio waveform/resampler validation, modes
+2-6, mosaic and exact dot-level mid-frame timing remain open (`docs/SNES_GAMES.md`).
 ## Game list
 
-`docs/SNES_GAMES.md` lists sixteen SNES dumps. Donkey Kong Country 3 and
+`docs/SNES_GAMES.md` lists twenty-one SNES dumps. Donkey Kong Country 3 and
 Mega Man X2/X3 were validated separately by the maintainer on the current
-experimental core; Mega Man X2/X3 run on the new Capcom Cx4 coprocessor
+experimental core; Mega Man X2/X3 run on the Capcom Cx4 coprocessor
 (cartridge type `$F3` mapped at `$6000-$7FFF`, 8 KiB RAM, math/wireframe/
-sprite/OAM/scale-rotate commands and `$7F47` ROM loads). The thirteen titles
-with in-repo evidence recorded here are:
+sprite/OAM/scale-rotate commands and `$7F47` ROM loads), while Street Fighter
+Alpha 2 uses the S-DD1 coprocessor. The eighteen titles with in-repo evidence
+recorded here are:
 Super Mario World (title, overworld map and Yoshi's Island 1, pixel-identical
 JIT/interpreter over 400 frames; title matches Snes9x 1.63), Contra III
 (Stage 1 reachable, title matches Snes9x apart from the selected-row blink),
@@ -340,7 +372,14 @@ semantics (`docs/SNES_DKC1_NOTES.md`). Donkey Kong Country 2 reached the first
 playable Pirate Panic deck scene with aligned Snes9x frames matching outside
 Diddy's idle-pose box (OAM equals its WRAM shadow, audio RMS 1.0007x) after the
 OAM VBlank/force-blank reload and top-edge sprite-wrap fixes
-(`docs/SNES_DKC2_NOTES.md`). SPC700/
+(`docs/SNES_DKC2_NOTES.md`). The five Street Fighter titles reach their first
+fights with controls and active audio; aligned comparisons match Snes9x 1.63 at
+0 px >4 / max delta 2 on title, menus, VS, select and fight frames (Fight Again
+3450/3500/3600, The New 4320, Turbo static/select, World Warrior 2323-2325,
+Alpha 2 title/VS/stage 4300) with VRAM identical at the checked frames, after
+per-channel mid-frame HDMA replay, HBlank-bounded CPU PPU write replay,
+post-RDNMI NMI ordering and S-DD1 support (`docs/SNES_SF2*_NOTES.md`,
+`docs/SNES_SFA2_NOTES.md`). SPC700/
 S-DSP audio is active in these runs with full-scale BRR/Gaussian DSP and
 headless RMS now within ~1-2% of Snes9x 1.63 on the current batch (including
 the Mega Man X charged-shot effect), but complete gameplay/control evidence,
