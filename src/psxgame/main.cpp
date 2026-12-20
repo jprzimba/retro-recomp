@@ -439,15 +439,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 		setWindowMode(hwnd, renderer, settings, settings.windowMode, currentMode);
 	}
 
-	// Classic D3D11 supports a dynamic source texture size, so the PSX picture
-	// is staged at 320x240 (4:3, full 240 lines). The D3D12 Enhanced/RTX path
-	// currently uses a fixed 320x224 stage; it receives the complete picture
-	// fitted into 224 rows instead of cropping it.
+	// Active 320x224 presentation stage shared by Classic and D3D12 paths.
+	// The PS1 output is normally 240 or 480 lines with overscan rows; crop the
+	// overscan (8 top/bottom at 240, 16 top/bottom at 480 + every second row)
+	// so games fill the window without black borders.
 	constexpr int kStageWidth = 320;
-	constexpr int kStageHeight240 = 240;
-	constexpr int kStageHeight224 = 224;
-	std::vector<u32> stage240(static_cast<size_t>(kStageWidth) * kStageHeight240, 0xFF050508u);
-	std::vector<u32> stage224(static_cast<size_t>(kStageWidth) * kStageHeight224, 0xFF050508u);
+	constexpr int kStageHeight = 224;
+	std::vector<u32> stage(static_cast<size_t>(kStageWidth) * kStageHeight, 0xFF050508u);
 	std::vector<u32> rgba;
 	SceneMetadata scene;
 	WasapiAudio audio;
@@ -512,27 +510,22 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 		machine.runFrame();
 		int width = 0, height = 0;
 		machine.renderFrame(rgba, width, height);
-		// Scale the native PSX resolution (256/320/512/640 wide, 240/480 high)
-		// to the 320x240 4:3 stage. All image rows are kept.
-		for (int y = 0; y < kStageHeight240; ++y) {
-			const int sy = std::clamp((y * height) / kStageHeight240, 0, height - 1);
+		// Scale horizontal resolution (256/320/512/640) to 320 and crop the
+		// vertical overscan to the active 224 lines.
+		const bool interlaced = height >= 480;
+		const bool standard = height >= 240;
+		const int srcTop = standard ? (interlaced ? (height - 448) / 2 : (height - 224) / 2) : 0;
+		const int srcStep = interlaced ? 2 : 1;
+		for (int y = 0; y < kStageHeight; ++y) {
+			const int sy = standard ? std::clamp(srcTop + y * srcStep, 0, height - 1)
+			                        : std::clamp((y * height) / kStageHeight, 0, height - 1);
 			for (int x = 0; x < kStageWidth; ++x) {
 				const int sx = std::clamp((x * width) / kStageWidth, 0, width - 1);
-				stage240[static_cast<size_t>(y) * kStageWidth + x] = rgba[static_cast<size_t>(sy) * width + sx];
+				stage[static_cast<size_t>(y) * kStageWidth + x] = rgba[static_cast<size_t>(sy) * width + sx];
 			}
 		}
-		const bool d3d12 = renderer.usingD3D12();
-		if (d3d12) {
-			for (int y = 0; y < kStageHeight224; ++y) {
-				const int sy = std::clamp((y * kStageHeight240) / kStageHeight224, 0, kStageHeight240 - 1);
-				std::memcpy(stage224.data() + static_cast<size_t>(y) * kStageWidth, stage240.data() + static_cast<size_t>(sy) * kStageWidth, static_cast<size_t>(kStageWidth) * sizeof(u32));
-			}
-			scene.reset(kStageWidth, kStageHeight224);
-		} else {
-			scene.reset(kStageWidth, kStageHeight240);
-		}
-		const int stageHeight = d3d12 ? kStageHeight224 : kStageHeight240;
-		for (int y = 0; y < stageHeight; ++y) {
+		scene.reset(kStageWidth, kStageHeight);
+		for (int y = 0; y < kStageHeight; ++y) {
 			for (int x = 0; x < kStageWidth; ++x) {
 				ScenePixel &p = scene.at(x, y);
 				p.layer = static_cast<u8>(SceneLayer::Layer0);
@@ -541,12 +534,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 				p.flags = SceneFlags::Opaque;
 			}
 		}
-		renderer.upload(d3d12 ? stage224.data() : stage240.data(), kStageWidth, stageHeight, &scene, 0, 0);
+		renderer.upload(stage.data(), kStageWidth, kStageHeight, &scene, 0, 0);
 		RECT client {};
 		GetClientRect(hwnd, &client);
 		const int clientW = client.right - client.left;
 		const int clientH = client.bottom - client.top;
-		renderer.present(settings.vsync, settings.integerScale, settings.wideScreen, settings.fillWindow, clientW, clientH, static_cast<int>(settings.antiAliasing), false, false, false, kStageWidth, 0, stageHeight);
+		renderer.present(settings.vsync, settings.integerScale, settings.wideScreen, settings.fillWindow, clientW, clientH, static_cast<int>(settings.antiAliasing), false, false, false, kStageWidth, 0, kStageHeight);
 		++frames;
 
 		QueryPerformanceCounter(&now);
@@ -557,7 +550,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 			titleFrames = 0;
 			lastTitleTime = elapsed;
 			wchar_t titleBuf[384] {};
-			const std::wstring resLabel = renderer.resolutionLabel(kStageWidth, stageHeight);
+			const std::wstring resLabel = renderer.resolutionLabel(kStageWidth, kStageHeight);
 			if (settings.showFps) {
 				std::swprintf(titleBuf, sizeof(titleBuf) / sizeof(titleBuf[0]), L"%ls | %.1f FPS | %ls | frame %llu | F2 Extras", baseTitle.c_str(), fps, resLabel.c_str(), static_cast<unsigned long long>(frames));
 			} else {

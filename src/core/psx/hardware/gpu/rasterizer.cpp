@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cmath>
 #include <numeric>
 #include <string>
 
@@ -43,8 +44,9 @@ namespace RetroRecomp::psx::renderer {
 					assert(0);
 			}
 
-			// Don't write to VRAM if drawing a texture, or if (TODO) the semi-transparency bit is enabled
-			if ((is_textured || draw_flags.semi_transparency) && out_color.word == 0x0000) {
+			// Texture color 0x0000 is the transparent texel (raw textures keep
+			// their own color; untextured primitives never hit this path).
+			if (is_textured && out_color.word == 0x0000) {
 				return;
 			}
 
@@ -72,6 +74,36 @@ namespace RetroRecomp::psx::renderer {
 				out_color.g = static_cast<u16>(ng);
 				out_color.b = static_cast<u16>(nb);
 				out_color.word = static_cast<u16>((out_color.word & 0x8000) | nr | (ng << 5) | (nb << 10));
+			}
+
+			// PSX semi-transparency: ABE must be set on the primitive and, for
+			// textured pixels, the texel mask bit (bit 15) must be set. The
+			// blend mode comes from GP0(E1) bits 5-6.
+			const bool blend = draw_flags.semi_transparency && (!is_textured || (out_color.word & 0x8000u) != 0);
+			if (blend) {
+				const u16 dst_word = m_gpu.get_vram_pos(static_cast<u16>(pos.x), static_cast<u16>(pos.y));
+				const gpu::RGB16 dstColor = gpu::RGB16::from_word(dst_word);
+				const u32 mode = m_gpu.semiTransparencyMode();
+				int r = 0, g = 0, b = 0;
+				const int sr = out_color.r, sg = out_color.g, sb = out_color.b;
+				const int dr = dstColor.r, dg = dstColor.g, db = dstColor.b;
+				switch (mode) {
+					case 0: // 0.5 * back + 0.5 * front
+						r = (dr + sr) / 2; g = (dg + sg) / 2; b = (db + sb) / 2; break;
+					case 1: // back + front
+						r = dr + sr; g = dg + sg; b = db + sb; break;
+					case 2: // back - front
+						r = dr - sr; g = dg - sg; b = db - sb; break;
+					default: // back + 0.25 * front
+						r = dr + sr / 4; g = dg + sg / 4; b = db + sb / 4; break;
+				}
+				r = std::clamp(r, 0, 31);
+				g = std::clamp(g, 0, 31);
+				b = std::clamp(b, 0, 31);
+				out_color.r = static_cast<u16>(r);
+				out_color.g = static_cast<u16>(g);
+				out_color.b = static_cast<u16>(b);
+				out_color.word = static_cast<u16>((out_color.word & 0x8000u) | r | (g << 5) | (b << 10));
 			}
 
 			m_gpu.set_vram_pos<false>(pos.x, pos.y, out_color.word);
@@ -140,12 +172,16 @@ namespace RetroRecomp::psx::renderer {
 		TexelPos Rasterizer::calculate_texel_pos(BarycentricCoords bar, s32 area, Texcoord3 uv) const {
 			TexelPos texel;
 
-			texel.x = (s32)(bar.a * uv[0].x + bar.b * uv[1].x + bar.c * uv[2].x) / area;
-			texel.y = (s32)(bar.a * uv[0].y + bar.b * uv[1].y + bar.c * uv[2].y) / area;
+			// Signed interpolation, then wrap to the 256x256 texture page with a
+			// bit mask so negative coordinates cannot index outside VRAM.
+			texel.x = static_cast<s32>(std::floor(
+				static_cast<float>(bar.a * uv[0].x + bar.b * uv[1].x + bar.c * uv[2].x) / static_cast<float>(area)));
+			texel.y = static_cast<s32>(std::floor(
+				static_cast<float>(bar.a * uv[0].y + bar.b * uv[1].y + bar.c * uv[2].y) / static_cast<float>(area)));
 
 			// Texture repeats
-			texel.x %= 256;
-			texel.y %= 256;
+			texel.x &= 0xFF;
+			texel.y &= 0xFF;
 
 			// Texture mask
 			const auto tex_win = m_gpu.m_tex_window;

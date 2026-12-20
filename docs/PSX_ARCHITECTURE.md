@@ -55,9 +55,10 @@ resources/psxgame.rc  standalone icon resource
    instruction slots at two cycles/instruction), DMA/CD-ROM/timers/joypad/SPU
    stepping and GPU VBlank generation. `PsxMachine::renderFrame` converts the
    GPU display area from BGR555 VRAM to RGBA8888 for the shared renderer;
-   `psxgame` scales native 256/320/512/640x240/480 output into a 320x240 4:3
-   stage (Classic D3D11 uploads 320x240 into a dynamic source texture; the
-   fixed 320x224 D3D12 path fits all rows into 224).
+   `psxgame` scales native 256/320/512/640-wide output into an active 320x224
+   stage, cropping the 240-line (8 rows top/bottom) or 480-line (16 rows
+   top/bottom + every second row) overscan so both Classic D3D11 and
+   Enhanced/RTX D3D12 present without black overscan bars.
 
 ## Cache and formats
 

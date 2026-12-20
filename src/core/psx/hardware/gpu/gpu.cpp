@@ -412,8 +412,8 @@ namespace RetroRecomp::psx::gpu {
 
 	void Gpu::gp0_drawing_offset(u32 cmd) {
 		m_drawing_offset.word = cmd;
-		m_drawing_offset.x = bit_utils::sign_extend<11, u32>(m_drawing_offset.x);
-		m_drawing_offset.y = bit_utils::sign_extend<11, u32>(m_drawing_offset.y);
+		m_drawing_offset.x = bit_utils::sign_extend<10, u32>(m_drawing_offset.x);
+		m_drawing_offset.y = bit_utils::sign_extend<10, u32>(m_drawing_offset.y);
 	}
 
 	void Gpu::gp1(u32 cmd) {

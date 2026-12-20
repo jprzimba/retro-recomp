@@ -571,8 +571,7 @@ namespace RetroRecomp::psx::cpu {
 		}
 
 		void Gte::cmd(u32 word) {
-			gte::GteCommand cmd(word);
-
+			GteCommand cmd(word);
 			flag.reset();
 			m_sf = cmd.sf;
 			m_lm = cmd.lm;
@@ -679,7 +678,7 @@ namespace RetroRecomp::psx::cpu {
 			s16 b = use_rgb0 ? rgb_fifo[0].b << 4 : rgbc_b();
 
 			set_mac_and_ir<1>(((s64)far_color.r << 12) - (r << 12));
-			set_mac_and_ir<2>(((s64)far_color.r << 12) - (g << 12));
+			set_mac_and_ir<2>(((s64)far_color.g << 12) - (g << 12));
 			set_mac_and_ir<3>(((s64)far_color.b << 12) - (b << 12));
 
 			mul_vec_vec(ir0_to_vec(), ir_to_vec(), vec3_s16(r, g, b));
@@ -694,10 +693,10 @@ namespace RetroRecomp::psx::cpu {
 			mat3x3_s16 mul_mat;
 			if (mul_mat_idx == 0) {
 				mul_mat = rot_mat;
-			} else if (mul_mat_idx == 0) {
-				mul_mat = rot_mat;
-			} else if (mul_mat_idx == 0) {
-				mul_mat = rot_mat;
+			} else if (mul_mat_idx == 1) {
+				mul_mat = light_mat;
+			} else if (mul_mat_idx == 2) {
+				mul_mat = light_col_src_mat;
 			} else {
 				mul_mat = {};
 				LOG_ERROR_GTE("Buggy matrix selected");

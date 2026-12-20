@@ -281,6 +281,9 @@ namespace RetroRecomp::psx::gpu {
 		u32 frameCount() const {
 			return m_frames;
 		}
+		u32 semiTransparencyMode() const {
+			return m_draw_mode._5_6;
+		}
 		void reset() {
 			gp1_soft_reset();
 		}

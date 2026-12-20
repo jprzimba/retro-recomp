@@ -129,17 +129,19 @@ build\Release\psxtests.exe
 - **CPU/JIT**: baseline helper-backed native blocks; CPU timing is approximate
   (300-cycle system quantum, CPU budget 150 instruction slots per quantum at
   two cycles/instruction; not cycle-accurate: no cache isolation/bus timing or
-  MIPS pipeline stalls). GTE commands `OP`, `INTPL`, `CDP` and `DCPL` are
-  placeholders in the adapted GTE and GTE accuracy is not verified against
-  hardware.
-- **GPU**: software polygons/triangles/rectangles and VMEM transfers; line
-  commands, semi-transparency, dithering, 24-bit display, mask-bit/exact
+  MIPS pipeline stalls). GTE `DPCS` green-channel and `MVMVA` matrix-selection
+  bugs were fixed (title-screen lighting now matches Crash's expected orange
+  colors), but GTE commands `OP`, `INTPL`, `CDP` and `DCPL` are still
+  placeholders and full GTE accuracy is not verified against hardware.
+- **GPU**: software polygons/triangles/rectangles, VMEM transfers and baseline
+  ABE semi-transparency blending (all four PSX blend modes) plus texture
+  wrapping; line commands, dithering, 24-bit display, mask-bit/exact
   rasterization rules and VRAM-to-CPU readback timing are incomplete. The
   `SceneMetadata` exported to Enhanced/RTX/DLSS is a flat 2D layer per pixel,
-  not reconstructed depth/object metadata. Classic D3D11 presents the full
-  320x240 4:3 stage through a dynamic source texture; the D3D12
-  Enhanced/RTX/DLSS path still uses its fixed 320x224 stage (complete picture
-  fitted into 224 rows).
+  not reconstructed depth/object metadata. Both Classic and D3D12 paths
+  receive an active 320x224 stage (PS1 240/480-line output has its overscan
+  cropped: 8 rows top/bottom at 240 lines, 16 top/bottom + every second row at
+  480 lines) so games fill the window without black overscan borders.
 - **CD-ROM**: single data track; CUE audio tracks and CD-DA/XA-ADPCM are not
   modelled. Sector timing/commands cover the BIOS boot and intro read path.
 - **SPU**: experimental baseline voices only; no reverb, noise, pitch
