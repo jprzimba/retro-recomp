@@ -60,6 +60,7 @@ src/snes/embedded_rom.h|.cpp     SNESROM1 trailer reader/writer
 src/snes/release.h|.cpp          ReleaseSNES packaging (embed + cache)
 src/snes/bus.h|.cpp              LoROM/HiROM/WRAM/SRAM map + SnesIo hook
 src/snes/cx4.h|.cpp              Capcom Cx4 coprocessor (Mega Man X2/X3)
+src/common/presentation.h        shared active-source-rect/viewport geometry
 src/snes/sdd1.h|.cpp             S-DD1 DMA decompression coprocessor (Street Fighter Alpha 2)
 src/snes/cpu/state.h             SnesCpuState + flags (ABI field order)
 src/snes/cpu/decoder.h|.cpp      65C816 decoder (all 256 opcodes)
@@ -85,6 +86,7 @@ tests/test_snes_cpu.cpp          65C816 decoder/interpreter/analysis tests
 tests/test_snes_ppu.cpp          PPU windows, colour math, HDMA/CPU replay, H/V IRQ/counter, joypad
 tests/test_snes_cx4.cpp          Cx4 commands, bus mapping and ROM-load tests
 tests/test_snes_sdd1.cpp         S-DD1 register/mirror/MMC/decompression tests
+tests/test_presentation.cpp      active-band crop/fill geometry tests
 tests/test_snes_jit.cpp          JIT differential, cache round-trip, SMW boot/audio
 tests/test_snes_audio.cpp        synthetic SPC700/IPL/DSP audio tests
 tests/test_snes_platform.cpp     embed + release + cache-key + game-id + SNES settings tests
@@ -135,7 +137,8 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    per-channel state machine (A2A/NTRL preloads, mid-frame enables,
    repeat/pause/termination, direct/indirect cursors and mode-2 double writes),
    frame-start HDMA snapshot and per-scanline CPU register replay bounded at
-   HBlank start (dot 274), per-line COLDATA recompute,
+   HBlank start (dot 274), per-scanline visible-period OAM/CGRAM memory replay
+   and active display-band tracking for host presentation, per-line COLDATA recompute,
    SLHV H/V counter latch, HVBJOY HBlank/VBlank flags, software renderer),
    `apu.*`, `apu/spc700.*`,
    `apu/dsp.*` (SPC700 CPU, IPL upload/re-entry, timers, mailbox, 8-voice S-DSP
@@ -166,7 +169,11 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    framebuffer via
    D3D11 with the generic game icon; the launcher converts SNES ROMs to
    `ReleaseSNES/<ROM>.exe`, switches Settings > Controls to SNES remapping when
-   a SNES ROM is loaded, writes/updates `settings.ini`, and launches them.
+   a SNES ROM is loaded, writes/updates `settings.ini`, and launches them. The
+   shared `common/presentation.h` + D3D11 presenter crop the active SNES display
+   band (`SnesFramebuffer::activeTop/activeBottom`) so Fill Window/wide-screen
+   modes stretch/crop forced-blank top/bottom bars; Mega Drive keeps full
+   320x224 geometry (active rows 22..214 in the Street Fighter batch).
 9. **Compatibility evidence** (in progress): Super Mario World, Contra III,
    Super Castlevania IV, Chrono Trigger and Super Metroid convert and reach a
    first playable screen on the experimental core; the Super Mario World title

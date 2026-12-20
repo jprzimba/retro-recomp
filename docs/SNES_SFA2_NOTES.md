@@ -277,4 +277,21 @@ The combined branch keeps the S-DD1 support, delayed VBlank NMI ordering and
 HBlank-bounded CPU PPU-write replay from this work, while its HDMA replay uses
 the full per-channel state machine added for Fight Again. Rechecked on the
 combined branch: aligned empty-stage frame 4300 matches Snes9x 1.63 with 0 px
->4 and max delta 2 (VRAM identical); `snestests` has 98 tests passing.
+>4 and max delta 2 (VRAM identical); `snestests` has 100 tests passing.
+
+Follow-up fixes for the reported character-select sprite jitter:
+- Visible-period CPU/DMA OAM and CGRAM writes are replayed per scanline in
+  `prepareHdmaLineStates` and passed to `SnesPpu::render` as per-row OAM/CGRAM
+  snapshots (`frameMemoryPortWrites_`, `hdmaLineOam_`). The Street Fighter
+  engine uploads OAM/CGRAM near the bottom forced-blank border (SFA2: OAM DMA
+  around cycle 49.3k, CGRAM DMA around cycle 50.0k); previously the
+  end-of-visible snapshot was applied to every row, so character sprites and
+  palette appeared one frame early and jittered. Static selection frames
+  2000-2002 now match the aligned Snes9x sequence exactly (frame 2002
+  previously had 409 differing sprite pixels, now 0); the new regression
+  `snes_machine_visible_period_oam_cgram_writes_replay_per_scanline` guards
+  the behavior.
+- For the black top/bottom bars, the host now presents the active SNES display
+  band (`SnesFramebuffer::activeTop/activeBottom`) through the shared
+  `common/presentation.h` geometry; Fill Window stretches the active band to
+  the window (`docs/SNES_SF_BARS_NOTES.md`).

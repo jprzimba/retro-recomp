@@ -96,7 +96,7 @@ folder untouched):
   binary and BCD ALU, all addressing modes, stack, `MVN`/`MVP`, NMI/IRQ/BRK/
   COP frames and `RTI`, `WAI`/`STP`); `src/snes/bus.*` maps LoROM/HiROM ROM,
   128 KiB WRAM and SRAM with placeholder `$2000-$5FFF` registers. Evidence:
-  98 `snestests` tests, including the real Super Mario World dump (analysis:
+  100 `snestests` tests, including the real Super Mario World dump (analysis:
   1369 instructions / 172 block entries / 1 indirect site / 0 issues, plus a
   2000-instruction boot slice executed in the reference interpreter).
   `snesretrotool` gained `analyze` and `disasm` commands (`docs/SNES_CPU.md`).
@@ -186,15 +186,19 @@ folder untouched):
   controls/audio; aligned fight frames match Snes9x 1.63 at 0 px >4 (VRAM
   identical) after per-channel mid-frame HDMA replay, HBlank-bounded CPU PPU
   write replay, post-RDNMI NMI ordering and S-DD1 support
-  (`docs/SNES_SF2*_NOTES.md`, `docs/SNES_SFA2_NOTES.md`). Super Metroid's gameplay top-strip rendering defect remains
+  (`docs/SNES_SF2*_NOTES.md`, `docs/SNES_SFA2_NOTES.md`). Follow-up
+  fixes replay visible-period OAM/CGRAM uploads per scanline (fixing sprite
+  frame-early jitter across the Street Fighter titles) and present the active
+  display band so Fill Window stretches past forced-blank top/bottom bars
+  (`docs/SNES_SF_BARS_NOTES.md`). Super Metroid's gameplay top-strip rendering defect remains
   unresolved, and dynamic fight/attract timing phases plus waveform/resampler
   audio validation remain open.
-- **Tests:** `snestests` (98 tests: container/checksum/vectors including odd
+- **Tests:** `snestests` (100 tests: container/checksum/vectors including odd
   reset vectors, 65C816 decoder/interpreter/analysis, PPU windows/colour
   math/scanline timing/full BG-OBJ priority/mode-2 offset-per-tile/Mode7 affine/MPYL-VMAIN/negative OAM X/HDMA CGRAM palette
   snapshots/OBJ palette rule/HDMA late-disable snapshot/H-V timer IRQ/CPU
   register replay/last-HBlank OAM update/OAM byte address with VBlank/force-blank reload and sprite VPos wrap/DMA A1T-A1B bank wrap and CPU stall/CGWSEL half/COLDATA/HV-counter latch/HVBJOY HBlank/
-  auto-joypad layout/OBJ equal-priority OAM order, Cx4 self-test/math/bus/ROM-load, S-DD1 register/mirror/MMC/decompression/cache-bank exclusion, mid-frame HDMA A2A/NTRL resume and mode-2 double writes, HBlank-bounded CPU write replay, post-RDNMI NMI delay, SPC700/IPL/DSP synthetic audio including full-scale
+  auto-joypad layout/OBJ equal-priority OAM order, Cx4 self-test/math/bus/ROM-load, S-DD1 register/mirror/MMC/decompression/cache-bank exclusion, mid-frame HDMA A2A/NTRL resume and mode-2 double writes, HBlank-bounded CPU write replay, visible-period OAM/CGRAM per-line replay, active display band tracking, presentation crop/fill geometry, post-RDNMI NMI delay, SPC700/IPL/DSP synthetic audio including full-scale
   Gaussian loop-boundary/End+Mute and index-first IPL port-write timing, JIT differential/cache
   round-trip/machine 400-frame differential, embed round trip, release
   packaging, cache key, separate SNES game id, SNES settings/bindings

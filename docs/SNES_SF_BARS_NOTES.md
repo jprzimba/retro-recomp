@@ -125,7 +125,7 @@ No generated-code ABI, CPU state layout or `.snc` cache format changed;
 
 - Configured and built with `cmake -S . -B build -A x64` and
   `cmake --build build --config Release`: clean, no `/W4` warnings.
-- `build\Release\snestests.exe`: **99 tests passed** (98 existing plus
+- `build\Release\snestests.exe`: **100 tests passed** (99 existing plus
   `snes_ppu_tracks_active_display_rows_for_forced_blank_bands`;
   `snes_settings_roundtrip_bindings_and_defaults` also verifies `fillWindow`
   round-trips).

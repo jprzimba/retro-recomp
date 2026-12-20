@@ -206,7 +206,7 @@ top-strip rendering defect remains unresolved, so the platform is not validated
 
 ## Evidence today
 
-- `tests/test_snes_ppu.cpp` (39 tests): colour-math window gating, W12SEL/TMW
+- `tests/test_snes_ppu.cpp` (41 tests): colour-math window gating, W12SEL/TMW
   layer window masking, hidden scanline-0 sampling, OBJ equal-priority OAM
   tie-break order, full mode-0/2-7 priority interleaving (OBJ priority 0
   behind BG1), mode-2 BG3 offset-per-tile horizontal/vertical overrides,
@@ -225,7 +225,9 @@ top-strip rendering defect remains unresolved, so the platform is not validated
   544-byte DMA stream, top-edge sprite VPos wrap, subtract-half
   negative-channel clamping, `$2139`/`$213A` VRAM read prefetch sequence,
   mid-frame HDMA enables resuming preloaded A2A/NTRL, direct mode-2 scroll
-  writes, HBlank-bounded CPU PPU-write replay and post-RDNMI NMI ordering.
+  writes, HBlank-bounded CPU PPU-write replay, post-RDNMI NMI ordering,
+  visible-period OAM/CGRAM per-scanline replay and active SNES display-band row
+  tracking.
 
 - Super Mario World reaches its title screen through the native JIT and the
   reference JIT/interpreter differential is pixel-identical over 400 frames
@@ -300,6 +302,16 @@ top-strip rendering defect remains unresolved, so the platform is not validated
   bytes; JIT vs interpreter at frame 6800 is pixel-identical; 7,600-frame
   audio RMS 2,119.87 vs Snes9x 2,121.18 (0.999x, 0 dropped). The three PPU
   fixes and controls evidence are in `docs/SNES_DKC1_NOTES.md`.
+- Street Fighter follow-up: visible-period CPU/DMA writes to $2104 OAMDATA and
+  $2122 CGDATA (the Street Fighter titles upload OAM/CGRAM in the bottom
+  forced-blank border) are replayed per output scanline instead of being
+  sampled once at end-of-visible; frame N's earlier rows keep old OAM/CGRAM and
+  frame N+1 shows the upload (regression
+  `snes_machine_visible_period_oam_cgram_writes_replay_per_scanline`).
+  `SnesFramebuffer` also records the active display rows; the host crops those
+  forced-blank bars for presentation (active bands 22..213 / 22..214 / 24..214
+  for the Street Fighter batch, all 224 rows for SMW/DKC/F-Zero/Mega Man X/MK1;
+  see `docs/SNES_SF_BARS_NOTES.md`).
 - Donkey Kong Country 2 (U) [!]: the Pirate Panic deck frame 3600 aligned to
   Snes9x 1.63 frame 3662 matches Snes9x within RGB565 rounding outside Diddy's
   idle-pose box x=28..67, y=131..167 (0 px >4, max delta 2); 519 px >4 remain

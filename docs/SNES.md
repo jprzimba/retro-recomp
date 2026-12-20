@@ -135,10 +135,12 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   (including CGWSEL.1 half transparent-subscreen fixed colour), general
   per-line HDMA register updates with frame-start snapshots, a per-channel HDMA
   state machine (A2A/NTRL preloads, mid-frame enables, repeat/pause/termination,
-  direct/indirect cursors and mode-2 double writes) and per-scanline CPU
-  register-write replay bounded at HBlank start (dot 274), visible-frame PPU
-  memory capture before the final HBlank, per-line COLDATA gradients, H/V timer
-  IRQ and
+  direct/indirect cursors and mode-2 double writes), per-scanline CPU
+  register-write replay bounded at HBlank start (dot 274), per-scanline
+  visible-period OAM/CGRAM memory-port replay (bottom forced-blank OAM/palette
+  uploads stay out of earlier rows; active display-band row tracking is exposed
+  to the host for cropping letterbox bars), visible-frame PPU memory capture
+  before the final HBlank, per-line COLDATA gradients, H/V timer IRQ and
   SLHV/OPVCT H/V counter latch (`docs/SNES_PPU.md`). The PPU also models the
   hardware 10-bit OAM byte address with OAMADDL/H VBlank and force-blank-clear
   reload, the `$2139`/`$213A` VRAM read prefetch register, 8-bit sprite VPos
@@ -333,7 +335,14 @@ with aligned fight frames 3450/3500/3600 at 0 px >4 and identical VRAM (audio
 Snes9x at title/VS/empty stage 4300 with 0 px >4 and identical VRAM (audio
 0.998x), leaving only a one-scanline HDMA window-boundary difference in
 character select (`docs/SNES_SF2WW_NOTES.md`, `SNES_SF2FA_NOTES.md`,
-`SNES_SF2T_NOTES.md`, `SNES_SSF2NEW_NOTES.md`, `SNES_SFA2_NOTES.md`). Dynamic
+`SNES_SF2T_NOTES.md`, `SNES_SSF2NEW_NOTES.md`, `SNES_SFA2_NOTES.md`).
+Follow-up validation fixed visible-period OAM/CGRAM writes being sampled once
+per frame (bottom forced-blank uploads from the Street Fighter engine appeared
+one frame early / caused sprite frame jitter and are now replayed per scanline)
+and added active display-band cropping in the shared renderer so Fill Window
+stretches the active 192/193-line Street Fighter band without the games'
+forced-blank top/bottom bars; unrelated full-height titles keep all 224 rows
+(`docs/SNES_SF_BARS_NOTES.md`). Dynamic
 fight AI/RNG/fade phases, detailed audio waveform/resampler validation, modes
 2-6, mosaic and exact dot-level mid-frame timing remain open (`docs/SNES_GAMES.md`).
 ## Game list

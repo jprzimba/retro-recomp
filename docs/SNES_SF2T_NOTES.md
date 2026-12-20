@@ -229,4 +229,4 @@ The combined branch keeps the full per-channel HDMA state machine from Fight
 Again (including mid-frame enable from preloaded `A2A`/`NTRL`) and the shared
 HBlank-bounded CPU PPU-write replay (`dot 274`). Rechecked on the combined
 branch: Street Fighter II Turbo static screen frame 3050 is pixel-identical to
-Snes9x 1.63 (0 px >4, max delta 0); `snestests` has 98 tests passing.
+Snes9x 1.63 (0 px >4, max delta 0); `snestests` has 100 tests passing.
