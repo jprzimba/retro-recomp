@@ -525,9 +525,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 		if (d3d12) {
 			for (int y = 0; y < kStageHeight224; ++y) {
 				const int sy = std::clamp((y * kStageHeight240) / kStageHeight224, 0, kStageHeight240 - 1);
-				std::memcpy(stage224.data() + static_cast<size_t>(y) * kStageWidth,
-					stage240.data() + static_cast<size_t>(sy) * kStageWidth,
-					static_cast<size_t>(kStageWidth) * sizeof(u32));
+				std::memcpy(stage224.data() + static_cast<size_t>(y) * kStageWidth, stage240.data() + static_cast<size_t>(sy) * kStageWidth, static_cast<size_t>(kStageWidth) * sizeof(u32));
 			}
 			scene.reset(kStageWidth, kStageHeight224);
 		} else {

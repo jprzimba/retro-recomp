@@ -49,25 +49,25 @@ namespace RetroRecomp {
 	//   Deriving the aspect from the active rectangle keeps square pixels when
 	//   forced-blank overscan bars are cropped: a 256x192 active SF2 band is
 	//   presented at 4:3 instead of being stretched into the old 256x224 grid.
-		[[nodiscard]] inline PresentViewport computePresentViewport(
-			int windowWidth,
-			int windowHeight,
-			const PresentSourceRect &source,
-			bool integerScale,
-			bool wideScreen,
-			bool fillWindow,
-			int textureWidth = kPresentTextureWidth,
-			int textureHeight = kPresentTextureHeight
-		) {
-			if (windowWidth <= 0 || windowHeight <= 0) {
-				return {};
-			}
-			const int texW = std::max(1, textureWidth);
-			const int texH = std::max(1, textureHeight);
-			const int srcW = std::clamp(source.width, 1, texW);
-			const int srcH = std::clamp(source.height, 1, texH);
-			const int srcX = std::clamp(source.x, 0, texW - srcW);
-			const int srcY = std::clamp(source.y, 0, texH - srcH);
+	[[nodiscard]] inline PresentViewport computePresentViewport(
+		int windowWidth,
+		int windowHeight,
+		const PresentSourceRect &source,
+		bool integerScale,
+		bool wideScreen,
+		bool fillWindow,
+		int textureWidth = kPresentTextureWidth,
+		int textureHeight = kPresentTextureHeight
+	) {
+		if (windowWidth <= 0 || windowHeight <= 0) {
+			return {};
+		}
+		const int texW = std::max(1, textureWidth);
+		const int texH = std::max(1, textureHeight);
+		const int srcW = std::clamp(source.width, 1, texW);
+		const int srcH = std::clamp(source.height, 1, texH);
+		const int srcX = std::clamp(source.x, 0, texW - srcW);
+		const int srcY = std::clamp(source.y, 0, texH - srcH);
 		const float w = static_cast<float>(windowWidth);
 		const float h = static_cast<float>(windowHeight);
 

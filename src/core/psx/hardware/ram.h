@@ -36,7 +36,7 @@ namespace RetroRecomp::psx::memory {
 
 	private:
 		fs::path m_psxexe_path;
-		std::array<u32, RAM_SIZE / kPageSize> writeEpochs_{};
+		std::array<u32, RAM_SIZE / kPageSize> writeEpochs_ {};
 	};
 
 	class Scratchpad : public Addressable<memory::SCRATCHPAD_SIZE> {

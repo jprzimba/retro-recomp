@@ -119,10 +119,10 @@ namespace RetroRecomp::psx::gpu {
 			}
 		}
 
-  // GP1(08h) bit 2 selects vertical resolution directly (0=240, 1=480); bit 5 is
-  // the interlace field mode. The BIOS boot logo uses 480-line 640x480, so
-  // returning 240 here cropped the lower half of the image.
-  res.height = m_gpustat.vertical_res ? 480 : 240;
+		// GP1(08h) bit 2 selects vertical resolution directly (0=240, 1=480); bit 5 is
+		// the interlace field mode. The BIOS boot logo uses 480-line 640x480, so
+		// returning 240 here cropped the lower half of the image.
+		res.height = m_gpustat.vertical_res ? 480 : 240;
 		return res;
 	}
 
