@@ -6,6 +6,7 @@
 #include "common/audio_mixer.h"
 #include "snes/bus.h"
 #include "snes/cx4.h"
+#include "snes/dsp1.h"
 #include "snes/gsu.h"
 #include "snes/cpu/state.h"
 #include "snes/ppu.h"
@@ -126,6 +127,15 @@ namespace RetroRecomp::snes {
 		const SnesCx4 &cx4() const {
 			return cx4_;
 		}
+		SnesDsp1 &dsp1() {
+			return dsp1_;
+		}
+		const SnesDsp1 &dsp1() const {
+			return dsp1_;
+		}
+		bool dsp1Enabled() const {
+			return dsp1Enabled_;
+		}
 		SnesGsu &gsu() {
 			return gsu_;
 		}
@@ -191,8 +201,10 @@ namespace RetroRecomp::snes {
 		SnesBus bus_;
 		SnesPpu ppu_;
 		SnesCx4 cx4_;
+		SnesDsp1 dsp1_;
 		SnesGsu gsu_;
 		bool superFxEnabled_ = false;
+		bool dsp1Enabled_ = false;
 		AudioMixer audioMixer_;
 		SnesApu apu_;
 		SnesCpuState cpu_;

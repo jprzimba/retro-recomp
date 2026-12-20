@@ -1,5 +1,6 @@
 #include "snes/bus.h"
 #include "snes/cx4.h"
+#include "snes/dsp1.h"
 #include <utility>
 
 namespace RetroRecomp::snes {
@@ -95,6 +96,36 @@ namespace RetroRecomp::snes {
 			gsuRam_[(ramBank << 16) | off] = value;
 		}
 		// ROM and unmapped GSU addresses ignore writes.
+	}
+
+	bool SnesBus::dsp1Offset(u32 addr, u16 &offset) const {
+		if (!dsp1_) {
+			return false;
+		}
+		const u8 bank = static_cast<u8>((addr >> 16) & 0xFF);
+		const u16 off = static_cast<u16>(addr & 0xFFFF);
+		if (hiRom_) {
+			// DSP-1 HiROM map: banks $00-$1F / $80-$9F, $6000-$7FFF.
+			if ((bank <= 0x1F || (bank >= 0x80 && bank <= 0x9F)) &&
+			    off >= 0x6000 && off <= 0x7FFF) {
+				offset = off;
+				return true;
+			}
+		} else if (rom_.size() > 0x100000u) {
+			// DSP-1 large LoROM map: banks $60-$6F / $E0-$EF, $0000-$7FFF.
+			if ((bank >= 0x60 && bank <= 0x6F) || (bank >= 0xE0 && bank <= 0xEF)) {
+				offset = off;
+				return true;
+			}
+		} else {
+			// DSP-1 small LoROM map: banks $20-$3F / $A0-$BF, $8000-$FFFF.
+			if (((bank >= 0x20 && bank <= 0x3F) || (bank >= 0xA0 && bank <= 0xBF)) &&
+			    off >= 0x8000) {
+				offset = off;
+				return true;
+			}
+		}
+		return false;
 	}
 
 	bool SnesBus::sramOffset(u32 addr, u32 &offset) const {
@@ -208,6 +239,10 @@ namespace RetroRecomp::snes {
 		const u8 bank = static_cast<u8>(addr >> 16);
 		const u16 off = static_cast<u16>(addr & 0xFFFF);
 
+		u16 dspAddr = 0;
+		if (dsp1Offset(addr, dspAddr)) {
+			return dsp1_->read(dspAddr);
+		}
 		if (bank == 0x7E || bank == 0x7F) {
 			return wram_[((static_cast<u32>(bank & 1)) << 16) | off];
 		}
@@ -279,6 +314,11 @@ namespace RetroRecomp::snes {
 		const u8 bank = static_cast<u8>(addr >> 16);
 		const u16 off = static_cast<u16>(addr & 0xFFFF);
 
+		u16 dspAddr = 0;
+		if (dsp1Offset(addr, dspAddr)) {
+			dsp1_->write(dspAddr, value);
+			return;
+		}
 		if (bank == 0x7E || bank == 0x7F) {
 			wram_[((static_cast<u32>(bank & 1)) << 16) | off] = value;
 			return;

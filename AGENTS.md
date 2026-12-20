@@ -216,7 +216,7 @@ baseline native x64 JIT and `.snc` cache, experimental PPU/APU/DMA machine
 PAL/NTSC timing, reverse B-bus DMA and self-modifying-WRAM block
 invalidation), `snesgame` host (settings.ini, centered/resizable window,
 F2 Extras settings panel, separate SNES controller bindings and game IDs,
-icon, `--headless` smoke mode) and `ReleaseSNES/` packaging (tested by 108
+icon, `--headless` smoke mode) and `ReleaseSNES/` packaging (tested by 111
 `snestests`), with an experimental SPC700/S-DSP audio baseline (music/SFX
 work and full-scale BRR/Gaussian DSP RMS now matches Snes9x 1.63 within ~1-2%
 on the current batch, though exact pipeline timing, resampler quality and
@@ -248,7 +248,7 @@ waveform/pipeline accuracy is not validated. PPU modes
 mosaic and exact mid-frame timing are missing, and Super Metroid's gameplay
 top-strip rendering defect is unresolved; no gameplay/control compatibility
 standard is complete yet, so the platform remains planned/unsupported for
-support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 108 `snestests`).
+support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 111 `snestests`).
 
 The current SNES validation batch (separate `snescore`, headless only) added
 five documented dumps to `docs/SNES_GAMES.md`: Mega Man X (E), Mortal Kombat
@@ -410,6 +410,17 @@ timing) and reaches the title screen, file menu, intro story pages and
 controllable Level 1-1 with matching title/island/menu art within RGB565
 rounding (residual cloud/particle animation phase) and 0 JIT failures
 (`docs/SNES_YOSHIS_ISLAND_NOTES.md`).
+Super Mario Kart adds the experimental DSP-1 coprocessor baseline
+(`src/snes/dsp1.*`, cartridge types `$03/$05`, HiROM/LoROM bus windows,
+data/status protocol and multiply/inverse/sin-cos/projection/raster command
+layer) and reaches the title screen, 1P/2P and mode/class menus, character
+select (Start confirms), 50cc class and Mushroom Cup race with active
+SPC700/S-DSP audio; Star Fox and Star Fox 2 (Beta) run on the experimental
+Super FX/GSU baseline, and Super Mario World Hell Edition and Winter run on
+the standard SMW pipeline; the maintainer personally validated all dumps
+currently in `roms/` for playability (`docs/SNES_MARIO_KART_NOTES.md`,
+`docs/SNES_GAMES.md`). The DSP-1 layer is baseline-only (DSP-2/3/4 variants
+are not yet distinguished).
 Known open SNES issues remain: PPU modes 2-6
 incomplete, mosaic and dot-level mid-frame timing missing, dynamic fight/attract
 AI/RNG and fade phases drift from Snes9x and between JIT/interpreter,
@@ -420,7 +431,7 @@ charged-shot timbre/level defect, and a global ~-4 to -7 dB RMS deficit) is
 fixed, with headless RMS within ~1-2% of Snes9x on Mega Man X/MK1/MK2/MK3/
 UMK3 (MK3 peaks at full scale like Snes9x) while host resampler/pipeline/
 waveform validation stays open. Every SNES title stays Planned and the
-platform remains experimental/unsupported; `snestests` now has 108 tests.
+platform remains experimental/unsupported; `snestests` now has 111 tests.
 
 Shinobi III boots, initializes the VDP and Z80, loads assets, renders its intro
 story screens, the title screen and attract-mode gameplay, and runs for 40,000+

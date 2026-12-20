@@ -85,7 +85,7 @@ Reset enters **emulation mode** (`E=1`, `PBR=$00`, `DBR=$00`, `D=$0000`,
   self-modifying code overwrites them (e.g. Chrono Trigger's NMI trampoline at
   `$0500`); RAM blocks are not persisted in `.snc` caches.
 
-## Evidence (`snestests`, 108 tests)
+## Evidence (`snestests`, 111 tests)
 
 - `tests/test_snes_ppu.cpp` (43 tests): window layer masking/colour-math
   gating, hidden scanline-0 sampling, OBJ equal-priority OAM tie-break order,
@@ -99,6 +99,9 @@ Reset enters **emulation mode** (`E=1`, `PBR=$00`, `DBR=$00`, `D=$0000`,
 - `tests/test_snes_gsu.cpp` (4 tests): Super FX/GSU-2 register/cache window,
   shared GSU RAM and ROM-bank windows, arithmetic/MULT/SMS/LMS/STOP IRQ,
   PLOT/RPIX screen-memory round-trip, and CPU IRQ delivery/acknowledge.
+- `tests/test_snes_dsp1.cpp` (3 tests): DSP-1 HiROM mapping/status/SRAM
+  isolation, multiply/inverse/range/radius math commands, sin/cos, parameter
+  and raster-stream protocol.
 - `tests/test_snes_cpu.cpp` (26 tests): decoder known opcodes/all 256 across
   M/X widths, disassembler formatting, reset, 8/16-bit load/store, direct/
   indirect/long addressing, binary and BCD `ADC`/`SBC`, compares/BIT,

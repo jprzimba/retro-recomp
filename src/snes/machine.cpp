@@ -28,9 +28,13 @@ namespace RetroRecomp::snes {
 		const u8 cartType = rom_.info.cartType;
 		const bool superFx = rom_.info.mapMode == SnesMapMode::LoRom && (cartType == 0x13 || cartType == 0x14 || cartType == 0x15 || cartType == 0x1A);
 		superFxEnabled_ = superFx;
+		const bool dsp1 = (rom_.info.mapMode == SnesMapMode::LoRom || rom_.info.mapMode == SnesMapMode::HiRom) &&
+			(cartType == 0x03 || cartType == 0x05);
+		dsp1Enabled_ = dsp1;
 		if (!bus_.load(rom_)) {
 			bus_.setCx4(nullptr);
 			bus_.setSuperFx(false);
+			bus_.setDsp1(nullptr);
 			sfa2PatchesActive_ = false;
 			return false;
 		}
@@ -39,6 +43,18 @@ namespace RetroRecomp::snes {
 		// Super FX cartridge types $13/$14/$15/$1A; $15 is the GSU-2 used by
 		// Super Mario World 2: Yoshi's Island.
 		bus_.setSuperFx(superFx, cartType == 0x15 || cartType == 0x1A);
+		// DSP-1 cartridge type $03/$05 baseline (Super Mario Kart). HiROM uses
+		// the $7000 I/O boundary; LoROM uses $C000 (<=1 MiB) or $4000 (>1 MiB).
+		if (dsp1) {
+			u16 boundary = 0xC000;
+			if (rom_.info.mapMode == SnesMapMode::HiRom) {
+				boundary = 0x7000;
+			} else if (rom_.size() > 0x100000u) {
+				boundary = 0x4000;
+			}
+			dsp1_.configure(boundary);
+		}
+		bus_.setDsp1(dsp1 ? &dsp1_ : nullptr);
 		bus_.setIo(this);
 		reset();
 		return true;
@@ -49,6 +65,7 @@ namespace RetroRecomp::snes {
 		pal_ = pal;
 		sfa2PatchesActive_ = false;
 		superFxEnabled_ = false;
+		dsp1Enabled_ = false;
 		rom_.data = rawImage;
 		rom_.sha256 = "";
 		rom_.info.mapMode = hiRom ? SnesMapMode::HiRom : SnesMapMode::LoRom;
@@ -56,10 +73,12 @@ namespace RetroRecomp::snes {
 		if (!bus_.loadRaw(std::move(rawImage), hiRom, sramSize)) {
 			bus_.setCx4(nullptr);
 			bus_.setSuperFx(false);
+			bus_.setDsp1(nullptr);
 			return false;
 		}
 		bus_.setCx4(nullptr);
 		bus_.setSuperFx(false);
+		bus_.setDsp1(nullptr);
 		bus_.setIo(this);
 		reset();
 		return true;
@@ -69,6 +88,7 @@ namespace RetroRecomp::snes {
 		ppu_.reset();
 		ppu_.setPal(pal_);
 		cx4_.reset();
+		dsp1_.reset();
 		gsu_.reset();
 		bus_.sdd1().reset();
 		audioMixer_.reset();

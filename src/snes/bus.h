@@ -20,6 +20,7 @@ namespace RetroRecomp::snes {
 	inline constexpr u32 kSnesGsuRamSize = 128u * 1024u;
 
 	class SnesCx4;
+	class SnesDsp1;
 
 	// S-DD1 MMC/mirror-controlled banks can map different ROM pages as
 	// $4804-$4807 change at runtime. Native blocks keyed only by PC must not be
@@ -49,6 +50,10 @@ namespace RetroRecomp::snes {
 		// Without one this range keeps its normal SRAM/expansion behavior.
 		void setCx4(SnesCx4* cx4) {
 			cx4_ = cx4;
+		}
+		// DSP-1 cartridge I/O mapping (Super Mario Kart and other DSP-1 titles).
+		void setDsp1(SnesDsp1* dsp1) {
+			dsp1_ = dsp1;
 		}
 		// Super FX / Super FX 2 cartridge mapping and shared 128 KiB GSU RAM.
 		void setSuperFx(bool enabled, bool gsu2 = false);
@@ -155,6 +160,8 @@ namespace RetroRecomp::snes {
 		bool superFxGsu2_ = false;
 		SnesIo* io_ = nullptr;
 		SnesCx4* cx4_ = nullptr;
+		SnesDsp1* dsp1_ = nullptr;
+		bool dsp1Offset(u32 addr, u16 &offset) const;
 		// S-DD1 decompression mutates state on ROM reads, so the mapper lives
 		// behind a mutable member and SnesBus::read stays const.
 		mutable SnesSdd1 sdd1_;
