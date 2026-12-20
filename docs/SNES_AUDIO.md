@@ -45,6 +45,17 @@ experimental/planned (`docs/SNES.md`).
   index-first uploaders with arbitrary APU sync between the two stores
   (MK3/UMK3's index-first uploader used to corrupt ARAM only on the
   per-instruction interpreter path; the JIT block timing masked it).
+- **Optional SFA2 Apply Patches (game-code patch):** for the exact Street
+  Fighter Alpha 2 (USA) dump, the **Apply Patches** setting
+  (`src/snes/patches.*`) applies the selective fast-upload patch to bank `$C7`:
+  the bulk sample uploader at `$C7:0452` sends three bytes per handshake
+  (`$2141/$2142/$2143` data, `$2140` acknowledge), the 17 H/V-blank throttle
+  gates become NOPs, and the SPC700 byte receiver at `$0EC9` is faster. The
+  other six uploaders and the IPL boot ROM keep the stock one-byte protocol,
+  so every sound path keeps loading. The same option also corrects Sodom's
+  name (KATANA -> SODOM) on the life bar, select, VS and VS results screens.
+  It is not an emulator timing change and defaults off; the post-FIGHT upload
+  drops from 181 frames (~3.0 s) to 49 frames (~0.82 s).
 - **S-DSP** (`src/snes/apu/dsp.*`): 128-register map, 8 voices, BRR decode at
   full 16-bit DAC scale with the four IIR filters and loop/end flags, 12-sample
   ring buffer with 4-sample chunk look-ahead across BRR block boundaries, the

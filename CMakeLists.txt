@@ -130,6 +130,7 @@ add_library(snescore STATIC
     src/snes/cpu/interp.cpp
     src/snes/embedded_rom.cpp
     src/snes/machine.cpp
+    src/snes/patches.cpp
     src/snes/ppu.cpp
     src/snes/recompiler/ir.cpp
     src/snes/recompiler/jit.cpp

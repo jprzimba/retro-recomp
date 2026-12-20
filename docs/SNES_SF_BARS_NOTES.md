@@ -125,8 +125,9 @@ No generated-code ABI, CPU state layout or `.snc` cache format changed;
 
 - Configured and built with `cmake -S . -B build -A x64` and
   `cmake --build build --config Release`: clean, no `/W4` warnings.
-- `build\Release\snestests.exe`: **100 tests passed** (99 existing plus
-  `snes_ppu_tracks_active_display_rows_for_forced_blank_bands`;
+- `build\Release\snestests.exe`: **101 tests passed** (including
+  `snes_ppu_tracks_active_display_rows_for_forced_blank_bands` and the
+  exact-hash SFA2 fight-delay patch test;
   `snes_settings_roundtrip_bindings_and_defaults` also verifies `fillWindow`
   round-trips).
 - `build\Release\retrotests.exe`: **163 tests passed**, including the new

@@ -73,6 +73,7 @@ namespace RetroRecomp {
 		void startCapture(CaptureKind kind);
 		void finishCapture(bool cancelled);
 		void pollCapturePads();
+		bool sfa2PatchesAvailable() const;
 
 		HINSTANCE instance_ = nullptr;
 		HWND hwnd_ = nullptr;

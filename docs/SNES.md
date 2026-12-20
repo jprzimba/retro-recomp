@@ -129,6 +129,15 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   banks (`$20-$3F`, `$A0-$BF`, `$C0-$FF`) are excluded from the PC-keyed native
   cache and compiled on demand under the live mapping, since SFA2 executes
   code from `$C0` after remapping the MMC registers.
+- `src/snes/patches.*` - optional exact-hash in-memory game fixes; currently
+  the Street Fighter Alpha 2 (USA) **Apply Patches** set: the selective
+  fast-upload patch in bank `$C7` (bulk uploader at `$C7:0452` sends three
+  bytes per handshake, 17 H/V-blank throttle gates are NOPed, and the SPC700
+  byte receiver at `$0EC9` is faster; the other six uploaders and IPL keep the
+  stock one-byte protocol) plus the four Sodom name corrections (life bar,
+  select, VS and VS results screens, KATANA -> SODOM). The ROM file and `.snc`
+  cache are untouched because only volatile S-DD1 bank `$C7` and fixed game
+  data tables are rewritten in the runtime copy.
 - `src/snes/ppu.*` — 64 KiB VRAM, CGRAM (256 colours), OAM (544 bytes),
   register file, DMA-writable ports and a scanline software renderer for modes
   0, 1, 3, 7, 4bpp sprites, 16x16 BG tiles, layer windows, colour math
@@ -257,6 +266,11 @@ per-console filters in the Browse dialog), identifies the console on load
     Window/Borderless/Fullscreen. All shared audio options work: Enable audio,
     master/music/effects volumes, High quality audio (cubic resampler) and Bass
     boost (+12 dB low shelf), applied live and saved to `settings.ini`;
+    for the exact Street Fighter Alpha 2 (USA) dump only, a **SNES fixes**
+    group box exposes **Apply Patches** (`applySfa2Patches`, default off),
+    which reloads/resets the game with the selective in-memory SPC700
+    fast-upload patch and the Sodom (KATANA -> SODOM) name corrections enabled;
+    the launcher's Audio category shows the same option only for that ROM;
   - handles `WM_SIZE` (`D3D11Renderer::resize`), minimum window size
     960x540, borderless/fullscreen styles, stages the 256x224 image centred in
     the renderer's 320x224 texture with matching side borders so integer
@@ -342,7 +356,17 @@ one frame early / caused sprite frame jitter and are now replayed per scanline)
 and added active display-band cropping in the shared renderer so Fill Window
 stretches the active 192/193-line Street Fighter band without the games'
 forced-blank top/bottom bars; unrelated full-height titles keep all 224 rows
-(`docs/SNES_SF_BARS_NOTES.md`). Dynamic
+(`docs/SNES_SF_BARS_NOTES.md`). The optional **Apply Patches** setting (exact
+USA SHA only, default off) applies the selective fast-upload patch to bank
+`$C7` (bulk uploader at `$C7:0452` three bytes per handshake, 17 blank gates
+retired, faster SPC receiver; the other six uploaders and IPL keep the stock
+one-byte protocol), cutting the post-FIGHT SPC700 sample upload from 181 to 49
+frames (about 3.0 s to 0.82 s), and restores Sodom's name on the life bar,
+character select, VS and VS results screens (KATANA -> SODOM), while keeping
+the ROM file, `SNESROM1` trailer and `.snc` cache unchanged; packaged SFA2 with
+the option logs `SFA2 patches: applied`, exits 0 at `--headless 3000` with
+`nonblack=48640` and `jit_failures=0`, and the exact-hash gate/overlay and patch
+spans are covered by a `snestests` regression (`docs/SNES_SFA2_NOTES.md`). Dynamic
 fight AI/RNG/fade phases, detailed audio waveform/resampler validation, modes
 2-6, mosaic and exact dot-level mid-frame timing remain open (`docs/SNES_GAMES.md`).
 ## Game list

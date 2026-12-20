@@ -33,7 +33,7 @@ framework (`tests/test_framework.h`).
 | `test_game_release.cpp` | Release folder packaging with embedded ROM, legacy `game.ini` removal, cache copy and hash-based release validation without metadata |
 | `test_embedded_rom.cpp` | Embedded ROM trailer round-trip, hash reader, host bytes preserved, too-small trailer rejection, and Mega Drive reader ignoring a SNES `SNESROM1` trailer |
 | `test_snes_rom.cpp` | SNES container: SMC copier-header strip, LoROM/HiROM header parse, corrupt map-byte fallback with matching checksum (Contra III), PAL region detection, little-endian checksum/complement, odd 65C816 reset-vector acceptance (MK3/UMK3 `$83D7`) and out-of-ROM rejection, unsupported ExHiROM reporting, and the real Super Mario World dump when present |
-| `test_snes_platform.cpp` | SNES embed trailer round-trip (and rejection of an `MDROM1` trailer), `ReleaseSNES` packaging with `.snc` cache, cache key carrying platform/guest/backend, separate SNES game IDs (Super Mario World, Chrono Trigger, Contra III, Super Castlevania IV, Super Metroid), and SNES settings/bindings round-trip |
+| `test_snes_platform.cpp` | SNES embed trailer round-trip (and rejection of an `MDROM1` trailer), `ReleaseSNES` packaging with `.snc` cache, cache key carrying platform/guest/backend, separate SNES game IDs (Super Mario World, Chrono Trigger, Contra III, Super Castlevania IV, Super Metroid), SNES settings/bindings round-trip, and the exact-SHA SFA2 Apply Patches gate/spans/runtime overlay test (fast upload + Sodom name) |
 | `test_snes_cx4.cpp` (2 tests) | SNES Capcom Cx4 coprocessor: `$0E` self-test command family (`$5C` pattern, `$89` immediate ROM, `$40` sum), Pythagorean `$15` math, system-bank `$6000-$7FFF` RAM mapping for cartridge type `$F3`, and `$7F47` ROM-to-RAM load through 24-bit LoROM pointers |
 | `test_snes_sdd1.cpp` (4 tests) | SNES S-DD1 coprocessor: `$4800-$4807` control/address and mirror behavior, `$43x2-$43x6` DMA shadow registers, `$C0-$FF` MMC bank windows, on-the-fly DMA decompression, native-cache exclusion of volatile S-DD1 MMC/mirror banks; plus real Street Fighter Alpha 2 header-pair detection when present |
 | `test_snes_ppu.cpp` (41 tests) | SNES PPU/machine: colour-math window gating, W12SEL/TMW layer window masking, hidden scanline-0 vertical sampling, equal-priority OBJ OAM tie-break order, full mode-0/2-7 OBJ0-behind-BG priority interleaving, mode-2 BG3 offset-per-tile horizontal/vertical scroll overrides, VMAIN 9/10-bit rotation masks, MPYL general multiply signed M7B high byte, Mode7 centered/scaled affine sampling, negative 9-bit OAM X wrapping at the left edge, OBJ palette 0-3 colour-math bypass, per-scanline register snapshots, general HDMA non-window updates (80h non-repeat header), per-scanline HDMA CGRAM palette updates and late-disable frame-start snapshot, reverse B-bus->CPU DMA zero fill from MPYL, DMA A1T 16-bit bank wrap inside fixed A1B and CPU bus-halt cycle charging, STAT78 PAL bit4, CGWSEL submode-half transparent fixed colour, per-line COLDATA recompute, H/V timer IRQ once per frame, last-HBlank OAM update deferred to the next frame, CPU PPU-register write replay by scanline, Snes9x-verified auto-joypad register layout, HVBJOY HBlank/VBlank flags, SLHV H/V counter VBlank latch, OAM byte-address model with OAMADDL/H VBlank/force-blank reload and 544-byte DMA stream, top-edge sprite VPos wrap, subtract-half negative-channel clamping, VRAM `$2139`/`$213A` read prefetch, mid-frame HDMA enables resuming preloaded A2A/NTRL and direct mode-2 scroll writes, HBlank-bounded CPU PPU-write replay, visible-period OAM/CGRAM per-scanline replay and post-RDNMI NMI ordering, active SNES display-band row tracking for forced-blank letterbox cropping |
@@ -144,7 +144,17 @@ uploads no longer leak into earlier rows / next-frame sprite poses) and track
 each frame's active display band so the host crops forced-blank top/bottom bars
 and Fill Window stretches the active picture; active rows measured 22..213
 (WW/Fight Again), 22..214 (Turbo/The New), 24..214 (SFA2), while unrelated
-titles stay 0..223 (`docs/SNES_SF_BARS_NOTES.md`).
+titles stay 0..223 (`docs/SNES_SF_BARS_NOTES.md`). The optional **Apply
+Patches** setting (shown only for the exact SFA2 USA dump) applies the
+selective fast-upload patch (bulk uploader at `$C7:0452` -> three bytes per
+handshake, 17 H/V-blank throttle gates NOPed, faster SPC700 byte receiver;
+other uploaders and the IPL boot ROM keep the stock one-byte protocol) and the
+four Sodom name corrections (KATANA -> SODOM on life bar, select, VS and VS
+results screens): traced upload stalls drop from 11/2/154/113/94/80/182/39/181
+frames to 5/2/43/30/27/22/49/11/49 frames (the post-FIGHT stall 181->49
+frames, about 3.0 s -> 0.82 s), `snestests` covers the exact-SHA gate and
+patch spans, and packaged SFA2 with `applySfa2Patches=1` logs the applied
+patches and passes `--headless 3000` (`nonblack=48640`, `jit_failures=0`).
 Reference pixel format is
 RGB565, so unchanged RGB888 output differs by 1?2 in expanded channels; compare
 after quantising or allow that rounding. Modes 2-6 completeness, mosaic, exact

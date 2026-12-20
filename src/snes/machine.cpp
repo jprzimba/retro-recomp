@@ -1,5 +1,6 @@
 ﻿#include "snes/machine.h"
 #include "snes/cpu/interp.h"
+#include "snes/patches.h"
 #include <algorithm>
 #include <cstring>
 #include <fstream>
@@ -21,9 +22,11 @@ namespace RetroRecomp::snes {
 
 	bool SnesMachine::loadRom(const SnesRom &rom) {
 		rom_ = rom;
-		pal_ = rom.info.pal;
-		if (!bus_.load(rom)) {
+		pal_ = rom_.info.pal;
+		sfa2PatchesActive_ = applySfa2Patches_ && applySfa2Patches(rom_);
+		if (!bus_.load(rom_)) {
 			bus_.setCx4(nullptr);
+			sfa2PatchesActive_ = false;
 			return false;
 		}
 		// Cartridge type $F3 is Capcom's Cx4 (Mega Man X2/X3).
@@ -36,6 +39,7 @@ namespace RetroRecomp::snes {
 	bool SnesMachine::loadRomData(std::vector<u8> rawImage, bool hiRom, u32 sramSize, bool pal) {
 		rom_ = SnesRom {};
 		pal_ = pal;
+		sfa2PatchesActive_ = false;
 		rom_.data = rawImage;
 		rom_.sha256 = "";
 		rom_.info.mapMode = hiRom ? SnesMapMode::HiRom : SnesMapMode::LoRom;

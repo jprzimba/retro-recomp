@@ -6,6 +6,8 @@
 #include "common/sha256.h"
 #include "snes/cache.h"
 #include "snes/game_id.h"
+#include "snes/machine.h"
+#include "snes/patches.h"
 #include "snes/settings.h"
 #include <cstring>
 #include <cwchar>
@@ -173,6 +175,7 @@ TEST(snes_settings_roundtrip_bindings_and_defaults) {
     saved.volume = 0.35f;
     saved.musicVolume = 40;
     saved.sfxVolume = 65;
+    saved.applySfa2Patches = true;
     saved.highQualityAudio = true;
     saved.bassBoost = true;
     saved.playerBindings[0].keyboardVk[SnesPA_A] = 'J';
@@ -193,6 +196,7 @@ TEST(snes_settings_roundtrip_bindings_and_defaults) {
     EXPECT_TRUE(loaded.volume > 0.34f && loaded.volume < 0.36f);
     EXPECT_EQ(loaded.musicVolume, 40);
     EXPECT_EQ(loaded.sfxVolume, 65);
+    EXPECT_TRUE(loaded.applySfa2Patches);
     EXPECT_TRUE(loaded.highQualityAudio);
     EXPECT_TRUE(loaded.bassBoost);
     EXPECT_EQ(loaded.playerBindings[0].keyboardVk[SnesPA_A], static_cast<int>('J'));
@@ -252,6 +256,59 @@ TEST(snes_settings_roundtrip_bindings_and_defaults) {
     EXPECT_EQ(kept.playerBindings[0].sonyMask[SnesPA_A], static_cast<u32>(SonyTriangle));
     EXPECT_EQ(kept.playerBindings[0].sonyMask[SnesPA_Y], static_cast<u32>(SonyCross));
     std::filesystem::remove(path, ec);
+}
+
+TEST(snes_sfa2_patches_match_exact_usa_dump_only) {
+    SnesRom rom;
+    rom.sha256 = kSfa2UsaSha256;
+    rom.data.assign(0x400000, 0xAA);
+    EXPECT_TRUE(applySfa2Patches(rom));
+    // Bank $C7 blank-gate nops, bulk-sample uploader selector, SPC receiver.
+    EXPECT_EQ(rom.data[0x70222], static_cast<u8>(0xEA));
+    EXPECT_EQ(rom.data[0x70229], static_cast<u8>(0xEA));
+    EXPECT_EQ(rom.data[0x7022A], static_cast<u8>(0xAA));
+    EXPECT_EQ(rom.data[0x7046C], static_cast<u8>(0xAA));
+    EXPECT_EQ(rom.data[0x7046D], static_cast<u8>(0x03));
+    EXPECT_EQ(rom.data[0x7046E], static_cast<u8>(0xAA));
+    EXPECT_EQ(rom.data[0x70488], static_cast<u8>(0x4C));
+    EXPECT_EQ(rom.data[0x70489], static_cast<u8>(0xEB));
+    EXPECT_EQ(rom.data[0x7048A], static_cast<u8>(0x04));
+    EXPECT_EQ(rom.data[0x704EB], static_cast<u8>(0xC2));
+    EXPECT_EQ(rom.data[0x70598], static_cast<u8>(0xAA));
+    EXPECT_EQ(rom.data[0x704CD], static_cast<u8>(0xAA)); // untouched table
+    EXPECT_EQ(rom.data[0x72B12], static_cast<u8>(0xAA));
+    EXPECT_EQ(rom.data[0x72B13], static_cast<u8>(0xEB));
+    EXPECT_EQ(rom.data[0x72B1F], static_cast<u8>(0xD0));
+    EXPECT_EQ(rom.data[0x72B7C], static_cast<u8>(0xAA));
+    // Sodom (KATANA -> SODOM) fixes: life bar, select, VS and VS results.
+    EXPECT_EQ(rom.data[0x88CD], static_cast<u8>(0x1D));
+    EXPECT_EQ(rom.data[0xD692], static_cast<u8>(0x1D));
+    EXPECT_EQ(rom.data[0x2262], static_cast<u8>(0x5C));
+    EXPECT_EQ(rom.data[0x1AB8AD], static_cast<u8>(0x5E));
+
+    // A different dump (even same size) is never patched.
+    SnesRom other;
+    other.sha256 = std::string(64, '0');
+    other.data.assign(0x400000, 0xAA);
+    EXPECT_FALSE(applySfa2Patches(other));
+    EXPECT_EQ(other.data[0x70222], static_cast<u8>(0xAA));
+
+    // The machine overlays the runtime copy only; the input ROM is untouched.
+    SnesRom synthetic;
+    synthetic.sha256 = kSfa2UsaSha256;
+    synthetic.data.assign(0x400000, 0x00);
+    synthetic.info.mapMode = SnesMapMode::LoRom;
+    synthetic.info.valid = true;
+    SnesMachine fixed;
+    fixed.setApplySfa2Patches(true);
+    EXPECT_TRUE(fixed.loadRom(synthetic));
+    EXPECT_TRUE(fixed.sfa2PatchesActive());
+    EXPECT_EQ(fixed.bus().rom()[0x70222], static_cast<u8>(0xEA));
+    EXPECT_EQ(synthetic.data[0x70222], static_cast<u8>(0x00));
+    SnesMachine regular;
+    EXPECT_TRUE(regular.loadRom(synthetic));
+    EXPECT_FALSE(regular.sfa2PatchesActive());
+    EXPECT_EQ(regular.bus().rom()[0x70222], static_cast<u8>(0x00));
 }
 
 TEST(snes_extras_controller_profile_uses_snes_actions_and_both_pads) {
