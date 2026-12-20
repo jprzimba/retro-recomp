@@ -23,8 +23,20 @@ namespace RetroRecomp::psx::memory {
 			return *m_data;
 		}
 
+		// Page write epochs let the JIT detect self-modifying RAM without
+		// re-reading every source instruction on every block entry.
+		static constexpr u32 kPageShift = 6;
+		static constexpr u32 kPageSize = 1u << kPageShift;
+		void noteWrite(u32 offset) {
+			++writeEpochs_[(offset & (RAM_SIZE - 1)) >> kPageShift];
+		}
+		u32 writeEpoch(u32 offset) const {
+			return writeEpochs_[(offset & (RAM_SIZE - 1)) >> kPageShift];
+		}
+
 	private:
 		fs::path m_psxexe_path;
+		std::array<u32, RAM_SIZE / kPageSize> writeEpochs_{};
 	};
 
 	class Scratchpad : public Addressable<memory::SCRATCHPAD_SIZE> {

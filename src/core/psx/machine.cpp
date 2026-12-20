@@ -65,9 +65,12 @@ namespace RetroRecomp::psx {
 	}
 
 	void PsxMachine::runFrame() {
-		// System-clock chunk: the CPU issues roughly two cycles per instruction.
+		// System-clock chunk: the CPU core clock matches the PS1 system clock;
+		// APPROX_CYCLES_PER_INSTRUCTION accounts for average pipeline/memory
+		// costs (previously the CPU ran at 1/3 clock, making timing-driven
+		// animations and CPU-bound scenes play far too slowly).
 		constexpr u32 kSystemCycleQuantum = 300;
-		constexpr u32 kCpuCycleQuantum = kSystemCycleQuantum / 3;
+		constexpr u32 kCpuCycleQuantum = kSystemCycleQuantum;
 		constexpr u32 kInstructionsPerSlice = kCpuCycleQuantum / cpu::APPROX_CYCLES_PER_INSTRUCTION;
 		for (;;) {
 			if (useJit_) {

@@ -22,10 +22,12 @@ namespace RetroRecomp {
 	private:
 		bool createShaders();
 		bool createSizeDependent();
+		bool ensureSourceTexture(int width, int height);
 		void releaseSizeDependent();
 
 		HWND hwnd_ = nullptr;
 		int width_ = 320, height_ = 224;
+		int textureWidth_ = 320, textureHeight_ = 224;
 		bool vsync_ = true;
 		Microsoft::WRL::ComPtr<ID3D11Device> device_;
 		Microsoft::WRL::ComPtr<ID3D11DeviceContext> context_;

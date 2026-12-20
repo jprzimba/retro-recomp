@@ -92,17 +92,16 @@ build\Release\psxtests.exe
 - Crash Bandicoot raw image: 632,083,536 bytes, MODE2/2352, PVD system id
   `PLAYSTATION`, volume `SCUS-94900`, `SYSTEM.CNF` boot
   `cdrom:\SCUS_949.00;1`, executable entry `$8003E018` at `$80010000`.
-- `psxprobe` with `SCPH1001.BIN` runs the BIOS and game to the Naughty Dog /
-  Sony intro logo sequence (frame ~600) with 0 JIT compile failures and the
-  same frame checkpoints (`pc`, resolution, display offset) as the adapted
-  reference core used for comparison. At checked later frames (1500/2400) the
-  software GPU output matched the reference frame (including the white/grey
-  transition frames), while the core still has not demonstrated a playable
-  scene.
-- Baseline audio evidence at frame 1500: `audio frames=1102500`,
-  `rms=1853.59`, `peak=21031`; at frame 2400: `audio frames=1764000`,
-  `rms=1465.39`, `peak=21031` (no audio reference comparison yet; timbre,
-  timing and XA/CD audio are not validated).
+- `psxprobe` with `SCPH1001.BIN` boots the BIOS and reaches the Sony /
+  PlayStation logo sequence with 0 JIT compile failures. The BIOS logo runs in
+  640x480 interlaced video; fixing `get_resolution` to report the 480-line
+  vertical mode (instead of cropping it to 240) shows the complete Sony
+  Computer Entertainment logo centered on both axes as expected. Latest
+  600-frame headless probe: ~5.9 s, `res=640x240` for the PS-logo phase,
+  `audio frames=441000`, `rms=2673.22`, `peak=20948`.
+- `psxgame` Classic window smoke test: opens and runs a full intro sequence
+  at ~59.8-60.6 FPS (`320x240 -> 1280x720 Classic`), with full 240-line
+  output (no vertical crop) via the dynamic D3D11 source texture.
 - `psxtests`: 10 tests covering synthetic ISO9660 disc parsing, JIT vs
   interpreter differential execution, self-modifying RAM recompilation, cache
   round-trip, SPU key-on/silence, `PSXCD100` trailer round-trip, settings/bios
@@ -128,15 +127,19 @@ build\Release\psxtests.exe
 ## Known limitations (honest status)
 
 - **CPU/JIT**: baseline helper-backed native blocks; CPU timing is approximate
-  (system quantum 300 cycles, CPU 100 cycles = 50 instruction slots), not
-  cycle-accurate (no cache isolation/bus timing, no MIPS pipeline stalls).
-  GTE commands `OP`, `INTPL`, `CDP` and `DCPL` are placeholders in the adapted
-  GTE and GTE accuracy is not verified against hardware.
+  (300-cycle system quantum, CPU budget 150 instruction slots per quantum at
+  two cycles/instruction; not cycle-accurate: no cache isolation/bus timing or
+  MIPS pipeline stalls). GTE commands `OP`, `INTPL`, `CDP` and `DCPL` are
+  placeholders in the adapted GTE and GTE accuracy is not verified against
+  hardware.
 - **GPU**: software polygons/triangles/rectangles and VMEM transfers; line
   commands, semi-transparency, dithering, 24-bit display, mask-bit/exact
   rasterization rules and VRAM-to-CPU readback timing are incomplete. The
   `SceneMetadata` exported to Enhanced/RTX/DLSS is a flat 2D layer per pixel,
-  not reconstructed depth/object metadata.
+  not reconstructed depth/object metadata. Classic D3D11 presents the full
+  320x240 4:3 stage through a dynamic source texture; the D3D12
+  Enhanced/RTX/DLSS path still uses its fixed 320x224 stage (complete picture
+  fitted into 224 rows).
 - **CD-ROM**: single data track; CUE audio tracks and CD-DA/XA-ADPCM are not
   modelled. Sector timing/commands cover the BIOS boot and intro read path.
 - **SPU**: experimental baseline voices only; no reverb, noise, pitch

@@ -51,10 +51,13 @@ resources/psxgame.rc  standalone icon resource
    and DMA/CPU reads into 2 MiB RAM; the game executes natively through
    `PsxJit` blocks or the reference interpreter (`setUseJit(false)` for
    differential tests).
-5. Each frame executes 300-cycle system quanta: 100 CPU cycles (50 instruction
-   slots), DMA/CD-ROM/timers/joypad/SPU stepping and GPU VBlank generation.
-   `PsxMachine::renderFrame` converts the GPU display area from BGR555 VRAM to
-   RGBA8888 for the shared renderer.
+5. Each frame executes 300-cycle system quanta: 300 CPU cycles (150
+   instruction slots at two cycles/instruction), DMA/CD-ROM/timers/joypad/SPU
+   stepping and GPU VBlank generation. `PsxMachine::renderFrame` converts the
+   GPU display area from BGR555 VRAM to RGBA8888 for the shared renderer;
+   `psxgame` scales native 256/320/512/640x240/480 output into a 320x240 4:3
+   stage (Classic D3D11 uploads 320x240 into a dynamic source texture; the
+   fixed 320x224 D3D12 path fits all rows into 224).
 
 ## Cache and formats
 
@@ -68,7 +71,9 @@ resources/psxgame.rc  standalone icon resource
   `R14`, `R8D` = instruction budget in `R12D`. Cached bytes contain no absolute
   helper or state addresses so they are position-independent.
 - Self-modifying RAM: every cached block retains its source instruction words
-  and is rejected/recompiled when RAM changes.
+  plus the 64-byte RAM page write epochs seen at compilation. `find()` compares
+  epochs and only re-reads source words when a backing page was written,
+  rejecting/recompiling changed code instead of running stale native blocks.
 - Embedded release: `PSXCD100` 8-byte magic at the end of the trailer after
   disc bytes + `u64` LE disc size + 64-byte SHA-256 hex. Other platform trailers
   (`MDROM1`, `SNESROM1`) are deliberately rejected.

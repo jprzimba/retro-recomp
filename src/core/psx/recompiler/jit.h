@@ -27,6 +27,11 @@ namespace RetroRecomp::psx {
 		// Source instruction words retained so self-modifying RAM code is
 		// rejected and recompiled instead of running stale native blocks.
 		std::vector<u32> sourceWords;
+		// RAM page-write epochs recorded at compilation. The JIT only compares
+		// source words when one of these pages was written since then.
+		u32 pageIndices[2] = {};
+		u32 pageEpochs[2] = {};
+		u8 pageCount = 0;
 		std::vector<u8> codeCopy;
 		void* code = nullptr;
 		using Fn = void (*)(cpu::Cpu*, void*, u32);

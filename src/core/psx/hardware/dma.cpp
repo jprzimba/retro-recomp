@@ -100,6 +100,7 @@ namespace RetroRecomp::psx::memory {
 							LOG_WARN("DMA transfer to unimplemented port {} requested", static_cast<u8>(port));
 					}
 					m_ram.write<u32>(addr_cur, src_word);
+					m_ram.noteWrite(addr_cur);
 					break;
 				}
 				case DmaChannel::TransferDirection::FromRam: {

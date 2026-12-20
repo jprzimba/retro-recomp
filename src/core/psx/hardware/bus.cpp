@@ -149,7 +149,9 @@ namespace RetroRecomp::psx::bus {
 		address addr_rebased;
 
 		if (memory::map::RAM.contains(addr, addr_rebased)) {
-			return m_ram.write<u32>(addr_rebased, val);
+			m_ram.write<u32>(addr_rebased, val);
+		m_ram.noteWrite(addr_rebased);
+		return;
 		}
 		if (memory::map::SCRATCHPAD.contains(addr, addr_rebased)) {
 			return m_scratchpad.write<u32>(addr_rebased, val);
@@ -218,7 +220,9 @@ namespace RetroRecomp::psx::bus {
 		address addr_rebased;
 
 		if (memory::map::RAM.contains(addr, addr_rebased)) {
-			return m_ram.write<u16>(addr_rebased, val);
+			m_ram.write<u16>(addr_rebased, val);
+		m_ram.noteWrite(addr_rebased);
+		return;
 		}
 		if (memory::map::SCRATCHPAD.contains(addr, addr_rebased)) {
 			return m_scratchpad.write<u16>(addr_rebased, val);
@@ -258,7 +262,9 @@ namespace RetroRecomp::psx::bus {
 		address addr_rebased;
 
 		if (memory::map::RAM.contains(addr, addr_rebased)) {
-			return m_ram.write<u8>(addr_rebased, val);
+			m_ram.write<u8>(addr_rebased, val);
+		m_ram.noteWrite(addr_rebased);
+		return;
 		}
 		if (memory::map::SCRATCHPAD.contains(addr, addr_rebased)) {
 			return m_scratchpad.write<u8>(addr_rebased, val);

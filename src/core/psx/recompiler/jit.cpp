@@ -4,6 +4,7 @@
 #include "common/x64/emitter.h"
 #include "core/psx/hardware/bus.h"
 #include "core/psx/hardware/map.h"
+#include "core/psx/hardware/ram.h"
 #include <windows.h>
 #include <cstring>
 #include <fstream>
@@ -110,6 +111,28 @@ namespace RetroRecomp::psx {
 			}
 		}
 
+		// Records the RAM pages backing a block so find() can skip source-word
+		// comparisons until one of those pages is written.
+		void recordBlockPages(PsxCompiledBlock &blk, const memory::Ram &ram) {
+			blk.pageCount = 0;
+			const u32 phys = blk.startPc & 0x1FFFFFFFu;
+			if (phys >= memory::RAM_SIZE || blk.guestBytes == 0) {
+				return;
+			}
+			const u32 end = phys + blk.guestBytes - 1;
+			if (end < phys || end >= memory::RAM_SIZE) {
+				return;
+			}
+			const u32 firstPage = phys >> memory::Ram::kPageShift;
+			const u32 lastPage = end >> memory::Ram::kPageShift;
+			const u32 pages = lastPage - firstPage + 1;
+			blk.pageCount = static_cast<u8>(pages > 2 ? 2 : pages);
+			for (u32 i = 0; i < blk.pageCount; ++i) {
+				blk.pageIndices[i] = firstPage + i;
+				blk.pageEpochs[i] = ram.writeEpoch((firstPage + i) * memory::Ram::kPageSize);
+			}
+		}
+
 	} // namespace
 
 	std::string psxCacheKey(const std::string &discSha256) {
@@ -151,14 +174,34 @@ namespace RetroRecomp::psx {
 		if (!cpu_) {
 			return blk;
 		}
-		// Reject stale RAM-resident code (self-modifying trampolines) by
-		// comparing the source instruction words with current memory.
-		const auto &bus = cpu_->bus();
-		for (size_t i = 0; i < blk->sourceWords.size(); ++i) {
-			if (bus.read32(pc + static_cast<u32>(i * 4)) != blk->sourceWords[i]) {
-				freeCode(blk->code);
-				blocks_.erase(it);
-				return nullptr;
+		// Only re-read source words when a backing RAM page was written since
+		// the block was compiled/validated.
+		if (blk->pageCount > 0) {
+			bool pageChanged = false;
+			const auto &ram = cpu_->bus().m_ram;
+			for (u32 i = 0; i < blk->pageCount; ++i) {
+				if (ram.writeEpoch(blk->pageIndices[i] * memory::Ram::kPageSize) != blk->pageEpochs[i]) {
+					pageChanged = true;
+					break;
+				}
+			}
+			if (pageChanged) {
+				const auto &bus = cpu_->bus();
+				bool matches = true;
+				for (size_t i = 0; i < blk->sourceWords.size(); ++i) {
+					if (bus.read32(pc + static_cast<u32>(i * 4)) != blk->sourceWords[i]) {
+						matches = false;
+						break;
+					}
+				}
+				if (!matches) {
+					freeCode(blk->code);
+					blocks_.erase(it);
+					return nullptr;
+				}
+				for (u32 i = 0; i < blk->pageCount; ++i) {
+					blk->pageEpochs[i] = ram.writeEpoch(blk->pageIndices[i] * memory::Ram::kPageSize);
+				}
 			}
 		}
 		return blk;
@@ -223,6 +266,7 @@ namespace RetroRecomp::psx {
 		blk->sourceWords = words;
 		blk->codeCopy = std::move(code);
 		blk->code = mem;
+		recordBlockPages(*blk, cpu_->bus().m_ram);
 		PsxCompiledBlock* raw = blk.get();
 		blocks_[pc] = std::move(blk);
 		++stats_.blocksCompiled;
@@ -239,6 +283,9 @@ namespace RetroRecomp::psx {
 		auto blk = std::make_unique<PsxCompiledBlock>(std::move(block));
 		PsxCompiledBlock* raw = blk.get();
 		raw->codeSize = static_cast<u32>(raw->codeCopy.size());
+		if (cpu_) {
+			recordBlockPages(*raw, cpu_->bus().m_ram);
+		}
 		blocks_[raw->startPc] = std::move(blk);
 		++stats_.cacheBlocksLoaded;
 	}
