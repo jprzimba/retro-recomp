@@ -186,8 +186,19 @@ SNES ROM headlessly to a target frame and captures the D3D12/DXR/DLSS result
 to a BMP, which is useful for comparing real-game frames without screen
 capture. Both are built by `compile.bat` but are not part of `ctest` because
 they require a DXR-capable GPU and the downloaded DLSS runtime. The game window
-title now reports the source/output chain (for example
+title reports the source/output chain (for example
 `256x224 -> 1280x720 (DLSS 853x480)` or `... (Classic)`).
+
+Both presentation backends use a `DXGI_SWAP_EFFECT_FLIP_DISCARD` swap chain.
+The D3D11 Classic renderer originally used the legacy blt-model
+(`DXGI_SWAP_EFFECT_DISCARD`); switching from D3D12 DXR/DLSS back to Classic
+returned `S_OK` from `Present` but the window stayed frozen on the last D3D12
+frame. Re-creating the D3D11 swap chain with `CreateSwapChainForHwnd` and
+flip-discard matches the D3D12 presentation model and fixes the live
+RTX -> Classic transition. `GameRenderer` also handles fullscreen and rolls
+back to the previous backend if a switch fails, and D3D11 `Present` failures
+are logged. Closing a Mega Drive game window exits immediately without an
+"Exit the game?" confirmation dialog.
 
 ## Verification evidence
 
@@ -215,12 +226,14 @@ reported DXR tier 1.1), Windows SDK 10.0.26100 `dxc.exe`, NVIDIA DLSS SDK
   1.1, DLSS feature 853x480 -> 1280x720, ran 189 frames and closed with exit
   code 0 and no renderer errors. This only checks the host/renderer wiring; it
   is not a new compatibility claim for the game.
-- Live profile switch smoke run on packaged DKC: RTX Remastered + DLSS Quality
-  (with vsync and WASAPI audio enabled) was switched to Classic through the F2
-  dialog; the window continued at ~60 FPS with frames advancing after the
-  switch and logged `Graphics profile: Classic (D3D11 Classic)`. `GameRenderer`
-  now also rolls back to the previous backend if a switch fails and logs
-  D3D11 `Present` failures instead of silently leaving a stale frame.
+- Live profile switch smoke test on packaged DKC and Mega Drive Sonic (with
+  VSync, maximized window and WASAPI audio enabled): RTX Remastered + DLSS
+  Quality switched to Classic through the F2 dialog and the presented window
+  kept updating at ~60 FPS (window captures at consecutive seconds differed in
+  the game area, not just the title bar; frames e.g. 422 -> 698 for DKC and
+  captured Sonic intro frames advanced through the title screen). `GameRenderer`
+  also rolls back to the previous backend if a switch fails and logs D3D11
+  `Present` failures instead of silently leaving a stale frame.
 - Automated suites: `snestests` 112 tests, `retrotests` 164 tests, `ctest`
   2/2 pass (`test_snes_ppu.cpp` scene metadata, `test_vdp.cpp` scene metadata,
   `test_settings.cpp` profile/DLSS persistence).

@@ -86,10 +86,8 @@ namespace RetroRecomp {
 		HostState* g_host = nullptr;
 
 		void requestExit(HostState &h) {
-			const int answer = MessageBoxW(h.hwnd, L"Exit the game?", h.title.c_str(), MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2);
-			if (answer == IDYES) {
-				h.running = false;
-			}
+			// Closing the window exits immediately; no confirmation dialog.
+			h.running = false;
 		}
 
 		struct WindowedPlacement {
