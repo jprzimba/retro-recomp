@@ -187,7 +187,7 @@ namespace RetroRecomp {
 			}
 
 			Settings edited = host.settings;
-			static_assert(PA_Count == kControllerActionCapacity);
+			static_assert(PA_Count <= kControllerActionCapacity);
 			EditableControllerBindings controls;
 			controls.platform = ControllerPlatform::MegaDrive;
 			for (int p = 0; p < kControllerPlayerCount; ++p) {

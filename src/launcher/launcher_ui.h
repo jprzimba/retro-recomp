@@ -5,6 +5,7 @@
 #include "core/megadrive/recompiler/recompiler.h"
 #include "core/snes/recompiler/recompiler.h"
 #include "core/snes/rom.h"
+#include "core/psx/disc.h"
 #include <windows.h>
 #include <atomic>
 #include <memory>
@@ -47,6 +48,9 @@ namespace RetroRecomp {
 		void createControls();
 		void layout();
 		void loadRom(const std::string &path);
+		void loadPsxDiscAsync(const std::string &path, const std::string &detail);
+		void finishPsxDiscLoad(bool ok, const std::string &path, const std::string &detail, const RetroRecomp::psx::PsxDisc &disc, const std::string &error);
+		void setTaskProgress(int percent, const std::string &status);
 		void browseRom();
 		void startRecompile();
 		void refreshQueueList();
@@ -83,13 +87,17 @@ namespace RetroRecomp {
 		// the separate SNES pipeline, cache (snes_cache/*.snc) and ReleaseSNES/.
 		RomPlatformInfo platformInfo_;
 		RetroRecomp::snes::SnesRom snesRom_;
+		RetroRecomp::psx::PsxDisc psxDisc_;
 		bool romLoaded_ = false;
 		bool compiled_ = false;
+		bool loading_ = false;
+		bool pendingConvertAfterLoad_ = false;
 		bool working_ = false;
 		bool gameRunning_ = false;
 		RecompileReport report_;
 		RetroRecomp::snes::SnesRecompileReport snesReport_;
 		std::thread worker_;
+		std::thread loadWorker_;
 		std::atomic<bool> closing_ { false };
 		HANDLE gameThread_ = nullptr;
 
@@ -102,6 +110,7 @@ namespace RetroRecomp {
 		int captureAction_ = -1; // PadAction being captured
 		int capturePlayer_ = 0; // player (0/1) the captured binding belongs to
 		bool captureSnes_ = false; // captured binding is an SNES binding
+		bool capturePsx_ = false; // captured binding is a PlayStation binding
 		u16 captureBaselineX_ = 0;
 		u32 captureBaselineSony_ = 0;
 

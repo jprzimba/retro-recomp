@@ -10,7 +10,8 @@ namespace RetroRecomp {
 	// which pipeline a file should go to.
 	enum class RomPlatform { Unknown,
 		                     MegaDrive,
-		                     Snes };
+		                     Snes,
+		                     Psx };
 
 	struct RomPlatformInfo {
 		RomPlatform platform = RomPlatform::Unknown;

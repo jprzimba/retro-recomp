@@ -155,6 +155,6 @@ headlessly through `build/val_snes/s9x_headless.py` (RGB565 output).
 - Approximate CPU/raster timing causes animation/HUD phase and background
   scroll offsets versus Snes9x; the fixes in this batch address input routing
   only. Existing known PPU/audio/resampler limitations remain as listed in
-  `docs/SNES.md` and `docs/SNES_GAMES.md`.
-- The title is listed as row 30 in `docs/SNES_GAMES.md`; the repository changes
+  `docs/SNES.md`.
+- The title validation evidence is recorded in `docs/SNES.md`; the repository changes
   for this validation are intentionally left uncommitted.

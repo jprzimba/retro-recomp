@@ -420,9 +420,27 @@ float4 CompositePS(VSOut i) : SV_TARGET {
 		}
 		logDebug("Renderer: depth state created");
 
+		if (!ensureSourceTexture(320, 224)) {
+			return false;
+		}
+		textureWidth_ = 320;
+		textureHeight_ = 224;
+		logDebug("Renderer: texture view created");
+		return true;
+	}
+
+	bool D3D11Renderer::ensureSourceTexture(int width, int height) {
+		if (!device_ || width <= 0 || height <= 0) {
+			return false;
+		}
+		if (texture_ && width == textureWidth_ && height == textureHeight_) {
+			return true;
+		}
+		textureView_.Reset();
+		texture_.Reset();
 		D3D11_TEXTURE2D_DESC td {};
-		td.Width = 320;
-		td.Height = 224;
+		td.Width = static_cast<UINT>(width);
+		td.Height = static_cast<UINT>(height);
 		td.MipLevels = 1;
 		td.ArraySize = 1;
 		td.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
@@ -431,17 +449,20 @@ float4 CompositePS(VSOut i) : SV_TARGET {
 		td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
 		td.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
 		if (FAILED(device_->CreateTexture2D(&td, nullptr, &texture_))) {
+			texture_.Reset();
 			return false;
 		}
-		logDebug("Renderer: texture created");
 		D3D11_SHADER_RESOURCE_VIEW_DESC sv {};
 		sv.Format = td.Format;
 		sv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
 		sv.Texture2D.MipLevels = 1;
 		if (FAILED(device_->CreateShaderResourceView(texture_.Get(), &sv, &textureView_))) {
+			textureView_.Reset();
+			texture_.Reset();
 			return false;
 		}
-		logDebug("Renderer: texture view created");
+		textureWidth_ = width;
+		textureHeight_ = height;
 		return true;
 	}
 
@@ -558,8 +579,12 @@ float4 CompositePS(VSOut i) : SV_TARGET {
 	}
 
 	bool D3D11Renderer::upload(const u32* pixels, int width, int height) {
-		if (!texture_ || !context_) {
+		if (!device_ || !context_ || !pixels || width <= 0 || height <= 0) {
 			logWarn("D3D11: upload skipped (texture=%d context=%d)", texture_ ? 1 : 0, context_ ? 1 : 0);
+			return false;
+		}
+		if (!ensureSourceTexture(width, height)) {
+			logWarn("D3D11: source texture resize failed (%dx%d)", width, height);
 			return false;
 		}
 		D3D11_MAPPED_SUBRESOURCE mapped {};
@@ -625,7 +650,7 @@ float4 CompositePS(VSOut i) : SV_TARGET {
 			struct BicubicParams {
 				float srcW, srcH, pad0, pad1;
 			};
-			BicubicParams bp { 320.0f, 224.0f, 0.0f, 0.0f };
+			BicubicParams bp { static_cast<float>(textureWidth_), static_cast<float>(textureHeight_), 0.0f, 0.0f };
 			D3D11_MAPPED_SUBRESOURCE bicubicMapped {};
 			if (SUCCEEDED(context_->Map(bicubicCb_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &bicubicMapped))) {
 				std::memcpy(bicubicMapped.pData, &bp, sizeof(bp));
@@ -645,17 +670,17 @@ float4 CompositePS(VSOut i) : SV_TARGET {
 		// The active picture is centred horizontally in the staging texture
 		// (256-wide H32/SNES pictures carry 32-pixel side borders); vertically
 		// SNES supplies the active display band inside the 224-row texture.
-		const int activeW = std::clamp(srcWidth, 1, kPresentTextureWidth);
-		const int activeTop = std::clamp(srcTop, 0, kPresentTextureHeight - 1);
-		const int activeH = std::clamp(srcHeight, 1, kPresentTextureHeight - activeTop);
+		const int activeW = std::clamp(srcWidth, 1, textureWidth_);
+		const int activeTop = std::clamp(srcTop, 0, textureHeight_ - 1);
+		const int activeH = std::clamp(srcHeight, 1, textureHeight_ - activeTop);
 		const PresentSourceRect source {
-			(kPresentTextureWidth - activeW) / 2,
+			(textureWidth_ - activeW) / 2,
 			activeTop,
 			activeW,
 			activeH
 		};
 		const PresentViewport viewport = computePresentViewport(
-			w, h, source, integerScale, wideScreen, fillWindow
+			w, h, source, integerScale, wideScreen, fillWindow, textureWidth_, textureHeight_
 		);
 		D3D11_VIEWPORT vp {};
 		vp.TopLeftX = viewport.x;

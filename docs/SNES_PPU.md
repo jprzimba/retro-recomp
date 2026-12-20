@@ -5,7 +5,7 @@ file, memories and a scanline-oriented software renderer sufficient to boot and
 render scenes in Super Mario World, Contra III, Super Castlevania IV, Chrono
 Trigger, Super Metroid, Mega Man X, Mortal Kombat, Mortal Kombat II, Mortal
 Kombat 3, Ultimate Mortal Kombat 3, F-Zero, Donkey Kong Country, Donkey Kong
-Country 2 and the five Street Fighter titles (see `docs/SNES_GAMES.md`).
+Country 2 and the five Street Fighter titles (see `docs/SNES.md`).
 Windows, colour math, per-line general HDMA register updates (direct/indirect
 tables, 1/2/4-byte units, destinations across the PPU register file) with a
 per-channel state machine (A2A/NTRL preloads, mid-frame enables,
@@ -24,7 +24,7 @@ modes 2-6 remain incomplete beyond the validated paths (hires Mode 5/6,
 direct colour, mosaic, HDMA to OAM/VRAM storage ports and exact dot-level
 mid-frame timing are still planned or partial), and Super Metroid's gameplay
 top-strip rendering defect remains unresolved, so the platform is not validated
-(`docs/SNES.md`, `docs/SNES_GAMES.md`).
+(`docs/SNES.md`).
 
 ## Implemented
 
@@ -299,7 +299,7 @@ top-strip rendering defect remains unresolved, so the platform is not validated
 - Still approximate/unvalidated overall: complete modes 2-6, mosaic, dot-level
   mid-frame CPU raster timing, audio mix/gain calibration and interpolation, the
   Super Metroid top-strip defect and broader gameplay/control evidence remain
-  pending (`docs/SNES_GAMES.md`).
+  pending (`docs/SNES.md`).
 - Donkey Kong Country (U) (V1.2): title frame 2400 and Kongo Jungle map
   frame 4900 match Snes9x 1.63 within RGB565 rounding (0 px >16, max delta 2);
   Jungle Hijinxs frames 5900 and 6800 aligned to Snes9x frames 5907 and

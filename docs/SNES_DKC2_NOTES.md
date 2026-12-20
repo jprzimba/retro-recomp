@@ -187,4 +187,4 @@ aligned frames:
 - PPU modes 2-6 completeness, mosaic, exact dot-level mid-frame timing,
   Super Metroid's top-strip defect and the full compatibility evidence standard
   remain outside this title's validated path (`docs/SNES.md`,
-  `docs/SNES_GAMES.md`).
+  `docs/SNES.md`).

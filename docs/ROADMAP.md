@@ -8,7 +8,7 @@ retro platforms over time.
 
 **Where that stands today.** Exactly one platform is implemented: the Sega
 Mega Drive (68000 → IR → Windows x86-64), built and validated game by game
-(see `COMPATIBILITY.md` and `GAMES.md`). Phases 1-8 below are that first
+(see `docs/COMPATIBILITY.md`). Phases 1-8 below are that first
 platform's history and remaining Mega Drive work. No other retro platform
 has a decoder, JIT path, or hardware model yet; Phase 9 is the
 platform-expansion programme, and nothing in it is supported until its own
@@ -80,7 +80,7 @@ folder untouched):
 - **Release packaging:** `ReleaseSNES/` via `snes/release.*`, kept out of the
   Mega Drive `Release/` folder.
 - **Documentation:** `docs/SNES.md`, `SNES_ARCHITECTURE.md`, `SNES_CPU.md`,
-  `SNES_PPU.md`, `SNES_AUDIO.md` and the game list `SNES_GAMES.md`.
+  `SNES_PPU.md` and `SNES_AUDIO.md`.
 - **Launcher ROM identification and conversion:** `retrolauncher` links
   `snescore` and uses `common/platform_id.*` to identify the console of the
   selected ROM (SNES header probe first, then the `SEGA` signature, then the
@@ -182,7 +182,7 @@ folder untouched):
   shadow and audio RMS 1.0007x after OAM VBlank/force-blank reload and top-edge
   sprite-wrap fixes (`docs/SNES_DKC2_NOTES.md`). Mega Man X2/X3 use the new
   experimental Capcom Cx4 coprocessor (cartridge type `$F3` at `$6000-$7FFF`);
-  its self-test passes and both titles are listed in `docs/SNES_GAMES.md` after
+  its self-test passes and both titles are listed in `docs/SNES.md` after
   maintainer compile/gameplay validation. The five Street Fighter titles
   (World Warrior, Turbo, The New, Fight Again, SFA2) reach first fights with
   controls/audio; aligned fight frames match Snes9x 1.63 at 0 px >4 (VRAM
@@ -221,7 +221,7 @@ folder untouched):
   active audio (`docs/SNES_MARIO_KART_NOTES.md`); Star Fox, Star Fox 2
   (Beta) and the Super Mario World Hell Edition/Winter hacks are
   maintainer-validated on the current core. All current `roms/` dumps are
-  maintainer-validated for playability (`docs/SNES_GAMES.md`).
+  maintainer-validated for playability (`docs/SNES.md`).
   Super Metroid's gameplay top-strip rendering defect remains
   unresolved, and dynamic fight/attract timing phases plus waveform/resampler
   audio validation remain open.
@@ -243,7 +243,7 @@ on the current batch), complete PPU modes 2-6,
 mosaic and exact mid-frame timing, resolution of Super Metroid's gameplay
 top-strip defect, broader Snes9x gameplay/control comparisons, SRAM
 persistence, formal control-input validation, JIT inlining of hot operations,
-and the full compatibility evidence in `docs/SNES_GAMES.md` before any SNES
+and the full compatibility evidence in `docs/SNES.md` before any SNES
 support claim.
 
 ## Mega Drive platform (first platform) - Phases 1-8
@@ -347,5 +347,5 @@ Multi-platform expansion (Phase 9):
    targets and `docs/SNES*.md` documentation are in place. Next: implement
    the 65C816 decoder/interpreter/JIT, then the PPU/APU hardware model.
 8. Implement that platform end to end per Phase 9 step 3, with its own
-   documents and compatibility evidence (`docs/SNES_GAMES.md`), before
+   documents and compatibility evidence (`docs/SNES.md`), before
    claiming any support.

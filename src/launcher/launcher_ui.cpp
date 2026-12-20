@@ -12,6 +12,8 @@
 #include "core/snes/cache.h"
 #include "core/snes/patches.h"
 #include "core/snes/release.h"
+#include "core/psx/release.h"
+#include "core/psx/recompiler/jit.h"
 #include <commdlg.h>
 #include <commctrl.h>
 #include <shellapi.h>
@@ -53,6 +55,8 @@ namespace RetroRecomp {
 		constexpr int WM_APP_PROGRESS = WM_APP + 2;
 		constexpr int WM_APP_RECOMPILE_DONE = WM_APP + 3;
 		constexpr int WM_APP_GAME_DONE = WM_APP + 4;
+		constexpr int WM_APP_TASK_PROGRESS = WM_APP + 5;
+		constexpr int WM_APP_LOAD_DONE = WM_APP + 6;
 
 		LauncherWindow* g_launcher = nullptr;
 
@@ -60,6 +64,27 @@ namespace RetroRecomp {
 			HWND launcher = nullptr;
 			std::string exePath;
 			std::string workingDirectory;
+		};
+
+		struct TaskProgressMessage {
+			int percent = 0;
+			std::string status;
+		};
+
+		struct PsxLoadResult {
+			bool ok = false;
+			std::string path;
+			std::string detail;
+			RetroRecomp::psx::PsxDisc disc;
+			std::string error;
+		};
+
+		struct PsxCompileResult {
+			bool ok = false;
+			bool packaged = false;
+			std::string cachePath;
+			std::string releaseExe;
+			std::string error;
 		};
 
 		unsigned __stdcall gameThreadProc(void* param) {
@@ -224,7 +249,7 @@ namespace RetroRecomp {
 			return CreateWindowExW(0, L"STATIC", t, WS_CHILD | WS_VISIBLE | style, 0, 0, 10, 10, hwnd_, nullptr, instance_, nullptr);
 		};
 		title_ = text(L"RETRO RECOMP", SS_LEFT);
-		subtitle_ = text(L"Retro platforms \x2192 native PC code \x2022 Mega Drive: 68000 \x2192 x86-64 \x2022 SNES: 65C816 \x2192 x86-64", SS_LEFT);
+		subtitle_ = text(L"Retro platforms \x2192 native PC code \x2022 Mega Drive: 68000 \x2192 x86-64 \x2022 SNES: 65C816 \x2192 x86-64 \x2022 PlayStation: MIPS R3000A \x2192 x86-64", SS_LEFT);
 		SendMessageW(title_, WM_SETFONT, reinterpret_cast<WPARAM>(titleFont_), TRUE);
 		SendMessageW(subtitle_, WM_SETFONT, reinterpret_cast<WPARAM>(subtitleFont_), TRUE);
 
@@ -292,7 +317,7 @@ namespace RetroRecomp {
 			MoveWindow(start_, margin + 162, buttonY, 150, 40, TRUE);
 			MoveWindow(settingsButton_, margin + 324, buttonY, 120, 40, TRUE);
 			MoveWindow(clearCache_, margin + 456, buttonY, 120, 40, TRUE);
-			MoveWindow(progress_, margin, buttonY + 52, wdt - margin * 2, 14, TRUE);
+			MoveWindow(progress_, margin, buttonY + 50, wdt - margin * 2, 18, TRUE);
 			MoveWindow(status_, margin, buttonY + 72, wdt - margin * 2, 22, TRUE);
 			const int queueY = buttonY + 104;
 			MoveWindow(queueList_, margin, queueY, wdt - margin * 2 - 250, 84, TRUE);
@@ -411,7 +436,7 @@ namespace RetroRecomp {
 			oldFont = SelectObject(dc, subtitleFont_);
 			SetTextColor(dc, RGB(170, 182, 205));
 			RECT subRect { 28, 52, rc.right - 28, 74 };
-			DrawTextW(dc, L"Retro platforms \x2192 native PC code \x2022 Mega Drive: 68000 \x2192 x86-64 \x2022 SNES: 65C816 \x2192 x86-64", -1, &subRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+			DrawTextW(dc, L"Retro platforms \x2192 native PC code \x2022 Mega Drive: 68000 \x2192 x86-64 \x2022 SNES: 65C816 \x2192 x86-64 \x2022 PlayStation: MIPS R3000A \x2192 x86-64", -1, &subRect, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
 			SelectObject(dc, oldFont);
 			oldFont = SelectObject(dc, subtitleFont_);
 			SetTextColor(dc, RGB(130, 170, 255));
@@ -450,12 +475,12 @@ namespace RetroRecomp {
 		}
 		// Custom progress bar (the themed progress control is hidden).
 		{
-			RECT track { 28, 340, rc.right - 28, 354 };
-			fillRoundGradient(dc, track, RGB(34, 40, 56), RGB(24, 28, 40), 7);
-			const int pos = static_cast<int>(SendMessageW(progress_, PBM_GETPOS, 0, 0));
+			RECT track { 28, 338, rc.right - 28, 356 };
+			fillRoundGradient(dc, track, RGB(34, 40, 56), RGB(24, 28, 40), 8);
+			const int pos = std::clamp(static_cast<int>(SendMessageW(progress_, PBM_GETPOS, 0, 0)), 0, 100);
 			if (pos > 0) {
 				RECT fill = track;
-				fill.right = track.left + (track.right - track.left) * std::clamp(pos, 0, 100) / 100;
+				fill.right = track.left + (track.right - track.left) * pos / 100;
 				if (fill.right > fill.left + 8) {
 					fillGradient(dc, fill, RGB(60, 170, 255), RGB(0, 110, 225));
 				}
@@ -463,10 +488,21 @@ namespace RetroRecomp {
 			HPEN pen = CreatePen(PS_SOLID, 1, RGB(58, 70, 98));
 			HGDIOBJ oldPen = SelectObject(dc, pen);
 			HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(NULL_BRUSH));
-			RoundRect(dc, track.left, track.top, track.right, track.bottom, 7, 7);
+			RoundRect(dc, track.left, track.top, track.right, track.bottom, 8, 8);
 			SelectObject(dc, oldBrush);
 			SelectObject(dc, oldPen);
 			DeleteObject(pen);
+			if (loading_ || working_ || pos > 0) {
+				wchar_t pctBuf[16] {};
+				std::swprintf(pctBuf, sizeof(pctBuf) / sizeof(pctBuf[0]), L"%d%%", pos);
+				HGDIOBJ oldFont = SelectObject(dc, logFont_);
+				SetBkMode(dc, TRANSPARENT);
+				SetTextColor(dc, RGB(235, 242, 255));
+				RECT pctRect = track;
+				pctRect.right -= 10;
+				DrawTextW(dc, pctBuf, -1, &pctRect, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
+				SelectObject(dc, oldFont);
+			}
 		}
 	}
 
@@ -510,7 +546,7 @@ namespace RetroRecomp {
 			RowKind kind;
 			int param; // ToggleField / PercentField / PadAction, by kind
 			int player = 0; // binding rows only: 0 = Player 1, 1 = Player 2
-			bool snes = false; // binding rows: true = SNES SnesPadAction bindings
+			u8 bindingPlatform = 0; // binding rows: 0 = Mega Drive, 1 = SNES, 2 = PlayStation
 		};
 
 		const wchar_t* const kActionLabels[PA_Count] = {
@@ -523,7 +559,16 @@ namespace RetroRecomp {
 			L"A", L"B", L"X", L"Y", L"L", L"R", L"Start", L"Select"
 		};
 
-		const std::vector<SettingsRowDef> &settingsRowsForCategory(int category, bool snes, bool showSfa2Patches) {
+		const wchar_t* const kPsxActionLabels[psx::kPsxActionCount] = {
+			L"D-Pad Up", L"D-Pad Down", L"D-Pad Left", L"D-Pad Right",
+			L"Triangle", L"Circle", L"Cross", L"Square",
+			L"L1", L"L2", L"R1", L"R2",
+			L"L3", L"R3", L"Start", L"Select"
+		};
+
+		const std::vector<SettingsRowDef> &settingsRowsForCategory(int category, RomPlatform platform, bool showSfa2Patches) {
+			const bool snes = platform == RomPlatform::Snes;
+			const bool psx = platform == RomPlatform::Psx;
 			static const std::vector<SettingsRowDef> kVideo = {
 				{ L"Window Mode", L"Window: resizable window. Borderless: borderless window at the selected resolution. Fullscreen: exclusive full screen.", RowKind::WindowMode, 0 },
 				{ L"Resolution", L"Game window resolution (Window and Borderless modes).", RowKind::Resolution, 0 },
@@ -612,10 +657,40 @@ namespace RetroRecomp {
 				}
 				return rows;
 			}();
+			static const std::vector<SettingsRowDef> kControlsPsx = [] {
+				std::vector<SettingsRowDef> rows;
+				static constexpr const wchar_t* kPlayerHeaders[2][3] = {
+					{ L"PLAYER 1 - KEYBOARD", L"PLAYER 1 - XBOX CONTROLLER",
+					  L"PLAYER 1 - PLAYSTATION (DUALSHOCK 4 / DUALSENSE)" },
+					{ L"PLAYER 2 - KEYBOARD", L"PLAYER 2 - XBOX CONTROLLER",
+					  L"PLAYER 2 - PLAYSTATION (DUALSHOCK 4 / DUALSENSE)" }
+				};
+				for (int player = 0; player < 2; ++player) {
+					rows.push_back({ kPlayerHeaders[player][0], L"", RowKind::Header, 0 });
+					for (int i = 0; i < psx::kPsxActionCount; ++i) {
+						rows.push_back({ kPsxActionLabels[i], L"Click (or press Enter) and press a key. Esc cancels; Backspace/Delete unbinds.",
+						                 RowKind::BindKeyboard, i, player, 2 });
+					}
+					rows.push_back({ kPlayerHeaders[player][1], L"", RowKind::Header, 0 });
+					for (int i = 0; i < psx::kPsxActionCount; ++i) {
+						rows.push_back({ kPsxActionLabels[i], L"Click (or press Enter) and press a button on this player's controller (Player 1: first connected pad, Player 2: second). Esc cancels.",
+						                 RowKind::BindXbox, i, player, 2 });
+					}
+					rows.push_back({ kPlayerHeaders[player][2], L"", RowKind::Header, 0 });
+					for (int i = 0; i < psx::kPsxActionCount; ++i) {
+						rows.push_back({ kPsxActionLabels[i], L"Click (or press Enter) and press a button on this player's PlayStation controller (Player 1: first pad seen, Player 2: second). Esc cancels.",
+						                 RowKind::BindSony, i, player, 2 });
+					}
+				}
+				return rows;
+			}();
 			if (category == 1) {
 				return showSfa2Patches ? kAudioSnes : kAudio;
 			}
 			if (category == 2) {
+				if (psx) {
+					return kControlsPsx;
+				}
 				return snes ? kControlsSnes : kControls;
 			}
 			return kVideo;
@@ -803,7 +878,7 @@ namespace RetroRecomp {
 			drawAngledTab(dc, cr, i == settingsCategory_, kCategories[i], tabFont_);
 		}
 
-		const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes, sfa2PatchesAvailable());
+		const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform, sfa2PatchesAvailable());
 		const RECT list = settingsListRect(rc);
 		const int visible = std::max(1, static_cast<int>(list.bottom - list.top) / kRowSlotH);
 		// Draw the visible window of rows.
@@ -1042,7 +1117,7 @@ namespace RetroRecomp {
 	}
 
 	std::wstring LauncherWindow::rowValueText(int rowIndex) const {
-		const SettingsRowDef &row = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes, sfa2PatchesAvailable())[rowIndex];
+		const SettingsRowDef &row = settingsRowsForCategory(settingsCategory_, platformInfo_.platform, sfa2PatchesAvailable())[rowIndex];
 		switch (row.kind) {
 			case RowKind::WindowMode: {
 				static constexpr const wchar_t* kNames[] = { L"Window", L"Borderless", L"Fullscreen" };
@@ -1120,17 +1195,26 @@ namespace RetroRecomp {
 				return std::to_wstring(std::clamp(pct, 0, 100)) + L"%";
 			}
 			case RowKind::BindKeyboard:
-				if (row.snes) {
+				if (row.bindingPlatform == 2) {
+					return keyName(settings_.psxPlayerBindings[row.player].keyboardVk[row.param]);
+				}
+				if (row.bindingPlatform == 1) {
 					return keyName(settings_.snesPlayerBindings[row.player].keyboardVk[row.param]);
 				}
 				return keyName(settings_.playerBindings[row.player].keyboardVk[row.param]);
 			case RowKind::BindXbox:
-				if (row.snes) {
+				if (row.bindingPlatform == 2) {
+					return xboxMaskName(settings_.psxPlayerBindings[row.player].xinputMask[row.param]);
+				}
+				if (row.bindingPlatform == 1) {
 					return xboxMaskName(settings_.snesPlayerBindings[row.player].xinputMask[row.param]);
 				}
 				return xboxMaskName(settings_.playerBindings[row.player].xinputMask[row.param]);
 			case RowKind::BindSony:
-				if (row.snes) {
+				if (row.bindingPlatform == 2) {
+					return sonyMaskName(settings_.psxPlayerBindings[row.player].sonyMask[row.param]);
+				}
+				if (row.bindingPlatform == 1) {
 					return sonyMaskName(settings_.snesPlayerBindings[row.player].sonyMask[row.param]);
 				}
 				return sonyMaskName(settings_.playerBindings[row.player].sonyMask[row.param]);
@@ -1141,7 +1225,7 @@ namespace RetroRecomp {
 	}
 
 	void LauncherWindow::settingsAdjustSelected(int delta) {
-		const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes, sfa2PatchesAvailable());
+		const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform, sfa2PatchesAvailable());
 		if (settingsRow_ < 0 || settingsRow_ >= static_cast<int>(rows.size())) {
 			return;
 		}
@@ -1268,7 +1352,7 @@ namespace RetroRecomp {
 	}
 
 	void LauncherWindow::settingsSelectRelative(int delta) {
-		const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes, sfa2PatchesAvailable());
+		const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform, sfa2PatchesAvailable());
 		if (rows.empty()) {
 			return;
 		}
@@ -1326,17 +1410,28 @@ namespace RetroRecomp {
 	} // namespace
 
 	void LauncherWindow::startCapture(CaptureKind kind) {
-		const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes, sfa2PatchesAvailable());
+		const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform, sfa2PatchesAvailable());
 		if (settingsRow_ < 0 || settingsRow_ >= static_cast<int>(rows.size())) {
 			return;
 		}
 		captureKind_ = kind;
 		captureAction_ = rows[settingsRow_].param;
 		capturePlayer_ = rows[settingsRow_].player;
-		captureSnes_ = rows[settingsRow_].snes;
+		captureSnes_ = rows[settingsRow_].bindingPlatform == 1;
+		capturePsx_ = rows[settingsRow_].bindingPlatform == 2;
+		auto xinputButtons = [](const XINPUT_STATE &xi) {
+			u16 buttons = xi.Gamepad.wButtons;
+			if (xi.Gamepad.bLeftTrigger > 30) {
+				buttons = static_cast<u16>(buttons | 0x0400);
+			}
+			if (xi.Gamepad.bRightTrigger > 30) {
+				buttons = static_cast<u16>(buttons | 0x0800);
+			}
+			return buttons;
+		};
 		if (kind == CaptureKind::Xbox) {
 			XINPUT_STATE xi {};
-			captureBaselineX_ = assignedXboxState(capturePlayer_, xi) ? xi.Gamepad.wButtons : 0;
+			captureBaselineX_ = assignedXboxState(capturePlayer_, xi) ? xinputButtons(xi) : 0;
 		} else if (kind == CaptureKind::Sony) {
 			captureBaselineSony_ = pollSonyAbstract(capturePlayer_);
 		}
@@ -1351,6 +1446,7 @@ namespace RetroRecomp {
 		captureAction_ = -1;
 		capturePlayer_ = 0;
 		captureSnes_ = false;
+		capturePsx_ = false;
 		KillTimer(hwnd_, ID_CAPTURE_TIMER);
 		InvalidateRect(hwnd_, nullptr, TRUE);
 	}
@@ -1361,9 +1457,18 @@ namespace RetroRecomp {
 			if (!assignedXboxState(capturePlayer_, xi)) {
 				return;
 			}
-			const u16 diff = static_cast<u16>(xi.Gamepad.wButtons & ~captureBaselineX_);
+			u16 buttons = xi.Gamepad.wButtons;
+			if (xi.Gamepad.bLeftTrigger > 30) {
+				buttons = static_cast<u16>(buttons | 0x0400);
+			}
+			if (xi.Gamepad.bRightTrigger > 30) {
+				buttons = static_cast<u16>(buttons | 0x0800);
+			}
+			const u16 diff = static_cast<u16>(buttons & ~captureBaselineX_);
 			if (diff) {
-				if (captureSnes_) {
+				if (capturePsx_) {
+					settings_.psxPlayerBindings[capturePlayer_].xinputMask[captureAction_] = diff;
+				} else if (captureSnes_) {
 					settings_.snesPlayerBindings[capturePlayer_].xinputMask[captureAction_] = diff;
 				} else {
 					settings_.playerBindings[capturePlayer_].xinputMask[captureAction_] = diff;
@@ -1374,7 +1479,9 @@ namespace RetroRecomp {
 		} else if (captureKind_ == CaptureKind::Sony && captureAction_ >= 0) {
 			const u32 diff = pollSonyAbstract(capturePlayer_) & ~captureBaselineSony_;
 			if (diff) {
-				if (captureSnes_) {
+				if (capturePsx_) {
+					settings_.psxPlayerBindings[capturePlayer_].sonyMask[captureAction_] = diff;
+				} else if (captureSnes_) {
 					settings_.snesPlayerBindings[capturePlayer_].sonyMask[captureAction_] = diff;
 				} else {
 					settings_.playerBindings[capturePlayer_].sonyMask[captureAction_] = diff;
@@ -1390,7 +1497,9 @@ namespace RetroRecomp {
 			if (vk == VK_ESCAPE) {
 				finishCapture(true);
 			} else if (vk == VK_BACK || vk == VK_DELETE) {
-				if (captureSnes_) {
+				if (capturePsx_) {
+					settings_.psxPlayerBindings[capturePlayer_].keyboardVk[captureAction_] = 0;
+				} else if (captureSnes_) {
 					settings_.snesPlayerBindings[capturePlayer_].keyboardVk[captureAction_] = 0;
 				} else {
 					settings_.playerBindings[capturePlayer_].keyboardVk[captureAction_] = 0;
@@ -1398,7 +1507,9 @@ namespace RetroRecomp {
 				commitSettings();
 				finishCapture(false);
 			} else if (vk != VK_SHIFT && vk != VK_CONTROL && vk != VK_MENU && vk != VK_LWIN && vk != VK_RWIN) {
-				if (captureSnes_) {
+				if (capturePsx_) {
+					settings_.psxPlayerBindings[capturePlayer_].keyboardVk[captureAction_] = static_cast<int>(vk);
+				} else if (captureSnes_) {
 					settings_.snesPlayerBindings[capturePlayer_].keyboardVk[captureAction_] = static_cast<int>(vk);
 				} else {
 					settings_.playerBindings[capturePlayer_].keyboardVk[captureAction_] = static_cast<int>(vk);
@@ -1441,15 +1552,15 @@ namespace RetroRecomp {
 
 	void LauncherWindow::updateButtons() {
 		const bool hasQueued = firstQueuedIndex() >= 0;
-		EnableWindow(recompile_, (romLoaded_ || hasQueued) && !working_ && !gameRunning_);
-		EnableWindow(start_, compiled_ && !working_ && !gameRunning_);
-		EnableWindow(browse_, !working_ && !gameRunning_);
-		EnableWindow(settingsButton_, !working_ && !gameRunning_);
-		EnableWindow(clearCache_, !working_ && !gameRunning_);
-		EnableWindow(queueList_, !working_ && !gameRunning_);
+		EnableWindow(recompile_, (romLoaded_ || hasQueued) && !loading_ && !working_ && !gameRunning_);
+		EnableWindow(start_, compiled_ && !loading_ && !working_ && !gameRunning_);
+		EnableWindow(browse_, !loading_ && !working_ && !gameRunning_);
+		EnableWindow(settingsButton_, !loading_ && !working_ && !gameRunning_);
+		EnableWindow(clearCache_, !loading_ && !working_ && !gameRunning_);
+		EnableWindow(queueList_, !loading_ && !working_ && !gameRunning_);
 		const int sel = queueList_ ? static_cast<int>(SendMessageW(queueList_, LB_GETCURSEL, 0, 0)) : -1;
-		EnableWindow(queueRemove_, !working_ && !gameRunning_ && sel >= 0);
-		EnableWindow(queueClear_, !working_ && !gameRunning_ && !queue_.empty());
+		EnableWindow(queueRemove_, !loading_ && !working_ && !gameRunning_ && sel >= 0);
+		EnableWindow(queueClear_, !loading_ && !working_ && !gameRunning_ && !queue_.empty());
 	}
 
 	void LauncherWindow::setStatus(const std::string &text) {
@@ -1470,7 +1581,105 @@ namespace RetroRecomp {
 		SendMessageW(logEdit_, EM_SCROLLCARET, 0, 0);
 	}
 
+	void LauncherWindow::setTaskProgress(int percent, const std::string &status) {
+		const int pct = std::clamp(percent, 0, 100);
+		if (progress_) {
+			SendMessageW(progress_, PBM_SETPOS, static_cast<WPARAM>(pct), 0);
+		}
+		statusText_ = status + " (" + std::to_string(pct) + "%)";
+		if (hwnd_) {
+			InvalidateRect(hwnd_, nullptr, TRUE);
+		}
+	}
+
+	void LauncherWindow::loadPsxDiscAsync(const std::string &path, const std::string &detail) {
+		if (loadWorker_.joinable()) {
+			loadWorker_.join();
+		}
+		loading_ = true;
+		romLoaded_ = false;
+		compiled_ = false;
+		report_ = {};
+		snesReport_ = {};
+		SetWindowTextW(romEdit_, w(path).c_str());
+		infoText_ = "Loading PlayStation disc image...";
+		updateButtons();
+		setTaskProgress(0, "Loading PlayStation disc image");
+		appendLog("[ROM] Loading PlayStation disc: " + std::filesystem::path(toWide(path)).filename().string() + " ...");
+		loadWorker_ = std::thread([this, path, detail]() {
+			RetroRecomp::psx::PsxDisc disc;
+			auto lastPct = std::make_shared<int>(-1);
+			const bool ok = disc.load(path, [this, lastPct](u64 done, u64 total) {
+				const int pct = total ? static_cast<int>((done * 100) / total) : 0;
+				if (pct == *lastPct || closing_.load()) {
+					return;
+				}
+				*lastPct = pct;
+				auto* msg = new TaskProgressMessage { pct, "Loading PlayStation disc (SHA-256)" };
+				PostMessageW(hwnd_, WM_APP_TASK_PROGRESS, 0, reinterpret_cast<LPARAM>(msg));
+			});
+			auto* result = new PsxLoadResult;
+			result->ok = ok;
+			result->path = path;
+			result->detail = detail;
+			result->disc = std::move(disc);
+			result->error = result->disc.info.validationMessage;
+			PostMessageW(hwnd_, WM_APP_LOAD_DONE, ok ? 1 : 0, reinterpret_cast<LPARAM>(result));
+		});
+	}
+
+	void LauncherWindow::finishPsxDiscLoad(bool ok, const std::string &path, const std::string &detail, const RetroRecomp::psx::PsxDisc &disc, const std::string &error) {
+		if (!ok) {
+			romLoaded_ = compiled_ = false;
+			SetWindowTextW(romEdit_, w(path).c_str());
+			infoText_ = "PlayStation disc image could not be loaded: " + (error.empty() ? disc.info.validationMessage : error);
+			setStatus("PSX disc load failed.");
+			appendLog("[ROM] PlayStation disc load failed: " + infoText_);
+			if (progress_) {
+				SendMessageW(progress_, PBM_SETPOS, 0, 0);
+			}
+			updateButtons();
+			return;
+		}
+		psxDisc_ = disc;
+		snesRom_ = RetroRecomp::snes::SnesRom {};
+		rom_ = Rom {};
+		rom_.path = path;
+		rom_.fileName = std::filesystem::path(toWide(path)).filename().string();
+		platformInfo_.platform = RomPlatform::Psx;
+		platformInfo_.consoleName = "Sony PlayStation";
+		platformInfo_.detail = detail.empty() ? "PLAYSTATION ISO9660 volume" : detail;
+		romLoaded_ = true;
+		report_ = {};
+		snesReport_ = {};
+		SetWindowTextW(romEdit_, w(rom_.path).c_str());
+		writeLastRomPath(rom_.path);
+		updateRomInfo();
+		const std::string releaseDir = joinPath(findProjectRoot(), "ReleasePSX");
+		compiled_ = RetroRecomp::psx::psxReleaseBuildMatches(releaseDir, rom_.path, psxDisc_.sha256);
+		updateButtons();
+		appendLog("[ROM] Loaded " + rom_.fileName + " (" + std::to_string(psxDisc_.info.fileSize) + " bytes)");
+		appendLog("[ROM] Console identified: " + platformInfo_.consoleName + " - " + platformInfo_.detail);
+		appendLog("[ROM] PSX disc: " + psxDisc_.info.volumeId + " (" + psxDisc_.info.region + "), boot " + psxDisc_.info.bootFile + ", entry $" + [&] { char b[16]; std::snprintf(b, sizeof b, "%08X", psxDisc_.info.entryPc); return std::string(b); }());
+		if (compiled_) {
+			appendLog("[Release] Existing PSX build ready: " + RetroRecomp::psx::psxReleaseExePath(rom_.path, releaseDir));
+			setStatus("Ready to play. Start Game is enabled.");
+		} else {
+			setStatus("PlayStation disc loaded. Recompile disc to create the ReleasePSX build (a 512 KiB BIOS is required at runtime).");
+		}
+		if (progress_) {
+			SendMessageW(progress_, PBM_SETPOS, 100, 0);
+		}
+		InvalidateRect(hwnd_, nullptr, TRUE);
+	}
+
 	void LauncherWindow::loadRom(const std::string &path) {
+		std::string psxDetail;
+		if (RetroRecomp::psx::probePsxImageFile(path, &psxDetail)) {
+			loadPsxDiscAsync(path, psxDetail);
+			return;
+		}
+
 		Rom rom;
 		if (!rom.load(path)) {
 			romLoaded_ = compiled_ = false;
@@ -1484,6 +1693,7 @@ namespace RetroRecomp {
 
 		if (platformInfo_.platform == RomPlatform::Snes) {
 			const bool containerOk = snesRom_.loadFromMemory(rom.data, rom.fileName);
+			psxDisc_ = RetroRecomp::psx::PsxDisc {};
 			rom_ = std::move(rom);
 			romLoaded_ = true;
 			report_ = {};
@@ -1514,6 +1724,7 @@ namespace RetroRecomp {
 		}
 
 		snesRom_ = RetroRecomp::snes::SnesRom {};
+		psxDisc_ = RetroRecomp::psx::PsxDisc {};
 		rom_ = std::move(rom);
 		romLoaded_ = true;
 		compiled_ = false;
@@ -1547,6 +1758,36 @@ namespace RetroRecomp {
 		std::ostringstream os;
 		if (!romLoaded_) {
 			infoText_.clear();
+			return;
+		}
+		if (platformInfo_.platform == RomPlatform::Psx) {
+			const RetroRecomp::psx::PsxDiscInfo &info = psxDisc_.info;
+			os << (info.volumeId.empty() ? std::string("PlayStation disc") : info.volumeId) << "\r\n";
+			os << "System: Sony PlayStation   Region: " << info.region << "   Size: " << info.fileSize << " bytes\r\n";
+			os << "Boot: " << info.bootFile << "   Entry: $";
+			char entry[16];
+			std::snprintf(entry, sizeof entry, "%08X", info.entryPc);
+			os << entry << "   Layout: ";
+			switch (info.layout) {
+				case RetroRecomp::psx::PsxDiscLayout::Raw2352Mode2:
+					os << "MODE2/2352";
+					break;
+				case RetroRecomp::psx::PsxDiscLayout::Raw2352Mode1:
+					os << "MODE1/2352";
+					break;
+				case RetroRecomp::psx::PsxDiscLayout::Iso9660_2048:
+					os << "ISO9660/2048";
+					break;
+				default:
+					os << "Unknown";
+					break;
+			}
+			os << "\r\nSHA-256: " << psxDisc_.sha256 << "\r\n";
+			os << "Requires a user-supplied 512 KiB PSX BIOS at runtime (not embedded).";
+			infoText_ = os.str();
+			if (hwnd_) {
+				InvalidateRect(hwnd_, nullptr, TRUE);
+			}
 			return;
 		}
 		if (platformInfo_.platform == RomPlatform::Snes) {
@@ -1644,10 +1885,11 @@ namespace RetroRecomp {
 		OPENFILENAMEW ofn {};
 		ofn.lStructSize = sizeof(ofn);
 		ofn.hwndOwner = hwnd_;
-		ofn.lpstrFilter = L"Retro ROMs (*.bin;*.md;*.gen;*.smd;*.smc;*.sfc;*.swc;*.fig)\0"
-						  L"*.bin;*.md;*.gen;*.smd;*.smc;*.sfc;*.swc;*.fig\0"
+		ofn.lpstrFilter = L"Retro ROMs (*.bin;*.md;*.gen;*.smd;*.smc;*.sfc;*.swc;*.fig;*.cue;*.iso)\0"
+						  L"*.bin;*.md;*.gen;*.smd;*.smc;*.sfc;*.swc;*.fig;*.cue;*.iso\0"
 						  L"Mega Drive ROMs (*.bin;*.md;*.gen;*.smd)\0*.bin;*.md;*.gen;*.smd\0"
 						  L"SNES ROMs (*.smc;*.sfc;*.swc;*.fig)\0*.smc;*.sfc;*.swc;*.fig\0"
+						  L"PlayStation images (*.cue;*.bin;*.iso)\0*.cue;*.bin;*.iso\0"
 						  L"All files (*.*)\0*.*\0";
 		ofn.lpstrFile = buffer.data();
 		ofn.nMaxFile = static_cast<DWORD>(buffer.size());
@@ -1721,6 +1963,58 @@ namespace RetroRecomp {
 			appendLog("[Recompile] Starting for " + rom_.fileName);
 			setStatus("Recompiling...");
 		}
+		if (platformInfo_.platform == RomPlatform::Psx) {
+			const RetroRecomp::psx::PsxDisc discCopy = psxDisc_;
+			const std::string discPath = rom_.path;
+			const std::string cacheDir = joinPath(findProjectRoot(), RetroRecomp::psx::kPsxCacheDirName);
+			const std::string releaseDir = joinPath(findProjectRoot(), "ReleasePSX");
+			const std::string gameExe = joinPath(executableDirectory(), "psxgame.exe");
+			worker_ = std::thread([this, discCopy, discPath, cacheDir, releaseDir, gameExe]() mutable {
+				auto postTask = [this](int percent, const std::string &text) {
+					if (closing_.load()) {
+						return;
+					}
+					auto* msg = new TaskProgressMessage { percent, text };
+					PostMessageW(hwnd_, WM_APP_TASK_PROGRESS, 0, reinterpret_cast<LPARAM>(msg));
+				};
+				auto* result = new PsxCompileResult;
+				postTask(0, "Preparing PlayStation cache");
+				std::string cachePath;
+				if (!RetroRecomp::psx::writeInitialPsxCache(discCopy, cacheDir, cachePath, result->error)) {
+					PostMessageW(hwnd_, WM_APP_RECOMPILE_DONE, 2, reinterpret_cast<LPARAM>(result));
+					return;
+				}
+				result->cachePath = cachePath;
+				postTask(5, "Packaging ReleasePSX disc image");
+				auto lastPct = std::make_shared<int>(-1);
+				const bool packaged = RetroRecomp::psx::writePsxReleaseBuild(
+					gameExe, releaseDir, discPath, discCopy, cachePath, result->error,
+					[this, lastPct, &postTask](u64 done, u64 total) {
+						const int pct = 5 + (total ? static_cast<int>((done * 94) / total) : 0);
+						if (pct <= *lastPct) {
+							return;
+						}
+						*lastPct = pct;
+						postTask(pct, "Packaging ReleasePSX disc image");
+					}
+				);
+				result->packaged = packaged;
+				if (packaged) {
+					result->releaseExe = RetroRecomp::psx::psxReleaseExePath(discPath, releaseDir);
+					result->ok = RetroRecomp::psx::psxReleaseBuildMatches(releaseDir, discPath, discCopy.sha256);
+					if (!result->ok && result->error.empty()) {
+						result->error = "release build verification failed";
+					}
+				} else if (result->error.empty()) {
+					result->error = "release packaging failed";
+				}
+				if (result->ok) {
+					postTask(100, "PlayStation release package ready");
+				}
+				PostMessageW(hwnd_, WM_APP_RECOMPILE_DONE, 2, reinterpret_cast<LPARAM>(result));
+			});
+			return;
+		}
 		if (platformInfo_.platform == RomPlatform::Snes) {
 			const RetroRecomp::snes::SnesRom romCopy = snesRom_;
 			const std::string cacheDir = joinPath(findProjectRoot(), RetroRecomp::snes::kSnesCacheDirName);
@@ -1756,6 +2050,12 @@ namespace RetroRecomp {
 			queue_[idx].status = "Converting";
 			refreshQueueList();
 			loadRom(queue_[idx].path);
+			if (loading_) {
+				// PSX disc hashing/parsing runs asynchronously; conversion starts
+				// from WM_APP_LOAD_DONE once the disc is ready.
+				pendingConvertAfterLoad_ = true;
+				return true;
+			}
 			if (!romLoaded_) {
 				queue_[idx].status = "Failed";
 				appendLog("[Queue] Could not load " + queue_[idx].fileName + "; skipping.");
@@ -1768,7 +2068,7 @@ namespace RetroRecomp {
 	}
 
 	void LauncherWindow::startRecompile() {
-		if (working_) {
+		if (working_ || loading_) {
 			return;
 		}
 		if (queue_.empty()) {
@@ -1800,17 +2100,25 @@ namespace RetroRecomp {
 	}
 
 	void LauncherWindow::startGame() {
-		if (!compiled_ || gameRunning_) {
+		if (!compiled_ || gameRunning_ || loading_ || working_) {
 			return;
 		}
 		const std::string root = findProjectRoot();
 		const bool snes = platformInfo_.platform == RomPlatform::Snes;
-		const std::string releaseDir = joinPath(root, snes ? "ReleaseSNES" : "Release");
+		const bool psx = platformInfo_.platform == RomPlatform::Psx;
+		const std::string releaseDir = joinPath(root, psx ? "ReleasePSX" : (snes ? "ReleaseSNES" : "Release"));
 		if (snes) {
 			if (!RetroRecomp::snes::snesReleaseBuildMatches(releaseDir, rom_.path, snesRom_.sha256)) {
 				compiled_ = false;
 				updateButtons();
 				setStatus("Recompile ROM to create the ReleaseSNES build.");
+				return;
+			}
+		} else if (psx) {
+			if (!RetroRecomp::psx::psxReleaseBuildMatches(releaseDir, rom_.path, psxDisc_.sha256)) {
+				compiled_ = false;
+				updateButtons();
+				setStatus("Recompile disc to create the ReleasePSX build.");
 				return;
 			}
 		} else if (!releaseBuildMatches(releaseDir, rom_.path, rom_.sha256)) {
@@ -1821,19 +2129,17 @@ namespace RetroRecomp {
 		}
 
 		// Apply the current launcher options without requiring a recompilation.
-		// The packaged game embeds its ROM; settings.ini is owned by the release
-		// build and can be edited from the in-game Extras panel.
-		if (!snes) {
+		// The packaged game embeds its ROM/disc; settings.ini is owned by the
+		// release build and can be edited from the in-game Extras panel.
+		if (psx || snes) {
+			settings_.save(joinPath(releaseDir, "settings.ini"));
+		} else {
 			std::error_code legacyEc;
 			std::filesystem::remove(toWide(joinPath(releaseDir, "game.ini")), legacyEc);
-		} else {
-			// Persist the current launcher options (including all audio fields)
-			// for the standalone SNES host before launching; the in-game F2
-			// Extras panel can also edit and save them afterwards.
-			settings_.save(joinPath(releaseDir, "settings.ini"));
 		}
 
-		const std::string exe = snes ? RetroRecomp::snes::snesReleaseExePath(rom_.path, releaseDir) : releaseExePath(rom_.path, releaseDir);
+		const std::string exe = psx ? RetroRecomp::psx::psxReleaseExePath(rom_.path, releaseDir)
+									: (snes ? RetroRecomp::snes::snesReleaseExePath(rom_.path, releaseDir) : releaseExePath(rom_.path, releaseDir));
 		working_ = true;
 		gameRunning_ = true;
 		updateButtons();
@@ -1854,8 +2160,9 @@ namespace RetroRecomp {
 
 	void LauncherWindow::clearCache() {
 		const bool snes = platformInfo_.platform == RomPlatform::Snes;
-		const std::string cacheDir = joinPath(findProjectRoot(), snes ? "snes_cache" : "cache");
-		const std::string ext = snes ? ".snc" : ".mdc";
+		const bool psx = platformInfo_.platform == RomPlatform::Psx;
+		const std::string cacheDir = joinPath(findProjectRoot(), psx ? RetroRecomp::psx::kPsxCacheDirName : (snes ? "snes_cache" : "cache"));
+		const std::string ext = psx ? RetroRecomp::psx::kPsxCacheExtension : (snes ? ".snc" : ".mdc");
 		int removed = 0;
 		std::error_code ec;
 		if (std::filesystem::exists(toWide(cacheDir))) {
@@ -1866,9 +2173,10 @@ namespace RetroRecomp {
 				}
 			}
 		}
-		const std::string releaseDir = joinPath(findProjectRoot(), snes ? "ReleaseSNES" : "Release");
+		const std::string releaseDir = joinPath(findProjectRoot(), psx ? "ReleasePSX" : (snes ? "ReleaseSNES" : "Release"));
 		appendLog("[Cache] Removed " + std::to_string(removed) + " cache file(s).");
-		compiled_ = snes ? RetroRecomp::snes::snesReleaseBuildMatches(releaseDir, rom_.path, snesRom_.sha256) : releaseBuildMatches(releaseDir, rom_.path, rom_.sha256);
+		compiled_ = psx ? RetroRecomp::psx::psxReleaseBuildMatches(releaseDir, rom_.path, psxDisc_.sha256)
+						: (snes ? RetroRecomp::snes::snesReleaseBuildMatches(releaseDir, rom_.path, snesRom_.sha256) : releaseBuildMatches(releaseDir, rom_.path, rom_.sha256));
 		report_ = {};
 		snesReport_ = {};
 		updateButtons();
@@ -1993,6 +2301,8 @@ namespace RetroRecomp {
 						settings_.sixButton = def.sixButton;
 						if (platformInfo_.platform == RomPlatform::Snes) {
 							settings_.resetSnesBindings();
+						} else if (platformInfo_.platform == RomPlatform::Psx) {
+							settings_.resetPsxBindings();
 						} else {
 							settings_.resetBindings();
 						}
@@ -2001,7 +2311,7 @@ namespace RetroRecomp {
 					InvalidateRect(hwnd_, nullptr, TRUE);
 					return 0;
 				}
-				const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes, sfa2PatchesAvailable());
+				const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform, sfa2PatchesAvailable());
 				const RECT list = settingsListRect(rc);
 				const int visible = std::max(1, static_cast<int>(list.bottom - list.top) / kRowSlotH);
 				for (int v = 0; v < visible; ++v) {
@@ -2043,7 +2353,7 @@ namespace RetroRecomp {
 				if (activeTab_ != Tab::Settings) {
 					return DefWindowProcW(hwnd_, msg, wp, lp);
 				}
-				const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes, sfa2PatchesAvailable());
+				const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform, sfa2PatchesAvailable());
 				if (settingsRow_ < 0 || settingsRow_ >= static_cast<int>(rows.size())) {
 					return 0;
 				}
@@ -2066,7 +2376,7 @@ namespace RetroRecomp {
 				RECT rc {};
 				GetClientRect(hwnd_, &rc);
 				POINT pt { x, y };
-				const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes, sfa2PatchesAvailable());
+				const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform, sfa2PatchesAvailable());
 				const RECT list = settingsListRect(rc);
 				const int visible = std::max(1, static_cast<int>(list.bottom - list.top) / kRowSlotH);
 				int hover = -1;
@@ -2105,7 +2415,7 @@ namespace RetroRecomp {
 					return DefWindowProcW(hwnd_, msg, wp, lp);
 				}
 				const int delta = static_cast<short>(HIWORD(wp));
-				const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes, sfa2PatchesAvailable());
+				const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform, sfa2PatchesAvailable());
 				RECT rc {};
 				GetClientRect(hwnd_, &rc);
 				const RECT list = settingsListRect(rc);
@@ -2220,13 +2530,61 @@ namespace RetroRecomp {
 				return 0;
 			}
 			case WM_APP_PROGRESS: {
+				const int pct = static_cast<int>(wp);
 				auto* msgText = reinterpret_cast<std::string*>(lp);
 				if (msgText) {
-					appendLog("[Recompile] " + *msgText + " (" + std::to_string(wp) + "%)");
+					appendLog("[Recompile] " + *msgText + " (" + std::to_string(pct) + "%)");
+					setTaskProgress(pct, *msgText);
 					delete msgText;
+				} else {
+					if (progress_) {
+						SendMessageW(progress_, PBM_SETPOS, wp, 0);
+					}
+					InvalidateRect(hwnd_, nullptr, TRUE);
 				}
-				SendMessageW(progress_, PBM_SETPOS, wp, 0);
-				setStatus(wp < 100 ? "Recompiling..." : "Finalizing...");
+				return 0;
+			}
+			case WM_APP_TASK_PROGRESS: {
+				std::unique_ptr<TaskProgressMessage> progressMsg(reinterpret_cast<TaskProgressMessage*>(lp));
+				if (progressMsg) {
+					setTaskProgress(progressMsg->percent, progressMsg->status);
+				}
+				return 0;
+			}
+			case WM_APP_LOAD_DONE: {
+				std::unique_ptr<PsxLoadResult> result(reinterpret_cast<PsxLoadResult*>(lp));
+				if (loadWorker_.joinable()) {
+					loadWorker_.join();
+				}
+				loading_ = false;
+				const bool convertPending = pendingConvertAfterLoad_;
+				pendingConvertAfterLoad_ = false;
+				if (result) {
+					finishPsxDiscLoad(result->ok, result->path, result->detail, result->disc, result->error);
+					if (convertPending) {
+						if (result->ok) {
+							if (convertingIndex_ >= 0 && convertingIndex_ < static_cast<int>(queue_.size())) {
+								beginConvertCurrent();
+							} else {
+								updateButtons();
+							}
+						} else if (convertingIndex_ >= 0 && convertingIndex_ < static_cast<int>(queue_.size())) {
+							const std::string failedName = queue_[convertingIndex_].fileName;
+							queue_[convertingIndex_].status = "Failed";
+							appendLog("[Queue] Could not load " + failedName + "; skipping.");
+							convertingIndex_ = -1;
+							refreshQueueList();
+							updateButtons();
+							if (!closing_.load()) {
+								startNextInQueue();
+							}
+						} else {
+							updateButtons();
+						}
+					}
+				} else {
+					updateButtons();
+				}
 				return 0;
 			}
 			case WM_APP_RECOMPILE_DONE: {
@@ -2261,6 +2619,43 @@ namespace RetroRecomp {
 						updateButtons();
 					}
 				};
+
+				if (wp == 2) {
+					std::unique_ptr<PsxCompileResult> result(reinterpret_cast<PsxCompileResult*>(lp));
+					if (worker_.joinable()) {
+						worker_.join();
+					}
+					working_ = false;
+					if (result) {
+						compiled_ = result->ok;
+						if (compiled_) {
+							appendLog("[Recompile] PSX disc validated; native JIT baseline compiles blocks on demand and persists them on exit.");
+							appendLog("[Recompile] Cache: " + result->cachePath);
+							const std::string releaseDir = joinPath(findProjectRoot(), "ReleasePSX");
+							const std::string releaseSettings = joinPath(releaseDir, "settings.ini");
+							if (!std::filesystem::exists(toWide(releaseSettings))) {
+								settings_.save(releaseSettings);
+								appendLog("[Recompile] Created initial ReleasePSX settings: " + releaseSettings);
+							} else {
+								appendLog("[Recompile] Preserved existing ReleasePSX settings: " + releaseSettings);
+							}
+							appendLog("[Recompile] Release build: " + result->releaseExe);
+							setStatus("PlayStation release build ready. Start Game is enabled (BIOS required at runtime).");
+							if (progress_) {
+								SendMessageW(progress_, PBM_SETPOS, 100, 0);
+							}
+						} else {
+							appendLog("[Recompile] FAILED: " + result->error);
+							setStatus("PSX recompilation failed: " + result->error);
+							if (progress_) {
+								SendMessageW(progress_, PBM_SETPOS, 0, 0);
+							}
+						}
+						updateButtons();
+						finishQueueItem();
+					}
+					return 0;
+				}
 
 				if (wp == 1) {
 					std::unique_ptr<RetroRecomp::snes::SnesRecompileReport> report(
@@ -2386,7 +2781,7 @@ namespace RetroRecomp {
 				return 0;
 			}
 			case WM_CLOSE:
-				if (gameRunning_ || working_) {
+				if (gameRunning_ || working_ || loading_) {
 					if (MessageBoxW(hwnd_, L"A background task is running. Close anyway?", L"Retro Recomp", MB_ICONQUESTION | MB_YESNO) != IDYES) {
 						return 0;
 					}
@@ -2394,6 +2789,9 @@ namespace RetroRecomp {
 				closing_.store(true);
 				if (worker_.joinable()) {
 					worker_.join();
+				}
+				if (loadWorker_.joinable()) {
+					loadWorker_.join();
 				}
 				if (gameThread_) {
 					WaitForSingleObject(gameThread_, 5000);

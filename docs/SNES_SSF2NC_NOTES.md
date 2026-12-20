@@ -75,7 +75,7 @@ Notes on the individual variants:
   4500, including with the navigation script. Plain header stripping cannot
   fix it, and no repaired image was produced or committed. It is documented as
   unsupported/invalid and is not listed among the working ROMs in
-  `docs/SNES_GAMES.md`.
+  `docs/SNES.md`.
 
 ## Shared core fix: hardware interrupt entry cycles and the bottom letterbox row
 
@@ -304,4 +304,4 @@ script from `docs/SNES_SSF2NEW_NOTES.md`:
   Snes9x and is kept out of the working ROM list.
 - PPU modes 2-6 completeness, mosaic, dot-level mid-frame timing and Super
   Metroid's top-strip defect remain outside this batch's validated path
-  (`docs/SNES.md`, `docs/SNES_GAMES.md`).
+  (`docs/SNES.md`).

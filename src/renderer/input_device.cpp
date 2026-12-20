@@ -267,10 +267,17 @@ namespace RetroRecomp {
 				if (XInputGetState(user, &xi) != ERROR_SUCCESS) {
 					continue;
 				}
+				u16 xiButtons = xi.Gamepad.wButtons;
+				if (xi.Gamepad.bLeftTrigger > 30) {
+					xiButtons = static_cast<u16>(xiButtons | 0x0400);
+				}
+				if (xi.Gamepad.bRightTrigger > 30) {
+					xiButtons = static_cast<u16>(xiButtons | 0x0800);
+				}
 				const Bindings &pb = bindings[slot];
 				u16 b = masks[slot];
 				for (int i = 0; i < Count; ++i) {
-					if (pb.xinputMask[i] && (xi.Gamepad.wButtons & pb.xinputMask[i]) != 0) {
+					if (pb.xinputMask[i] && (xiButtons & pb.xinputMask[i]) != 0) {
 						b = static_cast<u16>(b | (1u << i));
 					}
 				}
@@ -415,6 +422,14 @@ namespace RetroRecomp {
 		);
 		r.pad1 = snes::snesPadMaskFromActions(masks[0]);
 		r.pad2 = snes::snesPadMaskFromActions(masks[1]);
+		return r;
+	}
+
+	PsxInputResult pollPsxInput(bool windowActive, const std::array<psx::PsxInputBindings, 2> &bindings) {
+		PsxInputResult r;
+		r.actionMasks = pollActionMasks<psx::PsxInputBindings, psx::kPsxActionCount>(
+			windowActive, bindings, r.screenshot, r.reset, r.settings
+		);
 		return r;
 	}
 

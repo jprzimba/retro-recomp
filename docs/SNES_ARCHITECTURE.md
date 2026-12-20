@@ -19,7 +19,7 @@ experimental Super FX/GSU-2 baseline serves Super Mario World 2: Yoshi's
 Island, Star Fox and Star Fox 2, and an experimental DSP-1 baseline serves
 Super Mario Kart. Twenty-eight titles (36 validated ROM variants, including
 eight additional Super Street Fighter II - The New Challengers dumps) are
-listed in `docs/SNES_GAMES.md` (Donkey Kong
+listed in `docs/SNES.md` (Donkey Kong
 Country 3 and Mega Man X2/X3 were validated separately by the maintainer);
 every dump currently in `roms/` is maintainer-validated, but
 no SNES game has completed
@@ -103,7 +103,6 @@ tests/test_snes_jit.cpp          JIT differential, cache round-trip, SMW boot/au
 tests/test_snes_audio.cpp        synthetic SPC700/IPL/DSP audio tests
 tests/test_snes_platform.cpp     embed + release + cache-key + game-id + SNES settings + SFA2 patch tests
 docs/SNES*.md                    platform documentation (this set)
-docs/SNES_GAMES.md               game list / validation status
 ```
 
 ## Execution pipeline (Phase 9 step 3)
@@ -214,7 +213,7 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    first playable screen on the experimental core; the Super Mario World title
    frame and Castlevania IV menu match Snes9x 1.63 captures pixel-for-pixel,
    and JIT/interpreter differential runs exist for the titles recorded in
-   `docs/SNES_GAMES.md`. The current batch adds Mega Man X, Mortal Kombat,
+   `docs/SNES.md`. The current batch adds Mega Man X, Mortal Kombat,
    Mortal Kombat II, Mortal Kombat 3 and Ultimate Mortal Kombat 3 (first
    stage/fight reached headlessly; MGX/MK2 static frames match headless
    Snes9x 1.63 within RGB565 rounding; MK1 title gradient and fight progression
@@ -245,10 +244,10 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    active audio; Star Fox/Star Fox 2 (Beta) are maintainer-validated on the
    GSU baseline and Super Mario World Hell Edition/Winter on the SMW pipeline;
    all current `roms/` dumps are maintainer-validated for playability
-   (`docs/SNES_MARIO_KART_NOTES.md`, `docs/SNES_GAMES.md`).
+   (`docs/SNES_MARIO_KART_NOTES.md`, `docs/SNES.md`).
    Full evidence (audio waveform/pipeline accuracy, formal controls, complete
    gameplay and broader PPU/Snes9x comparisons) is pending in
-   `docs/SNES_GAMES.md`.
+   `docs/SNES.md`.
 
 ## Cache identity
 

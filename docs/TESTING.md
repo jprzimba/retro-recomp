@@ -112,7 +112,7 @@ fixes, and its intro Acclaim-logo Mode7 warp/flight frames match Snes9x; MK1/MK2
 fight with active audio; MK3/UMK3 title/story frames match after RGB565
 quantisation, their bottom HBlank-blanked rows match Snes9x, and both JIT and
 the reference interpreter reach the live fight after the APU IPL port-write
-timing fix (`docs/SNES_GAMES.md`). UMK3's menu icon animation,
+timing fix (`docs/SNES.md`). UMK3's menu icon animation,
 mode-selector border move and character-select cursor/preview updates match
 Snes9x at aligned frames after capturing PPU memories before the final HBlank.
 F-Zero (E) PAL title/menu/race captures match Snes9x on aligned frames after
@@ -131,7 +131,7 @@ wrap fixes (`docs/SNES_DKC2_NOTES.md`). Mega Man X2/X3 use the new
 Capcom Cx4 coprocessor (cartridge type `$F3` at `$6000-$7FFF`): the former Cx4
 self-test error screen is resolved and both boot to the Capcom copyright screen
 at frame 120 (2,564/1,924 non-black pixels for X3/X2); both titles are listed
-in `docs/SNES_GAMES.md` after maintainer compile and gameplay validation.
+in `docs/SNES.md` after maintainer compile and gameplay validation.
 The Street Fighter batch (World Warrior, Turbo, The New, Fight Again, Alpha 2)
 adds mid-frame HDMA channel replay, HBlank-bounded CPU PPU-write replay,
 post-RDNMI NMI ordering and S-DD1 DMA decompression; S-DD1 volatile MMC banks
@@ -176,7 +176,7 @@ SPC700/S-DSP audio (`docs/SNES_YOSHIS_ISLAND_NOTES.md`). Super Mario Kart adds
 the experimental DSP-1 command layer and baseline reach to the title, menus,
 character select, 50cc class and Mushroom Cup race; Star Fox/Star Fox 2 (Beta)
 and the Super Mario World Hell Edition/Winter hacks are maintainer-validated
-on the current core (`docs/SNES_MARIO_KART_NOTES.md`, `docs/SNES_GAMES.md`).
+on the current core (`docs/SNES_MARIO_KART_NOTES.md`, `docs/SNES.md`).
 112 `snestests` pass and 164 `retrotests` pass, including the graphics-profile/scene-metadata/DLSS-persistence foundation (`docs/REMASTER.md`). The D3D12/DXR/DLSS renderer is checked manually with `build/Release/rtxprobe.exe` (synthetic layered scene with real `SceneMetadata`, hidden window, BMP capture, `--switch-test`) and `build/Release/snesrtxprobe.exe` (real SNES ROM frame capture); neither is in `ctest` because they need a DXR-capable GPU and the downloaded NVIDIA DLSS runtime. The window title reports source -> output and the DLSS internal resolution (e.g. `256x224 -> 1280x720 (DLSS 853x480)`). Reference pixel format is
 RGB565, so unchanged RGB888 output differs by 1?2 in expanded channels; compare
 after quantising or allow that rounding. Modes 2-6 completeness, mosaic, exact

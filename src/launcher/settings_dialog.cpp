@@ -22,6 +22,8 @@
 namespace RetroRecomp {
 	namespace {
 
+		u16 xinputButtonsWithTriggers(const XINPUT_STATE &xi);
+
 		std::string u(const std::wstring &s) {
 			return toUtf8(s);
 		}
@@ -207,7 +209,7 @@ namespace RetroRecomp {
 
 		std::wstring xboxMaskName(u16 mask) {
 			static constexpr std::pair<u32, const wchar_t*> kNames[] = {
-				{ 0x0001, L"D-Up" }, { 0x0002, L"D-Down" }, { 0x0004, L"D-Left" }, { 0x0008, L"D-Right" }, { 0x0010, L"Start" }, { 0x0020, L"Back" }, { 0x0040, L"LS" }, { 0x0080, L"RS" }, { 0x0100, L"LB" }, { 0x0200, L"RB" }, { 0x1000, L"A" }, { 0x2000, L"B" }, { 0x4000, L"X" }, { 0x8000, L"Y" }
+				{ 0x0001, L"D-Up" }, { 0x0002, L"D-Down" }, { 0x0004, L"D-Left" }, { 0x0008, L"D-Right" }, { 0x0010, L"Start" }, { 0x0020, L"Back" }, { 0x0040, L"LS" }, { 0x0080, L"RS" }, { 0x0100, L"LB" }, { 0x0200, L"RB" }, { 0x0400, L"LT" }, { 0x0800, L"RT" }, { 0x1000, L"A" }, { 0x2000, L"B" }, { 0x4000, L"X" }, { 0x8000, L"Y" }
 			};
 			return maskNames(mask, kNames, std::size(kNames));
 		}
@@ -295,7 +297,7 @@ namespace RetroRecomp {
 			if (device == ControllerDevice::Xbox) {
 				XINPUT_STATE xi {};
 				if (assignedXboxState(dlg.capturePlayer, xi)) {
-					dlg.captureBaselineX = xi.Gamepad.wButtons;
+					dlg.captureBaselineX = xinputButtonsWithTriggers(xi);
 				}
 			} else if (device == ControllerDevice::PlayStation) {
 				dlg.captureBaselineSony = pollSonyAbstract(dlg.capturePlayer);
@@ -315,7 +317,7 @@ namespace RetroRecomp {
 				if (!assignedXboxState(player, xi)) {
 					return;
 				}
-				const u16 diff = static_cast<u16>(xi.Gamepad.wButtons & ~dlg.captureBaselineX);
+				const u16 diff = static_cast<u16>(xinputButtonsWithTriggers(xi) & ~dlg.captureBaselineX);
 				if (diff) {
 					dlg.bindings->xinputMask[player][action] = diff;
 					finishCapture(dlg);
@@ -376,8 +378,29 @@ namespace RetroRecomp {
 			}
 		}
 
+		u16 xinputButtonsWithTriggers(const XINPUT_STATE &xi);
+
 		std::wstring platformDescription(ControllerPlatform platform) {
-			return platform == ControllerPlatform::Snes ? L"Super Nintendo controller layout: D-Pad, A, B, X, Y, L, R, Start, Select" : L"Mega Drive controller layout: D-Pad, A, B, C, X, Y, Z, Start, Mode";
+			switch (platform) {
+				case ControllerPlatform::Snes:
+					return L"Super Nintendo controller layout: D-Pad, A, B, X, Y, L, R, Start, Select";
+				case ControllerPlatform::Psx:
+					return L"PlayStation controller layout: D-Pad, Triangle, Circle, Cross, Square, L1/L2/R1/R2, L3/R3, Start, Select";
+				case ControllerPlatform::MegaDrive:
+				default:
+					return L"Mega Drive controller layout: D-Pad, A, B, C, X, Y, Z, Start, Mode";
+			}
+		}
+
+		u16 xinputButtonsWithTriggers(const XINPUT_STATE &xi) {
+			u16 buttons = xi.Gamepad.wButtons;
+			if (xi.Gamepad.bLeftTrigger > 30) {
+				buttons = static_cast<u16>(buttons | 0x0400); // virtual LT bit
+			}
+			if (xi.Gamepad.bRightTrigger > 30) {
+				buttons = static_cast<u16>(buttons | 0x0800); // virtual RT bit
+			}
+			return buttons;
 		}
 
 		void readSettingsControls(SettingsDialog &dlg) {
@@ -901,7 +924,8 @@ namespace RetroRecomp {
 
 					const ControllerPlatform platform = dlg->bindings ? dlg->bindings->platform : ControllerPlatform::MegaDrive;
 					std::wstring platformText = L"Platform: ";
-					platformText += platform == ControllerPlatform::Snes ? L"Super Nintendo (SNES)" : L"Sega Mega Drive";
+					platformText += platform == ControllerPlatform::Snes ? L"Super Nintendo (SNES)" : platform == ControllerPlatform::Psx ? L"Sony PlayStation (PSX)"
+																																		  : L"Sega Mega Drive";
 					text(0, platformText.c_str(), 24, 298, 370, 22);
 
 					const bool isSnesPlatform = platform == ControllerPlatform::Snes;
@@ -965,8 +989,10 @@ namespace RetroRecomp {
 						const wchar_t* const* labels = controllerActionLabels(platform);
 						const int rowX[kControllerDeviceCount] = { 195, 375, 600 };
 						const int rowW[kControllerDeviceCount] = { 170, 210, 245 };
-						for (int action = 0; action < kControllerActionCapacity; ++action) {
-							const int y = 104 + action * 31;
+						const int actionCount = controllerActionCount(platform);
+						const int rowStep = actionCount > 12 ? 25 : 31;
+						for (int action = 0; action < actionCount; ++action) {
+							const int y = 104 + action * rowStep;
 							dlg->actionLabels[action] = text(1, labels[action], 24, y + 3, 160, 22);
 							for (int device = 0; device < kControllerDeviceCount; ++device) {
 								if (!controllerDeviceShown(static_cast<ControllerDevice>(device))) {
@@ -983,17 +1009,20 @@ namespace RetroRecomp {
 								dlg->bindButtons[action][device] = track(1, button);
 							}
 						}
+						const int footerY = 104 + actionCount * rowStep + 4;
 						text(1, L"Click a binding and press a key or controller button. Esc cancels; "
 						        L"Backspace/Delete clears a keyboard binding.\n"
 						        L"Xbox and PlayStation controllers are always listed; the action names follow "
 						        L"the game platform.\n"
 						        L"Open Extras without the keyboard: Back+Start, Share+Options or L3+R3 (F2 always works).\n"
 						        L"Controller: D-pad/stick move, A/Cross select, LB/RB or L1/R1 pages, Start OK, Back cancel.",
-						     24, 478, 820, 76);
+						     24, footerY, 820, 76);
 					}
 
-					HWND okBtn = CreateWindowExW(0, L"BUTTON", L"OK", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 650, 562, 100, 30, hwnd, reinterpret_cast<HMENU>(1), nullptr, nullptr);
-					HWND cancelBtn = CreateWindowExW(0, L"BUTTON", L"Cancel", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 760, 562, 100, 30, hwnd, reinterpret_cast<HMENU>(2), nullptr, nullptr);
+					const int dialogHeight = (dlg->bindings && dlg->bindings->platform == ControllerPlatform::Psx) ? 680 : 600;
+					const int buttonY = dialogHeight - 38;
+					HWND okBtn = CreateWindowExW(0, L"BUTTON", L"OK", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 650, buttonY, 100, 30, hwnd, reinterpret_cast<HMENU>(1), nullptr, nullptr);
+					HWND cancelBtn = CreateWindowExW(0, L"BUTTON", L"Cancel", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_OWNERDRAW, 760, buttonY, 100, 30, hwnd, reinterpret_cast<HMENU>(2), nullptr, nullptr);
 					SendMessageW(okBtn, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
 					SendMessageW(cancelBtn, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
 
@@ -1142,7 +1171,7 @@ namespace RetroRecomp {
 		dlg.settings = &settings;
 		dlg.bindings = bindings;
 		dlg.showSfa2Patches = showSfa2Patches;
-		RECT r { 0, 0, 880, 600 };
+		RECT r { 0, 0, 880, (bindings && bindings->platform == ControllerPlatform::Psx) ? 680 : 600 };
 		AdjustWindowRect(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, FALSE);
 		HWND hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, L"MDLauncherSettings", title, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, owner, nullptr, instance, &dlg);
 		if (!hwnd) {

@@ -107,7 +107,7 @@ experimental/planned (`docs/SNES.md`).
   reference interpreter differential (pixel-identical framebuffers, identical
   WRAM, 11,974 IPL bytes, 0 compile failures, active audio); current 69
   `snestests` pass (final measured values are recorded in `docs/TESTING.md` and
-  `docs/SNES_GAMES.md`).
+  `docs/SNES.md`).
 - `snesretrotool frames ... --wav`: 1,200-frame Super Mario World capture
   produced 883,274 stereo 44.1 kHz frames with audio peak 6,854, RMS 728.86
   (653,375 non-zero frames) and no dropped frames when drained; the
@@ -175,4 +175,4 @@ experimental/planned (`docs/SNES.md`).
   (44.1 kHz linear/cubic default vs Snes9x 32,040 Hz Gaussian), waveform-level
   validation across the wider SNES library, and per-title audio comparisons.
   The platform remains planned until PPU and audio accuracy evidence is
-  complete (`docs/SNES_GAMES.md`).
+  complete (`docs/SNES.md`).

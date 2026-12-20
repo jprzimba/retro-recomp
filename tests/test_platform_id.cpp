@@ -34,6 +34,45 @@ std::vector<u8> makeSnesLoRom(size_t headerBase = 0) {
     return raw;
 }
 
+std::vector<u8> makePsxRawMode2Image() {
+    // Raw MODE2/2352 image with an ISO9660 primary volume descriptor at
+    // sector 16 declaring PLAYSTATION. User data starts 24 bytes into each
+    // 2352-byte sector.
+    std::vector<u8> raw(20 * 2352, 0);
+    u8 *pvd = raw.data() + 16 * 2352 + 24;
+    pvd[0] = 1;
+    std::memcpy(pvd + 1, "CD001", 5);
+    std::memcpy(pvd + 8, "PLAYSTATION", 11);
+    std::memcpy(pvd + 40, "TESTDISC", 8);
+    return raw;
+}
+
+TEST(platform_id_detects_psx_raw_mode2_bin_over_megadrive_extension) {
+    const auto info = identifyRomPlatform(makePsxRawMode2Image(), "Crash Bandicoot.bin");
+    EXPECT_EQ(static_cast<int>(info.platform), static_cast<int>(RomPlatform::Psx));
+    EXPECT_TRUE(info.consoleName.find("PlayStation") != std::string::npos);
+    EXPECT_TRUE(info.detail.find("MODE2/2352") != std::string::npos);
+}
+
+TEST(platform_id_psx_iso2048_detected_before_bin_extension) {
+    std::vector<u8> iso(18 * 2048, 0);
+    u8 *pvd = iso.data() + 16 * 2048;
+    pvd[0] = 1;
+    std::memcpy(pvd + 1, "CD001", 5);
+    std::memcpy(pvd + 8, "PLAYSTATION", 11);
+    const auto info = identifyRomPlatform(iso, "game.bin");
+    EXPECT_EQ(static_cast<int>(info.platform), static_cast<int>(RomPlatform::Psx));
+    EXPECT_TRUE(info.detail.find("ISO9660") != std::string::npos);
+}
+
+TEST(platform_id_psx_cue_sheet_detected) {
+    const std::string cue = "FILE \"Crash Bandicoot.bin\" BINARY\r\n  TRACK 01 MODE2/2352\r\n    INDEX 01 00:00:00\r\n";
+    const std::vector<u8> bytes(cue.begin(), cue.end());
+    const auto info = identifyRomPlatform(bytes, "Crash Bandicoot.cue");
+    EXPECT_EQ(static_cast<int>(info.platform), static_cast<int>(RomPlatform::Psx));
+    EXPECT_TRUE(info.detail.find("CUE") != std::string::npos);
+}
+
 std::vector<u8> makeMegaDriveImage() {
     std::vector<u8> raw(0x200, 0);
     std::memcpy(raw.data() + 0x100, "SEGA MEGA DRIVE", 15);

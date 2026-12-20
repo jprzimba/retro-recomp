@@ -36,11 +36,14 @@ cmake_install.cmake
 # Runtime output: generated recompilation caches, screenshots, diagnostics
 /cache/
 /snes_cache/
+/psx_cache/
 /screenshots/
 /Release/
 /ReleaseSNES/
+/ReleasePSX/
 *.mdc
 *.snc
+*.psxc
 *.ppm
 *.wav
 *.dbg.txt

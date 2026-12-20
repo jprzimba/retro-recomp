@@ -26,10 +26,16 @@ built as a **separate `snescore` library** (`src/core/snes/`, its own `SNESROM1`
 trailer and `.snc` cache) so Mega Drive behaviour, caches and Release
 packaging are untouched; its pipeline now runs end to end experimentally but
 stays described as planned/unsupported until audio, PPU accuracy and Snes9x
-compatibility evidence exist (`docs/SNES.md`, `docs/SNES_GAMES.md`). Each
+compatibility evidence exist (`docs/SNES.md`). The
+PlayStation core is likewise a **separate `psxcore` library**
+(`src/core/psx/`, its own `PSXCD100` disc trailer, `.psxc` cache, `psxgame`
+host and `ReleasePSX/` folder); it boots Crash Bandicoot through a real BIOS
+experimentally but remains planned/unsupported and requires a user-supplied
+BIOS and further hardware/compatibility evidence (`docs/PSX.md`). Each
 platform core
-has its own directory: the Mega Drive core lives in `src/core/megadrive/` and the
-SNES core in `src/core/snes/`; `src/common/` holds only platform-neutral helpers
+has its own directory: the Mega Drive core lives in `src/core/megadrive/`, the
+SNES core in `src/core/snes/`, and the PlayStation core in `src/core/psx/`;
+`src/common/` holds only platform-neutral helpers
 (types, logging, paths, SHA-256, CRC-32, ROM console identification). The
 executables/library were
 renamed from their legacy `md*` names to `retrocore`, `retrolauncher`,
@@ -61,7 +67,8 @@ must never be modified, moved into the repository, or committed.
   ```bat
   cmake --build build --config Release
   ```
-- Run `build\Release\retrotests.exe` after every major change.
+- Run `build\Release\retrotests.exe` after every major change; SNES changes
+  also run `snestests.exe`, and PlayStation core changes run `psxtests.exe`.
 - A change to semantics requires a test. Prefer differential tests against the
   IR interpreter for new JIT behaviour.
 - Keep the build warning-free under `/W4`. Do not silence warnings that indicate
@@ -96,10 +103,12 @@ below bind the current backend until a second one exists.
 - Each guest CPU gets its own decoder, disassembler, analysis, architectural
   state, and IR lowering. Mega Drive:
   `src/core/megadrive/recompiler/m68k/` (today's only implemented CPU). SNES
-  (planned, separate core): `src/core/snes/cpu/` for the 65C816 — it must not be
+  (planned, separate core): `src/core/snes/cpu/` for the 65C816 - it must not be
   encoded into the 68000 modules, and no guest CPU may be documented as
   supported before its decoder, reference interpreter, and
-  JIT-versus-interpreter differential tests exist.
+  JIT-versus-interpreter differential tests exist. PlayStation (experimental,
+  separate core): `src/core/psx/cpu/` for the MIPS R3000A + GTE, with its own
+  JIT and `.psxc` cache keying.
 - A new platform's native path follows the Mega Drive pattern: ROM
   validation → static analysis → IR → reference interpreter → native backend
   → persistent cache → hardware model → compatibility evidence
@@ -139,7 +148,10 @@ below bind the current backend until a second one exists.
   ROM size, entry CRC-32, and a RET structural check. (Today every entry is
   a Mega Drive/68000 block; a future platform must key entries by platform
   and guest state as well, per §5, and must never serve another platform's
-  entries.)
+  entries.) The experimental SNES and PSX cores follow this rule with separate
+  `snes_cache/*.snc` and `psx_cache/*.psxc` directories, cache keys embedding
+  platform/guest-state/backend/version, and separate `SNESROM1` / `PSXCD100`
+  trailers.
 - Never execute a cache entry that fails validation.
 - Cache failures must fall back to compilation, not crash.
 - When changing generated code, invalidate older caches by bumping the version.
@@ -177,7 +189,7 @@ Mega Drive addresses, timings, or device models.
   Mega Drive measurements in `docs/PERFORMANCE.md`). A future platform gets
   its own documents; Mega Drive documents are never silently re-scoped to it.
 - Update `docs/COMPATIBILITY.md` whenever an instruction, hardware feature, or
-  known limitation changes. `COMPATIBILITY.md` and `GAMES.md` are the Mega
+  known limitation changes. `docs/COMPATIBILITY.md` is the Mega
   Drive platform's evidence today; a new platform's evidence goes in its own
   clearly labelled section/document, with the same evidence standard. The
   SNES core's documents are `docs/SNES.md`, `SNES_ARCHITECTURE.md`,
@@ -185,8 +197,10 @@ Mega Drive addresses, timings, or device models.
   `SNES_DKC1_NOTES.md`, `SNES_DKC2_NOTES.md`, `SNES_SF2WW_NOTES.md`,
   `SNES_SF2T_NOTES.md`, `SNES_SSF2NEW_NOTES.md`, `SNES_SSF2NC_NOTES.md`,
   `SNES_SF2FA_NOTES.md`, `SNES_SFA2_NOTES.md`, `SNES_SF_BARS_NOTES.md`,
-  `SNES_SMAS_NOTES.md` and its
-  game list is `docs/SNES_GAMES.md`; they describe only the SNES platform.
+  `SNES_SMAS_NOTES.md`; they describe only the SNES platform.
+  The PlayStation core's documents are `docs/PSX.md` and
+  `docs/PSX_ARCHITECTURE.md` (plus `src/core/psx/THIRD_PARTY_NOTICES.md`); they
+  describe only the experimental PSX platform.
 - Do not claim support without implementation and evidence (test, trace, or
   measured output). This applies to whole platforms as much as to single
   instructions: "planned" is the correct word until the pipeline in §5 runs
@@ -222,7 +236,7 @@ work and full-scale BRR/Gaussian DSP RMS now matches Snes9x 1.63 within ~1-2%
 on the current batch, though exact pipeline timing, resampler quality and
 waveforms are not yet fully validated) and lacking complete
 modes 2-6/mosaic support, so it remains planned/unsupported (`docs/SNES.md`,
-`docs/SNES_GAMES.md`).
+`docs/SNES.md`).
 The launcher identifies the console of the selected ROM
 (`src/common/platform_id.*`), displays the SNES container header, and routes
 SNES images through the SNES conversion pipeline (Recompile/Start enabled,
@@ -248,10 +262,10 @@ waveform/pipeline accuracy is not validated. PPU modes
 mosaic and exact mid-frame timing are missing, and Super Metroid's gameplay
 top-strip rendering defect is unresolved; no gameplay/control compatibility
 standard is complete yet, so the platform remains planned/unsupported for
-support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 112 `snestests`).
+support claims (`docs/SNES.md`, 112 `snestests`).
 
 The current SNES validation batch (separate `snescore`, headless only) added
-five documented dumps to `docs/SNES_GAMES.md`: Mega Man X (E), Mortal Kombat
+five documented dumps to `docs/SNES.md`: Mega Man X (E), Mortal Kombat
 (U) [!], Mortal Kombat II (U) (V1.1), Mortal Kombat 3 (U) [!] and Ultimate
 Mortal Kombat 3 (U), alongside Super Mario World regression. The reference is
 the official Snes9x 1.63 libretro core (`1.63 af870e0`) driven headlessly by
@@ -264,7 +278,7 @@ Snes9x after fixes); Mortal Kombat reaches Round 1 and progresses to Round 2
 with controls/sound; Mortal Kombat II reaches the story/gradient title and
 first Round 1 fight (story frames 2400/3000 match within RGB565 rounding; Right
 movement control diff verified); MK3/UMK3 evidence is recorded in
-`docs/SNES_GAMES.md`. Core defects found and fixed for the batch: 65C816 odd
+`docs/SNES.md`. Core defects found and fixed for the batch: 65C816 odd
 reset vectors accepted (`$83D7`); CPU H/V timer IRQ (`$4200` bits 5-4,
 `$4207-$420A`, `$4211` TIMEUP/ack/WAI wake, VBlank split at real V=225/240);
 per-scanline CPU PPU-register replay and HDMA frame-start snapshots (games that
@@ -340,13 +354,13 @@ that box), OAM matches the WRAM shadow and 4,500-frame audio RMS is 1,962.03 vs
 1,960.72 (1.0007x, 0 dropped). Fixing it added start-of-VBlank/force-blank OAM
 address reload and 8-bit sprite VPos wrap across the top edge
 (`docs/SNES_DKC2_NOTES.md`, 3 new `snestests`). Donkey Kong Country 3 is listed
-in `docs/SNES_GAMES.md` and was validated separately by the maintainer (not
+in `docs/SNES.md` and was validated separately by the maintainer (not
 re-run in this branch). Mega Man X2/X3 add the experimental Capcom Cx4
 coprocessor baseline (`src/core/snes/cx4.*`, cartridge type `$F3` mapped at
 `$6000-$7FFF` with 8 KiB RAM, math/wireframe/line/sprite/OAM/scale-rotate
 commands and `$7F47` ROM loads); the former Cx4 self-test error screen is
 resolved, both boot to the Capcom copyright screen and are listed in
-`docs/SNES_GAMES.md` following maintainer compile/gameplay validation. The
+`docs/SNES.md` following maintainer compile/gameplay validation. The
 Street Fighter batch (World Warrior, Turbo, The New, Fight Again and Alpha 2)
 reaches first fights with controls and active audio; Snes9x 1.63 aligned fight
 frames match at 0 px >4 / max delta 2 with VRAM identical at checked frames.
@@ -419,7 +433,7 @@ SPC700/S-DSP audio; Star Fox and Star Fox 2 (Beta) run on the experimental
 Super FX/GSU baseline, and Super Mario World Hell Edition and Winter run on
 the standard SMW pipeline; the maintainer personally validated all dumps
 currently in `roms/` for playability (`docs/SNES_MARIO_KART_NOTES.md`,
-`docs/SNES_GAMES.md`). The DSP-1 layer is baseline-only (DSP-2/3/4 variants
+`docs/SNES.md`). The DSP-1 layer is baseline-only (DSP-2/3/4 variants
 are not yet distinguished).
 Known open SNES issues remain: PPU modes 2-6
 incomplete, mosaic and dot-level mid-frame timing missing, dynamic fight/attract
@@ -448,6 +462,26 @@ Reflex and Ray Reconstruction are not implemented. Verified on the RTX 3060
 with `rtxprobe` (DXR tier 1.1, DLSS active 853x480 -> 1280x720) and a packaged
 SNES host smoke run; the classic D3D11 renderer remains the default and
 unchanged, and neither platform's support status changes.
+
+An experimental PlayStation core (`src/core/psx/`, separate `psxcore` library)
+adds content-based PSX identification before the Mega Drive `.bin` fallback,
+an ISO9660/CD container and `PSXCD100` embedded-disc release format, a MIPS
+R3000A reference interpreter + GTE subset + baseline native x64 JIT with
+`.psxc` persistent cache, baseline GPU software rasterizer, DMA/timers/IRQ,
+CD-ROM, digital joypad and experimental ADPCM SPU audio, plus the `psxgame`
+host (`ReleasePSX/`, settings.ini, F2 Extras, keyboard/Xbox/PlayStation
+bindings, WASAPI audio, graphics profiles/SceneMetadata) and `psxtests`
+(24 tests). It requires a user-supplied 512 KiB BIOS (no HLE or bundled BIOS);
+OpenBIOS did not reach the game screen in the baseline. With SCPH1001.BIN and
+Crash Bandicoot (USA) it boots the BIOS, parses `SYSTEM.CNF`, loads
+`SCUS_949.00` and reaches the Naughty Dog intro logo; checked frames match the
+adapted MIT `pctation` reference rasterizer and baseline SPU audio is non-zero.
+It has not reached controllable gameplay, no ePSXe frame comparison was
+completed in this pass, and GTE commands, GPU features (lines,
+semi-transparency, 24-bit display), SPU features (reverb/noise/XA), MDEC,
+memory cards and second-player/analog input remain incomplete. The platform
+stays experimental/planned/unsupported (`docs/PSX.md`,
+`docs/PSX_ARCHITECTURE.md`, `src/core/psx/THIRD_PARTY_NOTICES.md`).
 
 Shinobi III boots, initializes the VDP and Z80, loads assets, renders its intro
 story screens, the title screen and attract-mode gameplay, and runs for 40,000+
