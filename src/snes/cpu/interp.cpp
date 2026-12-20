@@ -351,7 +351,15 @@ namespace RetroRecomp::snes {
 		if (cpu.stopped) {
 			return false;
 		}
+		const u8 entryCycles = cpu.e ? 7 : 8;
 		executeInterrupt(cpu, bus, cpu.e ? 0xFA : 0xEA, false);
+		// Hardware interrupt entry costs 7 cycles in emulation mode and 8 in
+		// native mode (the extra PBR push). Tracking it matters for games that
+		// time mid-visible PPU writes from an H/V-IRQ handler (Street Fighter's
+		// INIDISP letterbox split: the handler's store otherwise lands a few
+		// dots early, at the HBlank boundary, and blanks the bottom row).
+		cpu.cycles += entryCycles;
+		cpu.totalCycles += entryCycles;
 		return true;
 	}
 
@@ -359,7 +367,10 @@ namespace RetroRecomp::snes {
 		if (cpu.stopped || (cpu.p & kCpuFlagI)) {
 			return false;
 		}
+		const u8 entryCycles = cpu.e ? 7 : 8;
 		executeInterrupt(cpu, bus, cpu.e ? 0xFE : 0xEE, false);
+		cpu.cycles += entryCycles;
+		cpu.totalCycles += entryCycles;
 		return true;
 	}
 

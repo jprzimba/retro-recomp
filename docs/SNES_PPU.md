@@ -124,7 +124,11 @@ top-strip rendering defect remains unresolved, so the platform is not validated
     by cycle so a late frame-start enable/disable does not drop the frame's
     HDMA. CPU PPU-register replay uses the HBlank-to-HBlank output-row interval
     (dot 274 boundary): a write in active line V affects output row V-1, while
-    a write in HBlank of line V affects the next row. HDMA channels follow the
+    a write in HBlank of line V affects the next row. Timed writes made from an
+    H/V-IRQ handler also depend on the CPU's 7/8-cycle hardware interrupt-entry
+    accounting (`snesCpuNmi`/`snesCpuIrq`); fixing that removed the intermittent
+    black bottom letterbox row on Super Street Fighter II - The New Challengers
+    fight frames (`docs/SNES_SSF2NC_NOTES.md`). HDMA channels follow the
     hardware/Snes9x per-channel model: channels disabled at frame start retain
     CPU-preloaded A2A (`$43x8/$43x9`) and NTRL (`$43xA`) state, and a mid-frame
     `$420C` enable resumes that state (consuming the preloaded line count and

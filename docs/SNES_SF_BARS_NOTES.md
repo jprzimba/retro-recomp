@@ -170,3 +170,13 @@ No generated-code ABI, CPU state layout or `.snc` cache format changed;
 - The SNES platform and all Street Fighter titles remain experimental/planned,
   and the pre-existing approximate CPU/scanline timing and PPU completeness
   limitations remain open.
+
+## Follow-up: hardware interrupt-entry cycle timing
+
+The Super Street Fighter II - The New Challengers variant batch
+(`docs/SNES_SSF2NC_NOTES.md`) fixed missing 7/8-cycle hardware NMI/IRQ entry
+accounting in the 65C816 interpreter. This keeps the games' timed `INIDISP`
+force-blank store after the final visible pixels of line V=215 and removes an
+intermittent black bottom active row (`y=214`) on the fight frames of those
+eight working variants; all now report `Active display: rows 22..214` at fight
+frames 4320 and 4330, and `snestests` has 102 tests passing.

@@ -3,8 +3,10 @@
 **Status: experimental / in development - not validated.** The SNES core is
 implemented and the launcher can convert a SNES ROM into a self-contained
 `ReleaseSNES/<ROM>.exe` (embedded `SNESROM1` ROM, persistent `.snc` native
-cache, native 65C816 JIT). Twenty-one SNES titles are listed with experimental
-evidence in `docs/SNES_GAMES.md`: Super Mario World, Contra III, Super
+cache, native 65C816 JIT). Twenty-one SNES titles (29 validated ROM variants,
+including eight additional Super Street Fighter II - The New Challengers dumps)
+are listed with experimental evidence in `docs/SNES_GAMES.md`: Super Mario
+World, Contra III, Super
 Castlevania IV, Chrono Trigger, Super Metroid, Mega Man X, Mortal Kombat,
 Mortal Kombat II, Mortal Kombat 3, Ultimate Mortal Kombat 3, F-Zero,
 Donkey Kong Country, Donkey Kong Country 2, Donkey Kong Country 3, Mega Man X2,
@@ -366,12 +368,20 @@ character select, VS and VS results screens (KATANA -> SODOM), while keeping
 the ROM file, `SNESROM1` trailer and `.snc` cache unchanged; packaged SFA2 with
 the option logs `SFA2 patches: applied`, exits 0 at `--headless 3000` with
 `nonblack=48640` and `jit_failures=0`, and the exact-hash gate/overlay and patch
-spans are covered by a `snestests` regression (`docs/SNES_SFA2_NOTES.md`). Dynamic
+spans are covered by a `snestests` regression (`docs/SNES_SFA2_NOTES.md`).
+The Super Street Fighter II - The New Challengers variant batch adds eight
+working ROMs (Europe `[f1]`, Italian, Spanish v0.95/v1.00, Japan, clean USA,
+French and the `(U) [h1]` hack) through their first fights with controls,
+Snes9x parity and active audio; the malformed `(E) [b1]` overdump is
+documented as invalid and unsupported. The batch also fixed hardware NMI/IRQ
+entry cycle accounting (7 cycles in emulation mode, 8 in native mode), which
+eliminated an intermittent black bottom letterbox scanline (`y=214`) on those
+fight frames (`docs/SNES_SSF2NC_NOTES.md`). Dynamic
 fight AI/RNG/fade phases, detailed audio waveform/resampler validation, modes
 2-6, mosaic and exact dot-level mid-frame timing remain open (`docs/SNES_GAMES.md`).
 ## Game list
 
-`docs/SNES_GAMES.md` lists twenty-one SNES dumps. Donkey Kong Country 3 and
+`docs/SNES_GAMES.md` lists twenty-nine SNES dumps. Donkey Kong Country 3 and
 Mega Man X2/X3 were validated separately by the maintainer on the current
 experimental core; Mega Man X2/X3 run on the Capcom Cx4 coprocessor
 (cartridge type `$F3` mapped at `$6000-$7FFF`, 8 KiB RAM, math/wireframe/
@@ -412,7 +422,11 @@ fights with controls and active audio; aligned comparisons match Snes9x 1.63 at
 Alpha 2 title/VS/stage 4300) with VRAM identical at the checked frames, after
 per-channel mid-frame HDMA replay, HBlank-bounded CPU PPU write replay,
 post-RDNMI NMI ordering and S-DD1 support (`docs/SNES_SF2*_NOTES.md`,
-`docs/SNES_SFA2_NOTES.md`). SPC700/
+`docs/SNES_SFA2_NOTES.md`). The additional Super Street Fighter II - The New
+Challengers variants reach their first fights with controls and audio and
+aligned Snes9x 1.63 static/fight parity within RGB565 rounding, after the
+hardware interrupt-entry cycle fix that removed the intermittent bottom
+letterbox row (`docs/SNES_SSF2NC_NOTES.md`). SPC700/
 S-DSP audio is active in these runs with full-scale BRR/Gaussian DSP and
 headless RMS now within ~1-2% of Snes9x 1.63 on the current batch (including
 the Mega Man X charged-shot effect), but complete gameplay/control evidence,
