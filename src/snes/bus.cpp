@@ -106,8 +106,7 @@ namespace RetroRecomp::snes {
 		const u16 off = static_cast<u16>(addr & 0xFFFF);
 		if (hiRom_) {
 			// DSP-1 HiROM map: banks $00-$1F / $80-$9F, $6000-$7FFF.
-			if ((bank <= 0x1F || (bank >= 0x80 && bank <= 0x9F)) &&
-			    off >= 0x6000 && off <= 0x7FFF) {
+			if ((bank <= 0x1F || (bank >= 0x80 && bank <= 0x9F)) && off >= 0x6000 && off <= 0x7FFF) {
 				offset = off;
 				return true;
 			}
@@ -119,8 +118,7 @@ namespace RetroRecomp::snes {
 			}
 		} else {
 			// DSP-1 small LoROM map: banks $20-$3F / $A0-$BF, $8000-$FFFF.
-			if (((bank >= 0x20 && bank <= 0x3F) || (bank >= 0xA0 && bank <= 0xBF)) &&
-			    off >= 0x8000) {
+			if (((bank >= 0x20 && bank <= 0x3F) || (bank >= 0xA0 && bank <= 0xBF)) && off >= 0x8000) {
 				offset = off;
 				return true;
 			}

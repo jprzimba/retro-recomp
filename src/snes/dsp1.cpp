@@ -50,8 +50,7 @@ namespace RetroRecomp::snes {
 			}
 			return static_cast<s16>(-sinAngle(static_cast<s16>(-angle)));
 		}
-		s32 s = kSin[angle >> 8] +
-			static_cast<s32>((static_cast<s32>(kMul[angle & 0xFF]) * kSin[0x40 + (angle >> 8)]) >> 15);
+		s32 s = kSin[angle >> 8] + static_cast<s32>((static_cast<s32>(kMul[angle & 0xFF]) * kSin[0x40 + (angle >> 8)]) >> 15);
 		if (s > 32767) {
 			s = 32767;
 		}
@@ -65,8 +64,7 @@ namespace RetroRecomp::snes {
 			}
 			angle = static_cast<s16>(-angle);
 		}
-		s32 s = kSin[0x40 + (angle >> 8)] -
-			static_cast<s32>((static_cast<s32>(kMul[angle & 0xFF]) * kSin[angle >> 8]) >> 15);
+		s32 s = kSin[0x40 + (angle >> 8)] - static_cast<s32>((static_cast<s32>(kMul[angle & 0xFF]) * kSin[angle >> 8]) >> 15);
 		if (s < -32768) {
 			s = -32767;
 		}
@@ -100,10 +98,8 @@ namespace RetroRecomp::snes {
 			}
 		} else {
 			s16 i = static_cast<s16>(kRom[((coefficient - 0x4000) >> 7) + 0x0065]);
-			i = static_cast<s16>((i + ((-static_cast<s32>(i) *
-				static_cast<s32>(static_cast<s16>((static_cast<s32>(coefficient) * i) >> 15))) >> 15)) << 1);
-			i = static_cast<s16>((i + ((-static_cast<s32>(i) *
-				static_cast<s32>(static_cast<s16>((static_cast<s32>(coefficient) * i) >> 15))) >> 15)) << 1);
+			i = static_cast<s16>((i + ((-static_cast<s32>(i) * static_cast<s32>(static_cast<s16>((static_cast<s32>(coefficient) * i) >> 15))) >> 15)) << 1);
+			i = static_cast<s16>((i + ((-static_cast<s32>(i) * static_cast<s32>(static_cast<s16>((static_cast<s32>(coefficient) * i) >> 15))) >> 15)) << 1);
 			outCoefficient = static_cast<s16>(i * sign);
 		}
 		outExponent = static_cast<s16>(1 - exponent);
@@ -150,8 +146,7 @@ namespace RetroRecomp::snes {
 		if (e > 0) {
 			coefficient = static_cast<s16>((static_cast<s32>(m) * kRom[0x0021 + e]) << 1);
 			if (e < 15) {
-				coefficient = static_cast<s16>(coefficient +
-					((static_cast<s32>(n) * kRom[0x0040 - e]) >> 15));
+				coefficient = static_cast<s16>(coefficient + ((static_cast<s32>(n) * kRom[0x0040 - e]) >> 15));
 			} else {
 				i = 0x4000;
 				if (m < 0) {
@@ -191,8 +186,7 @@ namespace RetroRecomp::snes {
 		return c;
 	}
 
-	void SnesDsp1::parameter(s16 fx, s16 fy, s16 fz, s16 lfe, s16 les, s16 aas, s16 azs,
-	                         s16 &vof, s16 &vva, s16 &cx, s16 &cy) {
+	void SnesDsp1::parameter(s16 fx, s16 fy, s16 fz, s16 lfe, s16 les, s16 aas, s16 azs, s16 &vof, s16 &vva, s16 &cx, s16 &cy) {
 		static constexpr s16 kMaxAzsExp[16] = {
 			0x38B4, 0x38B7, 0x38BA, 0x38BE, 0x38C0, 0x38C4, 0x38C7, 0x38CA,
 			0x38CE, 0x38D0, 0x38D4, 0x38D7, 0x38DA, 0x38DD, 0x38E0, 0x38E4
@@ -429,16 +423,12 @@ namespace RetroRecomp::snes {
 		matrix[0][1] = static_cast<s16>(-((((static_cast<s32>(m) * sinAz) >> 15) * cosAy) >> 15));
 		matrix[0][2] = static_cast<s16>((static_cast<s32>(m) * sinAy) >> 15);
 
-		matrix[1][0] = static_cast<s16>(((((static_cast<s32>(m) * sinAz) >> 15) * cosAx) >> 15) +
-			(((((static_cast<s32>(m) * cosAz) >> 15) * sinAx) >> 15) * sinAy >> 15));
-		matrix[1][1] = static_cast<s16>(((((static_cast<s32>(m) * cosAz) >> 15) * cosAx) >> 15) -
-			(((((static_cast<s32>(m) * sinAz) >> 15) * sinAx) >> 15) * sinAy >> 15));
+		matrix[1][0] = static_cast<s16>(((((static_cast<s32>(m) * sinAz) >> 15) * cosAx) >> 15) + (((((static_cast<s32>(m) * cosAz) >> 15) * sinAx) >> 15) * sinAy >> 15));
+		matrix[1][1] = static_cast<s16>(((((static_cast<s32>(m) * cosAz) >> 15) * cosAx) >> 15) - (((((static_cast<s32>(m) * sinAz) >> 15) * sinAx) >> 15) * sinAy >> 15));
 		matrix[1][2] = static_cast<s16>(-((((static_cast<s32>(m) * sinAx) >> 15) * cosAy) >> 15));
 
-		matrix[2][0] = static_cast<s16>(((((static_cast<s32>(m) * sinAz) >> 15) * sinAx) >> 15) -
-			(((((static_cast<s32>(m) * cosAz) >> 15) * cosAx) >> 15) * sinAy >> 15));
-		matrix[2][1] = static_cast<s16>(((((static_cast<s32>(m) * cosAz) >> 15) * sinAx) >> 15) +
-			(((((static_cast<s32>(m) * sinAz) >> 15) * cosAx) >> 15) * sinAy >> 15));
+		matrix[2][0] = static_cast<s16>(((((static_cast<s32>(m) * sinAz) >> 15) * sinAx) >> 15) - (((((static_cast<s32>(m) * cosAz) >> 15) * cosAx) >> 15) * sinAy >> 15));
+		matrix[2][1] = static_cast<s16>(((((static_cast<s32>(m) * cosAz) >> 15) * sinAx) >> 15) + (((((static_cast<s32>(m) * sinAz) >> 15) * cosAx) >> 15) * sinAy >> 15));
 		matrix[2][2] = static_cast<s16>((((static_cast<s32>(m) * cosAx) >> 15) * cosAy) >> 15);
 	}
 
@@ -608,8 +598,7 @@ namespace RetroRecomp::snes {
 				const s16 x = parameterSigned(0);
 				const s16 y = parameterSigned(2);
 				const s16 z = parameterSigned(4);
-				const s32 size = (static_cast<s32>(x) * x + static_cast<s32>(y) * y +
-					static_cast<s32>(z) * z) << 1;
+				const s32 size = (static_cast<s32>(x) * x + static_cast<s32>(y) * y + static_cast<s32>(z) * z) << 1;
 				outCount_ = 4;
 				setOutputWord(0, static_cast<u16>(size & 0xFFFF));
 				setOutputWord(2, static_cast<u16>((size >> 16) & 0xFFFF));
@@ -621,8 +610,7 @@ namespace RetroRecomp::snes {
 				const s16 y = parameterSigned(2);
 				const s16 z = parameterSigned(4);
 				const s16 r = parameterSigned(6);
-				s16 d = static_cast<s16>((static_cast<s32>(x) * x + static_cast<s32>(y) * y +
-					static_cast<s32>(z) * z - static_cast<s32>(r) * r) >> 15);
+				s16 d = static_cast<s16>((static_cast<s32>(x) * x + static_cast<s32>(y) * y + static_cast<s32>(z) * z - static_cast<s32>(r) * r) >> 15);
 				if (command_ == 0x38) {
 					++d;
 				}
@@ -660,10 +648,8 @@ namespace RetroRecomp::snes {
 				const s16 y1 = parameterSigned(4);
 				const s16 sin = sinAngle(a);
 				const s16 cos = cosAngle(a);
-				const s16 x2 = static_cast<s16>(((static_cast<s32>(y1) * sin) >> 15) +
-					((static_cast<s32>(x1) * cos) >> 15));
-				const s16 y2 = static_cast<s16>(((static_cast<s32>(y1) * cos) >> 15) -
-					((static_cast<s32>(x1) * sin) >> 15));
+				const s16 x2 = static_cast<s16>(((static_cast<s32>(y1) * sin) >> 15) + ((static_cast<s32>(x1) * cos) >> 15));
+				const s16 y2 = static_cast<s16>(((static_cast<s32>(y1) * cos) >> 15) - ((static_cast<s32>(x1) * sin) >> 15));
 				outCount_ = 4;
 				setOutputWord(0, toU16(x2));
 				setOutputWord(2, toU16(y2));
@@ -684,24 +670,18 @@ namespace RetroRecomp::snes {
 				const s16 sinX = sinAngle(cx);
 				const s16 cosX = cosAngle(cx);
 
-				const s16 cx1 = static_cast<s16>(((static_cast<s32>(cybr) * sinZ) >> 15) +
-					((static_cast<s32>(cxbr) * cosZ) >> 15));
-				const s16 cy1 = static_cast<s16>(((static_cast<s32>(cybr) * cosZ) >> 15) -
-					((static_cast<s32>(cxbr) * sinZ) >> 15));
+				const s16 cx1 = static_cast<s16>(((static_cast<s32>(cybr) * sinZ) >> 15) + ((static_cast<s32>(cxbr) * cosZ) >> 15));
+				const s16 cy1 = static_cast<s16>(((static_cast<s32>(cybr) * cosZ) >> 15) - ((static_cast<s32>(cxbr) * sinZ) >> 15));
 				cxbr = cx1;
 				cybr = cy1;
 
-				const s16 cz1a = static_cast<s16>(((static_cast<s32>(cxbr) * sinY) >> 15) +
-					((static_cast<s32>(czbr) * cosY) >> 15));
-				const s16 cx1b = static_cast<s16>(((static_cast<s32>(cxbr) * cosY) >> 15) -
-					((static_cast<s32>(czbr) * sinY) >> 15));
+				const s16 cz1a = static_cast<s16>(((static_cast<s32>(cxbr) * sinY) >> 15) + ((static_cast<s32>(czbr) * cosY) >> 15));
+				const s16 cx1b = static_cast<s16>(((static_cast<s32>(cxbr) * cosY) >> 15) - ((static_cast<s32>(czbr) * sinY) >> 15));
 				const s16 cxar = cx1b;
 				czbr = cz1a;
 
-				const s16 cy1b = static_cast<s16>(((static_cast<s32>(czbr) * sinX) >> 15) +
-					((static_cast<s32>(cybr) * cosX) >> 15));
-				const s16 cz1b = static_cast<s16>(((static_cast<s32>(czbr) * cosX) >> 15) -
-					((static_cast<s32>(cybr) * sinX) >> 15));
+				const s16 cy1b = static_cast<s16>(((static_cast<s32>(czbr) * sinX) >> 15) + ((static_cast<s32>(cybr) * cosX) >> 15));
+				const s16 cz1b = static_cast<s16>(((static_cast<s32>(czbr) * cosX) >> 15) - ((static_cast<s32>(cybr) * sinX) >> 15));
 				const s16 cyar = cy1b;
 				const s16 czar = cz1b;
 
@@ -719,9 +699,7 @@ namespace RetroRecomp::snes {
 				s16 vva = 0;
 				s16 cx = 0;
 				s16 cy = 0;
-				parameter(parameterSigned(0), parameterSigned(2), parameterSigned(4),
-					parameterSigned(6), parameterSigned(8), parameterSigned(10), parameterSigned(12),
-					vof, vva, cx, cy);
+				parameter(parameterSigned(0), parameterSigned(2), parameterSigned(4), parameterSigned(6), parameterSigned(8), parameterSigned(10), parameterSigned(12), vof, vva, cx, cy);
 				outCount_ = 8;
 				setOutputWord(0, toU16(vof));
 				setOutputWord(2, toU16(vva));
@@ -783,12 +761,9 @@ namespace RetroRecomp::snes {
 				const s16 px = parameterSigned(0);
 				const s16 py = parameterSigned(2);
 				const s16 pz = parameterSigned(4);
-				const s16 f = static_cast<s16>(((static_cast<s32>(px) * matrixA_[0][0]) >> 15) +
-					((static_cast<s32>(py) * matrixA_[0][1]) >> 15) + ((static_cast<s32>(pz) * matrixA_[0][2]) >> 15));
-				const s16 l = static_cast<s16>(((static_cast<s32>(px) * matrixA_[1][0]) >> 15) +
-					((static_cast<s32>(py) * matrixA_[1][1]) >> 15) + ((static_cast<s32>(pz) * matrixA_[1][2]) >> 15));
-				const s16 u = static_cast<s16>(((static_cast<s32>(px) * matrixA_[2][0]) >> 15) +
-					((static_cast<s32>(py) * matrixA_[2][1]) >> 15) + ((static_cast<s32>(pz) * matrixA_[2][2]) >> 15));
+				const s16 f = static_cast<s16>(((static_cast<s32>(px) * matrixA_[0][0]) >> 15) + ((static_cast<s32>(py) * matrixA_[0][1]) >> 15) + ((static_cast<s32>(pz) * matrixA_[0][2]) >> 15));
+				const s16 l = static_cast<s16>(((static_cast<s32>(px) * matrixA_[1][0]) >> 15) + ((static_cast<s32>(py) * matrixA_[1][1]) >> 15) + ((static_cast<s32>(pz) * matrixA_[1][2]) >> 15));
+				const s16 u = static_cast<s16>(((static_cast<s32>(px) * matrixA_[2][0]) >> 15) + ((static_cast<s32>(py) * matrixA_[2][1]) >> 15) + ((static_cast<s32>(pz) * matrixA_[2][2]) >> 15));
 				outCount_ = 6;
 				setOutputWord(0, toU16(f));
 				setOutputWord(2, toU16(l));
@@ -800,12 +775,9 @@ namespace RetroRecomp::snes {
 				const s16 px = parameterSigned(0);
 				const s16 py = parameterSigned(2);
 				const s16 pz = parameterSigned(4);
-				const s16 f = static_cast<s16>(((static_cast<s32>(px) * matrixB_[0][0]) >> 15) +
-					((static_cast<s32>(py) * matrixB_[0][1]) >> 15) + ((static_cast<s32>(pz) * matrixB_[0][2]) >> 15));
-				const s16 l = static_cast<s16>(((static_cast<s32>(px) * matrixB_[1][0]) >> 15) +
-					((static_cast<s32>(py) * matrixB_[1][1]) >> 15) + ((static_cast<s32>(pz) * matrixB_[1][2]) >> 15));
-				const s16 u = static_cast<s16>(((static_cast<s32>(px) * matrixB_[2][0]) >> 15) +
-					((static_cast<s32>(py) * matrixB_[2][1]) >> 15) + ((static_cast<s32>(pz) * matrixB_[2][2]) >> 15));
+				const s16 f = static_cast<s16>(((static_cast<s32>(px) * matrixB_[0][0]) >> 15) + ((static_cast<s32>(py) * matrixB_[0][1]) >> 15) + ((static_cast<s32>(pz) * matrixB_[0][2]) >> 15));
+				const s16 l = static_cast<s16>(((static_cast<s32>(px) * matrixB_[1][0]) >> 15) + ((static_cast<s32>(py) * matrixB_[1][1]) >> 15) + ((static_cast<s32>(pz) * matrixB_[1][2]) >> 15));
+				const s16 u = static_cast<s16>(((static_cast<s32>(px) * matrixB_[2][0]) >> 15) + ((static_cast<s32>(py) * matrixB_[2][1]) >> 15) + ((static_cast<s32>(pz) * matrixB_[2][2]) >> 15));
 				outCount_ = 6;
 				setOutputWord(0, toU16(f));
 				setOutputWord(2, toU16(l));
@@ -817,12 +789,9 @@ namespace RetroRecomp::snes {
 				const s16 px = parameterSigned(0);
 				const s16 py = parameterSigned(2);
 				const s16 pz = parameterSigned(4);
-				const s16 f = static_cast<s16>(((static_cast<s32>(px) * matrixC_[0][0]) >> 15) +
-					((static_cast<s32>(py) * matrixC_[0][1]) >> 15) + ((static_cast<s32>(pz) * matrixC_[0][2]) >> 15));
-				const s16 l = static_cast<s16>(((static_cast<s32>(px) * matrixC_[1][0]) >> 15) +
-					((static_cast<s32>(py) * matrixC_[1][1]) >> 15) + ((static_cast<s32>(pz) * matrixC_[1][2]) >> 15));
-				const s16 u = static_cast<s16>(((static_cast<s32>(px) * matrixC_[2][0]) >> 15) +
-					((static_cast<s32>(py) * matrixC_[2][1]) >> 15) + ((static_cast<s32>(pz) * matrixC_[2][2]) >> 15));
+				const s16 f = static_cast<s16>(((static_cast<s32>(px) * matrixC_[0][0]) >> 15) + ((static_cast<s32>(py) * matrixC_[0][1]) >> 15) + ((static_cast<s32>(pz) * matrixC_[0][2]) >> 15));
+				const s16 l = static_cast<s16>(((static_cast<s32>(px) * matrixC_[1][0]) >> 15) + ((static_cast<s32>(py) * matrixC_[1][1]) >> 15) + ((static_cast<s32>(pz) * matrixC_[1][2]) >> 15));
+				const s16 u = static_cast<s16>(((static_cast<s32>(px) * matrixC_[2][0]) >> 15) + ((static_cast<s32>(py) * matrixC_[2][1]) >> 15) + ((static_cast<s32>(pz) * matrixC_[2][2]) >> 15));
 				outCount_ = 6;
 				setOutputWord(0, toU16(f));
 				setOutputWord(2, toU16(l));
@@ -834,12 +803,9 @@ namespace RetroRecomp::snes {
 				const s16 pf = parameterSigned(0);
 				const s16 pl = parameterSigned(2);
 				const s16 pu = parameterSigned(4);
-				const s16 x = static_cast<s16>(((static_cast<s32>(pf) * matrixA_[0][0]) >> 15) +
-					((static_cast<s32>(pl) * matrixA_[1][0]) >> 15) + ((static_cast<s32>(pu) * matrixA_[2][0]) >> 15));
-				const s16 y = static_cast<s16>(((static_cast<s32>(pf) * matrixA_[0][1]) >> 15) +
-					((static_cast<s32>(pl) * matrixA_[1][1]) >> 15) + ((static_cast<s32>(pu) * matrixA_[2][1]) >> 15));
-				const s16 z = static_cast<s16>(((static_cast<s32>(pf) * matrixA_[0][2]) >> 15) +
-					((static_cast<s32>(pl) * matrixA_[1][2]) >> 15) + ((static_cast<s32>(pu) * matrixA_[2][2]) >> 15));
+				const s16 x = static_cast<s16>(((static_cast<s32>(pf) * matrixA_[0][0]) >> 15) + ((static_cast<s32>(pl) * matrixA_[1][0]) >> 15) + ((static_cast<s32>(pu) * matrixA_[2][0]) >> 15));
+				const s16 y = static_cast<s16>(((static_cast<s32>(pf) * matrixA_[0][1]) >> 15) + ((static_cast<s32>(pl) * matrixA_[1][1]) >> 15) + ((static_cast<s32>(pu) * matrixA_[2][1]) >> 15));
+				const s16 z = static_cast<s16>(((static_cast<s32>(pf) * matrixA_[0][2]) >> 15) + ((static_cast<s32>(pl) * matrixA_[1][2]) >> 15) + ((static_cast<s32>(pu) * matrixA_[2][2]) >> 15));
 				outCount_ = 6;
 				setOutputWord(0, toU16(x));
 				setOutputWord(2, toU16(y));
@@ -850,12 +816,9 @@ namespace RetroRecomp::snes {
 				const s16 pf = parameterSigned(0);
 				const s16 pl = parameterSigned(2);
 				const s16 pu = parameterSigned(4);
-				const s16 x = static_cast<s16>(((static_cast<s32>(pf) * matrixB_[0][0]) >> 15) +
-					((static_cast<s32>(pl) * matrixB_[1][0]) >> 15) + ((static_cast<s32>(pu) * matrixB_[2][0]) >> 15));
-				const s16 y = static_cast<s16>(((static_cast<s32>(pf) * matrixB_[0][1]) >> 15) +
-					((static_cast<s32>(pl) * matrixB_[1][1]) >> 15) + ((static_cast<s32>(pu) * matrixB_[2][1]) >> 15));
-				const s16 z = static_cast<s16>(((static_cast<s32>(pf) * matrixB_[0][2]) >> 15) +
-					((static_cast<s32>(pl) * matrixB_[1][2]) >> 15) + ((static_cast<s32>(pu) * matrixB_[2][2]) >> 15));
+				const s16 x = static_cast<s16>(((static_cast<s32>(pf) * matrixB_[0][0]) >> 15) + ((static_cast<s32>(pl) * matrixB_[1][0]) >> 15) + ((static_cast<s32>(pu) * matrixB_[2][0]) >> 15));
+				const s16 y = static_cast<s16>(((static_cast<s32>(pf) * matrixB_[0][1]) >> 15) + ((static_cast<s32>(pl) * matrixB_[1][1]) >> 15) + ((static_cast<s32>(pu) * matrixB_[2][1]) >> 15));
+				const s16 z = static_cast<s16>(((static_cast<s32>(pf) * matrixB_[0][2]) >> 15) + ((static_cast<s32>(pl) * matrixB_[1][2]) >> 15) + ((static_cast<s32>(pu) * matrixB_[2][2]) >> 15));
 				outCount_ = 6;
 				setOutputWord(0, toU16(x));
 				setOutputWord(2, toU16(y));
@@ -866,12 +829,9 @@ namespace RetroRecomp::snes {
 				const s16 pf = parameterSigned(0);
 				const s16 pl = parameterSigned(2);
 				const s16 pu = parameterSigned(4);
-				const s16 x = static_cast<s16>(((static_cast<s32>(pf) * matrixC_[0][0]) >> 15) +
-					((static_cast<s32>(pl) * matrixC_[1][0]) >> 15) + ((static_cast<s32>(pu) * matrixC_[2][0]) >> 15));
-				const s16 y = static_cast<s16>(((static_cast<s32>(pf) * matrixC_[0][1]) >> 15) +
-					((static_cast<s32>(pl) * matrixC_[1][1]) >> 15) + ((static_cast<s32>(pu) * matrixC_[2][1]) >> 15));
-				const s16 z = static_cast<s16>(((static_cast<s32>(pf) * matrixC_[0][2]) >> 15) +
-					((static_cast<s32>(pl) * matrixC_[1][2]) >> 15) + ((static_cast<s32>(pu) * matrixC_[2][2]) >> 15));
+				const s16 x = static_cast<s16>(((static_cast<s32>(pf) * matrixC_[0][0]) >> 15) + ((static_cast<s32>(pl) * matrixC_[1][0]) >> 15) + ((static_cast<s32>(pu) * matrixC_[2][0]) >> 15));
+				const s16 y = static_cast<s16>(((static_cast<s32>(pf) * matrixC_[0][1]) >> 15) + ((static_cast<s32>(pl) * matrixC_[1][1]) >> 15) + ((static_cast<s32>(pu) * matrixC_[2][1]) >> 15));
+				const s16 z = static_cast<s16>(((static_cast<s32>(pf) * matrixC_[0][2]) >> 15) + ((static_cast<s32>(pl) * matrixC_[1][2]) >> 15) + ((static_cast<s32>(pu) * matrixC_[2][2]) >> 15));
 				outCount_ = 6;
 				setOutputWord(0, toU16(x));
 				setOutputWord(2, toU16(y));
@@ -883,8 +843,7 @@ namespace RetroRecomp::snes {
 				const s16 x = parameterSigned(0);
 				const s16 y = parameterSigned(2);
 				const s16 z = parameterSigned(4);
-				const s16 result = static_cast<s16>((static_cast<s32>(x) * matrixA_[0][0] +
-					static_cast<s32>(y) * matrixA_[0][1] + static_cast<s32>(z) * matrixA_[0][2]) >> 15);
+				const s16 result = static_cast<s16>((static_cast<s32>(x) * matrixA_[0][0] + static_cast<s32>(y) * matrixA_[0][1] + static_cast<s32>(z) * matrixA_[0][2]) >> 15);
 				outCount_ = 2;
 				setOutputWord(0, toU16(result));
 				break;
@@ -893,8 +852,7 @@ namespace RetroRecomp::snes {
 				const s16 x = parameterSigned(0);
 				const s16 y = parameterSigned(2);
 				const s16 z = parameterSigned(4);
-				const s16 result = static_cast<s16>((static_cast<s32>(x) * matrixB_[0][0] +
-					static_cast<s32>(y) * matrixB_[0][1] + static_cast<s32>(z) * matrixB_[0][2]) >> 15);
+				const s16 result = static_cast<s16>((static_cast<s32>(x) * matrixB_[0][0] + static_cast<s32>(y) * matrixB_[0][1] + static_cast<s32>(z) * matrixB_[0][2]) >> 15);
 				outCount_ = 2;
 				setOutputWord(0, toU16(result));
 				break;
@@ -903,8 +861,7 @@ namespace RetroRecomp::snes {
 				const s16 x = parameterSigned(0);
 				const s16 y = parameterSigned(2);
 				const s16 z = parameterSigned(4);
-				const s16 result = static_cast<s16>((static_cast<s32>(x) * matrixC_[0][0] +
-					static_cast<s32>(y) * matrixC_[0][1] + static_cast<s32>(z) * matrixC_[0][2]) >> 15);
+				const s16 result = static_cast<s16>((static_cast<s32>(x) * matrixC_[0][0] + static_cast<s32>(y) * matrixC_[0][1] + static_cast<s32>(z) * matrixC_[0][2]) >> 15);
 				outCount_ = 2;
 				setOutputWord(0, toU16(result));
 				break;
@@ -928,8 +885,7 @@ namespace RetroRecomp::snes {
 				normalize(static_cast<s16>((static_cast<s32>(c) * csec) >> 15), c, e);
 				const s16 zrr = static_cast<s16>(zr + truncate(c, e));
 
-				const s16 xrr = static_cast<s16>(xr + ((static_cast<s32>(u) * sinAngle(yr)) >> 15) +
-					((static_cast<s32>(f) * cosAngle(yr)) >> 15));
+				const s16 xrr = static_cast<s16>(xr + ((static_cast<s32>(u) * sinAngle(yr)) >> 15) + ((static_cast<s32>(f) * cosAngle(yr)) >> 15));
 
 				e = 0;
 				normalizeDouble(static_cast<s32>(u) * cosAngle(yr) + static_cast<s32>(f) * sinAngle(yr), c, e);

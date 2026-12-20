@@ -28,8 +28,7 @@ namespace RetroRecomp::snes {
 		const u8 cartType = rom_.info.cartType;
 		const bool superFx = rom_.info.mapMode == SnesMapMode::LoRom && (cartType == 0x13 || cartType == 0x14 || cartType == 0x15 || cartType == 0x1A);
 		superFxEnabled_ = superFx;
-		const bool dsp1 = (rom_.info.mapMode == SnesMapMode::LoRom || rom_.info.mapMode == SnesMapMode::HiRom) &&
-			(cartType == 0x03 || cartType == 0x05);
+		const bool dsp1 = (rom_.info.mapMode == SnesMapMode::LoRom || rom_.info.mapMode == SnesMapMode::HiRom) && (cartType == 0x03 || cartType == 0x05);
 		dsp1Enabled_ = dsp1;
 		if (!bus_.load(rom_)) {
 			bus_.setCx4(nullptr);

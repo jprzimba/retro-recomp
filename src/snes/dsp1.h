@@ -74,8 +74,7 @@ namespace RetroRecomp::snes {
 		static void normalizeDouble(s32 product, s16 &coefficient, s16 &exponent);
 		static s16 truncate(s16 c, s16 e);
 
-		void parameter(s16 fx, s16 fy, s16 fz, s16 lfe, s16 les, s16 aas, s16 azs,
-		               s16 &vof, s16 &vva, s16 &cx, s16 &cy);
+		void parameter(s16 fx, s16 fy, s16 fz, s16 lfe, s16 les, s16 aas, s16 azs, s16 &vof, s16 &vva, s16 &cx, s16 &cy);
 		void raster(s16 vs, s16 &an, s16 &bn, s16 &cn, s16 &dn);
 		void target(s16 h, s16 v, s16 &x, s16 &y);
 		void project(s16 x, s16 y, s16 z, s16 &h, s16 &v, s16 &m);
@@ -83,8 +82,7 @@ namespace RetroRecomp::snes {
 		void computeRasterCommand();
 
 		u16 parameterWord(int byteIndex) const {
-			return static_cast<u16>(parameters_[byteIndex] |
-			                        (static_cast<u16>(parameters_[byteIndex + 1]) << 8));
+			return static_cast<u16>(parameters_[byteIndex] | (static_cast<u16>(parameters_[byteIndex + 1]) << 8));
 		}
 		s16 parameterSigned(int byteIndex) const {
 			return static_cast<s16>(parameterWord(byteIndex));
