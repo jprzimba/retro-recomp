@@ -510,6 +510,7 @@ namespace RetroRecomp::snes {
 			int mode = 0;
 			int unit = 1;
 			int remaining = 0;
+			int startDelay = 0;
 			int entryCount = 0;
 			u8 bbad = 0;
 			u8 tableBank = 0;
@@ -536,37 +537,69 @@ namespace RetroRecomp::snes {
 		auto rowEndCycle = [&](int y) -> u32 {
 			return static_cast<u32>((static_cast<u64>(y + 1) * frameCycles) / totalLines);
 		};
+		Channel channels[8];
+		// (Re)initialize one HDMA channel from its DMA registers and its current
+		// table pointer. At the start of a frame (and for writes during the
+		// hidden scanline 0 setup slice) the hardware reloads A2Ax from
+		// A1Tx/A1B and prepares to fetch the first table header on the next
+		// active line. When software enables a channel later in the visible
+		// period it must first preload the live A2Ax/NTRL registers, so
+		// mid-frame activation starts from the A2Ax address and the first
+		// transfer takes effect on the following scanline. Street Fighter II:
+		// The World Warrior enables channels 1-4 around scanline 21 after
+		// writing A2Ax/NTRL during the previous VBlank; without mid-frame
+		// channel setup its per-line scroll and COLDATA sunset gradient never
+		// run, and without the one-line start delay the gradient transitions
+		// land one row above Snes9x 1.63.
+		auto initChannel = [&](int ch, bool midFrame) {
+			Channel &c = channels[ch];
+			c = Channel {};
+			const u8 ctrl = dmaRegs[ch][0];
+			const u8 bbad = dmaRegs[ch][1];
+			c.active = true;
+			c.bbad = bbad;
+			c.indirect = (ctrl & 0x40) != 0;
+			c.mode = ctrl & 7;
+			c.unit = kUnit[c.mode];
+			c.tableBank = dmaRegs[ch][4];
+			c.tableAddr = midFrame
+				? static_cast<u16>(dmaRegs[ch][8] | (dmaRegs[ch][9] << 8))
+				: static_cast<u16>(dmaRegs[ch][2] | (dmaRegs[ch][3] << 8));
+			c.dataBankFixed = dmaRegs[ch][7];
+			c.dataBank = c.dataBankFixed;
+			c.remaining = 0;
+			c.startDelay = midFrame ? 1 : 0;
+			c.done = false;
+		};
 		auto applyDmaWrites = [&](u32 endCycle) {
 			while (nextDmaWrite < frameDmaWrites_.size() && frameDmaWrites_[nextDmaWrite].cycle <= endCycle) {
 				const DmaRegWrite &w = frameDmaWrites_[nextDmaWrite++];
 				if (w.off == 0x420C) {
+					const u8 newlyEnabled = static_cast<u8>(w.value & ~hdmaen);
 					hdmaen = w.value;
+					// Enables written in the hidden scanline 0 setup slice still
+					// start on visible row 0; later visible-period enables begin
+					// on the next scanline (see initChannel).
+					const bool midFrame = w.cycle > rowEndCycle(0);
+					for (int ch = 0; ch < 8; ++ch) {
+						if (newlyEnabled & (1u << ch)) {
+							initChannel(ch, midFrame);
+						}
+					}
 				} else if (w.off >= 0x4300 && w.off < 0x4380) {
 					dmaRegs[(w.off - 0x4300) >> 4][w.off & 0x0F] = w.value;
 				}
 			}
 		};
-		// Apply setup writes that occurred early in the visible slice (the first
-		// frame starts executing its HDMA setup at reset) before initializing the
-		// per-channel table cursors.
-		applyDmaWrites(rowEndCycle(0));
-		Channel channels[8];
 		for (int ch = 0; ch < 8; ++ch) {
-			if (!(hdmaen & (1u << ch))) {
-				continue;
+			if (hdmaen & (1u << ch)) {
+				initChannel(ch, false);
 			}
-			Channel &c = channels[ch];
-			c.active = true;
-			const u8 ctrl = dmaRegs[ch][0];
-			c.bbad = dmaRegs[ch][1];
-			c.indirect = (ctrl & 0x40) != 0;
-			c.mode = ctrl & 7;
-			c.unit = kUnit[c.mode];
-			c.tableBank = dmaRegs[ch][4];
-			c.tableAddr = static_cast<u16>(dmaRegs[ch][2] | (dmaRegs[ch][3] << 8));
-			c.dataBankFixed = dmaRegs[ch][7];
-			c.dataBank = c.dataBankFixed;
 		}
+		// Apply setup writes that occurred early in the visible slice (the first
+		// frame starts executing its HDMA setup at reset) before processing the
+		// first scanline's transfers.
+		applyDmaWrites(rowEndCycle(0));
 		// OAM/VRAM data ports are storage FIFOs rather than scalar register
 		// state and are excluded from per-line replay. CGRAM data ($2122) is
 		// preserved through per-line CGRAM snapshots below, because games such as
@@ -583,6 +616,10 @@ namespace RetroRecomp::snes {
 			for (int ch = 0; ch < 8; ++ch) {
 				Channel &c = channels[ch];
 				if (!c.active || c.done || !(hdmaen & (1u << ch))) {
+					continue;
+				}
+				if (c.startDelay > 0) {
+					--c.startDelay;
 					continue;
 				}
 				if (c.remaining == 0) {
