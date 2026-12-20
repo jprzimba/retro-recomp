@@ -1,11 +1,11 @@
 #include "test_framework.h"
 #include "common/paths.h"
-#include "snes/bus.h"
-#include "snes/cpu/analysis.h"
-#include "snes/cpu/decoder.h"
-#include "snes/cpu/disasm.h"
-#include "snes/cpu/interp.h"
-#include "snes/rom.h"
+#include "core/snes/bus.h"
+#include "core/snes/cpu/analysis.h"
+#include "core/snes/cpu/decoder.h"
+#include "core/snes/cpu/disasm.h"
+#include "core/snes/cpu/interp.h"
+#include "core/snes/rom.h"
 #include <cstring>
 #include <filesystem>
 #include <string>

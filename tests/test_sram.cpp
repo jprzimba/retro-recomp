@@ -1,6 +1,6 @@
 #include "test_framework.h"
-#include "megadrive/rom.h"
-#include "megadrive/hardware/memory/bus.h"
+#include "core/megadrive/rom.h"
+#include "core/megadrive/hardware/memory/bus.h"
 #include <filesystem>
 #include <fstream>
 

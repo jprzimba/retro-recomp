@@ -1,9 +1,9 @@
 #include "test_framework.h"
 #include "test_util.h"
 #include "common/paths.h"
-#include "megadrive/game_id.h"
-#include "megadrive/recompiler/m68k/analysis.h"
-#include "megadrive/runtime/machine.h"
+#include "core/megadrive/game_id.h"
+#include "core/megadrive/recompiler/m68k/analysis.h"
+#include "core/megadrive/runtime/machine.h"
 #include <filesystem>
 #include <fstream>
 #include <cctype>

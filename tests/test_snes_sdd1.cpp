@@ -1,10 +1,10 @@
 #include "test_framework.h"
 #include "common/paths.h"
-#include "snes/bus.h"
-#include "snes/cpu/state.h"
-#include "snes/machine.h"
-#include "snes/recompiler/jit.h"
-#include "snes/rom.h"
+#include "core/snes/bus.h"
+#include "core/snes/cpu/state.h"
+#include "core/snes/machine.h"
+#include "core/snes/recompiler/jit.h"
+#include "core/snes/rom.h"
 #include <filesystem>
 #include <string>
 #include <vector>

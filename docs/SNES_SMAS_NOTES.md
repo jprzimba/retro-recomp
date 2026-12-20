@@ -55,7 +55,7 @@ Root cause (runtime trace of `$4016/$4017`, `$4218-$421B` and WRAM/SRAM):
   (`$00:86CF` and the shell input path), so they worked; the four game engines
   read the swapped player-1 buffer and got no buttons.
 
-Fix (`src/snes/machine.h`, `src/snes/machine.cpp`):
+Fix (`src/core/snes/machine.h`, `src/core/snes/machine.cpp`):
 
 - Model both manual serial ports per controller with latched data
   (`serialData_[2]`), per-port shift indices (`serialIdx_[2]`) and the shared

@@ -1,6 +1,6 @@
 ﻿#include "test_framework.h"
-#include "snes/ppu.h"
-#include "snes/machine.h"
+#include "core/snes/ppu.h"
+#include "core/snes/machine.h"
 #include <cstring>
 
 using namespace RetroRecomp;

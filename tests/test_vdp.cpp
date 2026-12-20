@@ -1,6 +1,6 @@
 #include "test_framework.h"
 #include "test_util.h"
-#include "megadrive/hardware/vdp/vdp.h"
+#include "core/megadrive/hardware/vdp/vdp.h"
 #include <cstring>
 
 using namespace RetroRecomp;

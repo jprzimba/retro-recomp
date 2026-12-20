@@ -67,7 +67,7 @@ ctest --test-dir build -C Release --output-on-failure
 | `retrogame` | Standalone game host copied into the generated `Release/` folder |
 | `retrotool` | Headless analysis and diagnostics (Mega Drive) |
 | `retrotests` | Automated tests (Mega Drive) |
-| `snescore` | SNES platform library: container, 65C816 + JIT, PPU/APU/bus/machine, embed/cache identity (`src/snes/`) |
+| `snescore` | SNES platform library: container, 65C816 + JIT, PPU/APU/bus/machine, embed/cache identity (`src/core/snes/`) |
 | `snesretrotool` | SNES headless diagnostics (`info`/`validate`/`analyze`/`disasm`/`frames`/`run`) |
 | `snesgame` | Standalone SNES game host (embedded ROM + `.snc` cache, D3D11 output) |
 | `snestests` | SNES automated tests (container, 65C816, PPU, JIT/cache/machine, embed, release, cache key) |
@@ -111,7 +111,7 @@ report parser lives in `src/common/sony_pad.*` (shared by Mega Drive and SNES
 hosts); the generic DirectInput PS-style pad mapping lives in
 `src/common/generic_pad.h` and the fallback polling in
 `src/renderer/input_device.cpp`; the Mega Drive `applySonyBindings` adapter lives in
-`src/megadrive/runtime/input.*`, and SNES bindings in `src/snes/input.h`.
+`src/core/megadrive/runtime/input.*`, and SNES bindings in `src/core/snes/input.h`.
 
 ## Runtime paths
 

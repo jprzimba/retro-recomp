@@ -97,7 +97,7 @@ on (`STA $2100` at `$C0:0506`, state 2) and at V=215/H=168 to force blank
 (`STA $2100` at `$C0:0524`, state 3), then returns. On hardware, taking an
 NMI/IRQ pushes the interrupt frame and fetches the vector, costing 7 cycles in
 emulation mode and 8 cycles in native mode. `snesCpuNmi`/`snesCpuIrq` in
-`src/snes/cpu/interp.cpp` executed the interrupt frame without adding those
+`src/core/snes/cpu/interp.cpp` executed the interrupt frame without adding those
 cycles, so the handler's `INIDISP=$80` store was timestamped a few dots early.
 When it landed just before the modelled dot-274 HBlank cutoff at the top of
 line V=215, the per-scanline replay (`prepareHdmaLineStates`,
@@ -105,7 +105,7 @@ line V=215, the per-scanline replay (`prepareHdmaLineStates`,
 of starting it on the next line. Snes9x's cycle-accurate scheduling always
 places the store after the line's visible pixels, so Snes9x keeps row 214.
 
-Fix (`src/snes/cpu/interp.cpp`): charge the 7-cycle emulation / 8-cycle native
+Fix (`src/core/snes/cpu/interp.cpp`): charge the 7-cycle emulation / 8-cycle native
 hardware interrupt-entry cost in `snesCpuNmi` and `snesCpuIrq` (updating both
 `cycles` and `totalCycles`). Software `BRK`/`COP` continue to use the decoder's
 existing 8-cycle charge exactly once. The generated-code ABI, `SnesCpuState`

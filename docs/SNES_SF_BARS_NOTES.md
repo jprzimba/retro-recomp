@@ -56,7 +56,7 @@ full 256x224 framebuffer. There was no stale-settings or flag-parsing defect.
 
 ## Fix and chosen presentation semantics
 
-1. **PPU active band tracking (`src/snes/ppu.*`)**
+1. **PPU active band tracking (`src/core/snes/ppu.*`)**
    - `SnesFramebuffer` now records `activeTop` and `activeBottom` (exclusive)
      for the rows rendered with display on and non-zero brightness in the last
      frame (`activeHeight() == activeBottom - activeTop`).
@@ -112,7 +112,7 @@ Presentation modes after the fix:
 
 - `src/common/presentation.h` (new, header-only renderer geometry helper)
 - `src/renderer/d3d11_renderer.h`, `src/renderer/d3d11_renderer.cpp`
-- `src/snes/ppu.h`, `src/snes/ppu.cpp`
+- `src/core/snes/ppu.h`, `src/core/snes/ppu.cpp`
 - `src/snesgame/main.cpp`
 - `tools/snesretrotool.cpp` (`frames` prints `Active display: rows ...`)
 - `tests/test_presentation.cpp` (new), `tests/test_snes_ppu.cpp`,

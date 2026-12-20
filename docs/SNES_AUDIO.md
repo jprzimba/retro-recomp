@@ -1,7 +1,7 @@
 # SNES APU: SPC700 + S-DSP (experimental audio)
 
-**Status: experimental baseline with working game audio.** `src/snes/apu.*`,
-`src/snes/apu/spc700.*` and `src/snes/apu/dsp.*` implement the SNES audio
+**Status: experimental baseline with working game audio.** `src/core/snes/apu.*`,
+`src/core/snes/apu/spc700.*` and `src/core/snes/apu/dsp.*` implement the SNES audio
 subsystem: an SPC700 CPU executing uploaded sound drivers in 64 KiB ARAM, the
 IPL boot/upload protocol, hardware timers, the 4-byte CPU<->APU mailbox and an
 8-voice S-DSP producing stereo 32 kHz audio resampled to the shared 44.1 kHz
@@ -18,13 +18,13 @@ experimental/planned (`docs/SNES.md`).
 
 ## Implemented
 
-- **SPC700 CPU** (`src/snes/apu/spc700.*`): complete 256-opcode interpreter
+- **SPC700 CPU** (`src/core/snes/apu/spc700.*`): complete 256-opcode interpreter
   with the SPC700 direct page/stack/PSW model, direct/indirect/indexed
   addressing, 8- and 16-bit ALU, BCD DAA/DAS, MUL/DIV, bit operations,
   TCALL/PCALL/CALL/RET/RETI/BRK, branches and WAIT/STOP. One CPU cycle is one
   read/write/idle access; the APU advances the timers and DSP every cycle.
   The core is separate from the 65C816 and from the Mega Drive Z80.
-- **SPC700 I/O and timers** (`src/snes/apu.*`): `$F0` TEST, `$F1` CONTROL
+- **SPC700 I/O and timers** (`src/core/snes/apu.*`): `$F0` TEST, `$F1` CONTROL
   (timer enables, port clears, IPL ROM mapping), `$F2/$F3` DSP address/data,
   `$F4-$F7` CPUIO mailbox, `$F8/$F9` AUXIO, `$FA-$FC` timer dividers and
   `$FD-$FF` timer outputs (8 kHz timers 0/1, 64 kHz timer 2). CONTROL bits 4-5
@@ -47,7 +47,7 @@ experimental/planned (`docs/SNES.md`).
   per-instruction interpreter path; the JIT block timing masked it).
 - **Optional SFA2 Apply Patches (game-code patch):** for the exact Street
   Fighter Alpha 2 (USA) dump, the **Apply Patches** setting
-  (`src/snes/patches.*`) applies the selective fast-upload patch to bank `$C7`:
+  (`src/core/snes/patches.*`) applies the selective fast-upload patch to bank `$C7`:
   the bulk sample uploader at `$C7:0452` sends three bytes per handshake
   (`$2141/$2142/$2143` data, `$2140` acknowledge), the 17 H/V-blank throttle
   gates become NOPs, and the SPC700 byte receiver at `$0EC9` is faster. The
@@ -56,7 +56,7 @@ experimental/planned (`docs/SNES.md`).
   name (KATANA -> SODOM) on the life bar, select, VS and VS results screens.
   It is not an emulator timing change and defaults off; the post-FIGHT upload
   drops from 181 frames (~3.0 s) to 49 frames (~0.82 s).
-- **S-DSP** (`src/snes/apu/dsp.*`): 128-register map, 8 voices, BRR decode at
+- **S-DSP** (`src/core/snes/apu/dsp.*`): 128-register map, 8 voices, BRR decode at
   full 16-bit DAC scale with the four IIR filters and loop/end flags, 12-sample
   ring buffer with 4-sample chunk look-ahead across BRR block boundaries, the
   512-entry hardware Gaussian interpolation kernel, immediate End+Mute

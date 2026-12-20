@@ -1,5 +1,5 @@
 #include "test_framework.h"
-#include "snes/apu.h"
+#include "core/snes/apu.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>

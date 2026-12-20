@@ -1,8 +1,8 @@
 #pragma once
 #include "common/game_settings.h"
 #include "common/paths.h"
-#include "megadrive/runtime/input.h"
-#include "snes/input.h"
+#include "core/megadrive/runtime/input.h"
+#include "core/snes/input.h"
 #include <array>
 #include <fstream>
 #include <string>

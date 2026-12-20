@@ -1,7 +1,7 @@
 #include "test_framework.h"
 #include "common/paths.h"
 #include "common/sha256.h"
-#include "snes/rom.h"
+#include "core/snes/rom.h"
 #include <cstring>
 #include <filesystem>
 #include <string>

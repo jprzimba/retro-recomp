@@ -1,6 +1,6 @@
 #include "test_framework.h"
-#include "megadrive/game_release.h"
-#include "megadrive/embedded_rom.h"
+#include "core/megadrive/game_release.h"
+#include "core/megadrive/embedded_rom.h"
 #include "common/paths.h"
 #include <filesystem>
 #include <fstream>

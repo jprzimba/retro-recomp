@@ -2,17 +2,17 @@
 // retrotool). Commands: info/validate (ROM container), analyze and disasm
 // (65C816 frontend). The JIT/hardware commands are planned
 // (docs/SNES_ARCHITECTURE.md).
-#include "snes/bus.h"
-#include "snes/cpu/analysis.h"
-#include "snes/cpu/decoder.h"
-#include "snes/cpu/disasm.h"
-#include "snes/cpu/interp.h"
+#include "core/snes/bus.h"
+#include "core/snes/cpu/analysis.h"
+#include "core/snes/cpu/decoder.h"
+#include "core/snes/cpu/disasm.h"
+#include "core/snes/cpu/interp.h"
 #include "common/paths.h"
-#include "snes/machine.h"
-#include "snes/recompiler/recompiler.h"
-#include "snes/settings.h"
-#include "snes/release.h"
-#include "snes/rom.h"
+#include "core/snes/machine.h"
+#include "core/snes/recompiler/recompiler.h"
+#include "core/snes/settings.h"
+#include "core/snes/release.h"
+#include "core/snes/rom.h"
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>

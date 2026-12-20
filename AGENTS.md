@@ -22,14 +22,14 @@ platform, guest CPU, host backend, or hardware feature is only *supported*
 when it is implemented and validated (test, trace, or measured output; see
 §8); until then it must be described as planned or unsupported, in code
 comments, documentation, and reports alike. The Super Nintendo core is being
-built as a **separate `snescore` library** (`src/snes/`, its own `SNESROM1`
+built as a **separate `snescore` library** (`src/core/snes/`, its own `SNESROM1`
 trailer and `.snc` cache) so Mega Drive behaviour, caches and Release
 packaging are untouched; its pipeline now runs end to end experimentally but
 stays described as planned/unsupported until audio, PPU accuracy and Snes9x
 compatibility evidence exist (`docs/SNES.md`, `docs/SNES_GAMES.md`). Each
 platform core
-has its own directory: the Mega Drive core lives in `src/megadrive/` and the
-SNES core in `src/snes/`; `src/common/` holds only platform-neutral helpers
+has its own directory: the Mega Drive core lives in `src/core/megadrive/` and the
+SNES core in `src/core/snes/`; `src/common/` holds only platform-neutral helpers
 (types, logging, paths, SHA-256, CRC-32, ROM console identification). The
 executables/library were
 renamed from their legacy `md*` names to `retrocore`, `retrolauncher`,
@@ -73,11 +73,11 @@ must never be modified, moved into the repository, or committed.
 - Standard: C++20. No compiler-specific extensions except Win32 APIs.
 - Namespace `RetroRecomp`; submodules `RetroRecomp::m68k`, `RetroRecomp::ir`,
   `RetroRecomp::x64` (Mega Drive) and `RetroRecomp::snes` (Super Nintendo core).
-- Directory layout: each platform core lives under `src/<platform>/`
-  (`src/megadrive/` for the Mega Drive: ROM container, recompiler, hardware
-  and runtime; `src/snes/` for the SNES core). `src/common/` holds only
+- Directory layout: each platform core lives under `src/core/<platform>/`
+  (`src/core/megadrive/` for the Mega Drive: ROM container, recompiler, hardware
+  and runtime; `src/core/snes/` for the SNES core). `src/common/` holds only
   platform-neutral helpers. New platforms add a sibling directory; do not mix
-  another platform's files into `src/megadrive/` or `src/snes/`.
+  another platform's files into `src/core/megadrive/` or `src/core/snes/`.
 - Types: `u8/u16/u32/u64/s8/...` from `common/types.h`.
 - Classes: `PascalCase`; functions/variables: `camelCase`; members end with `_`.
 - Prefer `const`, `constexpr`, and `[[nodiscard]]` where meaningful.
@@ -95,8 +95,8 @@ below bind the current backend until a second one exists.
 
 - Each guest CPU gets its own decoder, disassembler, analysis, architectural
   state, and IR lowering. Mega Drive:
-  `src/megadrive/recompiler/m68k/` (today's only implemented CPU). SNES
-  (planned, separate core): `src/snes/cpu/` for the 65C816 — it must not be
+  `src/core/megadrive/recompiler/m68k/` (today's only implemented CPU). SNES
+  (planned, separate core): `src/core/snes/cpu/` for the 65C816 — it must not be
   encoded into the 68000 modules, and no guest CPU may be documented as
   supported before its decoder, reference interpreter, and
   JIT-versus-interpreter differential tests exist.
@@ -127,7 +127,7 @@ below bind the current backend until a second one exists.
   - R12/R13 preserved by generated code
   - helper calls use the standard Windows x64 ABI
 - Any change to the state layout, helper ABI, or code generation must bump
-  `kRecompilerCacheVersion` in `src/megadrive/recompiler/jit.h`. A future
+  `kRecompilerCacheVersion` in `src/core/megadrive/recompiler/jit.h`. A future
   platform or
   host backend needs its own cache keying/versioning (platform + guest state
   + host backend, not ROM hash alone) so its entries can never be served to
@@ -342,7 +342,7 @@ address reload and 8-bit sprite VPos wrap across the top edge
 (`docs/SNES_DKC2_NOTES.md`, 3 new `snestests`). Donkey Kong Country 3 is listed
 in `docs/SNES_GAMES.md` and was validated separately by the maintainer (not
 re-run in this branch). Mega Man X2/X3 add the experimental Capcom Cx4
-coprocessor baseline (`src/snes/cx4.*`, cartridge type `$F3` mapped at
+coprocessor baseline (`src/core/snes/cx4.*`, cartridge type `$F3` mapped at
 `$6000-$7FFF` with 8 KiB RAM, math/wireframe/line/sprite/OAM/scale-rotate
 commands and `$7F47` ROM loads); the former Cx4 self-test error screen is
 resolved, both boot to the Capcom copyright screen and are listed in
@@ -355,7 +355,7 @@ Fixing the batch added a hardware-style per-channel HDMA replay state machine
 cursors, mode-2 double writes; fixes Fight Again's BG2 vertical-scroll glitch
 and World Warrior/Turbo/The New/SFA2 mid-visible HDMA), HBlank-bounded CPU PPU
 write replay at dot 274, a post-RDNMI NMI assertion delay, and the S-DD1
-coprocessor (`src/snes/sdd1.*` DMA decompression for SFA2, with volatile
+coprocessor (`src/core/snes/sdd1.*` DMA decompression for SFA2, with volatile
 S-DD1 MMC/mirror banks excluded from the PC-keyed native cache and compiled on
 demand); notes are
 `docs/SNES_SF2*_NOTES.md` and `docs/SNES_SFA2_NOTES.md` (12 new `snestests`).
@@ -368,7 +368,7 @@ per-line replay and `tests/test_presentation.cpp` covers crop/fill geometry.
 An optional **Apply Patches** setting (`applySfa2Patches` in `settings.ini`,
 default off, with legacy `fixSfa2FightDelay` accepted on load; SNES fixes group
 box in F2 Extras and launcher Audio row) appears only when the loaded ROM is
-the exact SFA2 (USA) SHA-256. When enabled, `src/snes/patches.*` applies:
+the exact SFA2 (USA) SHA-256. When enabled, `src/core/snes/patches.*` applies:
 (a) the selective fast-upload patch (MIT, from
 `gufranco/snes-street-fighter-alpha-2-nochip`) to the runtime copy of S-DD1
 bank `$C7`, where only the bulk sample uploader at `$C7:0452` switches to three
@@ -404,14 +404,14 @@ left at bit 16 until a high->low strobe, per-port latched data and read
 indices), covered by `snes_machine_serial_joypad_after_auto_joypad_matches_snes9x`
 (`docs/SNES_SMAS_NOTES.md`).
 Super Mario World 2: Yoshi's Island adds the experimental Super FX/GSU-2
-baseline (`src/snes/gsu.*`, continuous CPU-slice stepping with GSU IRQ
+baseline (`src/core/snes/gsu.*`, continuous CPU-slice stepping with GSU IRQ
 delivery, shared 128 KiB GSU RAM/ROM windows, late-scanline HDMA start-point
 timing) and reaches the title screen, file menu, intro story pages and
 controllable Level 1-1 with matching title/island/menu art within RGB565
 rounding (residual cloud/particle animation phase) and 0 JIT failures
 (`docs/SNES_YOSHIS_ISLAND_NOTES.md`).
 Super Mario Kart adds the experimental DSP-1 coprocessor baseline
-(`src/snes/dsp1.*`, cartridge types `$03/$05`, HiROM/LoROM bus windows,
+(`src/core/snes/dsp1.*`, cartridge types `$03/$05`, HiROM/LoROM bus windows,
 data/status protocol and multiply/inverse/sin-cos/projection/raster command
 layer) and reaches the title screen, 1P/2P and mode/class menus, character
 select (Start confirms), 50cc class and Mushroom Cup race with active

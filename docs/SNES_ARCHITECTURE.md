@@ -33,7 +33,7 @@ alter SNES behaviour (or vice versa):
 
 | Target | Kind | Contents |
 |---|---|---|
-| `snescore` | static library (`src/snes/`) | whole SNES core: ROM container, cache identity, embed/release helpers, 65C816 frontend, recompiler/JIT, bus/PPU/APU/machine |
+| `snescore` | static library (`src/core/snes/`) | whole SNES core: ROM container, cache identity, embed/release helpers, 65C816 frontend, recompiler/JIT, bus/PPU/APU/machine |
 | `snesretrotool` | console tool (`tools/snesretrotool.cpp`) | `info`/`validate`/`analyze`/`disasm`/`frames`/`run`/`convert` (convert runs recompile + ReleaseSNES packaging) |
 | `snesgame` | Win32 game host (`src/snesgame/main.cpp` + `renderer/d3d11_renderer.cpp`, icon `resources/snesgame.rc`) | reads the embedded `SNESROM1` ROM + `.snc` cache, loads `settings.ini`, runs the machine, presents the framebuffer |
 | `snestests` | test runner (`tests/test_snes_*.cpp`) | container, 65C816, PPU, JIT/cache/machine, embed/release/cache-key tests |
@@ -42,52 +42,52 @@ alter SNES behaviour (or vice versa):
 behaviour, caches, `MDROM1` trailer and `Release/` folder untouched;
 `retrolauncher` links both `retrocore` and `snescore` and routes SNES ROMs to
 the SNES pipeline. Each platform core has its own directory: Mega Drive in
-`src/megadrive/`, SNES in `src/snes/`. Shared code is limited to genuinely
+`src/core/megadrive/`, SNES in `src/core/snes/`. Shared code is limited to genuinely
 generic helpers (`common/sha256.*`, `common/crc32.*`, `common/paths.*`,
 `common/types.h`, `common/log.*`, `common/x64/emitter.*`, the shared
 presentation settings in `common/game_settings.h`, and the platform-neutral
 PlayStation HID report parser in `common/sony_pad.*`), compiled into both
 libraries/hosts where needed. SNES controller bindings and SNES game identity
-live in `src/snes/input.h` and `src/snes/game_id.*`, never in the Mega Drive
+live in `src/core/snes/input.h` and `src/core/snes/game_id.*`, never in the Mega Drive
 `input.*` or `game_id.*` tables; the known-hash table currently covers Super
 Mario World, Chrono Trigger, Contra III, Super Castlevania IV and Super
 Metroid.
 
 Conventions: namespace `RetroRecomp`; the SNES core lives in
-`RetroRecomp::snes` under `src/snes/`, separate from the Mega Drive core under
-`src/megadrive/`.
+`RetroRecomp::snes` under `src/core/snes/`, separate from the Mega Drive core under
+`src/core/megadrive/`.
 
 ## File layout
 
 ```
-src/snes/rom.h|.cpp              SNES ROM container (SMC strip, header, checksum)
-src/snes/cache.h|.cpp            SNES cache keying/version (.snc)
-src/snes/embedded_rom.h|.cpp     SNESROM1 trailer reader/writer
-src/snes/release.h|.cpp          ReleaseSNES packaging (embed + cache)
-src/snes/bus.h|.cpp              LoROM/HiROM/WRAM/SRAM map + SnesIo hook
-src/snes/cx4.h|.cpp              Capcom Cx4 coprocessor (Mega Man X2/X3)
-src/snes/gsu.h|.cpp              Super FX/GSU-2 coprocessor baseline (Yoshi's Island/Star Fox)
-src/snes/dsp1.h|.cpp             DSP-1 coprocessor command layer (Super Mario Kart)
-src/snes/dsp1_tables.h           DSP-1 numeric lookup tables
+src/core/snes/rom.h|.cpp              SNES ROM container (SMC strip, header, checksum)
+src/core/snes/cache.h|.cpp            SNES cache keying/version (.snc)
+src/core/snes/embedded_rom.h|.cpp     SNESROM1 trailer reader/writer
+src/core/snes/release.h|.cpp          ReleaseSNES packaging (embed + cache)
+src/core/snes/bus.h|.cpp              LoROM/HiROM/WRAM/SRAM map + SnesIo hook
+src/core/snes/cx4.h|.cpp              Capcom Cx4 coprocessor (Mega Man X2/X3)
+src/core/snes/gsu.h|.cpp              Super FX/GSU-2 coprocessor baseline (Yoshi's Island/Star Fox)
+src/core/snes/dsp1.h|.cpp             DSP-1 coprocessor command layer (Super Mario Kart)
+src/core/snes/dsp1_tables.h           DSP-1 numeric lookup tables
 src/common/presentation.h        shared active-source-rect/viewport geometry
-src/snes/sdd1.h|.cpp             S-DD1 DMA decompression coprocessor (Street Fighter Alpha 2)
-src/snes/patches.h|.cpp          exact-hash in-memory game fixes (SFA2 fight-delay patch)
-src/snes/cpu/state.h             SnesCpuState + flags (ABI field order)
-src/snes/cpu/decoder.h|.cpp      65C816 decoder (all 256 opcodes)
-src/snes/cpu/disasm.h|.cpp       65C816 disassembler
-src/snes/cpu/interp.h|.cpp       reference interpreter + interrupt delivery
-src/snes/cpu/analysis.h|.cpp     recursive-descent static analysis
-src/snes/recompiler/ir.h|.cpp    SNES block IR (resolved encodings/widths)
-src/snes/recompiler/jit.h|.cpp   native x64 block compiler + .snc cache I/O
-src/snes/recompiler/recompiler.h|.cpp  validate -> analyze -> compile -> cache
-src/snes/ppu.h|.cpp              PPU registers, VRAM/CGRAM/OAM, renderer
-src/snes/apu.h|.cpp              APU mailbox, IPL protocol, timers, ARAM, audio resampling
-src/snes/apu/spc700.h|.cpp       SPC700 CPU interpreter
-src/snes/apu/dsp.h|.cpp          8-voice S-DSP (BRR, ADSR/GAIN, noise, echo/FIR)
-src/snes/input.h                 SNES actions/bindings (separate from Mega Drive)
-src/snes/settings.h              SNES host settings (common presentation + SNES bindings)
-src/snes/game_id.h|.cpp          separate SNES game identity table
-src/snes/machine.h|.cpp          CPU+JIT+PPU+APU+DMA+timing, frame loop (2 pads)
+src/core/snes/sdd1.h|.cpp             S-DD1 DMA decompression coprocessor (Street Fighter Alpha 2)
+src/core/snes/patches.h|.cpp          exact-hash in-memory game fixes (SFA2 fight-delay patch)
+src/core/snes/cpu/state.h             SnesCpuState + flags (ABI field order)
+src/core/snes/cpu/decoder.h|.cpp      65C816 decoder (all 256 opcodes)
+src/core/snes/cpu/disasm.h|.cpp       65C816 disassembler
+src/core/snes/cpu/interp.h|.cpp       reference interpreter + interrupt delivery
+src/core/snes/cpu/analysis.h|.cpp     recursive-descent static analysis
+src/core/snes/recompiler/ir.h|.cpp    SNES block IR (resolved encodings/widths)
+src/core/snes/recompiler/jit.h|.cpp   native x64 block compiler + .snc cache I/O
+src/core/snes/recompiler/recompiler.h|.cpp  validate -> analyze -> compile -> cache
+src/core/snes/ppu.h|.cpp              PPU registers, VRAM/CGRAM/OAM, renderer
+src/core/snes/apu.h|.cpp              APU mailbox, IPL protocol, timers, ARAM, audio resampling
+src/core/snes/apu/spc700.h|.cpp       SPC700 CPU interpreter
+src/core/snes/apu/dsp.h|.cpp          8-voice S-DSP (BRR, ADSR/GAIN, noise, echo/FIR)
+src/core/snes/input.h                 SNES actions/bindings (separate from Mega Drive)
+src/core/snes/settings.h              SNES host settings (common presentation + SNES bindings)
+src/core/snes/game_id.h|.cpp          separate SNES game identity table
+src/core/snes/machine.h|.cpp          CPU+JIT+PPU+APU+DMA+timing, frame loop (2 pads)
 src/snesgame/main.cpp            standalone game host (embedded ROM + .snc + settings.ini)
 resources/snesgame.rc            generic game icon (id 2) for snesgame
 tools/snesretrotool.cpp          diagnostics (info/validate/analyze/disasm/frames/run/convert)
@@ -112,9 +112,9 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
 
 1. **ROM validation** (done): `RetroRecomp::snes::SnesRom`.
 2. **Guest decoder/disassembler/analysis** (done): 65C816 under
-   `src/snes/cpu/`, single source of truth for encodings; recursive static
+   `src/core/snes/cpu/`, single source of truth for encodings; recursive static
    analysis with a coverage/issue report.
-3. **IR lowering** (done, baseline): `src/snes/recompiler/ir.*` resolves
+3. **IR lowering** (done, baseline): `src/core/snes/recompiler/ir.*` resolves
    encodings, addressing modes and M/X widths at compile time; blocks end at
    control-flow/width-changing instructions so each block has a fixed E/M/X
    variant.
@@ -205,7 +205,7 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    shows an SNES fixes group box with **Apply Patches** (`applySfa2Patches`),
    which enables the selective SPC700 fast-upload patch and the Sodom
    KATANA -> SODOM name corrections; accepting a change reloads/resets the game
-   with `src/snes/patches.*` applied to the runtime copy (the launcher Audio
+   with `src/core/snes/patches.*` applied to the runtime copy (the launcher Audio
    category exposes the same row only for that ROM). Existing converted builds
    and `.snc` caches stay compatible because the sound patch only touches
    volatile S-DD1 bank `$C7`, which is never persisted.
@@ -252,7 +252,7 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
 
 ## Cache identity
 
-`src/snes/cache.h`: `kSnesCacheVersion` (currently 3), `kSnesCacheDirName` =
+`src/core/snes/cache.h`: `kSnesCacheVersion` (currently 3), `kSnesCacheDirName` =
 `snes_cache`, `kSnesCacheExtension` = `.snc`, and
 `snesCacheKey(sha, guestStateLayout, hostBackend)` =
 `snes-<layout>-<backend>-v<version>-<sha>`. Cache files (`jit.cpp`

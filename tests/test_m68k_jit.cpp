@@ -1,8 +1,8 @@
 #include "test_framework.h"
 #include "test_util.h"
-#include "megadrive/recompiler/jit.h"
-#include "megadrive/recompiler/x64/codegen.h"
-#include "megadrive/runtime/machine.h"
+#include "core/megadrive/recompiler/jit.h"
+#include "core/megadrive/recompiler/x64/codegen.h"
+#include "core/megadrive/runtime/machine.h"
 #include <windows.h>
 #include <cstring>
 #include <vector>

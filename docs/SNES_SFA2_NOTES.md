@@ -86,7 +86,7 @@ armed through `$4800/$4801` return on-the-fly decompressed bytes. The old bus
 mapped `$C0:0000` to file offset `$200000` (compressed data), derailing
 execution.
 
-Fix: added `src/snes/sdd1.{h,cpp}` (`SnesSdd1`): register interface
+Fix: added `src/core/snes/sdd1.{h,cpp}` (`SnesSdd1`): register interface
 (`$4800/$4801/$4804-$4807`), DMA address/size shadow from `$43x2-$43x6`, LoROM
 system-bank mapping with `$4805/$4807` mirror flags, MMC window mapping, and
 the reference S-DD1 decompressor (input manager, Golomb decoder, bits
@@ -114,7 +114,7 @@ main thread's polling read could observe it. Hardware asserts NMI a few
 master clocks after the flag becomes readable, letting the instruction in
 flight observe bit7.
 
-Fix (`src/snes/machine.cpp`): at VBlank with NMI enabled and CPU not waiting,
+Fix (`src/core/snes/machine.cpp`): at VBlank with NMI enabled and CPU not waiting,
 run a short CPU slice (one block/instruction, `cycles + 4`) with the VBlank
 flag set, then take the NMI. This fixed boot: the Capcom logo, intro, title,
 character select and fight all run, and the SPC700 upload completes
@@ -133,7 +133,7 @@ channels only when their enable bit was set at frame start, dropping the
 whole frame's per-line window updates. That removed the dark-green color-math
 window band on the green character-select/VS/stage backgrounds.
 
-Fix (`src/snes/machine.cpp`, `prepareHdmaLineStates`): initialize a channel
+Fix (`src/core/snes/machine.cpp`, `prepareHdmaLineStates`): initialize a channel
 lazily the first line it becomes enabled, using the effective DMA registers at
 that line; the table cursor starts at the table header for the frame and
 advances only on lines where the channel is enabled.
@@ -149,7 +149,7 @@ output row 25 instead of row 24 (Snes9x shows active rows 24..214). A write
 during the active part of PPU line V affects that line's output row V-1,
 while a write in HBlank of line V takes effect on line V+1 (row V).
 
-Fix (`src/snes/machine.cpp`, `prepareHdmaLineStates`): replay CPU PPU writes
+Fix (`src/core/snes/machine.cpp`, `prepareHdmaLineStates`): replay CPU PPU writes
 on the HBlank-to-HBlank interval for each output row
 (`((y+1)*frameCycles/totalLines) + hblankOffset`, with HBlank starting at dot
 274/341); DMA/HDMA control writes keep the line-V HBlank boundary.
@@ -314,7 +314,7 @@ pre-fight burst moves 47,915 bytes over 181 frames (about 3.0 s).
   launcher settings for that ROM. Changing it in Extras reloads the machine
   (resets the game) immediately; launcher changes are saved into
   `ReleaseSNES/settings.ini` and apply when the game starts.
-- Implementation (`src/snes/patches.*`): when enabled, `SnesMachine::loadRom`
+- Implementation (`src/core/snes/patches.*`): when enabled, `SnesMachine::loadRom`
   applies the selective fast-upload patch from
   `gufranco/snes-street-fighter-alpha-2-nochip` (`asm/spc-fast-upload.asm`,
   MIT) to the runtime ROM copy and the four Sodom name corrections from the

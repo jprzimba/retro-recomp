@@ -70,7 +70,7 @@ HDMAEN was 0 at frame start, all channels had `active=false` and the per-row
 the palace panorama stayed at scroll 0 (left wall/elephant crop) instead of
 the centered stage, and the per-line scroll effect was missing entirely.
 
-Fix (`src/snes/machine.cpp`, `prepareHdmaLineStates`): lazily initialize or
+Fix (`src/core/snes/machine.cpp`, `prepareHdmaLineStates`): lazily initialize or
 restart a channel from the current `$43xx` register image whenever `$420C`
 turns its bit on during the per-row replay, and mark it inactive when turned
 off (HDMAEN is 0 at frame start for this title). DMA register writes made by
@@ -95,7 +95,7 @@ enable landed on output row 23 instead of row 22 and the disable land on row
 214 instead of 215, producing a one-row black-border mismatch against Snes9x
 on the character-select and battle screens.
 
-Fix (`src/snes/machine.cpp`, `rowEndCycle`): cut each row at its HBlank start
+Fix (`src/core/snes/machine.cpp`, `rowEndCycle`): cut each row at its HBlank start
 (dot 274 of V=y+1). Both top and bottom letterbox boundaries now match
 Snes9x.
 

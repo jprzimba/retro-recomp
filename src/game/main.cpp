@@ -1,7 +1,7 @@
 #include "launcher/game_host.h"
 #include "launcher/settings.h"
-#include "megadrive/embedded_rom.h"
-#include "megadrive/game_release.h"
+#include "core/megadrive/embedded_rom.h"
+#include "core/megadrive/game_release.h"
 #include "common/log.h"
 #include "common/paths.h"
 #include <windows.h>

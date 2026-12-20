@@ -7,7 +7,7 @@ The SNES console's CPU is the WDC 65C816 (a 16-bit extension of the
 host; full SNES support still requires audio, PPU accuracy and validation
 evidence (`docs/SNES.md`, `docs/SNES_GAMES.md`).
 
-## Implemented (`src/snes/cpu/`, `src/snes/recompiler/`)
+## Implemented (`src/core/snes/cpu/`, `src/core/snes/recompiler/`)
 
 | File | Role |
 |---|---|

@@ -104,7 +104,7 @@ railing and floor). Snes9x 1.63 output at aligned frame 3604 matches the BG2
 tilemap only at vertical scroll 240 for the upper active rows, confirming the
 missing mid-frame HDMA writes.
 
-Fix (`src/snes/machine.cpp`, `prepareHdmaLineStates()`): per-channel HDMA state
+Fix (`src/core/snes/machine.cpp`, `prepareHdmaLineStates()`): per-channel HDMA state
 now follows the hardware/Snes9x model — `doTransfer`, `lineCount`,
 `repeatPause`, direct/indirect table and data cursors, and an `endedMask`. At
 frame start, channels enabled at that point initialize from A1T (`$43x2/$43x3`)

@@ -1,9 +1,9 @@
 #include "test_framework.h"
-#include "megadrive/hardware/controllers/controllers.h"
-#include "megadrive/runtime/input.h"
+#include "core/megadrive/hardware/controllers/controllers.h"
+#include "core/megadrive/runtime/input.h"
 #include "common/sony_pad.h"
 #include "common/generic_pad.h"
-#include "snes/input.h"
+#include "core/snes/input.h"
 #include <vector>
 
 using namespace RetroRecomp;
