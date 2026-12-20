@@ -103,7 +103,7 @@ namespace RetroRecomp {
 		// PlayStation ISO9660 volume probe. Raw MODE2/2352 discs share the Mega
 		// Drive `.bin` extension, so content detection must run before the
 		// extension fallback. The full parser lives in src/core/psx/disc.cpp.
-		bool psxImageProbe(const std::vector<u8> &data, std::string *detail) {
+		bool psxImageProbe(const std::vector<u8> &data, std::string* detail) {
 			if (data.size() >= 8 && std::memcmp(data.data(), "PS-X EXE", 8) == 0) {
 				if (detail) {
 					*detail = "PS-X EXE executable header";
@@ -113,7 +113,7 @@ namespace RetroRecomp {
 			struct Candidate {
 				size_t sectorSize;
 				size_t userOffset;
-				const char *name;
+				const char* name;
 			};
 			const Candidate candidates[] = {
 				{ 2352, 24, "raw MODE2/2352 CD image" },
@@ -125,7 +125,7 @@ namespace RetroRecomp {
 				if (data.size() < off + 40) {
 					continue;
 				}
-				const u8 *pvd = data.data() + off;
+				const u8* pvd = data.data() + off;
 				if (pvd[0] != 1 || std::memcmp(pvd + 1, "CD001", 5) != 0) {
 					continue;
 				}
@@ -177,10 +177,9 @@ namespace RetroRecomp {
 			return out;
 		}
 		if (ext == ".cue" && data.size() < 1024 * 1024) {
-			const std::string text(reinterpret_cast<const char *>(data.data()), data.size());
+			const std::string text(reinterpret_cast<const char*>(data.data()), data.size());
 			const bool hasFile = text.find("FILE") != std::string::npos && text.find("TRACK") != std::string::npos;
-			const bool cdMode = text.find("MODE1/2352") != std::string::npos || text.find("MODE2/2352") != std::string::npos ||
-				text.find("MODE1/2048") != std::string::npos;
+			const bool cdMode = text.find("MODE1/2352") != std::string::npos || text.find("MODE2/2352") != std::string::npos || text.find("MODE1/2048") != std::string::npos;
 			if (hasFile && cdMode) {
 				out.platform = RomPlatform::Psx;
 				out.consoleName = "Sony PlayStation";

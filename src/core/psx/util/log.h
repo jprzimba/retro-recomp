@@ -35,8 +35,8 @@
 #define LOG_ERROR_JOYPAD(...) ((void)0)
 
 #ifndef Expects
-#define Expects(x) ((void)0)
+	#define Expects(x) ((void)0)
 #endif
 #ifndef Ensures
-#define Ensures(x) ((void)0)
+	#define Ensures(x) ((void)0)
 #endif

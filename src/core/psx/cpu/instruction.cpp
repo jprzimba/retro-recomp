@@ -3,22 +3,22 @@
 #include <cstdio>
 #include <string>
 
-
 namespace RetroRecomp::psx::cpu {
 
-Instruction::Instruction(u32 word) : m_word(word), m_opcode(decode()) {}
+	Instruction::Instruction(u32 word) :
+		m_word(word), m_opcode(decode()) { }
 
-// TODO: Using X-Macros for instruction decoding & disassembly sounded like a good idea initially, but it
-// got a bit out of hand. This should be refactored, if not to completely remove X-Macros use, to remove
-// the disassembly part of it for some simplicty.
+	// TODO: Using X-Macros for instruction decoding & disassembly sounded like a good idea initially, but it
+	// got a bit out of hand. This should be refactored, if not to completely remove X-Macros use, to remove
+	// the disassembly part of it for some simplicty.
 
-Opcode Instruction::decode() {
-  const auto primary_opcode = op_prim();
+	Opcode Instruction::decode() {
+		const auto primary_opcode = op_prim();
 
-  const bool is_cop_instr = m_word >> 30 & 1;
+		const bool is_cop_instr = m_word >> 30 & 1;
 
-  // Disable formattinig to keep macro defs in a single line for brevity
-  // clang-format off
+		// Disable formattinig to keep macro defs in a single line for brevity
+		// clang-format off
 
   if (is_cop_instr) {  // Co-processor insruction
     const auto cop_opcode = op_cop();
@@ -59,13 +59,13 @@ Opcode Instruction::decode() {
       default: return Opcode::INVALID;
     }
   }
-  // clang-format on
-}
+		// clang-format on
+	}
 
-std::string Instruction::disassemble() const {
-  char buf[64];
-  std::snprintf(buf, sizeof(buf), "%s 0x%08X", opcode_to_str(m_opcode), m_word);
-  return std::string(buf);
-}
+	std::string Instruction::disassemble() const {
+		char buf[64];
+		std::snprintf(buf, sizeof(buf), "%s 0x%08X", opcode_to_str(m_opcode), m_word);
+		return std::string(buf);
+	}
 
 } // namespace RetroRecomp::psx::cpu

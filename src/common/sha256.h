@@ -11,6 +11,7 @@ namespace RetroRecomp {
 		void update(const void* data, size_t size);
 		// Finalizes the digest; the object must not be updated afterwards.
 		std::string hexDigest();
+
 	private:
 		std::array<u32, 8> h_ = { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
 		u8 buf_[64] {};

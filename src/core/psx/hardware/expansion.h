@@ -9,9 +9,9 @@
 
 namespace RetroRecomp::psx::memory {
 
-class Expansion : public memory::Addressable<memory::EXPANSION_1_SIZE> {
- public:
-  explicit Expansion(fs::path const& path);
-};
+	class Expansion : public memory::Addressable<memory::EXPANSION_1_SIZE> {
+	public:
+		explicit Expansion(const fs::path &path);
+	};
 
-}  // namespace memory
+} // namespace memory

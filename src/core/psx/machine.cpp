@@ -19,7 +19,7 @@ namespace RetroRecomp::psx {
 
 	PsxMachine::~PsxMachine() = default;
 
-	bool PsxMachine::init(const std::string &biosPath, const std::string &cdImagePath, std::string *error) {
+	bool PsxMachine::init(const std::string &biosPath, const std::string &cdImagePath, std::string* error) {
 		if (biosPath.empty() || !bios_.load(fs::path(biosPath))) {
 			if (error) {
 				*error = "PSX BIOS image not found or not 512 KiB: " + biosPath;
@@ -33,7 +33,7 @@ namespace RetroRecomp::psx {
 		return true;
 	}
 
-	bool PsxMachine::initWithEmbeddedDisc(const std::string &biosPath, const u8 *discData, size_t discSize, std::string *error) {
+	bool PsxMachine::initWithEmbeddedDisc(const std::string &biosPath, const u8* discData, size_t discSize, std::string* error) {
 		if (biosPath.empty() || !bios_.load(fs::path(biosPath))) {
 			if (error) {
 				*error = "PSX BIOS image not found or not 512 KiB: " + biosPath;
@@ -123,7 +123,7 @@ namespace RetroRecomp::psx {
 			height = 240;
 		}
 		rgba.resize(static_cast<size_t>(width) * static_cast<size_t>(height));
-		const u16 *vram = gpu_.vramData();
+		const u16* vram = gpu_.vramData();
 		const int dx = gpu_.displayArea().x;
 		const int dy = gpu_.displayArea().y;
 		for (int y = 0; y < height; ++y) {

@@ -28,9 +28,11 @@ namespace RetroRecomp::psx {
 		// rejected and recompiled instead of running stale native blocks.
 		std::vector<u32> sourceWords;
 		std::vector<u8> codeCopy;
-		void *code = nullptr;
-		using Fn = void (*)(cpu::Cpu *, void *, u32);
-		Fn fn() const { return reinterpret_cast<Fn>(code); }
+		void* code = nullptr;
+		using Fn = void (*)(cpu::Cpu*, void*, u32);
+		Fn fn() const {
+			return reinterpret_cast<Fn>(code);
+		}
 	};
 
 	struct PsxJitStats {
@@ -50,10 +52,10 @@ namespace RetroRecomp::psx {
 	};
 
 	inline constexpr u32 kPsxCacheVersion = 1;
-	inline constexpr const char *kPsxCacheDirName = "psx_cache";
-	inline constexpr const char *kPsxCacheExtension = ".psxc";
-	inline constexpr const char *kPsxCpuStateLayout = "mips-r3000a-v1";
-	inline constexpr const char *kPsxHostBackend = "x64";
+	inline constexpr const char* kPsxCacheDirName = "psx_cache";
+	inline constexpr const char* kPsxCacheExtension = ".psxc";
+	inline constexpr const char* kPsxCpuStateLayout = "mips-r3000a-v1";
+	inline constexpr const char* kPsxHostBackend = "x64";
 
 	std::string psxCacheKey(const std::string &discSha256);
 
@@ -64,31 +66,39 @@ namespace RetroRecomp::psx {
 		PsxJit(const PsxJit &) = delete;
 		PsxJit &operator=(const PsxJit &) = delete;
 
-		void init(cpu::Cpu *cpu);
+		void init(cpu::Cpu* cpu);
 		void reset();
 
-		PsxCompiledBlock *find(u32 pc);
-		PsxCompiledBlock *compile(u32 pc, std::string *error = nullptr);
+		PsxCompiledBlock* find(u32 pc);
+		PsxCompiledBlock* compile(u32 pc, std::string* error = nullptr);
 		void put(PsxCompiledBlock block);
 
 		// Runs exactly `instructions` instruction slots through native blocks.
 		void run(u32 instructions);
 		bool executeOneBlock(u32 maxInstructions);
 
-		const std::unordered_map<u32, std::unique_ptr<PsxCompiledBlock>> &blocks() const { return blocks_; }
-		PsxJitStats &stats() { return stats_; }
-		const PsxJitStats &stats() const { return stats_; }
-		const std::string &lastError() const { return lastError_; }
+		const std::unordered_map<u32, std::unique_ptr<PsxCompiledBlock>> &blocks() const {
+			return blocks_;
+		}
+		PsxJitStats &stats() {
+			return stats_;
+		}
+		const PsxJitStats &stats() const {
+			return stats_;
+		}
+		const std::string &lastError() const {
+			return lastError_;
+		}
 
 	private:
-		cpu::Cpu *cpu_ = nullptr;
+		cpu::Cpu* cpu_ = nullptr;
 		std::unordered_map<u32, std::unique_ptr<PsxCompiledBlock>> blocks_;
 		PsxJitStats stats_;
 		std::string lastError_;
 	};
 
 	// Native helper called by generated blocks.
-	u32 psxJitExecHelper(cpu::Cpu *cpu, u32 expectedPc, u32 instrWord);
+	u32 psxJitExecHelper(cpu::Cpu* cpu, u32 expectedPc, u32 instrWord);
 
 	PsxCacheResult loadPsxCache(PsxJit &jit, const PsxDisc &disc, const std::string &path);
 	bool savePsxCache(const PsxJit &jit, const PsxDisc &disc, const std::string &path, std::string &error);

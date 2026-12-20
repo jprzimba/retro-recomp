@@ -39,7 +39,7 @@ namespace RetroRecomp::psx {
 			u64 size = 0;
 			char sha[64] {};
 			char magic[sizeof(kMagic)] {};
-			in.read(reinterpret_cast<char *>(&size), sizeof(size));
+			in.read(reinterpret_cast<char*>(&size), sizeof(size));
 			in.read(sha, 64);
 			in.read(magic, sizeof(kMagic));
 			if (!in || std::memcmp(magic, kMagic, sizeof(kMagic)) != 0) {
@@ -115,7 +115,7 @@ namespace RetroRecomp::psx {
 
 		const u64 size = discSize;
 		const std::string sha = normalizedSha(sha256);
-		out.write(reinterpret_cast<const char *>(&size), sizeof(size));
+		out.write(reinterpret_cast<const char*>(&size), sizeof(size));
 		out.write(sha.data(), static_cast<std::streamsize>(sha.size()));
 		out.write(kMagic, sizeof(kMagic));
 		out.flush();
@@ -148,7 +148,7 @@ namespace RetroRecomp::psx {
 		}
 		in.seekg(t.dataOffset);
 		result.data.resize(static_cast<size_t>(t.size));
-		in.read(reinterpret_cast<char *>(result.data.data()), static_cast<std::streamsize>(t.size));
+		in.read(reinterpret_cast<char*>(result.data.data()), static_cast<std::streamsize>(t.size));
 		if (!in) {
 			result.data.clear();
 			return result;

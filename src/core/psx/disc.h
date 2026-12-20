@@ -55,12 +55,16 @@ namespace RetroRecomp::psx {
 
 		// Reads `size` bytes of user data starting at sector `lba` (which must
 		// cover user data only, without sync/header bytes).
-		bool readUserData(u32 lba, u8 *out, u32 size) const;
+		bool readUserData(u32 lba, u8* out, u32 size) const;
 		// Reads one full logical 2048-byte sector.
 		bool readSector2048(u32 lba, u8 out[2048]) const;
 
-		const std::vector<u8> &bytes() const { return memoryImage_; }
-		bool streaming() const { return memoryImage_.empty(); }
+		const std::vector<u8> &bytes() const {
+			return memoryImage_;
+		}
+		bool streaming() const {
+			return memoryImage_.empty();
+		}
 
 	private:
 		std::vector<u8> memoryImage_;
@@ -74,10 +78,10 @@ namespace RetroRecomp::psx {
 	// fallback. Looks for an ISO9660 primary volume descriptor whose system id
 	// declares PLAYSTATION at the standard 2048/2352 sector positions, or a
 	// PS-X EXE header.
-	bool probePsxImage(const u8 *data, size_t size, std::string *detail = nullptr);
+	bool probePsxImage(const u8* data, size_t size, std::string* detail = nullptr);
 
 	// Cheap file probe for large discs (reads only the probe window).
-	bool probePsxImageFile(const std::string &path, std::string *detail = nullptr);
+	bool probePsxImageFile(const std::string &path, std::string* detail = nullptr);
 
 	// Canonical SHA-256 string for a disc path (CUE resolves to its BIN file).
 	std::string psxDiscSha256ForPath(const std::string &path);

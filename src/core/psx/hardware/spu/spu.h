@@ -9,7 +9,7 @@
 #include <vector>
 
 namespace RetroRecomp::psx::cpu {
-class Interrupts;
+	class Interrupts;
 }
 
 namespace RetroRecomp::psx::spu {
@@ -25,7 +25,9 @@ namespace RetroRecomp::psx::spu {
 
 		Spu();
 
-		void init(cpu::Interrupts *interrupts) { interrupts_ = interrupts; }
+		void init(cpu::Interrupts* interrupts) {
+			interrupts_ = interrupts;
+		}
 		void reset();
 
 		u16 readReg(u32 offset) const;
@@ -40,11 +42,17 @@ namespace RetroRecomp::psx::spu {
 		// the internal output queue.
 		void step(u32 systemCycles);
 		// Pops generated interleaved stereo frames.
-		u32 takeSamples(s16 *out, u32 maxFrames);
-		u32 pendingFrames() const { return static_cast<u32>(pending_.size() / 2); }
+		u32 takeSamples(s16* out, u32 maxFrames);
+		u32 pendingFrames() const {
+			return static_cast<u32>(pending_.size() / 2);
+		}
 
-		const u8 *ram() const { return ram_.data(); }
-		u32 voiceOnMask() const { return voiceOnMask_; }
+		const u8* ram() const {
+			return ram_.data();
+		}
+		u32 voiceOnMask() const {
+			return voiceOnMask_;
+		}
 
 	private:
 		struct Voice {
@@ -75,12 +83,14 @@ namespace RetroRecomp::psx::spu {
 		void renderSample();
 		u8 readRamByte(u32 addr) const;
 		void writeRamByte(u32 addr, u8 value);
-		u32 transferAddress() const { return transferAddress_ & 0x7FFFF; }
+		u32 transferAddress() const {
+			return transferAddress_ & 0x7FFFF;
+		}
 
 		std::vector<u8> ram_ = std::vector<u8>(kRamSize, 0);
 		std::array<Voice, kVoiceCount> voices_ {};
 		std::array<u16, 0x200> regs_ {}; // register shadow for reads/current values
-		cpu::Interrupts *interrupts_ = nullptr;
+		cpu::Interrupts* interrupts_ = nullptr;
 		u32 transferAddress_ = 0;
 		u16 control_ = 0;
 		u16 status_ = 0;

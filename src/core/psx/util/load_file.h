@@ -15,7 +15,7 @@ namespace RetroRecomp::psx::util {
 		}
 		f.seekg(0, std::ios::beg);
 		buffer out(static_cast<size_t>(size));
-		if (!f.read(reinterpret_cast<char *>(out.data()), size)) {
+		if (!f.read(reinterpret_cast<char*>(out.data()), size)) {
 			return {};
 		}
 		return out;

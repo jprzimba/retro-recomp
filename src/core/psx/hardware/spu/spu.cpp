@@ -19,7 +19,7 @@ namespace RetroRecomp::psx::spu {
 		}
 
 		// Decodes one 16-byte PSX ADPCM block into 28 signed 16-bit samples.
-		bool decodeAdpcmBlock(const u8 *block, s16 *out, s16 &hist1, s16 &hist2, u8 &flags) {
+		bool decodeAdpcmBlock(const u8* block, s16* out, s16 &hist1, s16 &hist2, u8 &flags) {
 			const u8 header = block[0];
 			flags = block[1];
 			const int shift = header & 0x0F;
@@ -67,7 +67,7 @@ namespace RetroRecomp::psx::spu {
 	}
 
 	void Spu::reset() {
-		std::fill(ram_.begin(), ram_.end(), byte{0});
+		std::fill(ram_.begin(), ram_.end(), byte { 0 });
 		voices_.fill(Voice {});
 		regs_.fill(0);
 		transferAddress_ = 0;
@@ -100,15 +100,24 @@ namespace RetroRecomp::psx::spu {
 			if (v < kVoiceCount) {
 				const Voice &voice = voices_[v];
 				switch (reg) {
-					case 0: return voice.volumeLeft;
-					case 1: return voice.volumeRight;
-					case 2: return voice.pitch;
-					case 3: return voice.startAddress;
-					case 4: return voice.adsrLow;
-					case 5: return voice.adsrHigh;
-					case 6: return voice.adsrCurrent;
-					case 7: return voice.adsrMode;
-					default: break;
+					case 0:
+						return voice.volumeLeft;
+					case 1:
+						return voice.volumeRight;
+					case 2:
+						return voice.pitch;
+					case 3:
+						return voice.startAddress;
+					case 4:
+						return voice.adsrLow;
+					case 5:
+						return voice.adsrHigh;
+					case 6:
+						return voice.adsrCurrent;
+					case 7:
+						return voice.adsrMode;
+					default:
+						break;
 				}
 			}
 		}
@@ -125,13 +134,27 @@ namespace RetroRecomp::psx::spu {
 			if (v < kVoiceCount) {
 				Voice &voice = voices_[v];
 				switch (reg) {
-					case 0: voice.volumeLeft = value; break;
-					case 1: voice.volumeRight = value; break;
-					case 2: voice.pitch = value; break;
-					case 3: voice.startAddress = value; break;
-					case 4: voice.adsrLow = value; break;
-					case 5: voice.adsrHigh = value; break;
-					case 6: voice.adsrCurrent = value; break;
+					case 0:
+						voice.volumeLeft = value;
+						break;
+					case 1:
+						voice.volumeRight = value;
+						break;
+					case 2:
+						voice.pitch = value;
+						break;
+					case 3:
+						voice.startAddress = value;
+						break;
+					case 4:
+						voice.adsrLow = value;
+						break;
+					case 5:
+						voice.adsrHigh = value;
+						break;
+					case 6:
+						voice.adsrCurrent = value;
+						break;
 					case 7:
 						voice.adsrMode = value;
 						if (value & 0x0001) {
@@ -139,7 +162,8 @@ namespace RetroRecomp::psx::spu {
 							voice.releasing = true;
 						}
 						break;
-					default: break;
+					default:
+						break;
 				}
 				regs_[(offset >> 1) & 0x1FF] = value;
 				return;
@@ -149,8 +173,12 @@ namespace RetroRecomp::psx::spu {
 		// Register offsets are relative to $1F801C00: main volume $1D80 is
 		// offset $180, key-on $188, transfer address $1A6, FIFO $1A8, control $1AA.
 		switch (offset) {
-			case 0x180: regs_[0x180 >> 1] = value; break; // main volume L
-			case 0x182: regs_[0x182 >> 1] = value; break; // main volume R
+			case 0x180:
+				regs_[0x180 >> 1] = value;
+				break; // main volume L
+			case 0x182:
+				regs_[0x182 >> 1] = value;
+				break; // main volume R
 			case 0x188: { // key on low (voices 0..15)
 				const u32 mask = static_cast<u32>(value) | (static_cast<u32>(regs_[(0x18A) >> 1]) << 16);
 				keyOn(mask);
@@ -190,7 +218,8 @@ namespace RetroRecomp::psx::spu {
 				break;
 			case 0x1AE:
 				break;
-			default: break;
+			default:
+				break;
 		}
 	}
 
@@ -239,7 +268,7 @@ namespace RetroRecomp::psx::spu {
 	}
 
 	bool Spu::decodeBlock(Voice &v) {
-		const u8 *block = ram_.data() + (v.curAddress & (kRamSize - 1));
+		const u8* block = ram_.data() + (v.curAddress & (kRamSize - 1));
 		u8 flags = 0;
 		if (!decodeAdpcmBlock(block, v.decoded, v.hist1, v.hist2, flags)) {
 			v.active = false;
@@ -298,7 +327,9 @@ namespace RetroRecomp::psx::spu {
 					}
 				} else if (v.env < sustainLevel) {
 					v.env += 128;
-					if (v.env > sustainLevel) v.env = sustainLevel;
+					if (v.env > sustainLevel) {
+						v.env = sustainLevel;
+					}
 				} else {
 					v.env = sustainLevel > 0 ? sustainLevel : 0x4000;
 				}
@@ -337,7 +368,7 @@ namespace RetroRecomp::psx::spu {
 		}
 	}
 
-	u32 Spu::takeSamples(s16 *out, u32 maxFrames) {
+	u32 Spu::takeSamples(s16* out, u32 maxFrames) {
 		if (!out) {
 			return 0;
 		}

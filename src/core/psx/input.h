@@ -39,22 +39,22 @@ namespace RetroRecomp::psx {
 	// Maps a PsxPadAction index to Joypad::update_button's PS1 digital pad
 	// button numbering (see docs/PSX.md).
 	inline constexpr u8 kPsxActionButtonIndex[kPsxActionCount] = {
-		4,  // Up
-		6,  // Down
-		7,  // Left
-		5,  // Right
+		4, // Up
+		6, // Down
+		7, // Left
+		5, // Right
 		12, // Triangle
 		13, // Circle
 		14, // Cross
 		15, // Square
 		10, // L1
-		8,  // L2
+		8, // L2
 		11, // R1
-		9,  // R2
-		1,  // L3
-		2,  // R3
-		3,  // Start
-		0,  // Select
+		9, // R2
+		1, // L3
+		2, // R3
+		3, // Start
+		0, // Select
 	};
 
 	struct PsxInputBindings {
@@ -148,7 +148,7 @@ namespace RetroRecomp::psx {
 
 	inline void savePsxBindings(std::ostream &f, const std::array<PsxInputBindings, 2> &bindings) {
 		for (int i = 0; i < kPsxActionCount; ++i) {
-			const char *name = kPsxActionNames[i];
+			const char* name = kPsxActionNames[i];
 			f << "psxKey" << name << "=" << bindings[0].keyboardVk[i] << "\n"
 			  << "psxPadXbox" << name << "=" << bindings[0].xinputMask[i] << "\n"
 			  << "psxPadSony" << name << "=" << bindings[0].sonyMask[i] << "\n"

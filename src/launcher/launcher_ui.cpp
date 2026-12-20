@@ -1683,10 +1683,18 @@ namespace RetroRecomp {
 			std::snprintf(entry, sizeof entry, "%08X", info.entryPc);
 			os << entry << "   Layout: ";
 			switch (info.layout) {
-				case RetroRecomp::psx::PsxDiscLayout::Raw2352Mode2: os << "MODE2/2352"; break;
-				case RetroRecomp::psx::PsxDiscLayout::Raw2352Mode1: os << "MODE1/2352"; break;
-				case RetroRecomp::psx::PsxDiscLayout::Iso9660_2048: os << "ISO9660/2048"; break;
-				default: os << "Unknown"; break;
+				case RetroRecomp::psx::PsxDiscLayout::Raw2352Mode2:
+					os << "MODE2/2352";
+					break;
+				case RetroRecomp::psx::PsxDiscLayout::Raw2352Mode1:
+					os << "MODE1/2352";
+					break;
+				case RetroRecomp::psx::PsxDiscLayout::Iso9660_2048:
+					os << "ISO9660/2048";
+					break;
+				default:
+					os << "Unknown";
+					break;
 			}
 			os << "\r\nSHA-256: " << psxDisc_.sha256 << "\r\n";
 			os << "Requires a user-supplied 512 KiB PSX BIOS at runtime (not embedded).";
@@ -1999,7 +2007,7 @@ namespace RetroRecomp {
 		}
 
 		const std::string exe = psx ? RetroRecomp::psx::psxReleaseExePath(rom_.path, releaseDir)
-			: (snes ? RetroRecomp::snes::snesReleaseExePath(rom_.path, releaseDir) : releaseExePath(rom_.path, releaseDir));
+									: (snes ? RetroRecomp::snes::snesReleaseExePath(rom_.path, releaseDir) : releaseExePath(rom_.path, releaseDir));
 		working_ = true;
 		gameRunning_ = true;
 		updateButtons();
@@ -2036,7 +2044,7 @@ namespace RetroRecomp {
 		const std::string releaseDir = joinPath(findProjectRoot(), psx ? "ReleasePSX" : (snes ? "ReleaseSNES" : "Release"));
 		appendLog("[Cache] Removed " + std::to_string(removed) + " cache file(s).");
 		compiled_ = psx ? RetroRecomp::psx::psxReleaseBuildMatches(releaseDir, rom_.path, psxDisc_.sha256)
-			: (snes ? RetroRecomp::snes::snesReleaseBuildMatches(releaseDir, rom_.path, snesRom_.sha256) : releaseBuildMatches(releaseDir, rom_.path, rom_.sha256));
+						: (snes ? RetroRecomp::snes::snesReleaseBuildMatches(releaseDir, rom_.path, snesRom_.sha256) : releaseBuildMatches(releaseDir, rom_.path, rom_.sha256));
 		report_ = {};
 		snesReport_ = {};
 		updateButtons();
@@ -2433,7 +2441,7 @@ namespace RetroRecomp {
 				};
 
 				if (wp == 2) {
-					std::unique_ptr<PsxCompileResult> result(reinterpret_cast<PsxCompileResult *>(lp));
+					std::unique_ptr<PsxCompileResult> result(reinterpret_cast<PsxCompileResult*>(lp));
 					if (worker_.joinable()) {
 						worker_.join();
 					}

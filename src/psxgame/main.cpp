@@ -38,14 +38,14 @@ using namespace RetroRecomp::psx;
 namespace {
 
 	constexpr UINT kExtrasCommand = 0x9000;
-	GameRenderer *g_renderer = nullptr;
+	GameRenderer* g_renderer = nullptr;
 	bool g_rendererReady = false;
 	bool g_settingsRequested = false;
 	bool g_windowModeToggle = false;
 
 	int headlessFramesFromCommandLine() {
 		int argc = 0;
-		LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+		LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
 		if (!argv) {
 			return 0;
 		}
@@ -152,8 +152,7 @@ namespace {
 			if (path.empty()) {
 				return false;
 			}
-			return std::filesystem::exists(toWide(path), ec) && std::filesystem::is_regular_file(toWide(path), ec) &&
-				std::filesystem::file_size(toWide(path), ec) == 512u * 1024u;
+			return std::filesystem::exists(toWide(path), ec) && std::filesystem::is_regular_file(toWide(path), ec) && std::filesystem::file_size(toWide(path), ec) == 512u * 1024u;
 		};
 		if (valid(settings.biosPath)) {
 			return settings.biosPath;
@@ -164,10 +163,10 @@ namespace {
 				return rel;
 			}
 		}
-		if (const char *env = std::getenv("PSX_BIOS"); env && valid(env)) {
+		if (const char* env = std::getenv("PSX_BIOS"); env && valid(env)) {
 			return env;
 		}
-		static const char *kNames[] = { "SCPH1001.BIN", "scph1001.bin", "SCPH7502.BIN", "scph7502.bin", "SCPH5501.BIN", "OPENBIOS.BIN" };
+		static const char* kNames[] = { "SCPH1001.BIN", "scph1001.bin", "SCPH7502.BIN", "scph7502.bin", "SCPH5501.BIN", "OPENBIOS.BIN" };
 		std::vector<std::string> dirs;
 		dirs.push_back(joinPath(exeDir, "bios"));
 		const std::string exeParent = toUtf8(std::filesystem::path(toWide(exeDir)).parent_path().wstring());
@@ -180,7 +179,7 @@ namespace {
 		}
 		dirs.push_back("bios");
 		for (const std::string &dir : dirs) {
-			for (const char *name : kNames) {
+			for (const char* name : kNames) {
 				const std::string candidate = joinPath(dir, name);
 				if (valid(candidate)) {
 					return candidate;
@@ -277,7 +276,7 @@ namespace {
 				}
 				return 0;
 			case WM_GETMINMAXINFO: {
-				auto *mmi = reinterpret_cast<MINMAXINFO *>(lp);
+				auto* mmi = reinterpret_cast<MINMAXINFO*>(lp);
 				RECT r { 0, 0, kMinWindowWidth, kMinWindowHeight };
 				AdjustWindowRectEx(&r, static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_STYLE)), FALSE, static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_EXSTYLE)));
 				mmi->ptMinTrackSize.x = r.right - r.left;
@@ -389,11 +388,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 				++nonBlack;
 			}
 		}
-		Log::instance().write(LogLevel::Info,
-			"Headless run: frames=" + std::to_string(headlessFrames) + " nonblack=" + std::to_string(nonBlack) +
-			" jit_failures=" + std::to_string(machine.jitStats().compileFailures) +
-			" audio_frames=" + std::to_string(machine.audioFramesGenerated()) +
-			" size=" + std::to_string(lastW) + "x" + std::to_string(lastH));
+		Log::instance().write(LogLevel::Info, "Headless run: frames=" + std::to_string(headlessFrames) + " nonblack=" + std::to_string(nonBlack) + " jit_failures=" + std::to_string(machine.jitStats().compileFailures) + " audio_frames=" + std::to_string(machine.audioFramesGenerated()) + " size=" + std::to_string(lastW) + "x" + std::to_string(lastH));
 		CoUninitialize();
 		return (nonBlack > 0 && machine.jitStats().compileFailures == 0) ? 0 : 1;
 	}
@@ -500,7 +495,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 		}
 		if (g_windowModeToggle) {
 			g_windowModeToggle = false;
-			const WindowMode next = currentMode == WindowMode::Window ? WindowMode::Borderless : currentMode == WindowMode::Borderless ? WindowMode::Fullscreen : WindowMode::Window;
+			const WindowMode next = currentMode == WindowMode::Window ? WindowMode::Borderless : currentMode == WindowMode::Borderless ? WindowMode::Fullscreen
+																																	   : WindowMode::Window;
 			setWindowMode(hwnd, renderer, settings, next, currentMode);
 			settings.save(settingsPath);
 		}
@@ -516,7 +512,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 		int width = 0, height = 0;
 		machine.renderFrame(rgba, width, height);
 		// Convert the native PSX display resolution into the fixed 320x224 stage.
-		const int srcYBase = (height == 240) ? 8 : (height == 480) ? 16 : (height > 224 ? std::max(0, (height - 224) / 2) : 0);
+		const int srcYBase = (height == 240) ? 8 : (height == 480) ? 16
+																   : (height > 224 ? std::max(0, (height - 224) / 2) : 0);
 		const int srcYStep = (height == 480) ? 2 : 1;
 		for (int y = 0; y < kStageHeight; ++y) {
 			int sy = 0;

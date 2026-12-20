@@ -10,7 +10,9 @@ namespace RetroRecomp::psx::bios {
 		Bios() = default;
 		explicit Bios(const fs::path &path);
 		bool load(const fs::path &path);
-		bool loaded() const { return loaded_; }
+		bool loaded() const {
+			return loaded_;
+		}
 
 	private:
 		bool loaded_ = false;

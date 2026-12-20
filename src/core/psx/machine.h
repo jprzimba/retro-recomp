@@ -31,8 +31,8 @@ namespace RetroRecomp::psx {
 
 		// Loads a 512 KiB BIOS image and (optionally) mounts a CD image. Returns
 		// false with a reason when the BIOS cannot be loaded.
-		bool init(const std::string &biosPath, const std::string &cdImagePath, std::string *error = nullptr);
-		bool initWithEmbeddedDisc(const std::string &biosPath, const u8 *discData, size_t discSize, std::string *error = nullptr);
+		bool init(const std::string &biosPath, const std::string &cdImagePath, std::string* error = nullptr);
+		bool initWithEmbeddedDisc(const std::string &biosPath, const u8* discData, size_t discSize, std::string* error = nullptr);
 		void reset();
 
 		// Runs until the GPU signals the next VBlank (one emulated frame).
@@ -42,36 +42,82 @@ namespace RetroRecomp::psx {
 		// source resolution in `width`/`height`.
 		void renderFrame(std::vector<u32> &rgba, int &width, int &height) const;
 
-		void setUseJit(bool enabled) { useJit_ = enabled; }
-		bool usingJit() const { return useJit_; }
-		PsxJit &jit() { return jit_; }
-		const PsxJit &jit() const { return jit_; }
-		PsxJitStats &jitStats() { return jit_.stats(); }
-		const PsxJitStats &jitStats() const { return jit_.stats(); }
+		void setUseJit(bool enabled) {
+			useJit_ = enabled;
+		}
+		bool usingJit() const {
+			return useJit_;
+		}
+		PsxJit &jit() {
+			return jit_;
+		}
+		const PsxJit &jit() const {
+			return jit_;
+		}
+		PsxJitStats &jitStats() {
+			return jit_.stats();
+		}
+		const PsxJitStats &jitStats() const {
+			return jit_.stats();
+		}
 
 		// Pad state follows the PS1 digital controller button numbering:
 		// 0 Select, 1 L3, 2 R3, 3 Start, 4 Up, 5 Right, 6 Down, 7 Left,
 		// 8 L2, 9 R2, 10 L1, 11 R1, 12 Triangle, 13 Circle, 14 Cross, 15 Square.
 		void setButton(int button, bool pressed);
 
-		bool biosLoaded() const { return bios_.loaded(); }
-		bool discMounted() const { return discMounted_; }
-		cpu::Cpu &cpu() { return cpu_; }
-		const cpu::Cpu &cpu() const { return cpu_; }
-		gpu::Gpu &gpu() { return gpu_; }
-		const gpu::Gpu &gpu() const { return gpu_; }
-		memory::Ram &ram() { return ram_; }
-		const memory::Ram &ram() const { return ram_; }
-		io::Joypad &joypad() { return joypad_; }
-		io::CdromDrive &cdrom() { return cdrom_; }
-		spu::Spu &spu() { return spu_; }
-		const spu::Spu &spu() const { return spu_; }
-		AudioMixer &audioMixer() { return audioMixer_; }
-		const AudioMixer &audioMixer() const { return audioMixer_; }
-		u64 audioFramesGenerated() const { return audioFramesGenerated_; }
+		bool biosLoaded() const {
+			return bios_.loaded();
+		}
+		bool discMounted() const {
+			return discMounted_;
+		}
+		cpu::Cpu &cpu() {
+			return cpu_;
+		}
+		const cpu::Cpu &cpu() const {
+			return cpu_;
+		}
+		gpu::Gpu &gpu() {
+			return gpu_;
+		}
+		const gpu::Gpu &gpu() const {
+			return gpu_;
+		}
+		memory::Ram &ram() {
+			return ram_;
+		}
+		const memory::Ram &ram() const {
+			return ram_;
+		}
+		io::Joypad &joypad() {
+			return joypad_;
+		}
+		io::CdromDrive &cdrom() {
+			return cdrom_;
+		}
+		spu::Spu &spu() {
+			return spu_;
+		}
+		const spu::Spu &spu() const {
+			return spu_;
+		}
+		AudioMixer &audioMixer() {
+			return audioMixer_;
+		}
+		const AudioMixer &audioMixer() const {
+			return audioMixer_;
+		}
+		u64 audioFramesGenerated() const {
+			return audioFramesGenerated_;
+		}
 		void setSoundVolumes(int musicPercent, int sfxPercent);
-		void setBassBoost(bool on) { bassBoost_ = on; }
-		void setHighQualityAudio(bool on) { highQualityAudio_ = on; }
+		void setBassBoost(bool on) {
+			bassBoost_ = on;
+		}
+		void setHighQualityAudio(bool on) {
+			highQualityAudio_ = on;
+		}
 
 	private:
 		Settings settings_;

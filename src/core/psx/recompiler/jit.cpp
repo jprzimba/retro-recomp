@@ -51,7 +51,8 @@ namespace RetroRecomp::psx {
 
 		class BlockGen {
 		public:
-			BlockGen(u32 startPc, const std::vector<u32> &words) : startPc_(startPc), words_(words) { }
+			BlockGen(u32 startPc, const std::vector<u32> &words) :
+				startPc_(startPc), words_(words) { }
 
 			std::vector<u8> run() {
 				e_.pushReg(x64::R15);
@@ -94,8 +95,8 @@ namespace RetroRecomp::psx {
 			Emitter::Label epilogue_;
 		};
 
-		void *allocCode(const std::vector<u8> &code) {
-			void *mem = VirtualAlloc(nullptr, code.size() + 16, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
+		void* allocCode(const std::vector<u8> &code) {
+			void* mem = VirtualAlloc(nullptr, code.size() + 16, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
 			if (!mem) {
 				return nullptr;
 			}
@@ -103,7 +104,7 @@ namespace RetroRecomp::psx {
 			return mem;
 		}
 
-		void freeCode(void *code) {
+		void freeCode(void* code) {
 			if (code) {
 				VirtualFree(code, 0, MEM_RELEASE);
 			}
@@ -115,7 +116,7 @@ namespace RetroRecomp::psx {
 		return std::string("psx-") + kPsxCpuStateLayout + "-" + kPsxHostBackend + "-v" + std::to_string(kPsxCacheVersion) + "-" + discSha256;
 	}
 
-	u32 psxJitExecHelper(cpu::Cpu *cpu, u32 expectedPc, u32 instrWord) {
+	u32 psxJitExecHelper(cpu::Cpu* cpu, u32 expectedPc, u32 instrWord) {
 		if (!cpu) {
 			return 1;
 		}
@@ -127,7 +128,7 @@ namespace RetroRecomp::psx {
 		reset();
 	}
 
-	void PsxJit::init(cpu::Cpu *cpu) {
+	void PsxJit::init(cpu::Cpu* cpu) {
 		reset();
 		cpu_ = cpu;
 	}
@@ -141,12 +142,12 @@ namespace RetroRecomp::psx {
 		lastError_.clear();
 	}
 
-	PsxCompiledBlock *PsxJit::find(u32 pc) {
+	PsxCompiledBlock* PsxJit::find(u32 pc) {
 		auto it = blocks_.find(pc);
 		if (it == blocks_.end()) {
 			return nullptr;
 		}
-		PsxCompiledBlock *blk = it->second.get();
+		PsxCompiledBlock* blk = it->second.get();
 		if (!cpu_) {
 			return blk;
 		}
@@ -163,7 +164,7 @@ namespace RetroRecomp::psx {
 		return blk;
 	}
 
-	PsxCompiledBlock *PsxJit::compile(u32 pc, std::string *error) {
+	PsxCompiledBlock* PsxJit::compile(u32 pc, std::string* error) {
 		if (!cpu_) {
 			lastError_ = "JIT has no CPU";
 			if (error) {
@@ -204,7 +205,7 @@ namespace RetroRecomp::psx {
 		}
 		BlockGen gen(pc, words);
 		std::vector<u8> code = gen.run();
-		void *mem = allocCode(code);
+		void* mem = allocCode(code);
 		if (!mem) {
 			lastError_ = "VirtualAlloc failed";
 			++stats_.compileFailures;
@@ -222,7 +223,7 @@ namespace RetroRecomp::psx {
 		blk->sourceWords = words;
 		blk->codeCopy = std::move(code);
 		blk->code = mem;
-		PsxCompiledBlock *raw = blk.get();
+		PsxCompiledBlock* raw = blk.get();
 		blocks_[pc] = std::move(blk);
 		++stats_.blocksCompiled;
 		stats_.nativeBytes += raw->codeSize;
@@ -236,7 +237,7 @@ namespace RetroRecomp::psx {
 			return;
 		}
 		auto blk = std::make_unique<PsxCompiledBlock>(std::move(block));
-		PsxCompiledBlock *raw = blk.get();
+		PsxCompiledBlock* raw = blk.get();
 		raw->codeSize = static_cast<u32>(raw->codeCopy.size());
 		blocks_[raw->startPc] = std::move(blk);
 		++stats_.cacheBlocksLoaded;
@@ -247,7 +248,7 @@ namespace RetroRecomp::psx {
 			return false;
 		}
 		const u32 pc = cpu_->pc();
-		PsxCompiledBlock *blk = find(pc);
+		PsxCompiledBlock* blk = find(pc);
 		if (!blk) {
 			blk = compile(pc);
 		}
@@ -255,7 +256,7 @@ namespace RetroRecomp::psx {
 			return false;
 		}
 		const u64 before = cpu_->jitInstructionCount();
-		blk->fn()(cpu_, reinterpret_cast<void *>(&psxJitExecHelper), maxInstructions);
+		blk->fn()(cpu_, reinterpret_cast<void*>(&psxJitExecHelper), maxInstructions);
 		const u32 executed = static_cast<u32>(cpu_->jitInstructionCount() - before);
 		stats_.guestInstructions += executed;
 		++stats_.blocksExecuted;
@@ -269,7 +270,7 @@ namespace RetroRecomp::psx {
 		u32 remaining = instructions;
 		while (remaining > 0) {
 			const u32 pc = cpu_->pc();
-			PsxCompiledBlock *blk = find(pc);
+			PsxCompiledBlock* blk = find(pc);
 			if (!blk) {
 				blk = compile(pc);
 			}
@@ -285,7 +286,7 @@ namespace RetroRecomp::psx {
 				continue;
 			}
 			const u64 before = cpu_->jitInstructionCount();
-			blk->fn()(cpu_, reinterpret_cast<void *>(&psxJitExecHelper), remaining);
+			blk->fn()(cpu_, reinterpret_cast<void*>(&psxJitExecHelper), remaining);
 			const u32 executed = static_cast<u32>(cpu_->jitInstructionCount() - before);
 			++stats_.blocksExecuted;
 			stats_.guestInstructions += executed;
@@ -304,16 +305,16 @@ namespace RetroRecomp::psx {
 		constexpr u32 kMaxCodeSize = 1 << 20;
 
 		void writeU32(std::ofstream &f, u32 v) {
-			f.write(reinterpret_cast<const char *>(&v), 4);
+			f.write(reinterpret_cast<const char*>(&v), 4);
 		}
 		void writeU64(std::ofstream &f, u64 v) {
-			f.write(reinterpret_cast<const char *>(&v), 8);
+			f.write(reinterpret_cast<const char*>(&v), 8);
 		}
 		bool readU32(std::ifstream &f, u32 &v) {
-			return static_cast<bool>(f.read(reinterpret_cast<char *>(&v), 4));
+			return static_cast<bool>(f.read(reinterpret_cast<char*>(&v), 4));
 		}
 		bool readU64(std::ifstream &f, u64 &v) {
-			return static_cast<bool>(f.read(reinterpret_cast<char *>(&v), 8));
+			return static_cast<bool>(f.read(reinterpret_cast<char*>(&v), 8));
 		}
 	} // namespace
 
@@ -339,8 +340,7 @@ namespace RetroRecomp::psx {
 			result.error = "cache version mismatch";
 			return result;
 		}
-		if (layoutHash != crc32(kPsxCpuStateLayout, std::strlen(kPsxCpuStateLayout)) ||
-			backendHash != crc32(kPsxHostBackend, std::strlen(kPsxHostBackend))) {
+		if (layoutHash != crc32(kPsxCpuStateLayout, std::strlen(kPsxCpuStateLayout)) || backendHash != crc32(kPsxHostBackend, std::strlen(kPsxHostBackend))) {
 			result.error = "CPU state/backend layout mismatch";
 			return result;
 		}
@@ -372,13 +372,11 @@ namespace RetroRecomp::psx {
 		loaded.reserve(count);
 		for (u32 i = 0; i < count; ++i) {
 			u32 startPc = 0, instructionCount = 0, guestBytes = 0, codeSize = 0, crc = 0, endedFlag = 0;
-			if (!readU32(f, startPc) || !readU32(f, instructionCount) || !readU32(f, guestBytes) ||
-				!readU32(f, codeSize) || !readU32(f, crc) || !readU32(f, endedFlag)) {
+			if (!readU32(f, startPc) || !readU32(f, instructionCount) || !readU32(f, guestBytes) || !readU32(f, codeSize) || !readU32(f, crc) || !readU32(f, endedFlag)) {
 				result.error = "truncated cache entry";
 				return result;
 			}
-			if (codeSize == 0 || codeSize > kMaxCodeSize || instructionCount == 0 || instructionCount > 64 ||
-				guestBytes != instructionCount * 4) {
+			if (codeSize == 0 || codeSize > kMaxCodeSize || instructionCount == 0 || instructionCount > 64 || guestBytes != instructionCount * 4) {
 				result.error = "invalid cache entry header";
 				return result;
 			}
@@ -396,7 +394,7 @@ namespace RetroRecomp::psx {
 				}
 			}
 			b.codeCopy.resize(codeSize);
-			if (!f.read(reinterpret_cast<char *>(b.codeCopy.data()), codeSize)) {
+			if (!f.read(reinterpret_cast<char*>(b.codeCopy.data()), codeSize)) {
 				result.error = "truncated native code";
 				return result;
 			}
@@ -452,7 +450,7 @@ namespace RetroRecomp::psx {
 			for (u32 word : blk->sourceWords) {
 				writeU32(f, word);
 			}
-			f.write(reinterpret_cast<const char *>(blk->codeCopy.data()), blk->codeSize);
+			f.write(reinterpret_cast<const char*>(blk->codeCopy.data()), blk->codeSize);
 		}
 		if (!f) {
 			error = "cache write failed";

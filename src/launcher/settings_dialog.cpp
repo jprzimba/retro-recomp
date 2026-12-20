@@ -925,7 +925,7 @@ namespace RetroRecomp {
 					const ControllerPlatform platform = dlg->bindings ? dlg->bindings->platform : ControllerPlatform::MegaDrive;
 					std::wstring platformText = L"Platform: ";
 					platformText += platform == ControllerPlatform::Snes ? L"Super Nintendo (SNES)" : platform == ControllerPlatform::Psx ? L"Sony PlayStation (PSX)"
-					                                                                                                                        : L"Sega Mega Drive";
+																																		  : L"Sega Mega Drive";
 					text(0, platformText.c_str(), 24, 298, 370, 22);
 
 					const bool isSnesPlatform = platform == ControllerPlatform::Snes;

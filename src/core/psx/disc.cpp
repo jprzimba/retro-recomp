@@ -24,8 +24,8 @@ namespace RetroRecomp::psx {
 			return lowerAscii(path.substr(dot));
 		}
 
-		std::string trimIsoField(const u8 *p, size_t n) {
-			std::string s(reinterpret_cast<const char *>(p), n);
+		std::string trimIsoField(const u8* p, size_t n) {
+			std::string s(reinterpret_cast<const char*>(p), n);
 			while (!s.empty() && (s.back() == ' ' || s.back() == '\0')) {
 				s.pop_back();
 			}
@@ -35,11 +35,11 @@ namespace RetroRecomp::psx {
 			return s;
 		}
 
-		u32 le32(const u8 *p) {
+		u32 le32(const u8* p) {
 			return static_cast<u32>(p[0]) | (static_cast<u32>(p[1]) << 8) | (static_cast<u32>(p[2]) << 16) | (static_cast<u32>(p[3]) << 24);
 		}
 
-		bool pvdLooksPlayStation(const u8 *pvd, std::string *systemOut, std::string *volumeOut) {
+		bool pvdLooksPlayStation(const u8* pvd, std::string* systemOut, std::string* volumeOut) {
 			if (!pvd || std::memcmp(pvd + 1, "CD001", 5) != 0 || pvd[0] != 1) {
 				return false;
 			}
@@ -56,7 +56,7 @@ namespace RetroRecomp::psx {
 			return true;
 		}
 
-		PsxDiscLayout probeLayout(const u8 *data, size_t size, std::string *detail) {
+		PsxDiscLayout probeLayout(const u8* data, size_t size, std::string* detail) {
 			if (!data || size < 0x800) {
 				return PsxDiscLayout::Unknown;
 			}
@@ -70,7 +70,7 @@ namespace RetroRecomp::psx {
 				PsxDiscLayout layout;
 				size_t sectorSize;
 				size_t userOffset;
-				const char *name;
+				const char* name;
 			};
 			const Candidate candidates[] = {
 				{ PsxDiscLayout::Raw2352Mode2, 2352, 24, "raw MODE2/2352 CD image" },
@@ -146,7 +146,7 @@ namespace RetroRecomp::psx {
 
 	} // namespace
 
-	bool probePsxImage(const u8 *data, size_t size, std::string *detail) {
+	bool probePsxImage(const u8* data, size_t size, std::string* detail) {
 		if (!data || size < 0x800) {
 			return false;
 		}
@@ -159,7 +159,7 @@ namespace RetroRecomp::psx {
 		return probeLayout(data, size, detail) != PsxDiscLayout::Unknown;
 	}
 
-	bool probePsxImageFile(const std::string &path, std::string *detail) {
+	bool probePsxImageFile(const std::string &path, std::string* detail) {
 		const auto ext = extensionLower(path);
 		if (ext == ".cue") {
 			std::string imagePath, trackMode;
@@ -183,7 +183,7 @@ namespace RetroRecomp::psx {
 		// Read a compact window covering all three candidate PVD positions.
 		constexpr size_t kProbeBytes = 17 * 2352;
 		std::vector<u8> window(kProbeBytes, 0);
-		f.read(reinterpret_cast<char *>(window.data()), static_cast<std::streamsize>(kProbeBytes));
+		f.read(reinterpret_cast<char*>(window.data()), static_cast<std::streamsize>(kProbeBytes));
 		const size_t got = static_cast<size_t>(f.gcount());
 		window.resize(got);
 		if (probePsxImage(window.data(), window.size(), detail)) {
@@ -254,7 +254,7 @@ namespace RetroRecomp::psx {
 		probe.seekg(0, std::ios::beg);
 		constexpr size_t kProbeBytes = 17 * 2352;
 		std::vector<u8> window(std::min<u64>(info.fileSize, kProbeBytes));
-		probe.read(reinterpret_cast<char *>(window.data()), static_cast<std::streamsize>(window.size()));
+		probe.read(reinterpret_cast<char*>(window.data()), static_cast<std::streamsize>(window.size()));
 		window.resize(static_cast<size_t>(probe.gcount()));
 
 		PsxDiscLayout layout = probeLayout(window.data(), window.size(), nullptr);
@@ -318,7 +318,7 @@ namespace RetroRecomp::psx {
 		return true;
 	}
 
-	bool PsxDisc::readUserData(u32 lba, u8 *out, u32 size) const {
+	bool PsxDisc::readUserData(u32 lba, u8* out, u32 size) const {
 		if (!out) {
 			return false;
 		}
@@ -336,7 +336,7 @@ namespace RetroRecomp::psx {
 			return false;
 		}
 		f.seekg(static_cast<std::streamoff>(fileOffset));
-		f.read(reinterpret_cast<char *>(out), static_cast<std::streamsize>(size));
+		f.read(reinterpret_cast<char*>(out), static_cast<std::streamsize>(size));
 		return static_cast<u32>(f.gcount()) == size;
 	}
 
@@ -398,13 +398,13 @@ namespace RetroRecomp::psx {
 					if (off + recLen > 2048) {
 						break;
 					}
-					const u8 *rec = sector + off;
+					const u8* rec = sector + off;
 					const u32 extLba = le32(rec + 2);
 					const u32 extSize = le32(rec + 10);
 					const u8 flags = rec[25];
 					const u8 nameLen = rec[32];
 					if (off + 33 + nameLen <= 2048) {
-						std::string name(reinterpret_cast<const char *>(rec + 33), nameLen);
+						std::string name(reinterpret_cast<const char*>(rec + 33), nameLen);
 						const auto semiPos = name.find(';');
 						if (semiPos != std::string::npos) {
 							name.resize(semiPos);
@@ -444,7 +444,7 @@ namespace RetroRecomp::psx {
 		if (!readUserData(lba, buf.data(), static_cast<u32>(buf.size()))) {
 			return false;
 		}
-		std::string text(reinterpret_cast<const char *>(buf.data()), buf.size());
+		std::string text(reinterpret_cast<const char*>(buf.data()), buf.size());
 		size_t pos = 0;
 		while (pos < text.size()) {
 			size_t end = text.find_first_of("\r\n", pos);
