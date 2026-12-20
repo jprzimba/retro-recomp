@@ -100,15 +100,21 @@ namespace RetroRecomp::snes {
 		void execute(u8 op);
 
 		// Memory/register helpers.
-		u32 sregValue() const { return r_[sreg_]; }
-		u32 dregValue() const { return r_[dreg_]; }
+		u32 sregValue() const {
+			return r_[sreg_];
+		}
+		u32 dregValue() const {
+			return r_[dreg_];
+		}
 		void setDreg(u32 value) {
 			r_[dreg_] = value;
 			if (dreg_ == 14) {
 				updateRomBuffer();
 			}
 		}
-		bool flag(u32 bit) const { return (sfr_ & bit) != 0; }
+		bool flag(u32 bit) const {
+			return (sfr_ & bit) != 0;
+		}
 
 		void opAdd(u32 a, u32 b, bool withCarry);
 		void opSub(u32 a, u32 b, bool withCarry, bool compareOnly);

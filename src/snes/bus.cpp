@@ -72,7 +72,8 @@ namespace RetroRecomp::snes {
 			return 0;
 		}
 		const u32 banks64 = std::min<u32>(
-			std::max<u32>(1u, static_cast<u32>(rom_.size() / 0x10000u)), 0x20u);
+			std::max<u32>(1u, static_cast<u32>(rom_.size() / 0x10000u)), 0x20u
+		);
 		if (bank < 0x40) {
 			const u32 b = static_cast<u32>(bank) % (banks64 * 2u);
 			const u32 linear = (b << 15) | (off & 0x7FFFu);

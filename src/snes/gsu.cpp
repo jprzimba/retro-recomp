@@ -230,8 +230,8 @@ namespace RetroRecomp::snes {
 	void SnesGsu::updateScreenConfig() {
 		const u8 scmr = regs_[0x3A];
 		const u8 scbr = regs_[0x38];
-		static constexpr int kHeights[4] = {128, 160, 192, 256};
-		static constexpr int kMult[4] = {16, 32, 32, 64};
+		static constexpr int kHeights[4] = { 128, 160, 192, 256 };
+		static constexpr int kMult[4] = { 16, 32, 32, 64 };
 		const int n = ((scmr & 0x04) ? 1 : 0) | ((scmr & 0x20) ? 2 : 0);
 		screenMode_ = scmr & 3;
 		screenRealHeight_ = kHeights[n];
@@ -450,8 +450,7 @@ namespace RetroRecomp::snes {
 		charge(costMem_ << 1);
 		lastRamAdr_ = r_[reg];
 		const u16 addr = static_cast<u16>(lastRamAdr_);
-		const u32 v = static_cast<u32>(readRam(addr)) |
-			(static_cast<u32>(readRam(static_cast<u16>(addr ^ 1))) << 8);
+		const u32 v = static_cast<u32>(readRam(addr)) | (static_cast<u32>(readRam(static_cast<u16>(addr ^ 1))) << 8);
 		r_[15]++;
 		setDreg(v);
 		clearFlags();
@@ -500,8 +499,7 @@ namespace RetroRecomp::snes {
 		fetchPipe();
 		r_[15]++;
 		const u16 addr = static_cast<u16>(lastRamAdr_);
-		r_[reg] = static_cast<u32>(readRam(addr)) |
-			(static_cast<u32>(readRam(static_cast<u16>(addr + 1))) << 8);
+		r_[reg] = static_cast<u32>(readRam(addr)) | (static_cast<u32>(readRam(static_cast<u16>(addr + 1))) << 8);
 		if (reg == 14) {
 			updateRomBuffer();
 		}
@@ -531,8 +529,7 @@ namespace RetroRecomp::snes {
 		fetchPipe();
 		r_[15]++;
 		const u16 addr = static_cast<u16>(lastRamAdr_);
-		r_[reg] = static_cast<u32>(readRam(addr)) |
-			(static_cast<u32>(readRam(static_cast<u16>(addr ^ 1))) << 8);
+		r_[reg] = static_cast<u32>(readRam(addr)) | (static_cast<u32>(readRam(static_cast<u16>(addr ^ 1))) << 8);
 		if (reg == 14) {
 			updateRomBuffer();
 		}
@@ -688,9 +685,7 @@ namespace RetroRecomp::snes {
 	void SnesGsu::doRegAdd(int reg, bool withCarry) {
 		const u32 a = sregValue();
 		const u32 b = r_[reg];
-		const s32 s = static_cast<s32>(static_cast<u16>(a)) +
-			static_cast<s32>(static_cast<u16>(b)) +
-			(withCarry ? static_cast<s32>(static_cast<s16>(carry_)) : 0);
+		const s32 s = static_cast<s32>(static_cast<u16>(a)) + static_cast<s32>(static_cast<u16>(b)) + (withCarry ? static_cast<s32>(static_cast<s16>(carry_)) : 0);
 		carry_ = (s >= 0x10000) ? 1u : 0u;
 		overflow_ = static_cast<s32>(~(a ^ b) & (b ^ static_cast<u32>(s)) & 0x8000u);
 		sign_ = static_cast<u32>(s);
@@ -702,11 +697,9 @@ namespace RetroRecomp::snes {
 
 	void SnesGsu::doImmediateAdd(int imm, bool withCarry) {
 		const u32 a = sregValue();
-		const s32 s = static_cast<s32>(static_cast<u16>(a)) + imm +
-			(withCarry ? static_cast<s32>(static_cast<s16>(carry_)) : 0);
+		const s32 s = static_cast<s32>(static_cast<u16>(a)) + imm + (withCarry ? static_cast<s32>(static_cast<s16>(carry_)) : 0);
 		carry_ = (s >= 0x10000) ? 1u : 0u;
-		overflow_ = static_cast<s32>(~(a ^ static_cast<u32>(imm)) &
-			(static_cast<u32>(imm) ^ static_cast<u32>(s)) & 0x8000u);
+		overflow_ = static_cast<s32>(~(a ^ static_cast<u32>(imm)) & (static_cast<u32>(imm) ^ static_cast<u32>(s)) & 0x8000u);
 		sign_ = static_cast<u32>(s);
 		zero_ = static_cast<u32>(s);
 		r_[15]++;
@@ -718,8 +711,7 @@ namespace RetroRecomp::snes {
 		const u32 a = sregValue();
 		const u32 b = r_[reg];
 		const s32 borrow = withCarry ? static_cast<s32>(static_cast<u16>(carry_ ^ 1u)) : 0;
-		const s32 s = static_cast<s32>(static_cast<u16>(a)) -
-			static_cast<s32>(static_cast<u16>(b)) - borrow;
+		const s32 s = static_cast<s32>(static_cast<u16>(a)) - static_cast<s32>(static_cast<u16>(b)) - borrow;
 		carry_ = (s >= 0) ? 1u : 0u;
 		overflow_ = static_cast<s32>((a ^ b) & (a ^ static_cast<u32>(s)) & 0x8000u);
 		sign_ = static_cast<u32>(s);
@@ -735,8 +727,7 @@ namespace RetroRecomp::snes {
 		const u32 a = sregValue();
 		const s32 s = static_cast<s32>(static_cast<u16>(a)) - imm;
 		carry_ = (s >= 0) ? 1u : 0u;
-		overflow_ = static_cast<s32>((a ^ static_cast<u32>(imm)) &
-			(a ^ static_cast<u32>(s)) & 0x8000u);
+		overflow_ = static_cast<s32>((a ^ static_cast<u32>(imm)) & (a ^ static_cast<u32>(s)) & 0x8000u);
 		sign_ = static_cast<u32>(s);
 		zero_ = static_cast<u32>(s);
 		r_[15]++;
@@ -818,8 +809,7 @@ namespace RetroRecomp::snes {
 
 	void SnesGsu::doFmult() {
 		charge(costFmult_);
-		const u32 c = static_cast<u32>(static_cast<s32>(static_cast<s16>(sregValue())) *
-			static_cast<s32>(static_cast<s16>(r_[6])));
+		const u32 c = static_cast<u32>(static_cast<s32>(static_cast<s16>(sregValue())) * static_cast<s32>(static_cast<s16>(r_[6])));
 		const u32 v = c >> 16;
 		r_[15]++;
 		setDreg(v);
@@ -830,8 +820,7 @@ namespace RetroRecomp::snes {
 
 	void SnesGsu::doLmult() {
 		charge(costFmult_);
-		const u32 c = static_cast<u32>(static_cast<s32>(static_cast<s16>(sregValue())) *
-			static_cast<s32>(static_cast<s16>(r_[6])));
+		const u32 c = static_cast<u32>(static_cast<s32>(static_cast<s16>(sregValue())) * static_cast<s32>(static_cast<s16>(r_[6])));
 		r_[4] = c;
 		const u32 v = c >> 16;
 		r_[15]++;
@@ -934,7 +923,7 @@ namespace RetroRecomp::snes {
 			if (plotOption_ & kPlotDither) {
 				c = ((x ^ y) & 1) ? static_cast<u8>(color_ >> 4) : static_cast<u8>(color_);
 			}
-			const u16 offsets[4] = {0, 1, 0x10, 0x11};
+			const u16 offsets[4] = { 0, 1, 0x10, 0x11 };
 			for (int j = 0; j < 4; ++j) {
 				const u32 a = (addr + offsets[j]) & (kSnesGsuRamSize - 1);
 				u8 v = bus_->gsuRamRead(a);
@@ -951,7 +940,7 @@ namespace RetroRecomp::snes {
 				return;
 			}
 		}
-		const u16 offsets[8] = {0, 1, 0x10, 0x11, 0x20, 0x21, 0x30, 0x31};
+		const u16 offsets[8] = { 0, 1, 0x10, 0x11, 0x20, 0x21, 0x30, 0x31 };
 		for (int j = 0; j < 8; ++j) {
 			const u32 a = (addr + offsets[j]) & (kSnesGsuRamSize - 1);
 			u8 v = bus_->gsuRamRead(a);
@@ -982,7 +971,7 @@ namespace RetroRecomp::snes {
 			result |= (bus_->gsuRamRead(addr) & bit) ? 1u : 0u;
 			result |= (bus_->gsuRamRead(addr + 1) & bit) ? 2u : 0u;
 		} else if (mode == 1 || mode == 2) {
-			const u16 offsets[4] = {0, 1, 0x10, 0x11};
+			const u16 offsets[4] = { 0, 1, 0x10, 0x11 };
 			for (int j = 0; j < 4; ++j) {
 				const u32 a = (addr + offsets[j]) & (kSnesGsuRamSize - 1);
 				if (bus_->gsuRamRead(a) & bit) {
@@ -990,7 +979,7 @@ namespace RetroRecomp::snes {
 				}
 			}
 		} else {
-			const u16 offsets[8] = {0, 1, 0x10, 0x11, 0x20, 0x21, 0x30, 0x31};
+			const u16 offsets[8] = { 0, 1, 0x10, 0x11, 0x20, 0x21, 0x30, 0x31 };
 			for (int j = 0; j < 8; ++j) {
 				const u32 a = (addr + offsets[j]) & (kSnesGsuRamSize - 1);
 				if (bus_->gsuRamRead(a) & bit) {
@@ -1023,22 +1012,55 @@ namespace RetroRecomp::snes {
 		switch (op >> 4) {
 			case 0x0:
 				switch (op) {
-					case 0x00: doStop(); break;
-					case 0x01: clearFlags(); r_[15]++; break;
-					case 0x02: doCache(); break;
-					case 0x03: doLsr(); break;
-					case 0x04: doRol(); break;
-					case 0x05: doBranch(true); break;
-					case 0x06: doBranch(testS == testOv); break;
-					case 0x07: doBranch(testS != testOv); break;
-					case 0x08: doBranch(!testZ); break;
-					case 0x09: doBranch(testZ); break;
-					case 0x0A: doBranch(!testS); break;
-					case 0x0B: doBranch(testS); break;
-					case 0x0C: doBranch(!testCy); break;
-					case 0x0D: doBranch(testCy); break;
-					case 0x0E: doBranch(!testOv); break;
-					case 0x0F: doBranch(testOv); break;
+					case 0x00:
+						doStop();
+						break;
+					case 0x01:
+						clearFlags();
+						r_[15]++;
+						break;
+					case 0x02:
+						doCache();
+						break;
+					case 0x03:
+						doLsr();
+						break;
+					case 0x04:
+						doRol();
+						break;
+					case 0x05:
+						doBranch(true);
+						break;
+					case 0x06:
+						doBranch(testS == testOv);
+						break;
+					case 0x07:
+						doBranch(testS != testOv);
+						break;
+					case 0x08:
+						doBranch(!testZ);
+						break;
+					case 0x09:
+						doBranch(testZ);
+						break;
+					case 0x0A:
+						doBranch(!testS);
+						break;
+					case 0x0B:
+						doBranch(testS);
+						break;
+					case 0x0C:
+						doBranch(!testCy);
+						break;
+					case 0x0D:
+						doBranch(testCy);
+						break;
+					case 0x0E:
+						doBranch(!testOv);
+						break;
+					case 0x0F:
+						doBranch(testOv);
+						break;
 				}
 				break;
 			case 0x1:
@@ -1246,7 +1268,6 @@ namespace RetroRecomp::snes {
 			return;
 		}
 		loadFromRegs();
-
 
 		if (!checkStartAddress()) {
 			sfr_ &= ~kFlgG;

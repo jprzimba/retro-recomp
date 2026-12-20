@@ -26,8 +26,7 @@ namespace RetroRecomp::snes {
 		pal_ = rom_.info.pal;
 		sfa2PatchesActive_ = applySfa2Patches_ && applySfa2Patches(rom_);
 		const u8 cartType = rom_.info.cartType;
-		const bool superFx = rom_.info.mapMode == SnesMapMode::LoRom &&
-			(cartType == 0x13 || cartType == 0x14 || cartType == 0x15 || cartType == 0x1A);
+		const bool superFx = rom_.info.mapMode == SnesMapMode::LoRom && (cartType == 0x13 || cartType == 0x14 || cartType == 0x15 || cartType == 0x1A);
 		superFxEnabled_ = superFx;
 		if (!bus_.load(rom_)) {
 			bus_.setCx4(nullptr);
