@@ -787,8 +787,8 @@ TEST(snes_machine_hdma_enabled_mid_visible_after_frame_start_drives_lines) {
     // per-scanline HDMA (BG1/BG2 vertical bob and parallax). A channel enabled
     // after the frame-start snapshot must be initialized from the $43xx setup
     // present at its enable point instead of staying inactive for the frame.
-    // Here the CPU configures channel 0 for TM ($212C) then delays several
-    // scanlines before enabling it.
+    // Here the CPU preloads channel 0 A2A/NTRL for TM ($212C) then delays
+    // several scanlines before enabling it.
     std::vector<u8> rom(0x8000, 0);
     rom[0x7FFC] = 0x00;
     rom[0x7FFD] = 0x80;
@@ -802,6 +802,9 @@ TEST(snes_machine_hdma_enabled_mid_visible_after_frame_start_drives_lines) {
         0xA9, 0x00, 0x8D, 0x02, 0x43, // A1TL = $00
         0xA9, 0x90, 0x8D, 0x03, 0x43, // A1TH = $90
         0xA9, 0x00, 0x8D, 0x04, 0x43, // A1B = $00
+        0xA9, 0x00, 0x8D, 0x08, 0x43, // A2A0L = $00 (preloaded table)
+        0xA9, 0x90, 0x8D, 0x09, 0x43, // A2A0H = $90
+        0xA9, 0x01, 0x8D, 0x0A, 0x43, // NTRL0 = 1 line (pause flag)
         0xA2, 0x00,                   // LDX #$00 (8-bit X => 256 iterations)
         0xCA,                         // DEX
         0xD0, 0xFD,                   // BNE DEX
