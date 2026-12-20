@@ -24,6 +24,7 @@ TEST(settings_roundtrip_and_minimum_window) {
     saved.antiAliasing = AntiAliasing::Fxaa;
     saved.musicVolume = 25;
     saved.sfxVolume = 75;
+    saved.applySfa2Patches = true;
     saved.sixButton = false;
     EXPECT_TRUE(saved.save(path.string()));
 
@@ -38,6 +39,7 @@ TEST(settings_roundtrip_and_minimum_window) {
               static_cast<int>(AntiAliasing::Fxaa));
     EXPECT_EQ(loaded.musicVolume, 25);
     EXPECT_EQ(loaded.sfxVolume, 75);
+    EXPECT_TRUE(loaded.applySfa2Patches);
     EXPECT_TRUE(!loaded.sixButton);
 
     std::filesystem::remove(path, ec);

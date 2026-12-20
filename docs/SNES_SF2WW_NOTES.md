@@ -237,4 +237,4 @@ repeat/pause/termination, direct/indirect cursors and mode-2 double writes),
 superseding the narrower lazy-initialization patch described above. The
 regression was updated to preload `A2A`/`NTRL` like the game. Rechecked on the
 combined branch: aligned World Warrior frame 2320 matches Snes9x 1.63 frame
-2323-2325 with 0 px >4 and max delta 2; `snestests` has 100 tests passing.
+2323-2325 with 0 px >4 and max delta 2; `snestests` has 101 tests passing.

@@ -10,6 +10,7 @@
 #include "common/resource_ids.h"
 #include "megadrive/recompiler/cache.h"
 #include "snes/cache.h"
+#include "snes/patches.h"
 #include "snes/release.h"
 #include <commdlg.h>
 #include <commctrl.h>
@@ -495,6 +496,7 @@ namespace RetroRecomp {
 			HighQualityAudio,
 			BassBoost,
 			SixButton,
+			ApplySfa2Patches,
 		};
 		enum class PercentField { Master,
 			                      Music,
@@ -519,7 +521,7 @@ namespace RetroRecomp {
 			L"A", L"B", L"X", L"Y", L"L", L"R", L"Start", L"Select"
 		};
 
-		const std::vector<SettingsRowDef> &settingsRowsForCategory(int category, bool snesControls) {
+		const std::vector<SettingsRowDef> &settingsRowsForCategory(int category, bool snes, bool showSfa2Patches) {
 			static const std::vector<SettingsRowDef> kVideo = {
 				{ L"Window Mode", L"Window: resizable window. Borderless: borderless window at the selected resolution. Fullscreen: exclusive full screen.", RowKind::WindowMode, 0 },
 				{ L"Resolution", L"Game window resolution (Window and Borderless modes).", RowKind::Resolution, 0 },
@@ -539,6 +541,11 @@ namespace RetroRecomp {
 				{ L"High Quality Audio", L"Higher-quality audio rendering (2x oversampled FM on Mega Drive; cubic resampling on SNES).", RowKind::Toggle, static_cast<int>(ToggleField::HighQualityAudio) },
 				{ L"Bass Boost", L"A +12 dB low shelf below ~160 Hz on the final mix.", RowKind::Toggle, static_cast<int>(ToggleField::BassBoost) },
 			};
+			static const std::vector<SettingsRowDef> kAudioSnes = [] {
+				std::vector<SettingsRowDef> rows = kAudio;
+				rows.push_back({ L"Apply Patches", L"Street Fighter Alpha 2 (USA): shortens the pre-fight SPC700 audio upload pause after ROUND 1 FIGHT! and restores Sodom's name (fixes KATANA). Applied when the game starts; other ROMs are unaffected.", RowKind::Toggle, static_cast<int>(ToggleField::ApplySfa2Patches) });
+				return rows;
+			}();
 			static const std::vector<SettingsRowDef> kControls = [] {
 				std::vector<SettingsRowDef> rows;
 				rows.push_back({ L"6-Button Pad", L"Enable the 6-button controller protocol (X/Y/Z/Mode actions). Some games require the 3-button protocol.",
@@ -602,10 +609,10 @@ namespace RetroRecomp {
 				return rows;
 			}();
 			if (category == 1) {
-				return kAudio;
+				return showSfa2Patches ? kAudioSnes : kAudio;
 			}
 			if (category == 2) {
-				return snesControls ? kControlsSnes : kControls;
+				return snes ? kControlsSnes : kControls;
 			}
 			return kVideo;
 		}
@@ -792,7 +799,7 @@ namespace RetroRecomp {
 			drawAngledTab(dc, cr, i == settingsCategory_, kCategories[i], tabFont_);
 		}
 
-		const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes);
+		const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes, sfa2PatchesAvailable());
 		const RECT list = settingsListRect(rc);
 		const int visible = std::max(1, static_cast<int>(list.bottom - list.top) / kRowSlotH);
 		// Draw the visible window of rows.
@@ -924,6 +931,9 @@ namespace RetroRecomp {
 							case ToggleField::SixButton:
 								on = settings_.sixButton;
 								break;
+							case ToggleField::ApplySfa2Patches:
+								on = settings_.applySfa2Patches;
+								break;
 						}
 						tickIndex = on ? 1 : 0;
 						break;
@@ -1020,7 +1030,7 @@ namespace RetroRecomp {
 	}
 
 	std::wstring LauncherWindow::rowValueText(int rowIndex) const {
-		const SettingsRowDef &row = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes)[rowIndex];
+		const SettingsRowDef &row = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes, sfa2PatchesAvailable())[rowIndex];
 		switch (row.kind) {
 			case RowKind::WindowMode: {
 				static constexpr const wchar_t* kNames[] = { L"Window", L"Borderless", L"Fullscreen" };
@@ -1063,6 +1073,9 @@ namespace RetroRecomp {
 						break;
 					case ToggleField::SixButton:
 						on = settings_.sixButton;
+						break;
+					case ToggleField::ApplySfa2Patches:
+						on = settings_.applySfa2Patches;
 						break;
 				}
 				return on ? L"On" : L"Off";
@@ -1108,7 +1121,7 @@ namespace RetroRecomp {
 	}
 
 	void LauncherWindow::settingsAdjustSelected(int delta) {
-		const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes);
+		const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes, sfa2PatchesAvailable());
 		if (settingsRow_ < 0 || settingsRow_ >= static_cast<int>(rows.size())) {
 			return;
 		}
@@ -1193,6 +1206,9 @@ namespace RetroRecomp {
 					case ToggleField::SixButton:
 						flip(settings_.sixButton);
 						break;
+					case ToggleField::ApplySfa2Patches:
+						flip(settings_.applySfa2Patches);
+						break;
 				}
 				break;
 			}
@@ -1217,8 +1233,12 @@ namespace RetroRecomp {
 		InvalidateRect(hwnd_, nullptr, TRUE);
 	}
 
+	bool LauncherWindow::sfa2PatchesAvailable() const {
+		return platformInfo_.platform == RomPlatform::Snes && !snesRom_.sha256.empty() && snesRom_.sha256 == snes::kSfa2UsaSha256;
+	}
+
 	void LauncherWindow::settingsSelectRelative(int delta) {
-		const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes);
+		const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes, sfa2PatchesAvailable());
 		if (rows.empty()) {
 			return;
 		}
@@ -1276,7 +1296,7 @@ namespace RetroRecomp {
 	} // namespace
 
 	void LauncherWindow::startCapture(CaptureKind kind) {
-		const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes);
+		const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes, sfa2PatchesAvailable());
 		if (settingsRow_ < 0 || settingsRow_ >= static_cast<int>(rows.size())) {
 			return;
 		}
@@ -1936,6 +1956,7 @@ namespace RetroRecomp {
 						settings_.sfxVolume = def.sfxVolume;
 						settings_.highQualityAudio = def.highQualityAudio;
 						settings_.bassBoost = def.bassBoost;
+						settings_.applySfa2Patches = def.applySfa2Patches;
 					} else {
 						settings_.sixButton = def.sixButton;
 						if (platformInfo_.platform == RomPlatform::Snes) {
@@ -1948,7 +1969,7 @@ namespace RetroRecomp {
 					InvalidateRect(hwnd_, nullptr, TRUE);
 					return 0;
 				}
-				const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes);
+				const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes, sfa2PatchesAvailable());
 				const RECT list = settingsListRect(rc);
 				const int visible = std::max(1, static_cast<int>(list.bottom - list.top) / kRowSlotH);
 				for (int v = 0; v < visible; ++v) {
@@ -1990,7 +2011,7 @@ namespace RetroRecomp {
 				if (activeTab_ != Tab::Settings) {
 					return DefWindowProcW(hwnd_, msg, wp, lp);
 				}
-				const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes);
+				const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes, sfa2PatchesAvailable());
 				if (settingsRow_ < 0 || settingsRow_ >= static_cast<int>(rows.size())) {
 					return 0;
 				}
@@ -2013,7 +2034,7 @@ namespace RetroRecomp {
 				RECT rc {};
 				GetClientRect(hwnd_, &rc);
 				POINT pt { x, y };
-				const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes);
+				const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes, sfa2PatchesAvailable());
 				const RECT list = settingsListRect(rc);
 				const int visible = std::max(1, static_cast<int>(list.bottom - list.top) / kRowSlotH);
 				int hover = -1;
@@ -2052,7 +2073,7 @@ namespace RetroRecomp {
 					return DefWindowProcW(hwnd_, msg, wp, lp);
 				}
 				const int delta = static_cast<short>(HIWORD(wp));
-				const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes);
+				const auto &rows = settingsRowsForCategory(settingsCategory_, platformInfo_.platform == RomPlatform::Snes, sfa2PatchesAvailable());
 				RECT rc {};
 				GetClientRect(hwnd_, &rc);
 				const RECT list = settingsListRect(rc);

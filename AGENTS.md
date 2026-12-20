@@ -247,7 +247,7 @@ waveform/pipeline accuracy is not validated. PPU modes
 mosaic and exact mid-frame timing are missing, and Super Metroid's gameplay
 top-strip rendering defect is unresolved; no gameplay/control compatibility
 standard is complete yet, so the platform remains planned/unsupported for
-support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 100 `snestests`).
+support claims (`docs/SNES.md`, `docs/SNES_GAMES.md`, 101 `snestests`).
 
 The current SNES validation batch (separate `snescore`, headless only) added
 five documented dumps to `docs/SNES_GAMES.md`: Mega Man X (E), Mortal Kombat
@@ -364,6 +364,25 @@ cropping in the shared presentation path so letterboxed games fill/stretch the
 `Fill Window` option without forced-blank bands; `src/common/presentation.h`
 holds the geometry, a new `tests/test_snes_ppu.cpp` regression covers OAM/CGRAM
 per-line replay and `tests/test_presentation.cpp` covers crop/fill geometry.
+An optional **Apply Patches** setting (`applySfa2Patches` in `settings.ini`,
+default off, with legacy `fixSfa2FightDelay` accepted on load; SNES fixes group
+box in F2 Extras and launcher Audio row) appears only when the loaded ROM is
+the exact SFA2 (USA) SHA-256. When enabled, `src/snes/patches.*` applies:
+(a) the selective fast-upload patch (MIT, from
+`gufranco/snes-street-fighter-alpha-2-nochip`) to the runtime copy of S-DD1
+bank `$C7`, where only the bulk sample uploader at `$C7:0452` switches to three
+bytes per handshake, the 17 H/V-blank throttle gates become NOPs, and the
+SPC700 byte receiver at `$0EC9` is faster; the other six uploaders and the IPL
+boot ROM keep the stock one-byte protocol so every sound path remains intact,
+cutting the pre-fight upload after `ROUND 1 FIGHT!` from 181 to 49 frames
+(~3.0 s to ~0.82 s); and (b) the four Sodom name corrections (life bar,
+character select, VS screen and VS results screen), replacing the USA build's
+KATANA plate/text with SODOM. The ROM file, `SNESROM1` trailer and `.snc` cache
+remain untouched because bank `$C7` is volatile and excluded from the
+persistent cache. `snestests` covers the exact-hash gate, sound-patch spans,
+Sodom spans and runtime overlay; packaged SFA2 with the option enabled logs
+`SFA2 patches: applied` and exits 0 in `--headless 3000` with
+`jit_failures=0` (`docs/SNES_SFA2_NOTES.md`).
 Known open SNES issues remain: PPU modes 2-6
 incomplete, mosaic and dot-level mid-frame timing missing, dynamic fight/attract
 AI/RNG and fade phases drift from Snes9x and between JIT/interpreter,
@@ -374,7 +393,7 @@ charged-shot timbre/level defect, and a global ~-4 to -7 dB RMS deficit) is
 fixed, with headless RMS within ~1-2% of Snes9x on Mega Man X/MK1/MK2/MK3/
 UMK3 (MK3 peaks at full scale like Snes9x) while host resampler/pipeline/
 waveform validation stays open. Every SNES title stays Planned and the
-platform remains experimental/unsupported; `snestests` now has 100 tests.
+platform remains experimental/unsupported; `snestests` now has 101 tests.
 
 Shinobi III boots, initializes the VDP and Z80, loads assets, renders its intro
 story screens, the title screen and attract-mode gameplay, and runs for 40,000+

@@ -47,6 +47,10 @@ namespace RetroRecomp {
 		int sfxVolume = 100;
 		bool debugLogging = false;
 		bool sixButton = true;
+		// Optional SNES game patches (exact Street Fighter Alpha 2 USA dump only):
+		// shortens the pre-fight SPC700 sample upload and restores Sodom's name.
+		// Shared so settings.ini round-trips through the launcher and snesgame.
+		bool applySfa2Patches = false;
 		// Audio quality options (Mega Drive EXTRAS page): 2x oversampled FM
 		// rendering and a low-shelf bass boost on the final mix. Retained in
 		// the shared settings so existing settings.ini files round-trip.
@@ -105,6 +109,8 @@ namespace RetroRecomp {
 			s.debugLogging = num() != 0;
 		} else if (k == "sixButton") {
 			s.sixButton = num() != 0;
+		} else if (k == "applySfa2Patches" || k == "fixSfa2FightDelay") {
+			s.applySfa2Patches = num() != 0;
 		} else if (k == "highQualityAudio") {
 			s.highQualityAudio = num() != 0;
 		} else if (k == "bassBoost") {
@@ -173,6 +179,7 @@ namespace RetroRecomp {
 		  << "sfxVolume=" << s.sfxVolume << "\n"
 		  << "debugLogging=" << (s.debugLogging ? 1 : 0) << "\n"
 		  << "sixButton=" << (s.sixButton ? 1 : 0) << "\n"
+		  << "applySfa2Patches=" << (s.applySfa2Patches ? 1 : 0) << "\n"
 		  << "highQualityAudio=" << (s.highQualityAudio ? 1 : 0) << "\n"
 		  << "bassBoost=" << (s.bassBoost ? 1 : 0) << "\n";
 	}

@@ -50,6 +50,8 @@ namespace RetroRecomp {
 			HWND highQualityAudio = nullptr;
 			HWND bassBoost = nullptr;
 			HWND sixButton = nullptr;
+			HWND snesFixGroup = nullptr;
+			HWND applySfa2Patches = nullptr;
 			HWND debugLog = nullptr;
 			HWND playerCombo = nullptr;
 			HWND platformNote = nullptr;
@@ -68,6 +70,7 @@ namespace RetroRecomp {
 			u8 navRepeat[4] {};
 			HFONT font = nullptr;
 			bool hasBindings = false;
+			bool showSfa2Patches = false;
 			bool ok = false;
 		};
 
@@ -412,6 +415,9 @@ namespace RetroRecomp {
 			dlg.settings->bassBoost = SendMessageW(dlg.bassBoost, BM_GETCHECK, 0, 0) == BST_CHECKED;
 			if (dlg.sixButton) {
 				dlg.settings->sixButton = SendMessageW(dlg.sixButton, BM_GETCHECK, 0, 0) == BST_CHECKED;
+			}
+			if (dlg.applySfa2Patches) {
+				dlg.settings->applySfa2Patches = SendMessageW(dlg.applySfa2Patches, BM_GETCHECK, 0, 0) == BST_CHECKED;
 			}
 			dlg.settings->debugLogging = SendMessageW(dlg.debugLog, BM_GETCHECK, 0, 0) == BST_CHECKED;
 		}
@@ -884,6 +890,14 @@ namespace RetroRecomp {
 					platformText += platform == ControllerPlatform::Snes ? L"Super Nintendo (SNES)" : L"Sega Mega Drive";
 					text(0, platformText.c_str(), 24, 264, 370, 22);
 
+					const bool isSnesPlatform = platform == ControllerPlatform::Snes;
+					const bool showSfa2Patches = isSnesPlatform && dlg->showSfa2Patches;
+					if (showSfa2Patches) {
+						dlg->snesFixGroup = track(0, CreateWindowExW(0, L"BUTTON", L"SNES fixes", WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | BS_GROUPBOX, 24, 300, 410, 150, hwnd, nullptr, nullptr, nullptr));
+						SendMessageW(dlg->snesFixGroup, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
+						SetWindowTheme(dlg->snesFixGroup, L"DarkMode_Explorer", nullptr);
+					}
+
 					auto check = [&](int x, int y, int cw, const wchar_t* t, bool v) {
 						HWND h = CreateWindowExW(0, L"BUTTON", t, WS_CHILD | WS_VISIBLE | WS_TABSTOP | WS_CLIPSIBLINGS | BS_AUTOCHECKBOX, x, y, cw, 24, hwnd, nullptr, nullptr, nullptr);
 						SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(dlg->font), TRUE);
@@ -905,6 +919,13 @@ namespace RetroRecomp {
 					const int audioOptY = showSixButton ? 280 : 252;
 					dlg->highQualityAudio = check(460, audioOptY, 360, L"High quality audio", dlg->settings->highQualityAudio);
 					dlg->bassBoost = check(460, audioOptY + 28, 360, L"Bass boost", dlg->settings->bassBoost);
+					if (showSfa2Patches) {
+						dlg->applySfa2Patches = check(40, 328, 380, L"Apply Patches", dlg->settings->applySfa2Patches);
+						text(0, L"Applies Street Fighter Alpha 2 (USA) patches: shortens the pre-fight SPC700 audio upload pause and restores Sodom's name (fixes KATANA). Applying resets the game.", 40, 356, 380, 76);
+						// Group boxes paint their background over overlapping siblings if
+						// they sit above them in z-order; keep the frame behind its text.
+						SetWindowPos(dlg->snesFixGroup, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+					}
 
 					// ---- Controls page ------------------------------------------------------
 					if (dlg->hasBindings) {
@@ -1078,7 +1099,7 @@ namespace RetroRecomp {
 		}
 	}
 
-	bool showSettings(HINSTANCE instance, HWND owner, PresentationSettings &settings, const wchar_t* title, EditableControllerBindings* bindings) {
+	bool showSettings(HINSTANCE instance, HWND owner, PresentationSettings &settings, const wchar_t* title, EditableControllerBindings* bindings, bool showSfa2Patches) {
 		logDebug("Settings: opening");
 		if (!g_settingsBackground) {
 			g_settingsBackground = CreateSolidBrush(RGB(24, 27, 36));
@@ -1098,6 +1119,7 @@ namespace RetroRecomp {
 		SettingsDialog dlg;
 		dlg.settings = &settings;
 		dlg.bindings = bindings;
+		dlg.showSfa2Patches = showSfa2Patches;
 		RECT r { 0, 0, 880, 600 };
 		AdjustWindowRect(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, FALSE);
 		HWND hwnd = CreateWindowExW(WS_EX_DLGMODALFRAME | WS_EX_CONTROLPARENT, L"MDLauncherSettings", title, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, owner, nullptr, instance, &dlg);

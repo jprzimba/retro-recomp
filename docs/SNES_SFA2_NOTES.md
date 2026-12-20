@@ -277,7 +277,7 @@ The combined branch keeps the S-DD1 support, delayed VBlank NMI ordering and
 HBlank-bounded CPU PPU-write replay from this work, while its HDMA replay uses
 the full per-channel state machine added for Fight Again. Rechecked on the
 combined branch: aligned empty-stage frame 4300 matches Snes9x 1.63 with 0 px
->4 and max delta 2 (VRAM identical); `snestests` has 100 tests passing.
+>4 and max delta 2 (VRAM identical); `snestests` has 101 tests passing.
 
 Follow-up fixes for the reported character-select sprite jitter:
 - Visible-period CPU/DMA OAM and CGRAM writes are replayed per scanline in
@@ -295,3 +295,59 @@ Follow-up fixes for the reported character-select sprite jitter:
   band (`SnesFramebuffer::activeTop/activeBottom`) through the shared
   `common/presentation.h` geometry; Fill Window stretches the active band to
   the window (`docs/SNES_SF_BARS_NOTES.md`).
+
+
+## Optional Apply Patches (settings option)
+
+The 1-3 second stall on the word "FIGHT!" is the retail game's SPC700 audio
+upload, not S-DD1 graphics decompression: the S-DD1 decompressor is on-the-fly
+during DMA, while the sound driver copies sample data to the APU one byte per
+CPU/APU handshake. The game has seven upload loops in bank `$C7`; the bulk
+sample uploader at `$C7:0452` carries most of the traffic, and the longest
+pre-fight burst moves 47,915 bytes over 181 frames (about 3.0 s).
+
+- New setting **Apply Patches** (settings.ini key `applySfa2Patches`, default
+  `0`; legacy `fixSfa2FightDelay` still loads). It appears only when the loaded ROM is the
+  exact verified Street Fighter Alpha 2 (USA) dump
+  (`910a29f8...fc127`): as the **SNES fixes** group box on the Video & Audio
+  page of the F2 Extras dialog in `snesgame`, and as an Audio row in the
+  launcher settings for that ROM. Changing it in Extras reloads the machine
+  (resets the game) immediately; launcher changes are saved into
+  `ReleaseSNES/settings.ini` and apply when the game starts.
+- Implementation (`src/snes/patches.*`): when enabled, `SnesMachine::loadRom`
+  applies the selective fast-upload patch from
+  `gufranco/snes-street-fighter-alpha-2-nochip` (`asm/spc-fast-upload.asm`,
+  MIT) to the runtime ROM copy and the four Sodom name corrections from the
+  same project's `gamefixes.py` (MIT; life bar, character select, VS and VS
+  results screens, changing the USA KATANA plate/text to SODOM): the bulk
+  uploader at `$C7:0452` sends three
+  data bytes per handshake (using the block "kind" byte=3 so the S-SMP IPL
+  still sees one-byte blocks), the 17 H/V-blank throttle gates in bank `$C7`
+  become NOPs, and the SPC700 byte receiver at `$0EC9` runs the stock
+  one-byte protocol at lower cost. The other six uploaders and the IPL boot
+  ROM keep the stock one-byte protocol, so every sound path stays intact
+  (unlike the earlier all-in-one protocol replacement, which broke some
+  uploaders and dropped audio). The ROM file and the embedded `SNESROM1`
+  trailer are never modified; existing converted builds only need the updated
+  host binary. Bank `$C7` is a volatile S-DD1 MMC bank already excluded from
+  the persistent PC-keyed `.snc` cache and is compiled on demand from the
+  patched runtime copy (`kSnesCacheVersion` stays 3). The option is ignored
+  for every other dump.
+- Measured on the USA dump with the same input script: upload stalls drop
+  from 11/2/154/113/94/80/182/39/181 frames to 5/2/43/30/27/22/49/11/49
+  frames; the pre-fight stall after `FIGHT!` drops from 181 frames (~3.0 s)
+  to 49 frames (~0.82 s), matching the published ~2.90 s -> ~0.80 s result.
+- Sodom name details: file `$0088C0` life-bar plate record tile `$6D` ->
+  `$1D`; file `$00D68C` select-screen plate record tile `$6D` -> `$1D`; file
+  `$002260` VS-screen drawn tilemap spells SODOM and blanks the two leftover
+  tile cells; file `$1AB82E` compressed VS-results stream decodes
+  `KATANA` -> `SODOM ` (with the trailing zero-padded compressed bytes).
+- Evidence: `snes_sfa2_patches_match_exact_usa_dump_only` checks the exact
+  SHA-256 gate, all sound-fast-upload and Sodom patch spans, and that the
+  input ROM is untouched while the machine maps the patched copy;
+  `snesretrotool frames ... --sfa2-fast-fight` prints `SFA2 patches: applied`
+  and reaches the fight with active audio; packaged `ReleaseSNES/Street
+  Fighter Alpha 2 (U) [!].exe` with `applySfa2Patches=1` logs `SFA2 patches:
+  applied` and passes `--headless 3000` with exit 0, `nonblack=48640`,
+  `jit_failures=0`; with the option off it logs the original path.
+  `snestests` has 101 passing tests.

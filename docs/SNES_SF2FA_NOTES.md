@@ -240,4 +240,4 @@ This branch's full per-channel HDMA state machine and HBlank-bounded CPU PPU
 write replay (`dot 274`) are also used by World Warrior, Turbo, The New and
 Street Fighter Alpha 2 in the combined branch. Rechecked actual SF2 Fight Again
 aligned fight frames still match Snes9x 1.63 at 0 px >4 / max delta 2;
-`snestests` has 100 tests passing.
+`snestests` has 101 tests passing.

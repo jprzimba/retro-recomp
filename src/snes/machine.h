@@ -62,6 +62,17 @@ namespace RetroRecomp::snes {
 		bool useJit() const {
 			return useJit_;
 		}
+		// Optional Street Fighter Alpha 2 (USA) pre-fight pause fix. The in-memory
+		// ROM copy is patched when loadRom runs; the embedded ROM/cache stay intact.
+		void setApplySfa2Patches(bool on) {
+			applySfa2Patches_ = on;
+		}
+		bool sfa2PatchesEnabled() const {
+			return applySfa2Patches_;
+		}
+		bool sfa2PatchesActive() const {
+			return sfa2PatchesActive_;
+		}
 		bool pal() const {
 			return pal_;
 		}
@@ -177,6 +188,8 @@ namespace RetroRecomp::snes {
 		double apuCycleAccumulator_ = 0.0;
 		u32 lastAudioSamples_ = 0;
 		bool useJit_ = true;
+		bool applySfa2Patches_ = false;
+		bool sfa2PatchesActive_ = false;
 		bool pal_ = false;
 
 		u8 nmitimen_ = 0;

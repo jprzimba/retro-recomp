@@ -21,7 +21,10 @@ libretro core (`1.63 af870e0`) driven headlessly (no GUI/desktop automation);
 rows 1-5 retain the evidence recorded in their original batches. Rows 15-16
 (Mega Man X2/X3, Capcom Cx4) and row 14 (Donkey Kong Country 3) were compiled
 and validated separately by the maintainer; the Street Fighter rows 17-21 add
-HDMA/NMI/raster/S-DD1 fixes recorded in their linked notes.
+HDMA/NMI/raster/S-DD1 fixes recorded in their linked notes. Row 21 also has an
+optional exact-ROM-gated **Apply Patches** setting that shortens the retail
+SPC700 pre-fight sample upload pause and corrects the Sodom name shown as
+KATANA on the life bar/select/VS/results screens (`docs/SNES_SFA2_NOTES.md`).
 RGB565 output from the reference means unchanged RGB888 frames can differ by
 1-2 in expanded channels; static-scene "pixel-identical" notes use that
 rounding (or report no pixels differ by >4).

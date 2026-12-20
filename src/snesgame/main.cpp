@@ -21,6 +21,7 @@
 #include "snes/game_id.h"
 #include "snes/input.h"
 #include "snes/machine.h"
+#include "snes/patches.h"
 #include "snes/recompiler/jit.h"
 #include "snes/rom.h"
 #include "snes/settings.h"
@@ -172,7 +173,7 @@ namespace {
 		machine.audioMixer().setVolume(settings.volume);
 	}
 
-	void openExtras(HINSTANCE instance, HWND hwnd, D3D11Renderer &renderer, SnesMachine &machine, WasapiAudio &audio, SnesSettings &settings, WindowMode &currentMode, const std::string &settingsPath) {
+	void openExtras(HINSTANCE instance, HWND hwnd, D3D11Renderer &renderer, SnesMachine &machine, WasapiAudio &audio, SnesSettings &settings, WindowMode &currentMode, const std::string &settingsPath, const SnesRom &rom, const std::string &cachePath) {
 		const PresentationSettings before = settings;
 		if (settings.audioEnabled) {
 			audio.stop();
@@ -188,7 +189,7 @@ namespace {
 				controls.sonyMask[p][a] = edited.playerBindings[p].sonyMask[a];
 			}
 		}
-		const bool accepted = showSettings(instance, hwnd, edited, L"Extras", &controls);
+		const bool accepted = showSettings(instance, hwnd, edited, L"Extras", &controls, rom.sha256 == kSfa2UsaSha256);
 		if (accepted) {
 			for (int p = 0; p < kControllerPlayerCount; ++p) {
 				for (int a = 0; a < kSnesActionCount; ++a) {
@@ -208,6 +209,15 @@ namespace {
 			settings = edited;
 			if (settings.windowMode != currentMode) {
 				setWindowMode(hwnd, renderer, settings, settings.windowMode, currentMode);
+			}
+			if (before.applySfa2Patches != settings.applySfa2Patches) {
+				machine.setApplySfa2Patches(settings.applySfa2Patches);
+				if (!machine.loadRom(rom)) {
+					Log::instance().write(LogLevel::Warn, "Could not reload the SNES ROM after changing the SFA2 patches");
+				} else {
+					const SnesCacheResult cache = loadSnesCache(machine.jit(), rom, cachePath);
+					Log::instance().write(LogLevel::Info, std::string("SFA2 patches: ") + (machine.sfa2PatchesActive() ? "applied" : "off/unavailable") + " (game reset; native cache " + (cache.ok ? "reloaded " + std::to_string(cache.entries) + " blocks" : "not reloaded") + ")");
+				}
 			}
 			applyAudioOptions(machine, settings);
 			Log::instance().setDebugEnabled(settings.debugLogging);
@@ -305,7 +315,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 	Log::instance().setFile(joinPath(exeDir, "game.log"));
 	Log::instance().setDebugEnabled(settings.debugLogging);
 	Log::instance().write(LogLevel::Info, "SNES game starting");
-	Log::instance().write(LogLevel::Info, "Settings: window=" + std::to_string(settings.windowWidth) + "x" + std::to_string(settings.windowHeight) + " mode=" + std::to_string(static_cast<int>(settings.windowMode)) + " vsync=" + (settings.vsync ? "1" : "0") + " integerScale=" + (settings.integerScale ? "1" : "0") + " wideScreen=" + (settings.wideScreen ? "1" : "0") + " fillWindow=" + (settings.fillWindow ? "1" : "0") + " antiAliasing=" + std::to_string(static_cast<int>(settings.antiAliasing)));
+	Log::instance().write(LogLevel::Info, "Settings: window=" + std::to_string(settings.windowWidth) + "x" + std::to_string(settings.windowHeight) + " mode=" + std::to_string(static_cast<int>(settings.windowMode)) + " vsync=" + (settings.vsync ? "1" : "0") + " integerScale=" + (settings.integerScale ? "1" : "0") + " wideScreen=" + (settings.wideScreen ? "1" : "0") + " fillWindow=" + (settings.fillWindow ? "1" : "0") + " antiAliasing=" + std::to_string(static_cast<int>(settings.antiAliasing)) + " applySfa2Patches=" + (settings.applySfa2Patches ? "1" : "0"));
 
 	const std::string ownPath = ownExecutablePath();
 	const SnesEmbeddedRom embedded = readEmbeddedSnesRom(ownPath);
@@ -326,9 +336,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 	Log::instance().write(LogLevel::Info, std::string("SNES game id: ") + snesGameIdName(gameId));
 
 	SnesMachine machine;
+	machine.setApplySfa2Patches(settings.applySfa2Patches);
 	if (!machine.loadRom(rom)) {
 		CoUninitialize();
 		return showError(L"Could not map the embedded SNES ROM.");
+	}
+	if (settings.applySfa2Patches) {
+		Log::instance().write(LogLevel::Info, std::string("SFA2 patches: ") + (machine.sfa2PatchesActive() ? "applied" : "not applicable to this ROM"));
 	}
 
 	// Persistent native cache next to the executable: snes_cache/<key>.snc.
@@ -460,7 +474,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 		const SnesInputResult input = pollSnesInput(GetForegroundWindow() == hwnd, settings.playerBindings);
 		if (input.settings || g_settingsRequested) {
 			g_settingsRequested = false;
-			openExtras(instance, hwnd, renderer, machine, audio, settings, currentMode, settingsPath);
+			openExtras(instance, hwnd, renderer, machine, audio, settings, currentMode, settingsPath, rom, cachePath);
 			QueryPerformanceCounter(&now);
 			continue;
 		}

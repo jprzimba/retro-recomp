@@ -35,6 +35,7 @@ void printUsage() {
                 "  snesretrotool run <rom> [instructions]\n"
                 "  snesretrotool frames <rom> [frames] [--interp] [--shot file.ppm] [--input script]\n"
                 "                      [--wav file.wav] [--music N] [--sfx N] [--hq] [--bass]\n"
+                "                      [--sfa2-fast-fight] [--sfa2-fight-delay]\n"
                 "  snesretrotool convert <rom>\n");
 }
 
@@ -169,6 +170,7 @@ int main(int argc, char** argv) {
         std::string wavPath;
         int musicVolume = 100, sfxVolume = 100;
         bool highQuality = false, bassBoost = false;
+        bool sfa2FightDelay = false;
         int argi = 3;
         if (argi < argc && argv[argi][0] != '-') frameCount = static_cast<u32>(std::strtoul(argv[argi++], nullptr, 10));
         for (; argi < argc; ++argi) {
@@ -181,6 +183,7 @@ int main(int argc, char** argv) {
             else if (a == "--sfx" && argi + 1 < argc) sfxVolume = std::atoi(argv[++argi]);
             else if (a == "--hq") highQuality = true;
             else if (a == "--bass") bassBoost = true;
+            else if (a == "--sfa2-fast-fight" || a == "--sfa2-fight-delay") sfa2FightDelay = true;
         }
         struct InputEvent { u32 start = 0, end = 0; u16 pad = 0; };
         std::vector<InputEvent> inputs;
@@ -200,9 +203,13 @@ int main(int argc, char** argv) {
             }
         }
         SnesMachine machine;
+        machine.setApplySfa2Patches(sfa2FightDelay);
         if (!machine.loadRom(rom)) {
             std::fprintf(stderr, "snesretrotool: cannot map ROM image\n");
             return 1;
+        }
+        if (sfa2FightDelay) {
+            std::printf("SFA2 patches:     %s\n", machine.sfa2PatchesActive() ? "applied" : "not applicable");
         }
         machine.setUseJit(useJit);
         machine.setSoundVolumes(musicVolume, sfxVolume);

@@ -62,6 +62,7 @@ src/snes/bus.h|.cpp              LoROM/HiROM/WRAM/SRAM map + SnesIo hook
 src/snes/cx4.h|.cpp              Capcom Cx4 coprocessor (Mega Man X2/X3)
 src/common/presentation.h        shared active-source-rect/viewport geometry
 src/snes/sdd1.h|.cpp             S-DD1 DMA decompression coprocessor (Street Fighter Alpha 2)
+src/snes/patches.h|.cpp          exact-hash in-memory game fixes (SFA2 fight-delay patch)
 src/snes/cpu/state.h             SnesCpuState + flags (ABI field order)
 src/snes/cpu/decoder.h|.cpp      65C816 decoder (all 256 opcodes)
 src/snes/cpu/disasm.h|.cpp       65C816 disassembler
@@ -89,7 +90,7 @@ tests/test_snes_sdd1.cpp         S-DD1 register/mirror/MMC/decompression tests
 tests/test_presentation.cpp      active-band crop/fill geometry tests
 tests/test_snes_jit.cpp          JIT differential, cache round-trip, SMW boot/audio
 tests/test_snes_audio.cpp        synthetic SPC700/IPL/DSP audio tests
-tests/test_snes_platform.cpp     embed + release + cache-key + game-id + SNES settings tests
+tests/test_snes_platform.cpp     embed + release + cache-key + game-id + SNES settings + SFA2 patch tests
 docs/SNES*.md                    platform documentation (this set)
 docs/SNES_GAMES.md               game list / validation status
 ```
@@ -173,7 +174,15 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    shared `common/presentation.h` + D3D11 presenter crop the active SNES display
    band (`SnesFramebuffer::activeTop/activeBottom`) so Fill Window/wide-screen
    modes stretch/crop forced-blank top/bottom bars; Mega Drive keeps full
-   320x224 geometry (active rows 22..214 in the Street Fighter batch).
+   320x224 geometry (active rows 22..214 in the Street Fighter batch). For the
+   exact Street Fighter Alpha 2 (USA) dump only, the Extras Video & Audio page
+   shows an SNES fixes group box with **Apply Patches** (`applySfa2Patches`),
+   which enables the selective SPC700 fast-upload patch and the Sodom
+   KATANA -> SODOM name corrections; accepting a change reloads/resets the game
+   with `src/snes/patches.*` applied to the runtime copy (the launcher Audio
+   category exposes the same row only for that ROM). Existing converted builds
+   and `.snc` caches stay compatible because the sound patch only touches
+   volatile S-DD1 bank `$C7`, which is never persisted.
 9. **Compatibility evidence** (in progress): Super Mario World, Contra III,
    Super Castlevania IV, Chrono Trigger and Super Metroid convert and reach a
    first playable screen on the experimental core; the Super Mario World title
