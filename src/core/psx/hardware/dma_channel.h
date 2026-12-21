@@ -65,6 +65,12 @@ namespace RetroRecomp::psx::memory {
 
 		bool active() const;
 		u32 transfer_word_count();
+		u32 request_block_size() const {
+			return m_block_control.request.block_size ? m_block_control.request.block_size : 0x10000u;
+		}
+		u32 request_block_count() const {
+			return m_block_control.request.block_count ? m_block_control.request.block_count : 0x10000u;
+		}
 		void transfer_finished();
 		TransferDirection transfer_direction() const {
 			return static_cast<TransferDirection>(m_channel_control.transfer_direction);

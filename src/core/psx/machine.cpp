@@ -6,8 +6,8 @@ namespace RetroRecomp::psx {
 	PsxMachine::PsxMachine() :
 		expansion_(""),
 		ram_(""),
-		dma_(ram_, gpu_, interrupts_, cdrom_, spu_),
-		bus_(bios_, expansion_, interrupts_, scratchpad_, ram_, dma_, gpu_, spu_, joypad_, cdrom_, timers_),
+		dma_(ram_, gpu_, interrupts_, cdrom_, spu_, mdec_),
+		bus_(bios_, expansion_, interrupts_, scratchpad_, ram_, dma_, gpu_, spu_, joypad_, cdrom_, timers_, mdec_),
 		cpu_(bus_, settings_) {
 		interrupts_.init(&cpu_);
 		joypad_.init(&interrupts_);
@@ -57,6 +57,7 @@ namespace RetroRecomp::psx {
 		cpu_.reset();
 		interrupts_.reset();
 		gpu_.reset();
+		mdec_.reset();
 		spu_.reset();
 		audioMixer_.reset();
 		audioFramesGenerated_ = 0;
@@ -131,6 +132,23 @@ namespace RetroRecomp::psx {
 		const u16* vram = gpu_.vramData();
 		const int dx = gpu_.displayArea().x;
 		const int dy = gpu_.displayArea().y;
+		if (gpu_.is24BitDisplay()) {
+			// 24-bit mode stores 3 bytes per pixel packed across consecutive
+			// VRAM halfwords; the display X field is a halfword address.
+			constexpr size_t kVramBytes = static_cast<size_t>(gpu::VRAM_WIDTH) * gpu::VRAM_HEIGHT * sizeof(u16);
+			const auto *bytes = reinterpret_cast<const u8 *>(vram);
+			for (int y = 0; y < height; ++y) {
+				const size_t rowBase = static_cast<size_t>(((dy + y) & 511) * gpu::VRAM_WIDTH) * sizeof(u16);
+				for (int x = 0; x < width; ++x) {
+					const size_t byteIndex = (rowBase + static_cast<size_t>(dx) * 2u + static_cast<size_t>(x) * 3u) % kVramBytes;
+					const u32 r = bytes[byteIndex];
+					const u32 g = bytes[(byteIndex + 1u) % kVramBytes];
+					const u32 b = bytes[(byteIndex + 2u) % kVramBytes];
+					rgba[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)] = 0xFF000000u | (r << 16) | (g << 8) | b;
+				}
+			}
+			return;
+		}
 		for (int y = 0; y < height; ++y) {
 			for (int x = 0; x < width; ++x) {
 				const u16 c = vram[((dy + y) & 511) * gpu::VRAM_WIDTH + ((dx + x) & 1023)];

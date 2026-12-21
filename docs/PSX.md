@@ -38,15 +38,20 @@ level beyond the evidence listed below.
   disc SHA-256, entry CRC-32 and trailing `RET` validation.
 - **Hardware model** (`src/core/psx/hardware/`): 2 MiB RAM, 1 KiB scratchpad,
   512 KiB BIOS at `$1FC00000`, expansion memory, DMA channels (GPU linked list,
-  CD-ROM, SPU, OTC, MDEC stub), three timers, interrupt controller, digital
+  CD-ROM, SPU, OTC, and MDEC input/output request-mode slices with DICR
+  channel/master flag gating), three timers, interrupt controller, digital
   joypad, GPU command parser and software triangle/rectangle rasterizer into
-  VRAM (BGR555), CD-ROM drive with ISO sectors/DMA reads, and an experimental
-  SPU baseline (24 ADPCM voices, CPU FIFO and DMA4 SPU RAM uploads/readback,
-  independent KON/KOFF halves, hardware-rate ADSR and linear/exponential
-  volume sweeps, direct signed 16-bit volume scaling, 4-point Gaussian pitch
-  interpolation, loop-start/end/repeat flags, live ENDX/ENVX/STATX and current
-  volume readback, block-address SPU IRQ, 44.1 kHz stereo mixing into the
-  shared `AudioMixer`).
+  VRAM (BGR555) with 15-bit and 24-bit packed display scanout, CD-ROM drive
+  with ISO sectors/DMA reads, seek completion timing and queued-read response
+  staging, an MDEC baseline (`mdec.*`: command/quant/scale registers, input and
+  output FIFOs, status/DREQ lines, RLE + two-pass IDCT, 4/8-bit mono and
+  15/24-bit color output packing) and an experimental SPU baseline (24 ADPCM
+  voices, CPU FIFO and DMA4 SPU RAM uploads/readback, independent KON/KOFF
+  halves, hardware-rate ADSR and linear/exponential volume sweeps, direct
+  signed 16-bit volume scaling, 4-point Gaussian pitch interpolation,
+  loop-start/end/repeat flags, live ENDX/ENVX/STATX and current volume
+  readback, block-address SPU IRQ, 44.1 kHz stereo mixing into the shared
+  `AudioMixer`).
 - **Host integration**: `psxgame` reads the embedded `PSXCD100` disc, discovers
   a user-supplied 512 KiB BIOS (`biosPath` in `settings.ini`, `PSX_BIOS`,
   `bios/SCPH1001.BIN`/`scph7502.bin` next to the executable/project root),
@@ -93,6 +98,7 @@ committed):
 ```bat
 build\Release\psxprobe.exe <SCPH1001.BIN> "roms\Crash Bandicoot.bin" 600 out.bmp
 build\Release\psxprobe.exe <SCPH1001.BIN> "roms\Crash Bandicoot.bin" 2400 out.bmp
+build\Release\psxprobe.exe <SCPH1001.BIN> "roms\Jackie Chan Stuntmaster.bin" 4000 out.bmp
 build\Release\psxtests.exe
 ```
 
@@ -122,16 +128,27 @@ build\Release\psxtests.exe
 - `psxgame` Classic window smoke test: opens and runs a full intro sequence
   at ~59.8-60.6 FPS (`320x240 -> 1280x720 Classic`), with full 240-line
   output (no vertical crop) via the dynamic D3D11 source texture.
-- `psxtests`: 24 tests covering synthetic ISO9660 disc parsing, JIT vs
+- `psxtests`: 31 tests covering synthetic ISO9660 disc parsing, JIT vs
   interpreter differential execution, self-modifying RAM recompilation, cache
   round-trip, `PSXCD100` trailer round-trip, settings/bios binding round-trip,
   `ReleasePSX` packaging, disc/embed progress callbacks, cache key versioning,
-  GPU textured-Gouraud/mask-bit regressions, and 12 SPU audio regressions
+  GPU textured-Gouraud/mask-bit regressions, 12 SPU audio regressions
   (key-on/silence, mute gating, DMA4 4-byte upload/readback addressing, 32-bit
   FIFO writes not corrupting control, independent KON0/KON1 halves, one-shot
   End+Mute with ENDX/ENDX-clear, loop repeat, ADSR2 release rate, sustain-level
   decay, live STATX/ENVX/volume readback, and negative direct-volume phase
-  inversion).
+  inversion), plus MDEC mono/24-bit decode and scale-table transpose, DMA
+  request-mode MDECin/MDECout slices, DICR channel/master flag gating,
+  CD-ROM seek-delay/queued-response staging and 24-bit packed display scanout
+  regressions.
+- Jackie Chan Stuntmaster raw image with `SCPH1001.BIN`: BIOS boots, the
+  executable and overlay load, the CD streamer reads the intro movie, MDEC
+  decodes full 24-bit frames, and the game reaches its "JACKIE CHAN
+  STUNTMASTER - PRESS START button" title screen at 512x240 with active SPU
+  audio and 0 JIT compile failures. Sending Start at frame 4000 advances into
+  the intro movie (for example the Courier Company truck scene at frame 4600).
+  Controllable gameplay/stage completion for this title has not yet been
+  verified.
 - `ReleasePSX` smoke test: a packaged `Crash Bandicoot.exe` with the
   `PSXCD100` trailer and a local `bios/SCPH1001.BIN` ran
   `--headless 600` with exit 0, `nonblack=153360`, `jit_failures=0`,
@@ -161,9 +178,10 @@ build\Release\psxtests.exe
   placeholders and full GTE accuracy is not verified against hardware.
 - **GPU**: software polygons/triangles/rectangles, VMEM transfers, baseline
   ABE semi-transparency blending (all four PSX blend modes), texture wrapping,
-  textured-Gouraud quad colour interpolation and GP0(E6) mask-bit set/preserve
-  semantics; line commands, dithering, 24-bit display and exact rasterization
-  rules remain incomplete. The
+  textured-Gouraud quad colour interpolation, GP0(E6) mask-bit set/preserve
+  semantics and 24-bit packed display scanout; line commands, dithering,
+  interlaced exact rasterization rules and 24-bit deblocking remain
+  incomplete. The
   `SceneMetadata` exported to Enhanced/RTX/DLSS is a flat 2D layer per pixel,
   not reconstructed depth/object metadata. Both Classic and D3D12 paths
   receive an active 320x224 stage (PS1 240/480-line output has its overscan
@@ -181,7 +199,10 @@ build\Release\psxtests.exe
   their DSP shaping yet.
 - **Peripherals**: no memory cards, no multitap, no analog/DualShock modes, no
   Player 2 input in the machine path.
-- **MDEC/other**: MDEC FMV decoding and expansion-port devices are stubs.
+- **MDEC/other**: MDEC baseline decodes RLE/IDCT to 4/8-bit mono and
+  15/24-bit color output FIFOs and integrates with DMA0/DMA1 request slices;
+  exact MDEC timing/FIFO backpressure/malformed-stream behavior is not
+  validated, and expansion-port devices remain stubs.
 - **No HLE BIOS**: a user-supplied 512 KiB BIOS is mandatory.
 
 ## Attribution

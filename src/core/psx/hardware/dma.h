@@ -27,6 +27,10 @@ namespace RetroRecomp::psx::spu {
 	class Spu;
 }
 
+namespace RetroRecomp::psx::mdec {
+	class Mdec;
+}
+
 namespace RetroRecomp::psx::memory {
 
 	enum class DmaPort {
@@ -87,7 +91,9 @@ namespace RetroRecomp::psx::memory {
 		};
 
 		bool is_port_enabled(DmaPort port) const {
-			return (word & (1 << (16 + (u8)port))) || master_enable;
+			// A channel completion only raises its IRQ flag when both the
+			// channel enable bit and the DICR master enable are set.
+			return (word & (1u << (16 + (u8)port))) != 0 && master_enable;
 		}
 		void set_port_flags(DmaPort port, bool val) {
 			std::bitset<32> bs(word);
@@ -95,21 +101,21 @@ namespace RetroRecomp::psx::memory {
 			word = bs.to_ulong();
 		}
 
-		bool get_irq_master_flag() {
-			u8 all_enable = static_cast<u8>((word & 0x7F0000) >> 16);
-			u8 all_flag = static_cast<u8>((word & 0x7F000000) >> 24);
-			return force || (master_enable && (all_enable & all_flag));
+		bool get_irq_master_flag() const {
+			const bool any_flag = (word & 0x7F000000u) != 0;
+			return force || (master_enable && any_flag);
 		}
 	};
 
 	class Dma {
 	public:
-		explicit Dma(memory::Ram &ram, gpu::Gpu &gpu, cpu::Interrupts &interrupts, io::CdromDrive &cdrom, spu::Spu &spu) :
+		explicit Dma(memory::Ram &ram, gpu::Gpu &gpu, cpu::Interrupts &interrupts, io::CdromDrive &cdrom, spu::Spu &spu, mdec::Mdec &mdec) :
 			m_ram(ram),
 			m_gpu(gpu),
 			m_interrupts(interrupts),
 			m_cdrom(cdrom),
-			m_spu(spu) { }
+			m_spu(spu),
+			m_mdec(mdec) { }
 
 		template <typename ValueType>
 		ValueType read(address addr_rebased) const {
@@ -234,6 +240,8 @@ namespace RetroRecomp::psx::memory {
 	private:
 		void do_transfer(DmaPort port);
 		void do_block_transfer(DmaPort port);
+		void transfer_words(DmaPort port, u32 start_addr, s32 addr_step, u32 word_count);
+		void service_mdec_request(DmaPort port, u32 max_slices);
 		void transfer_finished(DmaChannel &channel, DmaPort port);
 		void do_linked_list_transfer(DmaPort port);
 
@@ -249,6 +257,7 @@ namespace RetroRecomp::psx::memory {
 		cpu::Interrupts &m_interrupts;
 		io::CdromDrive &m_cdrom;
 		spu::Spu &m_spu;
+		mdec::Mdec &m_mdec;
 	};
 
 } // namespace memory

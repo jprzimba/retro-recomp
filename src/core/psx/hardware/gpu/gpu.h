@@ -254,6 +254,10 @@ namespace RetroRecomp::psx::gpu {
 		u32 dma_read_vram();
 
 		DisplayResolution get_resolution() const;
+		// GPUSTAT.21 selects the 24-bit packed (3 bytes/pixel) display mode.
+		bool is24BitDisplay() const {
+			return m_gpustat.disp_color_depth != 0;
+		}
 
 	private:
 		// Returns size of image in 16-bit pixels, rounded up to nearest 32-bit value
