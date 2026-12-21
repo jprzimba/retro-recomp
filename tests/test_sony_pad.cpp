@@ -188,6 +188,18 @@ TEST(generic_directinput_pad_maps_buttons_pov_and_stick) {
     s.lx = 250;
     s.ly = -250;
     EXPECT_EQ(genericGamepadToSonyAbstract(s), 0u);
+
+    // Stateful polling applies press/release hysteresis so a stick hovering
+    // near the deadzone edge does not chatter into repeated D-pad taps.
+    u32 stickDirs = 0;
+    s.lx = -320;
+    s.ly = 0;
+    EXPECT_TRUE((genericGamepadToSonyAbstract(s, &stickDirs) & SonyDpadLeft) != 0u);
+    s.lx = -180; // still above the release threshold
+    EXPECT_TRUE((genericGamepadToSonyAbstract(s, &stickDirs) & SonyDpadLeft) != 0u);
+    s.lx = -100; // released
+    EXPECT_EQ(genericGamepadToSonyAbstract(s, &stickDirs) & SonyDpadLeft, 0u);
+    EXPECT_EQ(genericGamepadToSonyAbstract(s, &stickDirs), 0u);
 }
 
 TEST(generic_gamepad_matches_snes_physical_positions) {

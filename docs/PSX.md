@@ -214,7 +214,9 @@ build\Release\psxtests.exe
   game loops that poll more than once per frame saw repeated press edges and
   sometimes doubled menu/map navigation (Duel Ground); held buttons now stay
   pressed across reads until release while a short tap released between
-  polls is still latched for one read.
+  polls is still latched for one read. Generic DirectInput pads' analog
+  stick-to-D-pad conversion also uses press/release hysteresis so a stick
+  resting near the deadzone edge cannot chatter into repeated direction taps.
 - Platform identification tests verify raw MODE2/2352 `.bin` and ISO2048 `.bin`
   images are identified as PlayStation before Mega Drive `.bin` fallback, and
   `.cue` sheets with CD data tracks are identified as PlayStation.

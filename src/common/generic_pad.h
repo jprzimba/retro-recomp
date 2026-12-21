@@ -26,7 +26,11 @@ namespace RetroRecomp {
 	// DirectInput/HID button order on common PlayStation-style pads:
 	// Square, Cross, Circle, Triangle, L1, R1, L2, R2, Share/Select, Options/Start,
 	// L3, R3, PS/Guide, Touchpad, Mute. Extra buttons are ignored.
-	inline u32 genericGamepadToSonyAbstract(const GenericGamepadState &s) {
+	// Left stick as a d-pad. When `stick_dirs` is provided, it holds the
+	// previously active stick directions (Sony abstract bits) and applies
+	// press/release hysteresis so a stick resting near the threshold cannot
+	// chatter into repeated taps; without it the legacy fixed deadzone is used.
+	inline u32 genericGamepadToSonyAbstract(const GenericGamepadState &s, u32 *stick_dirs = nullptr) {
 		static constexpr u32 kButtonBits[15] = {
 			SonySquare,
 			SonyCross,
@@ -87,8 +91,29 @@ namespace RetroRecomp {
 			}
 		}
 		// Left stick as a d-pad, matching the DualShock parser's deadzone model
-		// (25% of the -1000..1000 range).
+		// (25% of the -1000..1000 range) with hysteresis for stateful polling.
 		constexpr int kStickDeadzone = 250;
+		if (stick_dirs) {
+			constexpr int kPressDeadzone = 300;
+			constexpr int kReleaseDeadzone = 150;
+			u32 dirs = *stick_dirs;
+			auto update = [&](u32 bit, int value, bool positive) {
+				const bool active = (dirs & bit) != 0;
+				const bool pressed = active ? (positive ? value > kReleaseDeadzone : value < -kReleaseDeadzone)
+											: (positive ? value > kPressDeadzone : value < -kPressDeadzone);
+				if (pressed) {
+					dirs |= bit;
+				} else {
+					dirs &= ~bit;
+				}
+			};
+			update(SonyDpadLeft, s.lx, false);
+			update(SonyDpadRight, s.lx, true);
+			update(SonyDpadUp, s.ly, false);
+			update(SonyDpadDown, s.ly, true);
+			*stick_dirs = dirs;
+			return a | dirs;
+		}
 		if (s.lx < -kStickDeadzone) {
 			a |= SonyDpadLeft;
 		}
