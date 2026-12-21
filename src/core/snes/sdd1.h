@@ -11,6 +11,7 @@ namespace RetroRecomp::snes {
 
 	class SnesSdd1 {
 	public:
+		friend class SnesMachine;
 		void reset();
 		void setEnabled(bool enabled) {
 			enabled_ = enabled;

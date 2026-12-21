@@ -1,5 +1,5 @@
 #include "core/megadrive/runtime/machine.h"
-#include "core/megadrive/runtime/state_io.h"
+#include "common/state_io.h"
 #include "core/megadrive/hardware/memory/bus.h"
 #include "core/megadrive/hardware/vdp/vdp.h"
 #include "core/megadrive/hardware/z80/z80.h"

@@ -204,6 +204,7 @@ add_library(snescore STATIC
     src/core/snes/cpu/interp.cpp
     src/core/snes/embedded_rom.cpp
     src/core/snes/machine.cpp
+    src/core/snes/save_state.cpp
     src/core/snes/patches.cpp
     src/core/snes/ppu.cpp
     src/core/snes/recompiler/ir.cpp
@@ -245,6 +246,7 @@ add_executable(snestests
     tests/test_snes_gsu.cpp
     tests/test_snes_jit.cpp
     tests/test_snes_audio.cpp
+    tests/test_snes_savestate.cpp
     tests/test_snes_platform.cpp
 )
 target_link_libraries(snestests PRIVATE snescore)

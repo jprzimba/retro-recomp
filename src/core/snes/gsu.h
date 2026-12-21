@@ -12,6 +12,7 @@ namespace RetroRecomp::snes {
 
 	class SnesGsu {
 	public:
+		friend class SnesMachine;
 		SnesGsu();
 
 		void attach(SnesBus* bus);

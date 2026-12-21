@@ -88,6 +88,7 @@ namespace RetroRecomp::snes {
 
 	class SnesPpu {
 	public:
+		friend class SnesMachine;
 		SnesPpu();
 		void reset();
 

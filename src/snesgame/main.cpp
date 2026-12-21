@@ -33,6 +33,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -54,6 +55,44 @@ namespace {
 	bool g_rendererReady = false;
 	bool g_settingsRequested = false;
 	bool g_windowModeToggle = false;
+	constexpr int kSaveStateSlotCount = 8;
+	int g_saveSlot = 1;
+	int g_saveSlotDelta = 0;
+	bool g_saveStateRequested = false;
+	bool g_loadStateRequested = false;
+	std::string ownExecutablePath();
+
+	std::string sanitizeSaveStem(const std::string &raw) {
+		std::string out = raw;
+		for (char &c : out) {
+			const unsigned char u = static_cast<unsigned char>(c);
+			if (u < 32 || c == '<' || c == '>' || c == ':' || c == '"' || c == '/' || c == '\\' || c == '|' || c == '?' || c == '*') {
+				c = '_';
+			}
+		}
+		while (!out.empty() && (out.back() == ' ' || out.back() == '.')) {
+			out.pop_back();
+		}
+		return out;
+	}
+
+	std::string gameSaveStem(const SnesRom &rom) {
+		const std::string own = ownExecutablePath();
+		std::string stem = own.empty() ? std::string {} : toUtf8(std::filesystem::path(toWide(own)).stem().wstring());
+		if (stem.empty()) {
+			stem = rom.info.title.empty() ? rom.fileName : rom.info.title;
+		}
+		if (stem.empty()) {
+			stem = "SuperNintendo";
+		}
+		return sanitizeSaveStem(stem);
+	}
+
+	std::string saveStateSlotPath(const std::string &saveDir, const std::string &stem, int slot) {
+		char suffix[32] {};
+		std::snprintf(suffix, sizeof suffix, "_slot%d.state", slot);
+		return joinPath(saveDir, stem + suffix);
+	}
 
 	// Optional headless smoke-test mode: `snesgame.exe --headless <frames>` runs
 	// the embedded ROM/cache without creating a window or audio device. Used to
@@ -288,6 +327,22 @@ namespace {
 				if (wp == VK_F11 && (lp & (1 << 30)) == 0) {
 					g_windowModeToggle = true;
 				}
+				if (wp == VK_F6 && (lp & (1 << 30)) == 0) {
+					g_saveSlotDelta = -1;
+					return 0;
+				}
+				if (wp == VK_F7 && (lp & (1 << 30)) == 0) {
+					g_saveSlotDelta = 1;
+					return 0;
+				}
+				if (wp == VK_F8 && (lp & (1 << 30)) == 0) {
+					g_saveStateRequested = true;
+					return 0;
+				}
+				if (wp == VK_F9 && (lp & (1 << 30)) == 0) {
+					g_loadStateRequested = true;
+					return 0;
+				}
 				if (wp == VK_ESCAPE && (lp & (1 << 30)) == 0) {
 					DestroyWindow(hwnd);
 					return 0;
@@ -363,10 +418,32 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 		}
 	}
 
+	// Persistent cartridge saves live in <exeDir>/saves/<game>.srm; legacy
+	// <exeDir>/<game>.srm is still read. Save states use
+	// <exeDir>/saves/<game>_slot1..8.state (F8 save, F9 load, F6/F7 slot).
+	const std::string saveStem = gameSaveStem(rom);
+	const std::string saveDir = joinPath(exeDir, "saves");
+	const std::string sramPath = machine.bus().sram().empty() ? std::string {} : joinPath(saveDir, saveStem + ".srm");
+	if (!sramPath.empty()) {
+		bool loaded = machine.bus().loadSramFile(sramPath);
+		if (!loaded) {
+			const std::string legacy = joinPath(exeDir, saveStem + ".srm");
+			loaded = machine.bus().loadSramFile(legacy);
+			if (loaded) {
+				Log::instance().write(LogLevel::Info, "SRAM loaded from legacy path: " + legacy);
+			}
+		} else {
+			Log::instance().write(LogLevel::Info, "SRAM loaded: " + sramPath);
+		}
+	}
+
 	if (const int headlessFrames = headlessFramesFromCommandLine(); headlessFrames > 0) {
 		applyAudioOptions(machine, settings);
 		for (int frame = 0; frame < headlessFrames; ++frame) {
 			machine.runFrame(0);
+		}
+		if (!sramPath.empty() && machine.bus().sramDirty()) {
+			machine.bus().saveSramFile(sramPath);
 		}
 		u32 nonBlack = 0;
 		for (u32 px : machine.framebuffer().pixels) {
@@ -492,11 +569,49 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 			setWindowMode(hwnd, renderer, settings, next, currentMode);
 			settings.save(settingsPath);
 		}
+		if (g_saveSlotDelta != 0) {
+			const int delta = g_saveSlotDelta;
+			g_saveSlotDelta = 0;
+			g_saveSlot = ((g_saveSlot - 1 + delta + kSaveStateSlotCount) % kSaveStateSlotCount) + 1;
+			Log::instance().write(LogLevel::Info, "Save state slot selected: " + std::to_string(g_saveSlot));
+		}
+		if (g_saveStateRequested) {
+			g_saveStateRequested = false;
+			if (!sramPath.empty() && machine.bus().sramDirty()) {
+				machine.bus().saveSramFile(sramPath);
+			}
+			std::string stateError;
+			const std::string statePath = saveStateSlotPath(saveDir, saveStem, g_saveSlot);
+			if (machine.saveStateToFile(statePath, stateError)) {
+				Log::instance().write(LogLevel::Info, "Save state slot " + std::to_string(g_saveSlot) + " saved: " + statePath);
+			} else {
+				Log::instance().write(LogLevel::Warn, "Could not save state slot " + std::to_string(g_saveSlot) + ": " + stateError);
+			}
+		}
+		if (g_loadStateRequested) {
+			g_loadStateRequested = false;
+			std::string stateError;
+			const std::string statePath = saveStateSlotPath(saveDir, saveStem, g_saveSlot);
+			if (machine.loadStateFromFile(statePath, stateError)) {
+				applyAudioOptions(machine, settings);
+				Log::instance().write(LogLevel::Info, "Save state slot " + std::to_string(g_saveSlot) + " loaded: " + statePath);
+			} else {
+				Log::instance().write(LogLevel::Warn, "Could not load state slot " + std::to_string(g_saveSlot) + ": " + stateError);
+			}
+		}
 		if (input.reset) {
+			if (!sramPath.empty() && machine.bus().sramDirty()) {
+				machine.bus().saveSramFile(sramPath);
+			}
 			machine.reset();
 		}
 
 		machine.runFrame(input.pad1, input.pad2);
+		if (!sramPath.empty() && machine.bus().sramDirty() && (frames % 120u) == 0u) {
+			if (!machine.bus().saveSramFile(sramPath)) {
+				Log::instance().write(LogLevel::Warn, "Could not save SRAM: " + sramPath);
+			}
+		}
 		const SnesFramebuffer &fb = machine.framebuffer();
 		for (int y = 0; y < kSourceHeight; ++y) {
 			std::memcpy(stage.data() + static_cast<size_t>(y) * kStageWidth + 32, fb.data() + static_cast<size_t>(y) * fb.width(), static_cast<size_t>(kSourceWidth) * sizeof(u32));
@@ -523,9 +638,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 			wchar_t titleBuf[384] {};
 			const std::wstring resLabel = renderer.resolutionLabel(kSourceWidth, kSourceHeight);
 			if (settings.showFps) {
-				std::swprintf(titleBuf, sizeof(titleBuf) / sizeof(titleBuf[0]), L"%ls | %.1f FPS | %ls | frame %llu | F2 Extras", baseTitle.c_str(), fps, resLabel.c_str(), static_cast<unsigned long long>(frames));
+				std::swprintf(titleBuf, sizeof(titleBuf) / sizeof(titleBuf[0]), L"%ls | %.1f FPS | %ls | frame %llu | State %d | F2 Extras", baseTitle.c_str(), fps, resLabel.c_str(), static_cast<unsigned long long>(frames), g_saveSlot);
 			} else {
-				std::swprintf(titleBuf, sizeof(titleBuf) / sizeof(titleBuf[0]), L"%ls | %ls | F2 Extras", baseTitle.c_str(), resLabel.c_str());
+				std::swprintf(titleBuf, sizeof(titleBuf) / sizeof(titleBuf[0]), L"%ls | %ls | State %d | F2 Extras", baseTitle.c_str(), resLabel.c_str(), g_saveSlot);
 			}
 			SetWindowTextW(hwnd, titleBuf);
 		}
@@ -540,6 +655,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 	}
 	timeEndPeriod(1);
 	audio.stop();
+	if (!sramPath.empty() && machine.bus().sramDirty()) {
+		if (!machine.bus().saveSramFile(sramPath)) {
+			Log::instance().write(LogLevel::Warn, "Could not save SRAM on exit: " + sramPath);
+		}
+	}
 	g_rendererReady = false;
 	g_renderer = nullptr;
 

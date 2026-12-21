@@ -326,7 +326,19 @@ per-console filters in the Browse dialog), identifies the console on load
     without opening a window or audio device and logs the resulting
     framebuffer/JIT/audio counters (used to smoke-test packaged release builds
     without touching the desktop);
-  - Esc closes the window.
+  - Esc closes the window;
+  - **Native cartridge saves and save states**: SRAM declared by the ROM header
+    (`sramSize` code) is persisted atomically in
+    `ReleaseSNES/saves/<game>.srm` (exact-size validation, periodic autosave
+    while dirty, save on reset/exit; a legacy `<game>.srm` beside the executable
+    is still read; `snesretrotool frames --sram <file>` does the same for
+    diagnostics). Soft resets preserve SRAM. Eight save-state slots live in
+    `saves/<game>_slot1..8.state` (F8 save, F9 load, F6/F7 previous/next slot,
+    current slot shown in the title bar; F5 remains reset); snapshots include
+    the 65C816, WRAM/SRAM, PPU, APU/SPC700/S-DSP, DMA/HDMA/timers, coprocessors
+    and timing, keyed to ROM SHA-256 and validated by CRC-32. Super Mario World
+    and Donkey Kong Country 3 real-ROM differential tests confirm byte-identical
+    continuation after load.
 - The launcher logs `[ROM] Console identified: Super Nintendo (SNES)`, the
   SNES game id, the SNES release path and the queue result; SNES ROMs are no
   longer parked or rejected.
@@ -507,7 +519,9 @@ claimed supported.
    scenes (`docs/SNES_PPU.md`).
 3. JIT optimization: inline hot operations natively (the baseline backend
    currently calls semantic helpers per instruction from native blocks).
-4. Controls/input validation and SRAM persistence (`ReleaseSNES` `.srm`).
+4. Controls/input validation and broader SRAM edge-case coverage (native
+   `.srm` persistence is implemented for header-declared SRAM; non-standard
+   mappings may still need per-game handling).
 5. SNES compatibility evidence in this document (headless frames,
    control diffs, audio probes, JIT/interpreter checks, Snes9x captures) before
    any SNES game or the platform is described as supported.

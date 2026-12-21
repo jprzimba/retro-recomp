@@ -184,6 +184,13 @@ namespace RetroRecomp::snes {
 
 		bool saveScreenshotPpm(const std::string &path) const;
 
+		// Complete SNES machine snapshot (65C816, WRAM/SRAM, PPU, APU/SPC700/
+		// S-DSP, DMA/HDMA/timers, coprocessors and timing) keyed to ROM SHA-256.
+		bool saveStateToMemory(std::vector<u8> &out, std::string &error) const;
+		bool loadStateFromMemory(const u8* data, size_t size, std::string &error);
+		bool saveStateToFile(const std::string &path, std::string &error) const;
+		bool loadStateFromFile(const std::string &path, std::string &error);
+
 	private:
 		void runCpuTo(u32 targetCycles);
 		void runDma(u8 mask);

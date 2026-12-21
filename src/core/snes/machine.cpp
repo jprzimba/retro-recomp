@@ -96,9 +96,8 @@ namespace RetroRecomp::snes {
 		if (!bus_.wram().empty()) {
 			std::fill(bus_.wram().begin(), bus_.wram().end(), static_cast<u8>(0));
 		}
-		if (!bus_.sram().empty()) {
-			std::fill(bus_.sram().begin(), bus_.sram().end(), static_cast<u8>(0));
-		}
+		// Battery SRAM persists across soft resets; it is only cleared when a
+		// new ROM mapping is loaded (SnesBus::load/loadRaw).
 		cpu_ = SnesCpuState {};
 		jit_.reset();
 		jit_.init(&bus_, &cpu_);

@@ -234,7 +234,7 @@ reported DXR tier 1.1), Windows SDK 10.0.26100 `dxc.exe`, NVIDIA DLSS SDK
   captured Sonic intro frames advanced through the title screen). `GameRenderer`
   also rolls back to the previous backend if a switch fails and logs D3D11
   `Present` failures instead of silently leaving a stale frame.
-- Automated suites: `snestests` 112 tests, `retrotests` 171 tests, `ctest`
+- Automated suites: `snestests` 116 tests, `retrotests` 171 tests, `ctest`
   2/2 pass (`test_snes_ppu.cpp` scene metadata, `test_vdp.cpp` scene metadata,
   `test_settings.cpp` profile/DLSS persistence).
 
