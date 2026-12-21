@@ -71,7 +71,7 @@ namespace RetroRecomp::psx {
 			f << "Retro Recomp PlayStation release build (experimental)\n\n"
 			  << "Run \"" << exe << "\" to play directly, without the launcher.\n\n"
 			  << "Files:\n"
-			  << "  " << exe << "          self-contained game executable (disc embedded, PSXCD100 trailer)\n"
+			  << "  " << exe << "          self-contained game executable (disc/tracks embedded, PSXCD100/PSXCD200 trailer)\n"
 			  << "  psx_cache\\          persistent native x86-64 code cache (.psxc)\n"
 			  << "  settings.ini          presentation, audio and controller settings\n"
 			  << "  nvngx_dlss.dll        NVIDIA DLSS runtime for Enhanced/RTX profiles (optional)\n"
@@ -82,8 +82,9 @@ namespace RetroRecomp::psx {
 			  << "when using the launcher. The BIOS never leaves your machine.\n\n"
 			  << "Press F2 (or Back+Start / Share+Options / L3+R3) while playing to open\n"
 			  << "the in-game Extras settings panel (Video & Audio and Controls pages).\n\n"
-			  << "The PlayStation disc image is embedded inside the executable with the\n"
-			  << "PSXCD100 trailer, so the original disc image is not required to play.\n"
+			  << "The PlayStation disc image and any CUE audio tracks are embedded inside the\n"
+			  << "executable with the PSXCD100/PSXCD200 trailer, so the original disc\n"
+			  << "image and track files are not required to play.\n"
 			  << "Do not redistribute this executable: it contains copyrighted game data\n"
 			  << "supplied by the user.\n";
 		}
@@ -130,10 +131,29 @@ namespace RetroRecomp::psx {
 			return false;
 		}
 		const std::string gameExe = psxReleaseExePath(discPath, releaseDirectory);
-		// Embed the actual BIN/ISO image (not the CUE text) when the caller
-		// selected a CUE sheet.
-		const std::string imagePath = disc.imagePath.empty() ? discPath : disc.imagePath;
-		if (!appendEmbeddedPsxDisc(sourceGameExe, gameExe, imagePath, disc.sha256, error, progress)) {
+		// Embed all tracks for multi-track CUE discs; single-track discs keep the
+		// original raw PSXCD100 payload (and never embed the CUE text).
+		bool embedded = false;
+		if (disc.cueTracks.size() > 1) {
+			std::vector<PsxEmbeddedTrackSource> sources;
+			sources.reserve(disc.cueTracks.size());
+			for (const auto &track : disc.cueTracks) {
+				PsxEmbeddedTrackSource source;
+				source.filePath = track.filePath;
+				source.number = track.number;
+				source.audio = track.audio;
+				source.sectorSize = track.sectorSize;
+				source.index01Frames = track.index01Frames;
+				source.pregapFrames = track.pregapFrames;
+				source.frameCount = track.frameCount;
+				sources.push_back(std::move(source));
+			}
+			embedded = appendEmbeddedPsxDiscTracks(sourceGameExe, gameExe, sources, disc.sha256, error, progress);
+		} else {
+			const std::string imagePath = disc.imagePath.empty() ? discPath : disc.imagePath;
+			embedded = appendEmbeddedPsxDisc(sourceGameExe, gameExe, imagePath, disc.sha256, error, progress);
+		}
+		if (!embedded) {
 			return false;
 		}
 		if (!copyFile(cacheSource, joinPath(cacheDir, fileName(cacheSource)), error)) {

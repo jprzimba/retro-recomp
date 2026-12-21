@@ -1,4 +1,5 @@
 #include "core/psx/machine.h"
+#include "core/psx/embedded_rom.h"
 #include <algorithm>
 
 namespace RetroRecomp::psx {
@@ -47,6 +48,47 @@ namespace RetroRecomp::psx {
 			return false;
 		}
 		cdrom_.insert_disk_memory(discData, discSize);
+		discMounted_ = true;
+		return true;
+	}
+
+	bool PsxMachine::initWithEmbeddedDisc(const std::string &biosPath, const PsxEmbeddedDisc &disc, std::string* error) {
+		if (biosPath.empty() || !bios_.load(fs::path(biosPath))) {
+			if (error) {
+				*error = "PSX BIOS image not found or not 512 KiB: " + biosPath;
+			}
+			return false;
+		}
+		if (!disc.present || disc.data.empty()) {
+			if (error) {
+				*error = "embedded PSX disc image is empty or truncated";
+			}
+			return false;
+		}
+		if (disc.multiTrack && !disc.tracks.empty()) {
+			std::vector<io::CdromMemoryTrack> tracks;
+			tracks.reserve(disc.tracks.size());
+			for (const auto &src : disc.tracks) {
+				io::CdromMemoryTrack track;
+				track.type = src.audio ? io::CdromTrack::DataType::Audio : io::CdromTrack::DataType::Data;
+				track.number = src.number;
+				track.pregap_frames = src.pregapFrames;
+				track.index01_frames = src.index01Frames;
+				track.frame_count = src.frameCount;
+				track.data_offset = src.dataOffset;
+				track.data_size = src.dataSize;
+				tracks.push_back(track);
+			}
+			cdrom_.insert_disk_memory_tracks(disc.data.data(), disc.data.size(), tracks);
+		} else {
+			if (disc.data.size() < 2352u * 17u) {
+				if (error) {
+					*error = "embedded PSX disc image is empty or truncated";
+				}
+				return false;
+			}
+			cdrom_.insert_disk_memory(disc.data.data(), disc.data.size());
+		}
 		discMounted_ = true;
 		return true;
 	}

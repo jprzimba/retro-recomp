@@ -2,6 +2,7 @@
 
 #include "core/psx/cpu/interrupt.h"
 #include "core/psx/util/log.h"
+#include "core/psx/disc.h"
 
 #include <fstream>
 #include <utility>
@@ -9,20 +10,33 @@
 namespace RetroRecomp::psx::io {
 
 	void CdromDrive::insert_disk_file(const fs::path &file_path) {
+		std::string path = file_path.string();
 		auto ext = file_path.extension().string();
 		for (char &c : ext) {
 			c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
 		}
+		if (ext != ".cue") {
+			std::string cuePath;
+			if (RetroRecomp::psx::resolvePsxCuePathForFile(path, cuePath)) {
+				path = cuePath;
+				ext = ".cue";
+			}
+		}
 		if (ext == ".cue") {
-			m_disk.init_from_cue(file_path.string().c_str());
+			m_disk.init_from_cue(path);
 		} else {
-			m_disk.init_from_bin(file_path.string().c_str());
+			m_disk.init_from_bin(path);
 		}
 		m_stat_code.shell_open = false;
 	}
 
 	void CdromDrive::insert_disk_memory(const u8* data, size_t size) {
 		m_disk.init_from_memory(data, size);
+		m_stat_code.shell_open = false;
+	}
+
+	void CdromDrive::insert_disk_memory_tracks(const u8* data, size_t size, const std::vector<CdromMemoryTrack> &tracks) {
+		m_disk.init_from_memory_tracks(data, size, tracks);
 		m_stat_code.shell_open = false;
 	}
 

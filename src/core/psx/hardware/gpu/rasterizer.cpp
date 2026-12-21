@@ -89,7 +89,9 @@ namespace RetroRecomp::psx::renderer {
 			if (blend) {
 				const u16 dst_word = m_gpu.get_vram_pos(static_cast<u16>(pos.x), static_cast<u16>(pos.y));
 				const gpu::RGB16 dstColor = gpu::RGB16::from_word(dst_word);
-				const u32 mode = m_gpu.semiTransparencyMode();
+				// Textured polygons carry their own ABR field in the texture-page
+				// attribute (bits 5-6), matching GP0(E1). Rectangles use E1 directly.
+				const u32 mode = is_textured ? ((tex_info->page >> 5) & 3u) : m_gpu.semiTransparencyMode();
 				int r = 0, g = 0, b = 0;
 				const int sr = out_color.r, sg = out_color.g, sb = out_color.b;
 				const int dr = dstColor.r, dg = dstColor.g, db = dstColor.b;

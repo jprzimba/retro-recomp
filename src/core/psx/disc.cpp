@@ -2,9 +2,12 @@
 #include "common/sha256.h"
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
 
 namespace RetroRecomp::psx {
 	namespace {
@@ -92,59 +95,246 @@ namespace RetroRecomp::psx {
 			return PsxDiscLayout::Unknown;
 		}
 
-		// Finds the data file referenced by a CUE sheet and returns the sector
-		// layout declared by the first data track.
-		bool resolveCue(const std::string &cuePath, std::string &imagePath, std::string &trackMode) {
-			std::ifstream f(std::filesystem::path(cuePath), std::ios::binary);
-			if (!f) {
-				return false;
+		std::string trimCopy(std::string s) {
+			while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '\n')) {
+				s.erase(s.begin());
 			}
-			std::string line;
-			std::string file;
-			while (std::getline(f, line)) {
-				if (!line.empty() && line.back() == '\r') {
-					line.pop_back();
-				}
-				std::string upper = line;
-				for (char &c : upper) {
-					c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-				}
-				const size_t filePos = upper.find("FILE");
-				if (filePos != std::string::npos && upper.find("BINARY") != std::string::npos) {
-					const size_t q1 = line.find('"');
-					const size_t q2 = (q1 == std::string::npos) ? std::string::npos : line.find('"', q1 + 1);
-					if (q1 != std::string::npos && q2 != std::string::npos && q2 > q1 + 1) {
-						file = line.substr(q1 + 1, q2 - q1 - 1);
-					} else {
-						size_t p = filePos + 4;
-						while (p < line.size() && line[p] == ' ') {
-							++p;
-						}
-						size_t e = upper.find(" BINARY", p);
-						if (e != std::string::npos) {
-							file = line.substr(p, e - p);
-						}
-					}
-				}
-				if (upper.find("TRACK") != std::string::npos && upper.find("MODE1/2352") != std::string::npos) {
-					trackMode = "MODE1/2352";
-				} else if (upper.find("TRACK") != std::string::npos && upper.find("MODE2/2352") != std::string::npos) {
-					trackMode = "MODE2/2352";
-				}
+			while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n')) {
+				s.pop_back();
 			}
-			if (file.empty()) {
-				return false;
-			}
-			std::filesystem::path p = std::filesystem::path(cuePath).parent_path() / std::filesystem::path(file);
-			if (!std::filesystem::exists(p)) {
-				// Some cues use a different case or path separator.
-				p = std::filesystem::path(cuePath).parent_path() / std::filesystem::path(file);
-			}
-			imagePath = p.string();
-			return std::filesystem::exists(p);
+			return s;
 		}
 
+		std::string upperAscii(std::string s) {
+			for (char &c : s) {
+				c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+			}
+			return s;
+		}
+
+		u32 parseCueTimeFrames(const std::string &token, bool &ok) {
+			unsigned mm = 0, ss = 0, ff = 0;
+			char extra = 0;
+			ok = (std::sscanf(token.c_str(), "%u:%u:%u%c", &mm, &ss, &ff, &extra) == 3);
+			if (!ok) {
+				return 0;
+			}
+			return (static_cast<u32>(mm) * 60u + static_cast<u32>(ss)) * 75u + static_cast<u32>(ff);
+		}
+
+		std::string resolveCaseInsensitiveFile(const std::filesystem::path &dir, const std::string &name) {
+			std::error_code ec;
+			const std::filesystem::path direct = dir / std::filesystem::path(name);
+			if (std::filesystem::exists(direct, ec)) {
+				return direct.string();
+			}
+			const std::string wanted = lowerAscii(std::filesystem::path(name).filename().string());
+			if (wanted.empty()) {
+				return {};
+			}
+			for (const auto &entry : std::filesystem::directory_iterator(dir, ec)) {
+				if (!entry.is_regular_file(ec)) {
+					continue;
+				}
+				if (lowerAscii(entry.path().filename().string()) == wanted) {
+					return entry.path().string();
+				}
+			}
+			return {};
+		}
+
+		bool findFirstDataCueTrack(const std::vector<PsxCueTrack> &tracks, const PsxCueTrack*&out) {
+			for (const auto &t : tracks) {
+				if (!t.audio) {
+					out = &t;
+					return true;
+				}
+			}
+			return false;
+		}
 	} // namespace
+
+	bool parsePsxCue(const std::string &cuePath, std::vector<PsxCueTrack> &tracks, std::string* error) {
+		tracks.clear();
+		std::ifstream f(std::filesystem::path(cuePath), std::ios::binary);
+		if (!f) {
+			if (error) {
+				*error = "cannot open CUE sheet";
+			}
+			return false;
+		}
+		const std::filesystem::path cueDir = std::filesystem::path(cuePath).parent_path();
+		std::string line;
+		std::string currentFile;
+		std::string currentFilePath;
+		bool haveFile = false;
+		PsxCueTrack* currentTrack = nullptr;
+		std::vector<PsxCueTrack> parsed;
+		while (std::getline(f, line)) {
+			if (!line.empty() && line.back() == '\r') {
+				line.pop_back();
+			}
+			const std::string upper = upperAscii(line);
+			std::istringstream iss(line);
+			std::string cmd;
+			iss >> cmd;
+			cmd = upperAscii(cmd);
+			if (cmd == "FILE") {
+				std::string fileName;
+				const size_t q1 = line.find('"');
+				const size_t q2 = (q1 == std::string::npos) ? std::string::npos : line.find('"', q1 + 1);
+				if (q1 != std::string::npos && q2 != std::string::npos && q2 > q1 + 1) {
+					fileName = line.substr(q1 + 1, q2 - q1 - 1);
+				} else {
+					const size_t p = upper.find("FILE");
+					const size_t b = upper.find(" BINARY", p == std::string::npos ? 0 : p + 4);
+					const size_t w = upper.find(" WAVE", p == std::string::npos ? 0 : p + 4);
+					size_t endPos = std::string::npos;
+					if (b != std::string::npos && (w == std::string::npos || b < w)) {
+						endPos = b;
+					} else if (w != std::string::npos) {
+						endPos = w;
+					}
+					if (p != std::string::npos && endPos != std::string::npos && endPos > p + 4) {
+						fileName = trimCopy(line.substr(p + 4, endPos - (p + 4)));
+					}
+				}
+				currentFile = fileName;
+				currentFilePath = fileName.empty() ? std::string {} : resolveCaseInsensitiveFile(cueDir, fileName);
+				haveFile = !fileName.empty();
+				currentTrack = nullptr;
+				continue;
+			}
+			if (cmd == "TRACK") {
+				if (!haveFile) {
+					if (error) {
+						*error = "CUE TRACK appears before FILE";
+					}
+					return false;
+				}
+				std::string numberToken, modeToken;
+				iss >> numberToken >> modeToken;
+				PsxCueTrack track;
+				track.number = static_cast<u32>(std::strtoul(numberToken.c_str(), nullptr, 10));
+				track.mode = upperAscii(modeToken);
+				track.audio = (track.mode == "AUDIO");
+				track.sectorSize = (track.mode.find("2048") != std::string::npos) ? 2048u : 2352u;
+				track.file = currentFile;
+				track.filePath = currentFilePath;
+				parsed.push_back(track);
+				currentTrack = &parsed.back();
+				continue;
+			}
+			if (cmd == "INDEX" && currentTrack) {
+				std::string indexToken, timeToken;
+				iss >> indexToken >> timeToken;
+				bool ok = false;
+				const u32 frames = parseCueTimeFrames(timeToken, ok);
+				const unsigned index = static_cast<unsigned>(std::strtoul(indexToken.c_str(), nullptr, 10));
+				if (ok && index == 0) {
+					currentTrack->hasIndex00 = true;
+					currentTrack->index00Frames = frames;
+				} else if (ok && index == 1) {
+					currentTrack->index01Frames = frames;
+				}
+			}
+		}
+		if (parsed.empty()) {
+			if (error) {
+				*error = "CUE sheet has no TRACK entries";
+			}
+			return false;
+		}
+		for (auto &track : parsed) {
+			std::error_code ec;
+			if (track.filePath.empty() || !std::filesystem::exists(std::filesystem::path(track.filePath), ec)) {
+				if (error) {
+					*error = "CUE track file missing: " + track.file;
+				}
+				return false;
+			}
+			track.fileSizeBytes = static_cast<u64>(std::filesystem::file_size(std::filesystem::path(track.filePath), ec));
+			if (ec || track.fileSizeBytes == 0) {
+				if (error) {
+					*error = "cannot read CUE track file: " + track.file;
+				}
+				return false;
+			}
+			track.totalFileFrames = static_cast<u32>(track.fileSizeBytes / track.sectorSize);
+			if (track.index01Frames > track.totalFileFrames) {
+				if (error) {
+					*error = "CUE INDEX 01 past end of track file: " + track.file;
+				}
+				return false;
+			}
+			track.frameCount = track.totalFileFrames - track.index01Frames;
+			track.pregapFrames = (track.hasIndex00 && track.index00Frames <= track.index01Frames) ? (track.index01Frames - track.index00Frames) : 0;
+		}
+		// Tracks sharing one BIN end where the next track's pregap/track begins.
+		for (size_t i = 0; i + 1 < parsed.size(); ++i) {
+			if (lowerAscii(parsed[i].filePath) != lowerAscii(parsed[i + 1].filePath)) {
+				continue;
+			}
+			const u32 nextStart = parsed[i + 1].hasIndex00 ? parsed[i + 1].index00Frames : parsed[i + 1].index01Frames;
+			if (nextStart > parsed[i].index01Frames && nextStart <= parsed[i].totalFileFrames) {
+				parsed[i].frameCount = nextStart - parsed[i].index01Frames;
+			}
+		}
+		u32 cursor = (!parsed.empty() && !parsed.front().audio) ? 150u : 0u;
+		for (auto &track : parsed) {
+			track.startLba = cursor + track.pregapFrames;
+			cursor = track.startLba + track.frameCount;
+		}
+		tracks = std::move(parsed);
+		return true;
+	}
+
+	bool resolvePsxCuePathForFile(const std::string &path, std::string &cuePath, std::string* error) {
+		if (extensionLower(path) == ".cue") {
+			cuePath = path;
+			return true;
+		}
+		std::error_code ec;
+		std::filesystem::path input(path);
+		if (!std::filesystem::exists(input, ec)) {
+			return false;
+		}
+		const std::filesystem::path dir = input.parent_path().empty() ? std::filesystem::path(".") : input.parent_path();
+		std::vector<std::filesystem::path> cues;
+		for (const auto &entry : std::filesystem::directory_iterator(dir, ec)) {
+			if (entry.is_regular_file(ec) && extensionLower(entry.path().string()) == ".cue") {
+				cues.push_back(entry.path());
+			}
+		}
+		std::sort(cues.begin(), cues.end());
+		const std::filesystem::path inputNorm = std::filesystem::absolute(input, ec).lexically_normal();
+		for (const auto &cue : cues) {
+			std::vector<PsxCueTrack> tracks;
+			if (!parsePsxCue(cue.string(), tracks, nullptr)) {
+				continue;
+			}
+			for (const auto &track : tracks) {
+				std::error_code eqEc;
+				if (!track.filePath.empty()) {
+					std::filesystem::path trackPath(track.filePath);
+					if (std::filesystem::equivalent(trackPath, input, eqEc)) {
+						cuePath = cue.string();
+						return true;
+					}
+					eqEc.clear();
+					const auto trackNorm = std::filesystem::absolute(trackPath, eqEc).lexically_normal();
+					if (!eqEc && lowerAscii(trackNorm.string()) == lowerAscii(inputNorm.string())) {
+						cuePath = cue.string();
+						return true;
+					}
+				}
+			}
+		}
+		if (error) {
+			*error = "no CUE sheet references " + path;
+		}
+		return false;
+	}
 
 	bool probePsxImage(const u8* data, size_t size, std::string* detail) {
 		if (!data || size < 0x800) {
@@ -161,18 +351,30 @@ namespace RetroRecomp::psx {
 
 	bool probePsxImageFile(const std::string &path, std::string* detail) {
 		const auto ext = extensionLower(path);
+		if (ext != ".cue") {
+			std::string cuePath;
+			if (resolvePsxCuePathForFile(path, cuePath)) {
+				return probePsxImageFile(cuePath, detail);
+			}
+		}
 		if (ext == ".cue") {
-			std::string imagePath, trackMode;
-			if (!resolveCue(path, imagePath, trackMode)) {
+			std::vector<PsxCueTrack> tracks;
+			if (!parsePsxCue(path, tracks)) {
 				return false;
 			}
+			const PsxCueTrack* dataTrack = nullptr;
+			if (!findFirstDataCueTrack(tracks, dataTrack)) {
+				return false;
+			}
+			const std::string imagePath = dataTrack->filePath;
+			const std::string trackMode = dataTrack->mode;
 			if (detail) {
 				*detail = "CUE sheet data track (" + (trackMode.empty() ? std::string("BINARY") : trackMode) + ")";
 			}
-			if (!trackMode.empty()) {
-				// A CUE declaring a CD data track is itself strong evidence; still
-				// confirm the referenced image is present and has data.
-				return std::filesystem::file_size(std::filesystem::path(imagePath)) >= 16u * 2352u;
+			if (!trackMode.empty() && trackMode != "AUDIO") {
+				std::error_code ec;
+				const auto size = std::filesystem::file_size(std::filesystem::path(imagePath), ec);
+				return !ec && size >= 16u * 2352u;
 			}
 			return probePsxImageFile(imagePath, nullptr);
 		}
@@ -196,24 +398,33 @@ namespace RetroRecomp::psx {
 		return false;
 	}
 
-	std::string psxDiscSha256ForPath(const std::string &path, PsxProgressCallback progress) {
-		std::string imagePath = path;
-		if (extensionLower(path) == ".cue") {
-			std::string mode;
-			std::string resolved;
-			if (resolveCue(path, resolved, mode)) {
-				imagePath = resolved;
+	std::string psxDiscSha256ForPath(const std::string &inputPath, PsxProgressCallback progress) {
+		std::string path = inputPath;
+		if (extensionLower(path) != ".cue") {
+			std::string cuePath;
+			if (resolvePsxCuePathForFile(path, cuePath)) {
+				path = cuePath;
 			}
 		}
-		std::ifstream f(std::filesystem::path(imagePath), std::ios::binary);
-		if (!f) {
-			return {};
+		std::vector<std::string> files;
+		if (extensionLower(path) == ".cue") {
+			std::vector<PsxCueTrack> tracks;
+			if (!parsePsxCue(path, tracks)) {
+				return {};
+			}
+			for (const auto &track : tracks) {
+				files.push_back(track.filePath);
+			}
+		} else {
+			files.push_back(path);
 		}
 		u64 total = 0;
-		std::error_code szEc;
-		const auto size = std::filesystem::file_size(std::filesystem::path(imagePath), szEc);
-		if (!szEc) {
-			total = static_cast<u64>(size);
+		for (const auto &file : files) {
+			std::error_code szEc;
+			const auto size = std::filesystem::file_size(std::filesystem::path(file), szEc);
+			if (!szEc) {
+				total += static_cast<u64>(size);
+			}
 		}
 		Sha256 sha;
 		std::vector<char> buf(1 << 20);
@@ -221,38 +432,68 @@ namespace RetroRecomp::psx {
 		if (progress) {
 			progress(0, total);
 		}
-		while (f) {
-			f.read(buf.data(), static_cast<std::streamsize>(buf.size()));
-			const std::streamsize got = f.gcount();
-			if (got > 0) {
-				sha.update(buf.data(), static_cast<size_t>(got));
-				done += static_cast<u64>(got);
-				if (progress) {
-					progress(done, total);
+		for (const auto &file : files) {
+			std::ifstream f(std::filesystem::path(file), std::ios::binary);
+			if (!f) {
+				return {};
+			}
+			while (f) {
+				f.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+				const std::streamsize got = f.gcount();
+				if (got > 0) {
+					sha.update(buf.data(), static_cast<size_t>(got));
+					done += static_cast<u64>(got);
+					if (progress) {
+						progress(done, total);
+					}
 				}
 			}
 		}
 		return sha.hexDigest();
 	}
 
-	bool PsxDisc::load(const std::string &discPath, PsxProgressCallback progress) {
+	bool PsxDisc::load(const std::string &inputPath, PsxProgressCallback progress) {
+		std::string discPath = inputPath;
+		if (extensionLower(discPath) != ".cue") {
+			std::string cuePath;
+			if (resolvePsxCuePathForFile(discPath, cuePath)) {
+				discPath = cuePath;
+			}
+		}
 		path = discPath;
 		fileName = std::filesystem::path(discPath).filename().string();
 		info = {};
 		sha256.clear();
 		memoryImage_.clear();
+		cueTracks.clear();
+		dataTrackSize_ = 0;
 		imagePath = discPath;
 
 		std::string trackMode;
 		if (extensionLower(discPath) == ".cue") {
-			if (!resolveCue(discPath, imagePath, trackMode)) {
-				info.validationMessage = "CUE sheet does not reference an existing BINARY image";
+			std::string cueError;
+			if (!parsePsxCue(discPath, cueTracks, &cueError)) {
+				info.validationMessage = "CUE sheet does not reference complete track images" + (cueError.empty() ? std::string {} : (": " + cueError));
 				return false;
 			}
 			info.cueFile = discPath;
+			info.trackCount = static_cast<u32>(cueTracks.size());
+			const PsxCueTrack* dataTrack = nullptr;
+			if (!findFirstDataCueTrack(cueTracks, dataTrack)) {
+				info.validationMessage = "CUE sheet has no data track";
+				return false;
+			}
+			imagePath = dataTrack->filePath;
+			trackMode = dataTrack->mode;
+			dataTrackSize_ = dataTrack->fileSizeBytes;
+			u64 totalBytes = 0;
+			for (const auto &track : cueTracks) {
+				totalBytes += track.fileSizeBytes;
+			}
+			info.fileSize = totalBytes;
 		}
 
-		// Probe the image header first (cheap even for 600+ MB discs).
+		// Probe the data track header first (cheap even for 600+ MB discs).
 		std::ifstream probe(std::filesystem::path(imagePath), std::ios::binary);
 		if (!probe) {
 			info.validationMessage = "cannot open disc image: " + imagePath;
@@ -264,10 +505,16 @@ namespace RetroRecomp::psx {
 			info.validationMessage = "disc image is empty";
 			return false;
 		}
-		info.fileSize = static_cast<u64>(fsize);
+		const u64 dataSize = static_cast<u64>(fsize);
+		if (dataTrackSize_ == 0) {
+			dataTrackSize_ = dataSize;
+		}
+		if (info.fileSize == 0) {
+			info.fileSize = dataSize;
+		}
 		probe.seekg(0, std::ios::beg);
 		constexpr size_t kProbeBytes = 17 * 2352;
-		std::vector<u8> window(std::min<u64>(info.fileSize, kProbeBytes));
+		std::vector<u8> window(std::min<u64>(dataTrackSize_, kProbeBytes));
 		probe.read(reinterpret_cast<char*>(window.data()), static_cast<std::streamsize>(window.size()));
 		window.resize(static_cast<size_t>(probe.gcount()));
 
@@ -284,7 +531,7 @@ namespace RetroRecomp::psx {
 		info.layout = layout;
 		info.sectorSize = (layout == PsxDiscLayout::Iso9660_2048) ? 2048 : 2352;
 		info.userOffset = (layout == PsxDiscLayout::Raw2352Mode2) ? 24 : (layout == PsxDiscLayout::Raw2352Mode1 ? 16 : 0);
-		info.sectorCount = static_cast<u32>(info.fileSize / info.sectorSize);
+		info.sectorCount = static_cast<u32>(dataTrackSize_ / info.sectorSize);
 		if (info.sectorCount <= 16) {
 			info.validationMessage = "disc image is too small to contain a filesystem";
 			return false;
@@ -305,12 +552,16 @@ namespace RetroRecomp::psx {
 		imagePath = sourceName;
 		info = {};
 		sha256.clear();
+		cueTracks.clear();
+		dataTrackSize_ = 0;
 		memoryImage_ = std::move(bytes);
 		if (memoryImage_.empty()) {
 			info.validationMessage = "disc image is empty";
 			return false;
 		}
 		info.fileSize = memoryImage_.size();
+		dataTrackSize_ = info.fileSize;
+		info.trackCount = 1;
 		const PsxDiscLayout layout = probeLayout(memoryImage_.data(), memoryImage_.size(), nullptr);
 		if (layout == PsxDiscLayout::Unknown) {
 			info.validationMessage = "no PLAYSTATION ISO9660 volume descriptor found";
@@ -337,7 +588,7 @@ namespace RetroRecomp::psx {
 			return false;
 		}
 		const u64 fileOffset = static_cast<u64>(lba) * info.sectorSize + info.userOffset;
-		if (fileOffset + size > info.fileSize) {
+		if (fileOffset + size > dataTrackSize_) {
 			std::memset(out, 0, size);
 			return false;
 		}

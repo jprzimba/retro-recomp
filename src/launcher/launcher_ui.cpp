@@ -1674,6 +1674,11 @@ namespace RetroRecomp {
 	}
 
 	void LauncherWindow::loadRom(const std::string &path) {
+		std::string cuePath;
+		if (RetroRecomp::psx::resolvePsxCuePathForFile(path, cuePath) && _stricmp(cuePath.c_str(), path.c_str()) != 0) {
+			loadRom(cuePath);
+			return;
+		}
 		std::string psxDetail;
 		if (RetroRecomp::psx::probePsxImageFile(path, &psxDetail)) {
 			loadPsxDiscAsync(path, psxDetail);
@@ -1919,8 +1924,22 @@ namespace RetroRecomp {
 				p += name.size() + 1;
 			}
 		}
-		int added = 0;
+		// Multi-bin PSX dumps (for example data track + CD-DA tracks) belong to
+		// one CUE sheet. Collapse track BIN selections to that CUE so the queue
+		// produces one self-contained executable instead of one per track.
+		std::vector<std::string> resolvedPaths;
+		int groupedTracks = 0;
 		for (const std::string &path : paths) {
+			std::string mapped = path;
+			std::string cuePath;
+			if (RetroRecomp::psx::resolvePsxCuePathForFile(path, cuePath) && _stricmp(cuePath.c_str(), path.c_str()) != 0) {
+				mapped = cuePath;
+				++groupedTracks;
+			}
+			resolvedPaths.push_back(mapped);
+		}
+		int added = 0;
+		for (const std::string &path : resolvedPaths) {
 			bool exists = false;
 			for (const QueueItem &item : queue_) {
 				if (_stricmp(item.path.c_str(), path.c_str()) == 0) {
@@ -1931,7 +1950,6 @@ namespace RetroRecomp {
 			if (exists) {
 				continue;
 			}
-			Rom probe;
 			QueueItem item;
 			item.path = path;
 			item.fileName = std::filesystem::path(toWide(path)).filename().string();
@@ -1943,11 +1961,14 @@ namespace RetroRecomp {
 			++added;
 		}
 		refreshQueueList();
+		if (groupedTracks > 0) {
+			appendLog("[Queue] Grouped " + std::to_string(groupedTracks) + " multi-track disc file(s) into their CUE sheet.");
+		}
 		if (added > 0) {
 			appendLog("[Queue] Added " + std::to_string(added) + " ROM(s); " + std::to_string(queue_.size()) + " in queue.");
 		}
-		if (!paths.empty()) {
-			loadRom(paths.front());
+		if (!resolvedPaths.empty()) {
+			loadRom(resolvedPaths.front());
 		}
 	}
 

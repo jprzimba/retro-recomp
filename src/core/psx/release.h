@@ -1,7 +1,7 @@
 #pragma once
 // PSX release layout, kept separate from Release/ (Mega Drive) and
 // ReleaseSNES/ (SNES):
-//   <projectRoot>/ReleasePSX/<disc stem>.exe  (psxgame host + embedded PSXCD1 disc)
+//   <projectRoot>/ReleasePSX/<disc stem>.exe  (psxgame host + embedded PSXCD100/PSXCD200 disc)
 //   <projectRoot>/ReleasePSX/psx_cache/<key>.psxc
 // A PSX build requires a user-supplied 512 KiB BIOS image (bios/SCPH1001.BIN or
 // the configured BIOS path); copyrighted BIOS files are never embedded.

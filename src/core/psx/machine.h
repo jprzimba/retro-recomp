@@ -24,6 +24,8 @@
 
 namespace RetroRecomp::psx {
 
+	struct PsxEmbeddedDisc;
+
 	struct PsxMachine {
 		PsxMachine();
 		~PsxMachine();
@@ -34,6 +36,7 @@ namespace RetroRecomp::psx {
 		// false with a reason when the BIOS cannot be loaded.
 		bool init(const std::string &biosPath, const std::string &cdImagePath, std::string* error = nullptr);
 		bool initWithEmbeddedDisc(const std::string &biosPath, const u8* discData, size_t discSize, std::string* error = nullptr);
+		bool initWithEmbeddedDisc(const std::string &biosPath, const PsxEmbeddedDisc &disc, std::string* error = nullptr);
 		void reset();
 
 		// Runs until the GPU signals the next VBlank (one emulated frame).

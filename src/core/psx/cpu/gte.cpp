@@ -549,12 +549,7 @@ namespace RetroRecomp::psx::cpu {
 
 			const u32 result = ((u64)lhs * reciprocal + 0x8000) >> 16;
 
-			if (result > DIVIDE_OVERFLOW_VAL) {
-				flag.div_ovf = true;
-				return DIVIDE_OVERFLOW_VAL;
-			}
-
-			return result;
+			return std::min(result, static_cast<u32>(DIVIDE_OVERFLOW_VAL));
 		}
 
 		void Gte::push_color(u32 r, u32 g, u32 b) {
@@ -669,7 +664,19 @@ namespace RetroRecomp::psx::cpu {
 		}
 
 		void Gte::cmd_op() {
-			LOG_TODO();
+			// Capture all inputs before writing the IR result registers.
+			const s64 i1 = ir[1];
+			const s64 i2 = ir[2];
+			const s64 i3 = ir[3];
+			const s64 d1 = rot_mat[0][0];
+			const s64 d2 = rot_mat[1][1];
+			const s64 d3 = rot_mat[2][2];
+			const s64 mac1 = i3 * d2 - i2 * d3;
+			const s64 mac2 = i1 * d3 - i3 * d1;
+			const s64 mac3 = i2 * d1 - i1 * d2;
+			set_mac_and_ir<1>(mac1, m_lm);
+			set_mac_and_ir<2>(mac2, m_lm);
+			set_mac_and_ir<3>(mac3, m_lm);
 		}
 
 		void Gte::cmd_dpcs(bool use_rgb0) {
