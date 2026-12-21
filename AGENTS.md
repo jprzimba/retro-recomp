@@ -28,7 +28,7 @@ packaging are untouched; its pipeline now runs end to end experimentally but
 stays described as planned/unsupported until audio, PPU accuracy and Snes9x
 compatibility evidence exist (`docs/SNES.md`). The
 PlayStation core is likewise a **separate `psxcore` library**
-(`src/core/psx/`, its own `PSXCD100` disc trailer, `.psxc` cache, `psxgame`
+(`src/core/psx/`, its own `PSXCD100`/`PSXCD200` disc trailer, `.psxc` cache, `psxgame`
 host and `ReleasePSX/` folder); it boots Crash Bandicoot through a real BIOS
 experimentally but remains planned/unsupported and requires a user-supplied
 BIOS and further hardware/compatibility evidence (`docs/PSX.md`). Each
@@ -150,7 +150,7 @@ below bind the current backend until a second one exists.
   and guest state as well, per §5, and must never serve another platform's
   entries.) The experimental SNES and PSX cores follow this rule with separate
   `snes_cache/*.snc` and `psx_cache/*.psxc` directories, cache keys embedding
-  platform/guest-state/backend/version, and separate `SNESROM1` / `PSXCD100`
+  platform/guest-state/backend/version, and separate `SNESROM1` / `PSXCD100`/`PSXCD200`
   trailers.
 - Never execute a cache entry that fails validation.
 - Cache failures must fall back to compilation, not crash.
@@ -465,13 +465,13 @@ unchanged, and neither platform's support status changes.
 
 An experimental PlayStation core (`src/core/psx/`, separate `psxcore` library)
 adds content-based PSX identification before the Mega Drive `.bin` fallback,
-an ISO9660/CD container and `PSXCD100` embedded-disc release format, a MIPS
+an ISO9660/CD container, multi-track CUE parsing, and `PSXCD100`/`PSXCD200` embedded-disc release formats, a MIPS
 R3000A reference interpreter + GTE subset + baseline native x64 JIT with
 `.psxc` persistent cache, baseline GPU software rasterizer, DMA/timers/IRQ,
 CD-ROM, digital joypad and experimental ADPCM SPU audio, plus the `psxgame`
 host (`ReleasePSX/`, settings.ini, F2 Extras, keyboard/Xbox/PlayStation
 bindings, WASAPI audio, graphics profiles/SceneMetadata) and `psxtests`
-(31 tests). It requires a user-supplied 512 KiB BIOS (no HLE or bundled BIOS);
+(35 tests). It requires a user-supplied 512 KiB BIOS (no HLE or bundled BIOS);
 OpenBIOS did not reach the game screen in the baseline. With SCPH1001.BIN and
 Crash Bandicoot (USA) it boots the BIOS, parses `SYSTEM.CNF`, loads
 `SCUS_949.00` and reaches the Naughty Dog intro logo; checked frames match the
@@ -479,7 +479,11 @@ adapted MIT `pctation` reference rasterizer and baseline SPU audio is non-zero.
 With SCPH1001.BIN and Jackie Chan Stuntmaster it boots the BIOS and reaches the
 intro movie and title screen using the CD streaming/DMA path, baseline MDEC
 decoder and 24-bit packed display; it has not reached controllable gameplay
-in this pass. No ePSXe frame comparison was completed, and GTE commands, GPU
+in this pass. With SCPH1001.BIN and Tekken 3 (multi-track CUE), headless Start
+presses reach character select and the first fight; implementing GTE `OP` and
+per-polygon TPage ABR semi-transparency fixed exploded fight geometry and
+select-screen panel corruption, while menu/fight music remains silent because
+XA-ADPCM and CD-DA audio paths are not implemented. No ePSXe frame comparison was completed, and GTE commands, GPU
 features (lines, 24-bit deblocking), SPU features (reverb/noise/XA), MDEC
 timing/stream coverage, memory cards and second-player/analog input remain
 incomplete. The platform stays experimental/planned/unsupported (`docs/PSX.md`,

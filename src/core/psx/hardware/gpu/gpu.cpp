@@ -38,10 +38,8 @@ namespace RetroRecomp::psx::gpu {
 	}
 
 	u16 Gpu::get_vram_pos(u16 x, u16 y) const {
-		Ensures(x <= 1024);
-		Ensures(y <= 512);
-
-		const auto idx = x + y * VRAM_WIDTH;
+		// VRAM addressing wraps modulo 1024x512 for transfer coordinates.
+		const auto idx = static_cast<u32>(x % VRAM_WIDTH) + static_cast<u32>(y % VRAM_HEIGHT) * VRAM_WIDTH;
 
 		return get_vram_idx(idx);
 	}

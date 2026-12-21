@@ -1,6 +1,7 @@
 #include "core/psx/embedded_rom.h"
 #include "common/paths.h"
 #include <windows.h>
+#include <algorithm>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -8,9 +9,37 @@
 
 namespace RetroRecomp::psx {
 	namespace {
-		// Eight-byte magic: "PSXCD100" (format identifier PSXCD1).
-		constexpr char kMagic[8] = { 'P', 'S', 'X', 'C', 'D', '1', '0', '0' };
-		constexpr std::streamoff kTrailerSize = static_cast<std::streamoff>(sizeof(u64) + 64 + sizeof(kMagic));
+		// Eight-byte magics: legacy "PSXCD100" and multi-track "PSXCD200".
+		constexpr char kMagicLegacy[8] = { 'P', 'S', 'X', 'C', 'D', '1', '0', '0' };
+		constexpr char kMagicMulti[8] = { 'P', 'S', 'X', 'C', 'D', '2', '0', '0' };
+		constexpr char kTrackPayloadMagic[8] = { 'P', 'S', 'X', 'T', 'R', 'K', '0', '1' };
+		constexpr u32 kTrackPayloadVersion = 1;
+		constexpr std::streamoff kTrailerSize = static_cast<std::streamoff>(sizeof(u64) + 64 + 8);
+
+		void writeU32(std::vector<u8> &out, u32 v) {
+			out.push_back(static_cast<u8>(v));
+			out.push_back(static_cast<u8>(v >> 8));
+			out.push_back(static_cast<u8>(v >> 16));
+			out.push_back(static_cast<u8>(v >> 24));
+		}
+
+		void writeU64(std::vector<u8> &out, u64 v) {
+			for (int i = 0; i < 8; ++i) {
+				out.push_back(static_cast<u8>(v >> (i * 8)));
+			}
+		}
+
+		u32 readU32(const u8* p) {
+			return static_cast<u32>(p[0]) | (static_cast<u32>(p[1]) << 8) | (static_cast<u32>(p[2]) << 16) | (static_cast<u32>(p[3]) << 24);
+		}
+
+		u64 readU64(const u8* p) {
+			u64 v = 0;
+			for (int i = 0; i < 8; ++i) {
+				v |= static_cast<u64>(p[i]) << (i * 8);
+			}
+			return v;
+		}
 
 		std::string normalizedSha(const std::string &sha256) {
 			std::string sha = sha256;
@@ -25,6 +54,7 @@ namespace RetroRecomp::psx {
 
 		struct TrailerInfo {
 			bool valid = false;
+			bool multiTrack = false;
 			u64 size = 0;
 			std::string sha;
 			std::streamoff dataOffset = 0;
@@ -38,21 +68,58 @@ namespace RetroRecomp::psx {
 			in.seekg(fileSize - kTrailerSize);
 			u64 size = 0;
 			char sha[64] {};
-			char magic[sizeof(kMagic)] {};
+			char magic[8] {};
 			in.read(reinterpret_cast<char*>(&size), sizeof(size));
 			in.read(sha, 64);
-			in.read(magic, sizeof(kMagic));
-			if (!in || std::memcmp(magic, kMagic, sizeof(kMagic)) != 0) {
+			in.read(magic, sizeof(magic));
+			if (!in) {
+				return t;
+			}
+			const bool legacy = std::memcmp(magic, kMagicLegacy, sizeof(magic)) == 0;
+			const bool multi = std::memcmp(magic, kMagicMulti, sizeof(magic)) == 0;
+			if (!legacy && !multi) {
 				return t;
 			}
 			if (size == 0 || size > kPsxEmbeddedDiscLimit || static_cast<std::streamoff>(size) > fileSize - kTrailerSize) {
 				return t;
 			}
 			t.valid = true;
+			t.multiTrack = multi;
 			t.size = size;
 			t.sha.assign(sha, strnlen_s(sha, 64));
 			t.dataOffset = fileSize - kTrailerSize - static_cast<std::streamoff>(size);
 			return t;
+		}
+
+		void writeFooter(std::ofstream &out, u64 payloadSize, const std::string &sha256, const char magic[8]) {
+			const std::string sha = normalizedSha(sha256);
+			out.write(reinterpret_cast<const char*>(&payloadSize), sizeof(payloadSize));
+			out.write(sha.data(), static_cast<std::streamsize>(sha.size()));
+			out.write(magic, 8);
+		}
+
+		bool copyFileToStream(const std::string &path, std::ofstream &out, std::vector<char> &buffer, u64 &copied, u64 total, PsxProgressCallback progress, std::string &error) {
+			std::ifstream in(std::filesystem::path(toWide(path)), std::ios::binary);
+			if (!in) {
+				error = "cannot open track image: " + path;
+				return false;
+			}
+			while (in) {
+				in.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+				const std::streamsize got = in.gcount();
+				if (got > 0) {
+					out.write(buffer.data(), got);
+					copied += static_cast<u64>(got);
+					if (progress) {
+						progress(copied, total);
+					}
+				}
+			}
+			if (in.bad()) {
+				error = "failed while copying track image: " + path;
+				return false;
+			}
+			return true;
 		}
 	} // namespace
 
@@ -128,11 +195,131 @@ namespace RetroRecomp::psx {
 			return false;
 		}
 
-		const u64 size = discSize;
-		const std::string sha = normalizedSha(sha256);
-		out.write(reinterpret_cast<const char*>(&size), sizeof(size));
-		out.write(sha.data(), static_cast<std::streamsize>(sha.size()));
-		out.write(kMagic, sizeof(kMagic));
+		writeFooter(out, discSize, sha256, kMagicLegacy);
+		out.flush();
+		const bool writeOk = static_cast<bool>(out);
+		out.close();
+		if (!writeOk) {
+			std::filesystem::remove(toWide(temp), ec);
+			error = "failed while writing the embedded disc";
+			return false;
+		}
+		if (!MoveFileExW(toWide(temp).c_str(), toWide(destination).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+			std::filesystem::remove(toWide(temp), ec);
+			error = "cannot finalize the release executable (is the game running?)";
+			return false;
+		}
+		return true;
+	}
+
+	bool appendEmbeddedPsxDiscTracks(const std::string &sourceExe, const std::string &destination, const std::vector<PsxEmbeddedTrackSource> &tracks, const std::string &sha256, std::string &error, PsxProgressCallback progress) {
+		if (tracks.empty()) {
+			error = "no tracks to embed";
+			return false;
+		}
+		std::error_code ec;
+		std::vector<u64> trackSizes;
+		trackSizes.reserve(tracks.size());
+		u64 totalTrackBytes = 0;
+		for (const auto &track : tracks) {
+			const auto p = std::filesystem::path(toWide(track.filePath));
+			const u64 size = std::filesystem::exists(p, ec) ? static_cast<u64>(std::filesystem::file_size(p, ec)) : 0;
+			if (size == 0 || ec) {
+				error = "track image missing or empty: " + track.filePath;
+				return false;
+			}
+			trackSizes.push_back(size);
+			totalTrackBytes += size;
+		}
+		const u64 manifestSize = 24u + static_cast<u64>(tracks.size()) * 40u;
+		const u64 payloadSize = manifestSize + totalTrackBytes;
+		if (payloadSize > kPsxEmbeddedDiscLimit) {
+			error = "disc archive is too large to embed";
+			return false;
+		}
+		if (std::filesystem::exists(toWide(destination), ec) && std::filesystem::equivalent(toWide(sourceExe), toWide(destination), ec)) {
+			error = "source and destination executables are the same file";
+			return false;
+		}
+		std::ifstream inExe(toWide(sourceExe), std::ios::binary);
+		if (!inExe) {
+			error = "cannot open game executable";
+			return false;
+		}
+		const u64 exeSize = static_cast<u64>(inExe.seekg(0, std::ios::end).tellg());
+		inExe.seekg(0, std::ios::beg);
+
+		std::vector<u8> manifest;
+		manifest.reserve(static_cast<size_t>(manifestSize));
+		for (char ch : kTrackPayloadMagic) {
+			manifest.push_back(static_cast<u8>(ch));
+		}
+		writeU32(manifest, kTrackPayloadVersion);
+		writeU32(manifest, static_cast<u32>(tracks.size()));
+		writeU64(manifest, totalTrackBytes);
+		u64 dataOffset = manifestSize;
+		for (size_t i = 0; i < tracks.size(); ++i) {
+			const auto &track = tracks[i];
+			writeU32(manifest, track.number);
+			writeU32(manifest, track.audio ? 1u : 0u);
+			writeU32(manifest, track.sectorSize);
+			writeU32(manifest, track.index01Frames);
+			writeU32(manifest, track.pregapFrames);
+			writeU32(manifest, track.frameCount);
+			writeU64(manifest, dataOffset);
+			writeU64(manifest, trackSizes[i]);
+			dataOffset += trackSizes[i];
+		}
+
+		const std::string temp = destination + ".tmp";
+		std::filesystem::remove(toWide(temp), ec);
+		std::ofstream out(toWide(temp), std::ios::binary | std::ios::trunc);
+		if (!out) {
+			error = "cannot create release executable";
+			return false;
+		}
+		const u64 totalBytes = exeSize + payloadSize;
+		u64 copied = 0;
+		if (progress) {
+			progress(0, totalBytes);
+		}
+		std::vector<char> buffer(1 << 20);
+		while (inExe) {
+			inExe.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+			const std::streamsize got = inExe.gcount();
+			if (got > 0) {
+				out.write(buffer.data(), got);
+				copied += static_cast<u64>(got);
+				if (progress) {
+					progress(copied, totalBytes);
+				}
+			}
+		}
+		if (inExe.bad()) {
+			out.close();
+			std::filesystem::remove(toWide(temp), ec);
+			error = "failed while copying the game executable";
+			return false;
+		}
+		out.write(reinterpret_cast<const char*>(manifest.data()), static_cast<std::streamsize>(manifest.size()));
+		copied += manifest.size();
+		if (progress) {
+			progress(copied, totalBytes);
+		}
+		for (size_t i = 0; i < tracks.size(); ++i) {
+			if (!copyFileToStream(tracks[i].filePath, out, buffer, copied, totalBytes, progress, error)) {
+				out.close();
+				std::filesystem::remove(toWide(temp), ec);
+				return false;
+			}
+		}
+		if (!out) {
+			out.close();
+			std::filesystem::remove(toWide(temp), ec);
+			error = "failed while writing the embedded tracks";
+			return false;
+		}
+		writeFooter(out, payloadSize, sha256, kMagicMulti);
 		out.flush();
 		const bool writeOk = static_cast<bool>(out);
 		out.close();
@@ -168,8 +355,51 @@ namespace RetroRecomp::psx {
 			result.data.clear();
 			return result;
 		}
-		result.present = true;
 		result.sha256 = t.sha;
+		result.multiTrack = t.multiTrack;
+		result.discSize = t.size;
+		if (t.multiTrack) {
+			if (result.data.size() < 24 || std::memcmp(result.data.data(), kTrackPayloadMagic, 8) != 0) {
+				result.data.clear();
+				return result;
+			}
+			const u8* header = result.data.data();
+			const u32 version = readU32(header + 8);
+			const u32 trackCount = readU32(header + 12);
+			const u64 declaredDiscSize = readU64(header + 16);
+			if (version != kTrackPayloadVersion || trackCount == 0 || trackCount > 99) {
+				result.data.clear();
+				return result;
+			}
+			const u64 manifestSize = 24u + static_cast<u64>(trackCount) * 40u;
+			if (manifestSize > result.data.size()) {
+				result.data.clear();
+				return result;
+			}
+			result.tracks.reserve(trackCount);
+			u64 sumSizes = 0;
+			for (u32 i = 0; i < trackCount; ++i) {
+				const u8* e = result.data.data() + 24 + static_cast<size_t>(i) * 40;
+				PsxEmbeddedTrack track;
+				track.number = readU32(e + 0);
+				track.audio = readU32(e + 4) != 0;
+				track.sectorSize = readU32(e + 8);
+				track.index01Frames = readU32(e + 12);
+				track.pregapFrames = readU32(e + 16);
+				track.frameCount = readU32(e + 20);
+				track.dataOffset = readU64(e + 24);
+				track.dataSize = readU64(e + 32);
+				if (track.sectorSize == 0 || track.dataOffset < manifestSize || track.dataSize == 0 || track.dataOffset > result.data.size() || track.dataSize > result.data.size() - track.dataOffset) {
+					result.tracks.clear();
+					result.data.clear();
+					return result;
+				}
+				sumSizes += track.dataSize;
+				result.tracks.push_back(track);
+			}
+			result.discSize = declaredDiscSize != 0 ? declaredDiscSize : sumSizes;
+		}
+		result.present = true;
 		return result;
 	}
 

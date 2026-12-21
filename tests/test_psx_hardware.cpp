@@ -12,9 +12,17 @@
 #include "core/psx/hardware/io/timers.h"
 #include "core/psx/hardware/ram.h"
 #include "core/psx/hardware/spu/spu.h"
+#include "core/psx/disc.h"
+#include "core/psx/embedded_rom.h"
+#include "core/psx/release.h"
 #include "core/psx/machine.h"
+#include "core/psx/hardware/io/cdrom_disk.h"
 #include "core/psx/settings.h"
 #include <array>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
 #include <vector>
 
 using namespace RetroRecomp;
@@ -234,4 +242,284 @@ TEST(psx_machine_renders_24bit_packed_display) {
     EXPECT_EQ(rgba[0], 0xFF112233u);
     EXPECT_EQ(rgba[1], 0xFF445566u);
     EXPECT_EQ(rgba[320], 0xFFAABBCCu);
+}
+
+TEST(psx_gte_op_and_division_saturation_flags) {
+    HardwareFixture f;
+    auto &gte = f.cpu.gte();
+
+    // OP (outer/cross product) uses the rotation-matrix diagonal as D1..D3.
+    gte.write_reg(32, 2u); // RT11 = 2
+    gte.write_reg(34, 3u); // RT22 = 3
+    gte.write_reg(36, 5u); // RT33 = 5
+    gte.write_reg(9, 7u);  // IR1
+    gte.write_reg(10, 11u); // IR2
+    gte.write_reg(11, 13u); // IR3
+    gte.cmd(0x0Cu); // OP, sf = 0
+    EXPECT_EQ(gte.read_reg(25), static_cast<u32>(-16)); // MAC1
+    EXPECT_EQ(gte.read_reg(26), 9u); // MAC2
+    EXPECT_EQ(gte.read_reg(27), 1u); // MAC3
+    EXPECT_EQ(gte.read_reg(9), static_cast<u32>(-16));
+    EXPECT_EQ(gte.read_reg(10), 9u);
+    EXPECT_EQ(gte.read_reg(11), 1u);
+
+    // RTPS + UNR division can saturate the 17-bit quotient to 1FFFFh
+    // without raising the divide-overflow flag (FE3Fh / 7F20h per hardware).
+    HardwareFixture sat;
+    auto &g = sat.cpu.gte();
+    g.write_reg(32, 0x1000u); // RT11
+    g.write_reg(33, 0u);
+    g.write_reg(34, 0x1000u); // RT22
+    g.write_reg(35, 0u);
+    g.write_reg(36, 0x1000u); // RT33
+    g.write_reg(39, 0x7F20u); // TRZ -> SZ3
+    g.write_reg(58, 0xFE3Fu); // H
+    g.cmd(0x00080001u); // RTPS, sf = 1
+    const u32 satFlag = g.read_reg(63);
+    EXPECT_EQ(satFlag & (1u << 17), 0u);
+
+    // H >= 2*SZ3 does raise divide-overflow and saturates the quotient.
+    g.write_reg(58, 0xFF00u);
+    g.cmd(0x00080001u);
+    const u32 ovfFlag = g.read_reg(63);
+    EXPECT_TRUE((ovfFlag & (1u << 17)) != 0u);
+}
+
+TEST(psx_gpu_vram_transfers_wrap_coordinates_modulo_vram) {
+    gpu::Gpu gpu;
+    gpu.set_vram_pos<true>(1023, 0, 0x1234u);
+    gpu.set_vram_pos<true>(0, 0, 0x5678u);
+    gpu.set_vram_pos<true>(0, 511, 0x9ABCu);
+    gpu.set_vram_pos<true>(0, 0, 0x5678u);
+
+    // VRAM->CPU at x=1023, width=2 crosses the 1024-pixel row boundary; the
+    // second word must wrap to x=0 rather than asserting or reading past VRAM.
+    gpu.write_reg(0, 0xC0000000u);
+    gpu.write_reg(0, 1023u);
+    gpu.write_reg(0, 2u | (1u << 16));
+    const u32 wrappedX = gpu.dma_read_vram();
+    EXPECT_EQ(wrappedX & 0xFFFFu, 0x1234u);
+    EXPECT_EQ(wrappedX >> 16, 0x5678u);
+
+    // Start at y=511 with height=2; the second word wraps to y=0.
+    gpu.set_vram_pos<true>(0, 0, 0x5678u);
+    gpu.write_reg(0, 0xC0000000u);
+    gpu.write_reg(0, 511u << 16);
+    gpu.write_reg(0, 1u | (2u << 16));
+    const u32 wrappedY = gpu.dma_read_vram();
+    EXPECT_EQ(wrappedY & 0xFFFFu, 0x9ABCu);
+    EXPECT_EQ(wrappedY >> 16, 0x5678u);
+}
+
+namespace {
+
+void putLe32(std::vector<u8> &d, size_t off, u32 v) {
+    d[off + 0] = static_cast<u8>(v);
+    d[off + 1] = static_cast<u8>(v >> 8);
+    d[off + 2] = static_cast<u8>(v >> 16);
+    d[off + 3] = static_cast<u8>(v >> 24);
+}
+
+void addDirRecord(std::vector<u8> &sector, size_t &off, const std::string &name, u32 lba, u32 size, u8 flags) {
+    const size_t recLen = 33 + name.size() + ((name.size() & 1) == 0 ? 1 : 0);
+    u8 *r = sector.data() + off;
+    std::memset(r, 0, recLen);
+    r[0] = static_cast<u8>(recLen);
+    putLe32(sector, off + 2, lba);
+    putLe32(sector, off + 10, size);
+    r[25] = flags;
+    r[32] = static_cast<u8>(name.size());
+    std::memcpy(r + 33, name.data(), name.size());
+    off += recLen;
+}
+
+std::vector<u8> makeRawMode2PsxDisc() {
+    constexpr u32 kSectors = 24;
+    std::vector<u8> raw(static_cast<size_t>(kSectors) * 2352, 0);
+    auto user = [&](u32 lba) { return raw.data() + static_cast<size_t>(lba) * 2352 + 24; };
+    u8 *pvd = user(16);
+    pvd[0] = 1;
+    std::memcpy(pvd + 1, "CD001", 5);
+    pvd[6] = 1;
+    std::memcpy(pvd + 8, "PLAYSTATION", 11);
+    std::memcpy(pvd + 40, "MULTITRK", 8);
+    {
+        u8 *r = pvd + 156;
+        r[0] = 34;
+        putLe32(raw, 16 * 2352 + 24 + 156 + 2, 17);
+        putLe32(raw, 16 * 2352 + 24 + 156 + 10, 2048);
+        r[25] = 0x02;
+        r[32] = 1;
+        r[33] = 0;
+    }
+    std::vector<u8> root(2048, 0);
+    size_t off = 0;
+    addDirRecord(root, off, std::string(1, '\0'), 17, 2048, 0x02);
+    addDirRecord(root, off, std::string(1, '\1'), 17, 2048, 0x02);
+    addDirRecord(root, off, "SYSTEM.CNF;1", 18, 32, 0);
+    addDirRecord(root, off, "SCUS_949.00;1", 19, 0x800, 0);
+    std::memcpy(user(17), root.data(), root.size());
+    const char *cnf = "BOOT = cdrom:\\SCUS_949.00;1\r\n";
+    std::memcpy(user(18), cnf, std::strlen(cnf));
+    u8 *exe = user(19);
+    std::memcpy(exe, "PS-X EXE", 8);
+    putLe32(raw, 19 * 2352 + 24 + 0x10, 0x8003E018);
+    putLe32(raw, 19 * 2352 + 24 + 0x14, 0x8000F800);
+    putLe32(raw, 19 * 2352 + 24 + 0x18, 0x80010000);
+    putLe32(raw, 19 * 2352 + 24 + 0x1C, 0x800);
+    putLe32(raw, 19 * 2352 + 24 + 0x30, 0x801FFFF0);
+    return raw;
+}
+
+void writeBytes(const std::filesystem::path &path, const std::vector<u8> &bytes) {
+    std::ofstream f(path, std::ios::binary | std::ios::trunc);
+    f.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+}
+
+} // namespace
+
+TEST(psx_cue_multitrack_parses_and_ignores_audio_pregap_in_data_reads) {
+    const auto dir = std::filesystem::temp_directory_path() / "retrorecomp_psx_multitrack_parse";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir, ec);
+    const auto dataPath = dir / "TestDisc (Track 1).bin";
+    const auto audio2Path = dir / "TestDisc (Track 2).bin";
+    const auto audio3Path = dir / "TestDisc (Track 3).bin";
+    const auto cuePath = dir / "TestDisc.cue";
+    const auto dataBytes = makeRawMode2PsxDisc();
+    std::vector<u8> audio2(5u * 2352u, 0x22);
+    std::vector<u8> audio3(4u * 2352u, 0x33);
+    writeBytes(dataPath, dataBytes);
+    writeBytes(audio2Path, audio2);
+    writeBytes(audio3Path, audio3);
+    {
+        std::ofstream cue(cuePath, std::ios::binary | std::ios::trunc);
+        cue << "FILE \"TestDisc (Track 1).bin\" BINARY\r\n"
+            << "  TRACK 01 MODE2/2352\r\n"
+            << "    INDEX 01 00:00:00\r\n"
+            << "FILE \"TestDisc (Track 2).bin\" BINARY\r\n"
+            << "  TRACK 02 AUDIO\r\n"
+            << "    INDEX 00 00:00:00\r\n"
+            << "    INDEX 01 00:00:02\r\n"
+            << "FILE \"TestDisc (Track 3).bin\" BINARY\r\n"
+            << "  TRACK 03 AUDIO\r\n"
+            << "    INDEX 00 00:00:00\r\n"
+            << "    INDEX 01 00:00:01\r\n";
+    }
+
+    std::vector<PsxCueTrack> cueTracks;
+    std::string error;
+    EXPECT_TRUE(parsePsxCue(cuePath.string(), cueTracks, &error));
+    EXPECT_EQ(cueTracks.size(), static_cast<size_t>(3));
+    EXPECT_TRUE(!cueTracks[0].audio);
+    EXPECT_TRUE(cueTracks[1].audio);
+    EXPECT_TRUE(cueTracks[2].audio);
+    EXPECT_EQ(cueTracks[0].frameCount, 24u);
+    EXPECT_EQ(cueTracks[1].pregapFrames, 2u);
+    EXPECT_EQ(cueTracks[1].frameCount, 3u);
+    EXPECT_EQ(cueTracks[2].pregapFrames, 1u);
+    EXPECT_EQ(cueTracks[2].frameCount, 3u);
+    EXPECT_EQ(cueTracks[0].startLba, 150u);
+    EXPECT_EQ(cueTracks[1].startLba, 176u);
+    EXPECT_EQ(cueTracks[2].startLba, 180u);
+
+    std::string resolvedCue;
+    EXPECT_TRUE(resolvePsxCuePathForFile(audio2Path.string(), resolvedCue));
+    EXPECT_TRUE(std::filesystem::equivalent(resolvedCue, cuePath, ec));
+    EXPECT_TRUE(resolvePsxCuePathForFile(dataPath.string(), resolvedCue));
+    EXPECT_TRUE(std::filesystem::equivalent(resolvedCue, cuePath, ec));
+
+    PsxDisc disc;
+    EXPECT_TRUE(disc.load(cuePath.string()));
+    EXPECT_TRUE(disc.info.valid);
+    EXPECT_EQ(disc.info.trackCount, 3u);
+    EXPECT_EQ(disc.cueTracks.size(), static_cast<size_t>(3));
+    EXPECT_EQ(disc.info.fileSize, static_cast<u64>(dataBytes.size() + audio2.size() + audio3.size()));
+    EXPECT_TRUE(disc.info.systemId.find("PLAYSTATION") != std::string::npos);
+    EXPECT_TRUE(disc.info.bootFile == "SCUS_949.00;1");
+    EXPECT_TRUE(disc.sha256 == psxDiscSha256ForPath(cuePath.string()));
+    EXPECT_TRUE(disc.sha256.size() == 64u);
+
+    // Hashing must cover audio tracks too, not only the data track.
+    audio2[0] = 0x7F;
+    writeBytes(audio2Path, audio2);
+    const std::string changedHash = psxDiscSha256ForPath(cuePath.string());
+    EXPECT_TRUE(changedHash != disc.sha256);
+    audio2[0] = 0x22;
+    writeBytes(audio2Path, audio2);
+
+    const std::string sourceExe = (dir / "source.exe").string();
+    const std::string packedExe = (dir / "packed.exe").string();
+    {
+        std::ofstream f(sourceExe, std::ios::binary | std::ios::trunc);
+        f << "dummy-host";
+    }
+    std::vector<PsxEmbeddedTrackSource> sources;
+    for (const auto &track : disc.cueTracks) {
+        PsxEmbeddedTrackSource source;
+        source.filePath = track.filePath;
+        source.number = track.number;
+        source.audio = track.audio;
+        source.sectorSize = track.sectorSize;
+        source.index01Frames = track.index01Frames;
+        source.pregapFrames = track.pregapFrames;
+        source.frameCount = track.frameCount;
+        sources.push_back(source);
+    }
+    EXPECT_TRUE(appendEmbeddedPsxDiscTracks(sourceExe, packedExe, sources, disc.sha256, error));
+    const PsxEmbeddedDisc embedded = readEmbeddedPsxDisc(packedExe);
+    EXPECT_TRUE(embedded.present);
+    EXPECT_TRUE(embedded.multiTrack);
+    EXPECT_EQ(embedded.tracks.size(), static_cast<size_t>(3));
+    EXPECT_TRUE(embedded.sha256 == disc.sha256);
+    EXPECT_EQ(embedded.discSize, disc.info.fileSize);
+    EXPECT_EQ(embedded.tracks[0].dataSize, static_cast<u64>(dataBytes.size()));
+    EXPECT_EQ(embedded.tracks[1].dataSize, static_cast<u64>(audio2.size()));
+    EXPECT_EQ(embedded.tracks[2].dataSize, static_cast<u64>(audio3.size()));
+    EXPECT_TRUE(std::memcmp(embedded.data.data() + embedded.tracks[1].dataOffset, audio2.data(), audio2.size()) == 0);
+
+    io::CdromDisk disk;
+    std::vector<io::CdromMemoryTrack> memoryTracks;
+    for (const auto &src : embedded.tracks) {
+        io::CdromMemoryTrack track;
+        track.type = src.audio ? io::CdromTrack::DataType::Audio : io::CdromTrack::DataType::Data;
+        track.number = src.number;
+        track.pregap_frames = src.pregapFrames;
+        track.index01_frames = src.index01Frames;
+        track.frame_count = src.frameCount;
+        track.data_offset = src.dataOffset;
+        track.data_size = src.dataSize;
+        memoryTracks.push_back(track);
+    }
+    disk.init_from_memory_tracks(embedded.data.data(), embedded.data.size(), memoryTracks);
+    EXPECT_EQ(disk.get_track_count(), 3u);
+    EXPECT_EQ(disk.get_track_start(1).to_lba(), 150u);
+    EXPECT_EQ(disk.get_track_start(2).to_lba(), 176u);
+    EXPECT_EQ(disk.get_track_start(3).to_lba(), 180u);
+
+    io::CdromTrack::DataType sectorType = io::CdromTrack::DataType::Invalid;
+    const auto dataSector = disk.read(io::CdromPosition::from_lba(150 + 16), sectorType);
+    EXPECT_TRUE(sectorType == io::CdromTrack::DataType::Data);
+    EXPECT_TRUE(std::memcmp(dataSector.data(), dataBytes.data() + 16 * 2352, 2352) == 0);
+    const auto audioSector = disk.read(io::CdromPosition::from_lba(176 + 1), sectorType);
+    EXPECT_TRUE(sectorType == io::CdromTrack::DataType::Audio);
+    EXPECT_TRUE(std::memcmp(audioSector.data(), audio2.data() + 3 * 2352, 2352) == 0);
+
+    // Release packaging embeds all three tracks as one PSXCD200 archive.
+    PsxDisc releaseDisc;
+    EXPECT_TRUE(releaseDisc.load(cuePath.string()));
+    const std::string releaseDir = (dir / "ReleasePSX").string();
+    const std::string cacheDir = (dir / "psx_cache").string();
+    std::string cachePath;
+    EXPECT_TRUE(writeInitialPsxCache(releaseDisc, cacheDir, cachePath, error));
+    EXPECT_TRUE(writePsxReleaseBuild(sourceExe, releaseDir, cuePath.string(), releaseDisc, cachePath, error));
+    EXPECT_TRUE(psxReleaseBuildMatches(releaseDir, cuePath.string(), releaseDisc.sha256));
+    const std::string releaseExe = psxReleaseExePath(cuePath.string(), releaseDir);
+    EXPECT_TRUE(std::filesystem::path(releaseExe).filename().string() == "TestDisc.exe");
+    const PsxEmbeddedDisc packaged = readEmbeddedPsxDisc(releaseExe);
+    EXPECT_TRUE(packaged.present && packaged.multiTrack);
+    EXPECT_EQ(packaged.tracks.size(), static_cast<size_t>(3));
+    EXPECT_TRUE(packaged.sha256 == releaseDisc.sha256);
+    std::filesystem::remove_all(dir, ec);
 }

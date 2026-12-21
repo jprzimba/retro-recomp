@@ -1,6 +1,7 @@
 #include "core/psx/hardware/io/cdrom_disk.h"
 
 #include "core/psx/util/log.h"
+#include "core/psx/disc.h"
 
 #include <algorithm>
 #include <array>
@@ -13,7 +14,9 @@ namespace RetroRecomp::psx::io {
 		m_memorySize = 0;
 		create_track_for_bin(bin_path);
 
-		m_tracks[0].file.open(bin_path, std::ios::binary | std::ios::in);
+		if (!m_tracks.empty()) {
+			m_tracks[0].file.open(bin_path, std::ios::binary | std::ios::in);
+		}
 	}
 
 	void CdromDisk::init_from_memory(const u8* data, size_t size) {
@@ -26,57 +29,63 @@ namespace RetroRecomp::psx::io {
 		CdromTrack bin_track {};
 		bin_track.number = 1;
 		bin_track.type = CdromTrack::DataType::Data;
+		bin_track.start = CdromPosition::from_lba(PREGAP_FRAME_COUNT);
 		bin_track.frame_count = static_cast<u32>(size / SECTOR_SIZE);
+		bin_track.data_size_bytes = size;
 		m_tracks.emplace_back(std::move(bin_track));
 	}
 
+	void CdromDisk::init_from_memory_tracks(const u8* data, size_t size, const std::vector<CdromMemoryTrack> &tracks) {
+		m_memory = data;
+		m_memorySize = size;
+		m_tracks.clear();
+		if (!data || size < SECTOR_SIZE || tracks.empty()) {
+			return;
+		}
+		const bool firstData = tracks.front().type == CdromTrack::DataType::Data;
+		u32 cursor = firstData ? PREGAP_FRAME_COUNT : 0;
+		for (const auto &src : tracks) {
+			CdromTrack track {};
+			track.number = src.number;
+			track.type = src.type;
+			track.start = CdromPosition::from_lba(cursor + src.pregap_frames);
+			track.pregap = CdromPosition::from_lba(src.pregap_frames);
+			track.offset = src.index01_frames;
+			track.frame_count = src.frame_count;
+			track.memory_offset_bytes = src.data_offset;
+			track.data_size_bytes = src.data_size;
+			cursor = track.start.to_lba() + track.frame_count;
+			m_tracks.emplace_back(std::move(track));
+		}
+	}
+
 	void CdromDisk::init_from_cue(const std::string &cue_path) {
-		// Parse the first BINARY FILE entry; the PSX core uses single-track data
-		// images. Audio tracks are outside the experimental baseline.
-		std::ifstream cue(cue_path, std::ios::in);
-		if (!cue) {
+		filepath = cue_path;
+		m_memory = nullptr;
+		m_memorySize = 0;
+		m_tracks.clear();
+
+		std::vector<PsxCueTrack> cueTracks;
+		if (!parsePsxCue(cue_path, cueTracks)) {
 			return;
 		}
-		std::string line;
-		std::string fileName;
-		while (std::getline(cue, line)) {
-			if (!line.empty() && line.back() == '\r') {
-				line.pop_back();
+		for (const auto &src : cueTracks) {
+			CdromTrack track {};
+			track.number = src.number;
+			track.type = src.audio ? CdromTrack::DataType::Audio : CdromTrack::DataType::Data;
+			track.filepath = src.filePath;
+			track.start = CdromPosition::from_lba(src.startLba);
+			track.pregap = CdromPosition::from_lba(src.pregapFrames);
+			track.offset = src.index01Frames;
+			track.frame_count = src.frameCount;
+			track.data_size_bytes = src.fileSizeBytes;
+			track.file.open(src.filePath, std::ios::binary | std::ios::in);
+			if (!track.file) {
+				m_tracks.clear();
+				return;
 			}
-			std::string upper = line;
-			for (char &c : upper) {
-				if (c >= 'a' && c <= 'z') {
-					c = static_cast<char>(c - 'a' + 'A');
-				}
-			}
-			if (upper.find("FILE") != std::string::npos && upper.find("BINARY") != std::string::npos) {
-				const auto q1 = line.find('"');
-				const auto q2 = (q1 == std::string::npos) ? std::string::npos : line.find('"', q1 + 1);
-				if (q1 != std::string::npos && q2 != std::string::npos && q2 > q1 + 1) {
-					fileName = line.substr(q1 + 1, q2 - q1 - 1);
-				} else {
-					const auto p = line.find("FILE");
-					if (p != std::string::npos) {
-						const auto b = upper.find("BINARY", p);
-						if (b != std::string::npos) {
-							fileName = line.substr(p + 4, b - (p + 4));
-							while (!fileName.empty() && (fileName.front() == ' ' || fileName.front() == '\t')) {
-								fileName.erase(fileName.begin());
-							}
-							while (!fileName.empty() && (fileName.back() == ' ' || fileName.back() == '\t')) {
-								fileName.pop_back();
-							}
-						}
-					}
-				}
-				break;
-			}
+			m_tracks.emplace_back(std::move(track));
 		}
-		if (fileName.empty()) {
-			return;
-		}
-		std::filesystem::path full = std::filesystem::path(cue_path).parent_path() / std::filesystem::path(fileName);
-		init_from_bin(full.string());
 	}
 
 	buffer CdromDisk::read(CdromPosition pos, CdromTrack::DataType &sector_type) {
@@ -89,24 +98,27 @@ namespace RetroRecomp::psx::io {
 		}
 
 		buffer sector_buf(SECTOR_SIZE);
-
-		// Convert physical position (as on real CDROMs) to logical (as on .BIN files)
-		if (track->number == 1 && track->type == CdromTrack::DataType::Data) {
-			pos.physical_to_logical();
-		}
+		const u32 pos_lba = pos.to_lba();
+		const u32 start_lba = track->start.to_lba();
+		const u64 relative = (pos_lba >= start_lba) ? static_cast<u64>(pos_lba - start_lba) : 0u;
+		const u64 seek_pos = (relative + static_cast<u64>(track->offset)) * SECTOR_SIZE;
 
 		LOG_INFO_CDROM("Reading {} track: {:02} pos: {}", track->type_to_str(), track->number, pos.to_str());
 
-		const auto seek_pos = pos.to_lba() * SECTOR_SIZE;
 		if (m_memory) {
-			if (seek_pos + SECTOR_SIZE <= m_memorySize) {
-				std::copy(m_memory + seek_pos, m_memory + seek_pos + SECTOR_SIZE, sector_buf.begin());
+			const u64 absolute = track->memory_offset_bytes + seek_pos;
+			if (seek_pos + SECTOR_SIZE <= track->data_size_bytes && absolute + SECTOR_SIZE <= m_memorySize) {
+				std::copy(m_memory + absolute, m_memory + absolute + SECTOR_SIZE, sector_buf.begin());
 			} else {
 				std::fill(sector_buf.begin(), sector_buf.end(), 0);
 			}
 		} else {
-			track->file.seekg(seek_pos);
-			track->file.read((char*)sector_buf.data(), SECTOR_SIZE);
+			track->file.clear();
+			track->file.seekg(static_cast<std::streamoff>(seek_pos));
+			track->file.read(reinterpret_cast<char*>(sector_buf.data()), SECTOR_SIZE);
+			if (static_cast<u32>(track->file.gcount()) != SECTOR_SIZE) {
+				std::fill(sector_buf.begin(), sector_buf.end(), 0);
+			}
 		}
 
 		sector_type = track->type;
@@ -118,13 +130,16 @@ namespace RetroRecomp::psx::io {
 
 		const auto filesize = fs::file_size(bin_path);
 		if (filesize == 0) {
+			m_tracks.clear();
 			return;
 		}
 
 		bin_track.filepath = bin_path;
 		bin_track.number = 1; // Track number 01
 		bin_track.type = CdromTrack::DataType::Data;
+		bin_track.start = CdromPosition::from_lba(PREGAP_FRAME_COUNT);
 		bin_track.frame_count = static_cast<u32>(filesize) / SECTOR_SIZE;
+		bin_track.data_size_bytes = filesize;
 		// the rest of the fields are correct as default-initialized
 
 		m_tracks.clear();

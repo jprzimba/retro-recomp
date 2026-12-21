@@ -10,7 +10,8 @@ its boundaries. See `docs/PSX.md` for status, evidence and limitations.
 ```
 src/core/psx/
   disc.*            CD image container + ISO9660/SYSTEM.CNF/PS-X EXE parser
-  embedded_rom.*    PSXCD100 release trailer (raw disc image + size + SHA + magic)
+  embedded_rom.*    PSXCD100/PSXCD200 release trailers (single-track raw disc
+                    or multi-track CUE archive + size + SHA + magic)
   release.*         ReleasePSX layout, initial cache, README packaging
   machine.*         PsxMachine: owns bus/CPU/GPU/SPU/DMA/timers/CD-ROM/pads/JIT
   settings.h        CPU runtime settings + PsxSettings host settings
@@ -47,7 +48,8 @@ resources/psxgame.rc  standalone icon resource
 2. `PsxDisc` parses PVD/root directory/`SYSTEM.CNF`/boot executable, records
    `SCUS_949.00` entry `$8003E018`, and hashes the raw image with streaming
    SHA-256.
-3. `psxgame` reads the embedded `PSXCD100` disc, finds a 512 KiB user BIOS and
+3. `psxgame` reads the embedded `PSXCD100`/`PSXCD200` disc (restoring the
+   multi-track CUE table for `CdromDisk` when present), finds a 512 KiB user BIOS and
    initializes `PsxMachine` from the BIOS + embedded disc bytes.
 4. CPU starts at `$BFC00000`; BIOS loads the game via CD-ROM register commands
    and DMA/CPU reads into 2 MiB RAM; the game executes natively through
@@ -78,9 +80,11 @@ resources/psxgame.rc  standalone icon resource
   plus the 64-byte RAM page write epochs seen at compilation. `find()` compares
   epochs and only re-reads source words when a backing page was written,
   rejecting/recompiling changed code instead of running stale native blocks.
-- Embedded release: `PSXCD100` 8-byte magic at the end of the trailer after
-  disc bytes + `u64` LE disc size + 64-byte SHA-256 hex. Other platform trailers
-  (`MDROM1`, `SNESROM1`) are deliberately rejected.
+- Embedded release: `PSXCD100` (raw single-track disc bytes) or `PSXCD200`
+  (track manifest + all CUE track files) followed by a `u64` LE payload size +
+  64-byte SHA-256 hex + 8-byte magic. Multi-track releases retain data and audio
+  track offsets/pregaps in one executable. Other platform trailers (`MDROM1`,
+  `SNESROM1`) are deliberately rejected.
 - Release folder: `ReleasePSX/<disc stem>.exe`, `ReleasePSX/psx_cache/*.psxc`,
   `settings.ini`, optional `nvngx_dlss.dll`, `README.txt`. The BIOS is not
   embedded and must be supplied by the user.
@@ -102,13 +106,14 @@ resources/psxgame.rc  standalone icon resource
 
 ## Tests
 
-`psxtests` (target `psxtests`, run by `compile.bat` and CTest; 31 tests)
+`psxtests` (target `psxtests`, run by `compile.bat` and CTest; 35 tests)
 covers disc parsing, JIT/interpreter differential execution, RAM code
-recompilation, cache round-trip, GPU textured-Gouraud/mask-bit behaviour and
-24-bit packed display scanout, SPU key-on/silence and register/DMA/ADSR
+recompilation, cache round-trip, GPU textured-Gouraud/mask-bit behaviour,
+TPage ABR blending, GTE `OP`/division saturation flags and 24-bit packed
+display scanout, SPU key-on/silence and register/DMA/ADSR
 regressions, MDEC mono/24-bit decode with scale-table transpose, DMA
 request-mode MDECin/MDECout slices, DICR channel/master flag gating, CD-ROM
-seek-delay/queued-response staging, `PSXCD100` trailer and `ReleasePSX`
+seek-delay/queued-response staging, multi-track CUE/`PSXCD200` track mapping, `PSXCD100`/`PSXCD200` trailers and `ReleasePSX`
 packaging, disc/embed progress callbacks, settings/controller round-trip and
 cache keying.
 Platform identification tests live in `retrotests`.

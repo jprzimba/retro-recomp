@@ -118,6 +118,7 @@ namespace RetroRecomp::psx::io {
 		void reset();
 		void insert_disk_file(const fs::path &file_path);
 		void insert_disk_memory(const u8* data, size_t size);
+		void insert_disk_memory_tracks(const u8* data, size_t size, const std::vector<CdromMemoryTrack> &tracks);
 		void step();
 		u8 read_reg(address addr_rebased);
 		void write_reg(address addr_rebased, u8 val);

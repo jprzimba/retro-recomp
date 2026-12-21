@@ -121,6 +121,12 @@ namespace RetroRecomp::psx::cpu {
 		u32 lo() const {
 			return m_lo;
 		}
+		gte::Gte &gte() {
+			return m_gte;
+		}
+		const gte::Gte &gte() const {
+			return m_gte;
+		}
 
 		// Debug UI fields
 		std::string m_tty_out_log;

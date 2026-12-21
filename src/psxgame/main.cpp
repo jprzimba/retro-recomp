@@ -338,9 +338,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 	const PsxEmbeddedDisc embedded = readEmbeddedPsxDisc(ownPath);
 	if (!embedded.present || embedded.data.empty()) {
 		CoUninitialize();
-		return showError(L"No embedded PlayStation disc (PSXCD100 trailer) found in this executable.");
+		return showError(L"No embedded PlayStation disc (PSXCD100/PSXCD200 trailer) found in this executable.");
 	}
-	Log::instance().write(LogLevel::Info, "Using embedded PSX disc image (" + std::to_string(embedded.data.size()) + " bytes)");
+	Log::instance().write(LogLevel::Info, "Using embedded PSX disc image (" + std::to_string(embedded.discSize) + " bytes, " + std::to_string(embedded.tracks.size()) + " track(s))");
 
 	const std::string biosPath = findBiosImage(settings, exeDir);
 	if (biosPath.empty()) {
@@ -352,7 +352,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 
 	PsxMachine machine;
 	std::string initError;
-	if (!machine.initWithEmbeddedDisc(biosPath, embedded.data.data(), embedded.data.size(), &initError)) {
+	if (!machine.initWithEmbeddedDisc(biosPath, embedded, &initError)) {
 		Log::instance().write(LogLevel::Error, "Machine init failed: " + initError);
 		CoUninitialize();
 		return showError(toWide(initError));
@@ -365,7 +365,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 		// were embedded directly and already hashed when the release was built.
 		PsxDisc cacheIdentity;
 		cacheIdentity.sha256 = embedded.sha256;
-		cacheIdentity.info.fileSize = embedded.data.size();
+		cacheIdentity.info.fileSize = embedded.discSize;
 		const PsxCacheResult cache = loadPsxCache(machine.jit(), cacheIdentity, cachePath);
 		if (cache.ok) {
 			Log::instance().write(LogLevel::Info, "Native cache loaded: " + std::to_string(cache.entries) + " blocks");
@@ -576,7 +576,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 	std::string cacheError;
 	PsxDisc cacheIdentity;
 	cacheIdentity.sha256 = embedded.sha256;
-	cacheIdentity.info.fileSize = embedded.data.size();
+	cacheIdentity.info.fileSize = embedded.discSize;
 	const bool saved = savePsxCache(machine.jit(), cacheIdentity, cachePath, cacheError);
 	Log::instance().write(LogLevel::Info, std::string("Game stats: frames=") + std::to_string(frames) + " jit_blocks=" + std::to_string(machine.jit().blocks().size()) + " cache_saved=" + (saved ? "1" : "0") + (saved ? "" : (" (" + cacheError + ")")) + " audio_underruns=" + std::to_string(audio.underrunFrames()));
 	renderer.shutdown();

@@ -73,8 +73,10 @@ namespace RetroRecomp::psx::io {
 		CdromSize pregap {};
 		CdromPosition start {};
 
-		u32 offset {}; // File offset in sectors/frames
+		u32 offset {}; // INDEX 01 frame offset inside the track file
 		u32 frame_count {};
+		u64 memory_offset_bytes {}; // byte offset inside an embedded memory image
+		u64 data_size_bytes {}; // bytes available in this track's file/blob
 
 		std::ifstream file;
 
@@ -92,15 +94,27 @@ namespace RetroRecomp::psx::io {
 		}
 	};
 
+	struct CdromMemoryTrack {
+		CdromTrack::DataType type = CdromTrack::DataType::Data;
+		u32 number = 1;
+		u32 pregap_frames = 0;
+		u32 index01_frames = 0;
+		u32 frame_count = 0;
+		u64 data_offset = 0;
+		u64 data_size = 0;
+	};
+
 	class CdromDisk {
 	public:
 		buffer read(CdromPosition pos, CdromTrack::DataType &sector_type);
 
 		void init_from_bin(const std::string &bin_path);
 		void init_from_cue(const std::string &cue_path);
-		// Uses an in-memory raw MODE2/2352 disc image (embedded PSXCD1 disc). The
-		// bytes must stay alive for as long as the disk is read.
+		// Uses an in-memory raw MODE2/2352 disc image (embedded PSXCD100 disc).
+		// The bytes must stay alive for as long as the disk is read.
 		void init_from_memory(const u8* data, size_t size);
+		// Uses an in-memory multi-track archive (embedded PSXCD200 disc).
+		void init_from_memory_tracks(const u8* data, size_t size, const std::vector<CdromMemoryTrack> &tracks);
 
 		const CdromTrack &track(u32 track_number) const {
 			return m_tracks[track_number];
@@ -112,43 +126,28 @@ namespace RetroRecomp::psx::io {
 		}
 
 		CdromSize size() const {
-			u32 sectors {};
-			for (auto &t : m_tracks) {
-				sectors += t.frame_count;
+			if (m_tracks.empty()) {
+				return CdromPosition::from_lba(0);
 			}
-			return CdromPosition::from_lba(sectors) + CDROM_INDEX_1_POS;
+			const auto &last = m_tracks.back();
+			const u32 end = last.start.to_lba() + last.frame_count;
+			return CdromPosition::from_lba(end);
 		}
 
 		CdromPosition get_track_start(u32 track_number) const {
-			u32 start {};
-
-			const auto track_count = get_track_count();
-
-			if (track_count > 0) {
-				// Add Pregap if necessary
-				if (m_tracks[0].type == CdromTrack::DataType::Data) {
-					start += PREGAP_FRAME_COUNT;
-				}
-
-				if (track_count > 1) {
-					for (u32 t = 0; t < track_number - 1; t++) {
-						start += m_tracks[t].frame_count;
-					}
-				}
+			if (track_number >= 1 && track_number <= m_tracks.size()) {
+				return m_tracks[track_number - 1].start;
 			}
-
-			return CdromPosition::from_lba(start);
+			return CdromPosition::from_lba(0);
 		}
 
-		// Returns nullptr if the position is out of bounds of laoded tracks
+		// Returns nullptr if the position is out of bounds of loaded tracks.
 		CdromTrack* get_track_by_pos(CdromPosition pos) {
-			for (auto i = 0; i < m_tracks.size(); ++i) {
-				const auto pos_lba = pos.to_lba();
-				const auto start = get_track_start(i).to_lba();
-				const auto size = m_tracks[i].frame_count;
-
-				if (pos_lba >= start && pos_lba < start + size) {
-					return &m_tracks[i];
+			const auto pos_lba = pos.to_lba();
+			for (auto &track : m_tracks) {
+				const auto start = track.start.to_lba();
+				if (pos_lba >= start && pos_lba < start + track.frame_count) {
+					return &track;
 				}
 			}
 			return nullptr;

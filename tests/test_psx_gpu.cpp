@@ -115,6 +115,47 @@ TEST(psx_gpu_mask_bit_set_and_preserve) {
     EXPECT_EQ(static_cast<u32>((raw(42, 42) >> 10) & 0x1Fu), 31u);
 }
 
+TEST(psx_gpu_textured_polygon_uses_tpage_transparency_mode) {
+    gpu::Gpu gpu;
+    resetForDrawing(gpu);
+    // Opaque white texel with the semi-transparency mask bit set.
+    for (int y = 0; y < 8; ++y) {
+        for (int x = 0; x < 8; ++x) {
+            gpu.set_vram_pos<true>(static_cast<u16>(x), static_cast<u16>(y), 0xFFFFu);
+        }
+    }
+
+    auto drawBlendQuad = [&](u32 tpage, u16 dest) {
+        gpu.set_vram_pos<true>(42, 42, dest);
+        // 0x2F: raw + semi-transparent + textured + flat quad.
+        gp0(gpu, 0x2F000000u);
+        gp0(gpu, 40u | (40u << 16));
+        gp0(gpu, 0u); // uv0 / clut
+        gp0(gpu, 48u | (40u << 16));
+        gp0(gpu, tpage << 16);
+        gp0(gpu, 40u | (48u << 16));
+        gp0(gpu, 0u);
+        gp0(gpu, 48u | (48u << 16));
+        gp0(gpu, 0u);
+        return pixel(gpu, 42, 42);
+    };
+
+    // Global E1 ABR = half (0), polygon TPage ABR = additive (1):
+    // the per-polygon textured TPage field must win.
+    gp0(gpu, 0xE1000000u | (2u << 7));
+    const auto additive = drawBlendQuad(0x100u | (1u << 5), 0x7C00u); // blue dest
+    EXPECT_EQ(static_cast<u32>(additive.r), 31u);
+    EXPECT_EQ(static_cast<u32>(additive.g), 31u);
+    EXPECT_EQ(static_cast<u32>(additive.b), 31u);
+
+    // Global E1 ABR = additive (1), polygon TPage ABR = half (0).
+    gp0(gpu, 0xE1000000u | (2u << 7) | (1u << 5));
+    const auto half = drawBlendQuad(0x100u, 0x7C00u);
+    EXPECT_EQ(static_cast<u32>(half.r), 15u);
+    EXPECT_EQ(static_cast<u32>(half.g), 15u);
+    EXPECT_EQ(static_cast<u32>(half.b), 31u);
+}
+
 TEST(psx_gpu_untextured_raw_bit_keeps_vertex_colours) {
     gpu::Gpu gpu;
     resetForDrawing(gpu);
