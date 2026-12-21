@@ -11,26 +11,138 @@ namespace RetroRecomp::psx::mdec {
 		// Standard MDEC(3) scale table: scalefactor * sqrt(2) in 14-bit fixed
 		// point, in frequency-row/spatial-column order.
 		constexpr std::array<s16, 64> kStandardScaleTable = {
-			 23170,  23170,  23170,  23170,  23170,  23170,  23170,  23170,
-			 32138,  27245,  18204,   6392,  -6393, -18205, -27246, -32139,
-			 30273,  12539, -12540, -30274, -30274, -12540,  12539,  30273,
-			 27245,  -6393, -32139, -18205,  18204,  32138,   6392, -27246,
-			 23170, -23171, -23171,  23170,  23170, -23171, -23171,  23170,
-			 18204, -32139,   6392,  27245, -27246,  -6393,  32138, -18205,
-			 12539, -30274,  30273, -12540, -12540,  30273, -30274,  12539,
-			  6392, -18205,  27245, -32139,  32138, -27246,  18204,  -6393,
+			23170,
+			23170,
+			23170,
+			23170,
+			23170,
+			23170,
+			23170,
+			23170,
+			32138,
+			27245,
+			18204,
+			6392,
+			-6393,
+			-18205,
+			-27246,
+			-32139,
+			30273,
+			12539,
+			-12540,
+			-30274,
+			-30274,
+			-12540,
+			12539,
+			30273,
+			27245,
+			-6393,
+			-32139,
+			-18205,
+			18204,
+			32138,
+			6392,
+			-27246,
+			23170,
+			-23171,
+			-23171,
+			23170,
+			23170,
+			-23171,
+			-23171,
+			23170,
+			18204,
+			-32139,
+			6392,
+			27245,
+			-27246,
+			-6393,
+			32138,
+			-18205,
+			12539,
+			-30274,
+			30273,
+			-12540,
+			-12540,
+			30273,
+			-30274,
+			12539,
+			6392,
+			-18205,
+			27245,
+			-32139,
+			32138,
+			-27246,
+			18204,
+			-6393,
 		};
 
 		// Zigzag scan index -> raster index in the 8x8 block.
 		constexpr std::array<u8, 64> kZagZig = {
-			0, 1, 8, 16, 9, 2, 3, 10,
-			17, 24, 32, 25, 18, 11, 4, 5,
-			12, 19, 26, 33, 40, 48, 41, 34,
-			27, 20, 13, 6, 7, 14, 21, 28,
-			35, 42, 49, 56, 57, 50, 43, 36,
-			29, 22, 15, 23, 30, 37, 44, 51,
-			58, 59, 52, 45, 38, 31, 39, 46,
-			53, 60, 61, 54, 47, 55, 62, 63,
+			0,
+			1,
+			8,
+			16,
+			9,
+			2,
+			3,
+			10,
+			17,
+			24,
+			32,
+			25,
+			18,
+			11,
+			4,
+			5,
+			12,
+			19,
+			26,
+			33,
+			40,
+			48,
+			41,
+			34,
+			27,
+			20,
+			13,
+			6,
+			7,
+			14,
+			21,
+			28,
+			35,
+			42,
+			49,
+			56,
+			57,
+			50,
+			43,
+			36,
+			29,
+			22,
+			15,
+			23,
+			30,
+			37,
+			44,
+			51,
+			58,
+			59,
+			52,
+			45,
+			38,
+			31,
+			39,
+			46,
+			53,
+			60,
+			61,
+			54,
+			47,
+			55,
+			62,
+			63,
 		};
 
 		int clampPixel(double value) {
@@ -265,7 +377,7 @@ namespace RetroRecomp::psx::mdec {
 					}
 					const u32 halfwords = m_remainingHalfwords;
 					u32 byteIndex = 0;
-					auto *targetY = reinterpret_cast<u8 *>(m_quantY.data());
+					auto* targetY = reinterpret_cast<u8*>(m_quantY.data());
 					const bool hasColor = halfwords >= 64;
 					u32 readHalfwords = 0;
 					for (; readHalfwords < 32; ++readHalfwords) {
@@ -280,7 +392,7 @@ namespace RetroRecomp::psx::mdec {
 						targetY[byteIndex] = static_cast<u8>(0);
 					}
 					if (hasColor) {
-						auto *targetUv = reinterpret_cast<u8 *>(m_quantUv.data());
+						auto* targetUv = reinterpret_cast<u8*>(m_quantUv.data());
 						byteIndex = 0;
 						for (u32 i = 0; i < 32; ++i) {
 							const u16 h = m_inFifo.front();
@@ -402,8 +514,7 @@ namespace RetroRecomp::psx::mdec {
 			for (u32 y = 0; y < 8; ++y) {
 				s64 sum = 0;
 				for (u32 u = 0; u < 8; ++u) {
-					sum += static_cast<s64>(block[u * 8 + x]) *
-					       static_cast<s64>(m_scaleTable[y * 8 + u]);
+					sum += static_cast<s64>(block[u * 8 + x]) * static_cast<s64>(m_scaleTable[y * 8 + u]);
 				}
 				tmp[x + y * 8] = sum;
 			}
@@ -439,10 +550,7 @@ namespace RetroRecomp::psx::mdec {
 			}
 			if (m_outputDepth == 1) { // 8-bit mono: 64 bytes = 16 words
 				for (u32 i = 0; i < 64; i += 4) {
-					const u32 word = (m_blockRgb[i] & 0xFFu) |
-					                 ((m_blockRgb[i + 1] & 0xFFu) << 8) |
-					                 ((m_blockRgb[i + 2] & 0xFFu) << 16) |
-					                 ((m_blockRgb[i + 3] & 0xFFu) << 24);
+					const u32 word = (m_blockRgb[i] & 0xFFu) | ((m_blockRgb[i + 1] & 0xFFu) << 8) | ((m_blockRgb[i + 2] & 0xFFu) << 16) | ((m_blockRgb[i + 3] & 0xFFu) << 24);
 					m_outFifo.push_back(word);
 				}
 			} else { // 4-bit mono: 64 nibbles = 8 words, low nibble first
@@ -478,9 +586,7 @@ namespace RetroRecomp::psx::mdec {
 						r += static_cast<int>(unsignedOffset);
 						g += static_cast<int>(unsignedOffset);
 						b += static_cast<int>(unsignedOffset);
-						const u32 rgb = static_cast<u32>(r & 0xFF) |
-						                (static_cast<u32>(g & 0xFF) << 8) |
-						                (static_cast<u32>(b & 0xFF) << 16);
+						const u32 rgb = static_cast<u32>(r & 0xFF) | (static_cast<u32>(g & 0xFF) << 8) | (static_cast<u32>(b & 0xFF) << 16);
 						m_blockRgb[y * 16 + x] = rgb;
 					}
 				}

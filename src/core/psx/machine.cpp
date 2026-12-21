@@ -136,7 +136,7 @@ namespace RetroRecomp::psx {
 			// 24-bit mode stores 3 bytes per pixel packed across consecutive
 			// VRAM halfwords; the display X field is a halfword address.
 			constexpr size_t kVramBytes = static_cast<size_t>(gpu::VRAM_WIDTH) * gpu::VRAM_HEIGHT * sizeof(u16);
-			const auto *bytes = reinterpret_cast<const u8 *>(vram);
+			const auto* bytes = reinterpret_cast<const u8*>(vram);
 			for (int y = 0; y < height; ++y) {
 				const size_t rowBase = static_cast<size_t>(((dy + y) & 511) * gpu::VRAM_WIDTH) * sizeof(u16);
 				for (int x = 0; x < width; ++x) {
