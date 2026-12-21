@@ -291,7 +291,7 @@ namespace RetroRecomp {
 		return true;
 	}
 
-	bool Machine::loadStateFromMemory(const u8 *data, size_t size, std::string &error) {
+	bool Machine::loadStateFromMemory(const u8* data, size_t size, std::string &error) {
 		if (!started_) {
 			error = "machine is not started";
 			return false;
@@ -319,12 +319,12 @@ namespace RetroRecomp {
 			error = "save-state payload size mismatch";
 			return false;
 		}
-		const char *romSha = rom_.sha256.c_str();
+		const char* romSha = rom_.sha256.c_str();
 		if (std::memcmp(sha, romSha, std::min<size_t>(rom_.sha256.size(), 64)) != 0) {
 			error = "save state belongs to a different ROM";
 			return false;
 		}
-		const u8 *payload = data + kStateHeaderSize;
+		const u8* payload = data + kStateHeaderSize;
 		if (crc32(payload, payloadSize) != payloadCrc) {
 			error = "save-state checksum mismatch";
 			return false;
@@ -778,7 +778,7 @@ namespace RetroRecomp {
 			error = "cannot create save state: " + path;
 			return false;
 		}
-		out.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+		out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
 		out.flush();
 		const bool ok = static_cast<bool>(out);
 		out.close();
@@ -811,7 +811,7 @@ namespace RetroRecomp {
 		}
 		std::vector<u8> bytes(static_cast<size_t>(fileSize));
 		in.seekg(0);
-		in.read(reinterpret_cast<char *>(bytes.data()), fileSize);
+		in.read(reinterpret_cast<char*>(bytes.data()), fileSize);
 		if (!in) {
 			error = "failed to read save state: " + path;
 			return false;

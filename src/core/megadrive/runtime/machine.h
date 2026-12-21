@@ -118,7 +118,7 @@ namespace RetroRecomp {
 		// PSG, pads, SRAM and timing) keyed to this ROM's SHA-256. Used by the
 		// host save-state slots and differential tests.
 		bool saveStateToMemory(std::vector<u8> &out, std::string &error) const;
-		bool loadStateFromMemory(const u8 *data, size_t size, std::string &error);
+		bool loadStateFromMemory(const u8* data, size_t size, std::string &error);
 		bool saveStateToFile(const std::string &path, std::string &error) const;
 		bool loadStateFromFile(const std::string &path, std::string &error);
 		const std::string &lastError() const {

@@ -132,7 +132,7 @@ namespace RetroRecomp {
 		}
 		std::vector<u8> loaded(sram_.size());
 		f.seekg(0);
-		if (!f.read(reinterpret_cast<char *>(loaded.data()), static_cast<std::streamsize>(loaded.size()))) {
+		if (!f.read(reinterpret_cast<char*>(loaded.data()), static_cast<std::streamsize>(loaded.size()))) {
 			return false;
 		}
 		sram_ = std::move(loaded);
@@ -154,7 +154,7 @@ namespace RetroRecomp {
 		if (!f) {
 			return false;
 		}
-		f.write(reinterpret_cast<const char *>(sram_.data()), static_cast<std::streamsize>(sram_.size()));
+		f.write(reinterpret_cast<const char*>(sram_.data()), static_cast<std::streamsize>(sram_.size()));
 		f.flush();
 		const bool writeOk = static_cast<bool>(f);
 		f.close();

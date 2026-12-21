@@ -13,20 +13,21 @@ namespace RetroRecomp {
 
 	class StateWriter {
 	public:
-		explicit StateWriter(std::vector<u8> &out) : out_(out) {}
+		explicit StateWriter(std::vector<u8> &out) :
+			out_(out) { }
 
 		template <typename T>
 		void pod(const T &value) {
 			static_assert(std::is_trivially_copyable_v<T>, "save-state pod must be trivially copyable");
-			const u8 *p = reinterpret_cast<const u8 *>(&value);
+			const u8* p = reinterpret_cast<const u8*>(&value);
 			out_.insert(out_.end(), p, p + sizeof(T));
 		}
 
-		void raw(const void *data, size_t size) {
+		void raw(const void* data, size_t size) {
 			if (size == 0) {
 				return;
 			}
-			const u8 *p = static_cast<const u8 *>(data);
+			const u8* p = static_cast<const u8*>(data);
 			out_.insert(out_.end(), p, p + size);
 		}
 
@@ -41,7 +42,8 @@ namespace RetroRecomp {
 
 	class StateReader {
 	public:
-		StateReader(const u8 *data, size_t size) : data_(data), size_(size) {}
+		StateReader(const u8* data, size_t size) :
+			data_(data), size_(size) { }
 
 		template <typename T>
 		T pod() {
@@ -56,7 +58,7 @@ namespace RetroRecomp {
 			return value;
 		}
 
-		bool raw(void *dst, size_t size) {
+		bool raw(void* dst, size_t size) {
 			if (size == 0) {
 				return ok_;
 			}
@@ -82,7 +84,7 @@ namespace RetroRecomp {
 		}
 
 	private:
-		const u8 *data_ = nullptr;
+		const u8* data_ = nullptr;
 		size_t size_ = 0;
 		size_t pos_ = 0;
 		bool ok_ = true;
