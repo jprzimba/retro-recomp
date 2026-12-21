@@ -136,25 +136,29 @@ build\Release\psxtests.exe
 - `psxgame` Classic window smoke test: opens and runs a full intro sequence
   at ~59.8-60.6 FPS (`320x240 -> 1280x720 Classic`), with full 240-line
   output (no vertical crop) via the dynamic D3D11 source texture.
-- `psxtests`: 42 tests covering synthetic ISO9660 disc parsing, JIT vs
+- `psxtests`: 52 tests covering synthetic ISO9660 disc parsing, JIT vs
   interpreter differential execution, self-modifying RAM recompilation, cache
   round-trip, `PSXCD100` trailer round-trip, settings/bios binding round-trip,
   `ReleasePSX` packaging, disc/embed progress callbacks, cache key versioning,
-  GPU textured-Gouraud/mask-bit regressions, 14 SPU audio regressions
+  GPU textured-Gouraud/mask-bit/line regressions, 19 SPU audio regressions
   (key-on/silence, mute gating, DMA4 4-byte upload/readback addressing, 32-bit
   FIFO writes not corrupting control, independent KON0/KON1 halves, one-shot
   End+Mute with ENDX/ENDX-clear, loop repeat, ADSR2 release rate, sustain-level
   decay, live STATX/ENVX/volume readback, negative direct-volume phase
-  inversion, and CD input mixing/AVOL/I2SA gating), plus MDEC mono/24-bit decode and scale-table transpose, DMA
-  request-mode MDECin/MDECout slices, DICR channel/master flag gating,
-  CD-ROM seek-delay/queued-response staging, Getparam/Setfilter/GetlocL/
-  GetlocP responses, XA-ADPCM stereo decoding/resampling and filter-skip
-  behavior, raw CD-DA Play track decoding, 24-bit packed display scanout,
-  per-polygon TPage ABR semi-transparency, GTE OP and division saturation
-  flags, cyclic GPU DMA linked-list termination, multi-track CUE
-  parsing/start-LBA/read mapping, VRAM transfer
-  coordinate wrapping and `PSXCD200` multi-track release embedding/external
-  read regressions.
+  inversion, CD input mixing/AVOL/I2SA gating, SPU disable key-off/key-on
+  gating, 16-byte ADPCM start-address alignment and RAM wrap, stereo-aligned
+  pending-queue trimming, volume-sweep stepping/negative phase and
+  pre-main-volume mixing saturation), delayed CD-ROM command completion IRQ,
+  staged ReadTOC INT3/INT2 responses and Test 04/05 SCEx counters, plus MDEC
+  mono/24-bit decode and scale-table transpose, DMA request-mode
+  MDECin/MDECout slices, DICR channel/master flag gating, CD-ROM
+  seek-delay/queued-response staging, Getparam/Setfilter/GetlocL/GetlocP
+  responses, XA-ADPCM stereo decoding/resampling and filter-skip behavior,
+  raw CD-DA Play track decoding, 24-bit packed display scanout, per-polygon
+  TPage ABR semi-transparency, GTE OP and division saturation flags, cyclic
+  GPU DMA linked-list termination, multi-track CUE parsing/start-LBA/read
+  mapping, VRAM transfer coordinate wrapping and `PSXCD200` multi-track
+  release embedding/external read regressions.
 - Jackie Chan Stuntmaster raw image with `SCPH1001.BIN`: BIOS boots, the
   executable and overlay load, the CD streamer reads the intro movie, MDEC
   decodes full 24-bit frames, and the game reaches its "JACKIE CHAN
@@ -169,6 +173,42 @@ build\Release\psxtests.exe
   `PSXCD100` trailer and a local `bios/SCPH1001.BIN` ran
   `--headless 600` with exit 0, `nonblack=153360`, `jit_failures=0`,
   `audio_frames=441000`, `size=640x240`.
+- Yu-Gi-Oh! Forbidden Memories (USA, SLUS-014.11) raw `.cue`/`.bin` image with
+  `SCPH1001.BIN`: BIOS boots, the executable loads, the Konami logo renders,
+  and the game reaches its animated title screen ("PUSH START BUTTON",
+  320x240) at `psxprobe` frame 8000 with 0 JIT compile failures and active SPU
+  audio (`rms=5030.04 peak=32768` after the intro movie stream). Controllable
+  gameplay has not been verified yet.
+  The initial black screen after the BIOS logo was a CD-ROM interrupt timing
+  race: command response bytes were exposed and the completion IRQ was raised
+  on the next system slice, so libcd's synchronous command wrapper returned
+  only after the completion callback had already run; the sound-loader's
+  pending flag was then set after its callback cleared it and never cleared.
+  `CdromDrive::step` delays the command completion IRQ by 84 CD-ROM steps
+  (`COMMAND_IRQ_DELAY_STEPS`, ~25k CPU cycles / ~0.74 ms hardware ACK
+  latency; response FIFO/register polling still sees the bytes immediately),
+  letting the issuing code return and set its pending flags before callbacks
+  run. The later freeze on the Konami logo was the boot CD check in the
+  `WA_MRG.MRG` overlay: it uses Test 04/05 (SCEx counters) and ReadTOC, which
+  were unhandled and returned INT5 errors, so its state machine re-ran the
+  whole GetTN/Init/GetTD/ReadTOC/GetID/Setloc/Setmode/SeekP/Mute/Play/Test
+  sequence forever. `CdromDrive` now returns INT3(stat) for Test 04,
+  INT3(total,success)=(0,0) for Test 05 (the modchip-free emulator baseline
+  used by DuckStation) and stages ReadTOC as INT3(stat) followed by
+  INT2(stat) about 1 second later; these fixes unblock the boot check and
+  reach the title screen. Pressing Cross during the first story scene's
+  fade-in exposed a second ACK-timing race: the earlier 2-slice delay let
+  the Pause completion callback run before the game finished setting its
+  pending flag, so it then polled GetlocL forever; with the realistic 84-step
+  ACK delay the same scripted Cross press advances to the next story scene
+  ("This is it...") at `psxprobe` frame 11200 with 0 JIT failures. Sending
+  Start twice through a headless input script reaches the name-entry screen;
+  its selection cursor (a Gouraud green-to-black crosshair drawn as
+  semi-transparent single lines around a cell, plus green L-shaped
+  semi-transparent polylines for the four corner brackets) now renders after
+  implementing GPU line primitives, and the keyboard/name-entry frame renders
+  at `psxprobe` frame 8300 with 0 JIT failures. Controllable gameplay/name
+  entry beyond this screen has not been verified.
 - Platform identification tests verify raw MODE2/2352 `.bin` and ISO2048 `.bin`
   images are identified as PlayStation before Mega Drive `.bin` fallback, and
   `.cue` sheets with CD data tracks are identified as PlayStation.
@@ -195,11 +235,13 @@ build\Release\psxtests.exe
   colors); `OP` is implemented and RTPS division saturation flags follow the
   hardware UNR rule, but GTE commands `INTPL`, `CDP` and `DCPL` are still
   placeholders and full GTE accuracy is not verified against hardware.
-- **GPU**: software polygons/triangles/rectangles, VMEM transfers, baseline
+- **GPU**: software polygons/triangles/rectangles, monochrome and shaded
+  single lines/polylines (drawing offset/area clipping, endpoint-inclusive
+  rasterization and Gouraud colour interpolation), VMEM transfers, baseline
   ABE semi-transparency blending (all four PSX blend modes, with textured
   polygons using their TPage attribute bits 5-6), texture wrapping,
   textured-Gouraud quad colour interpolation, GP0(E6) mask-bit set/preserve
-  semantics and 24-bit packed display scanout; line commands, dithering,
+  semantics and 24-bit packed display scanout; dithering, exact line patterns,
   interlaced exact rasterization rules and 24-bit deblocking remain
   incomplete. The
   `SceneMetadata` exported to Enhanced/RTX/DLSS is a flat 2D layer per pixel,
@@ -211,18 +253,23 @@ build\Release\psxtests.exe
   (`PSXCD200`) and readable; CD-DA Play/track playback (big-endian stereo,
   ATV0-3 matrix), XA-ADPCM 4-bit stereo/mono sectors at 37.8/18.9 kHz with
   XA filter/current-file handling, and Play/Setfilter/Setmode/Getparam/GetlocL/
-  GetlocP/ADPCTL commands are modelled. XA 8-bit/emphasis modes, the hardware
-  25-point zigzag resampler (linear interpolation is used), sound-map mode,
-  report interrupts and exact mechanical timing remain approximate/unmodelled.
+  GetlocP/GetTN/GetTD/GetID/ReadTOC/Test/ADPCTL commands are modelled. XA
+  8-bit/emphasis modes, the hardware 25-point zigzag resampler (linear
+  interpolation is used), sound-map mode, report interrupts and exact
+  mechanical timing remain approximate/unmodelled; Test 04/05 SCEx counters
+  are stubbed at zero without wobble/SCEx signal modelling.
 - **SPU**: experimental baseline; no reverb, noise generator, pitch modulation
   (PMON), capture buffers or exact per-cycle SPU IRQ timing (IRQ9 is raised on
   matching ADPCM block reads only). CD-DA/XA-ADPCM input mixing is implemented
   through AVOLL/AVOLR and ATTR bit 0; reverb routing for CD input is not.
-  ADSR/volume sweeps use the hardware shift/step/counter formulas with the
-  all-ones rate quirk approximated, and Volume/FIFO writes apply immediately
-  rather than after the documented 44.1 kHz I/O delay. High Quality Audio and
-  Bass Boost are accepted host options but the experimental SPU path does not
-  implement their DSP shaping yet.
+  ADSR/volume sweeps use the hardware shift/step/counter formulas (including
+  negative-phase sweeps), SPU disable keys off voices and ignores key-on,
+  ADPCM start/repeat addresses ignore the low 8-byte-unit bit and wrap at the
+  end of SPU RAM, voice+CD mixing saturates before main volume, and
+  Volume/FIFO writes apply immediately rather than after the documented
+  44.1 kHz I/O delay. High Quality Audio and Bass Boost are accepted host
+  options but the experimental SPU path does not implement their DSP shaping
+  yet.
 - **Peripherals**: no memory cards, no multitap, no analog/DualShock modes, no
   Player 2 input in the machine path.
 - **MDEC/other**: MDEC baseline decodes RLE/IDCT to 4/8-bit mono and

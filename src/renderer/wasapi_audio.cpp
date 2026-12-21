@@ -29,6 +29,7 @@ namespace RetroRecomp {
 		mixer_ = mixer;
 		stop_.store(false);
 		underrunFrames_.store(0);
+		error_.clear();
 		// Prime the ring with a small cushion so the first callbacks never find it
 		// empty while the emulation thread is still producing its first frames.
 		if (mixer_) {

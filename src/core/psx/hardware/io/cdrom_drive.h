@@ -17,6 +17,8 @@ namespace RetroRecomp::psx::spu {
 namespace RetroRecomp::psx::io {
 
 	constexpr auto READ_SECTOR_DELAY_STEPS = 1150; // IRQ delay in CD-ROM steps (each one is 100 CPU cycles)
+	constexpr u32 COMMAND_IRQ_DELAY_STEPS = 84; // ~25k CPU cycles (~0.74 ms) command ACK latency
+	constexpr auto READ_TOC_DELAY_STEPS = 75u * 1505u; // ReadTOC second response (~1 second)
 	constexpr size_t MAX_FIFO_SIZE = 16;
 
 	enum CdromResponseType : u8 {
@@ -170,9 +172,18 @@ namespace RetroRecomp::psx::io {
 		std::deque<std::vector<u8>> m_pending_resp_data {};
 
 		u8 m_reg_int_enable {};
+		// Command responses are queued immediately for register/FIFO reads, but
+		// the CD-ROM interrupt is raised after the hardware command ACK latency
+		// (~25k CPU cycles) so the issuing CPU code can finish. libcd's
+		// synchronous wrappers and game state-update callbacks expect to return
+		// before the completion IRQ runs; firing too early lets callbacks run
+		// before pending-state flags are set and deadlocks the caller.
+		u32 m_command_irq_delay_steps { 0 };
 		u32 m_steps_until_read_sect { READ_SECTOR_DELAY_STEPS };
 		bool m_seek_pending { false };
 		u32 m_steps_until_seek_done { 0 };
+		bool m_read_toc_pending { false };
+		u32 m_steps_until_read_toc_done { 0 };
 
 		buffer m_read_buf {};
 		buffer m_data_buf {};

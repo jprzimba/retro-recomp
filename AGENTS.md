@@ -493,7 +493,7 @@ CD-ROM, digital joypad and experimental ADPCM SPU audio (with CD-DA and
 XA-ADPCM input streaming/mixing), plus the `psxgame`
 host (`ReleasePSX/`, settings.ini, F2 Extras, keyboard/Xbox/PlayStation
 bindings, WASAPI audio, graphics profiles/SceneMetadata) and `psxtests`
-(42 tests). It requires a user-supplied 512 KiB BIOS (no HLE or bundled BIOS);
+(52 tests). It requires a user-supplied 512 KiB BIOS (no HLE or bundled BIOS);
 OpenBIOS did not reach the game screen in the baseline. With SCPH1001.BIN and
 Crash Bandicoot (USA) it boots the BIOS, parses `SYSTEM.CNF`, loads
 `SCUS_949.00` and reaches the Naughty Dog intro logo; checked frames match the
@@ -508,8 +508,18 @@ semi-transparency fixed exploded fight geometry and select-screen panel
 corruption, stopping cyclic GPU DMA linked-list revisits prevents the
 round-end replay transition from hanging the host, and XA-ADPCM streaming
 from the data track now supplies non-silent music while CD-DA tracks decode
-through the Play path. No ePSXe frame comparison was completed, and GTE commands, GPU
-features (lines, 24-bit deblocking), SPU features (reverb/noise/XA, 8-bit XA
+through the Play path. With SCPH1001.BIN and Yu-Gi-Oh! Forbidden Memories
+(USA) the CD-ROM command completion-IRQ ACK delay (84 CD steps, ~0.74 ms),
+ReadTOC staged response and Test 04/05 SCEx-counter responses fix the
+post-BIOS black screen, the Konami-logo boot-check freeze and a story
+fade-in Pause/GetlocL deadlock, reaching the animated title screen and
+name-entry screen (selection cursor rendered via the new GPU line-primitive
+path) at 320x240 with active SPU audio and 0 JIT failures; the SPU also gained
+disable/key-on gating, 16-byte ADPCM address alignment/RAM wrap,
+stereo-aligned queue trimming, volume-sweep/negative-phase and pre-main-volume
+mixing-saturation fixes (controllable gameplay not yet verified). No ePSXe
+frame comparison was completed, and GTE commands, GPU
+features (dithering, 24-bit deblocking), SPU features (reverb/noise/XA, 8-bit XA
 and exact resampling), MDEC timing/stream coverage, memory cards and
 second-player/analog input remain incomplete. The platform stays
 experimental/planned/unsupported (`docs/PSX.md`, `docs/PSX_ARCHITECTURE.md`,

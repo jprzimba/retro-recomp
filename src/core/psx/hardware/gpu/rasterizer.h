@@ -310,7 +310,8 @@ namespace RetroRecomp::psx::renderer {
 			void draw_triangle(Position3 pos, const Color3* col, const TextureInfo* tex_info, DrawCommand::Flags draw_flags);
 
 			void draw_polygon(const DrawCommand::Polygon &polygon);
-			void draw_rectangle(const DrawCommand::Rectangle &polygon);
+			void draw_rectangle(const DrawCommand::Rectangle &rectangle);
+			void draw_line(const DrawCommand::Line &line);
 
 			void extract_draw_data_polygon(const DrawCommand::Polygon &polygon, const std::vector<u32> &gp0_cmd, Position4 &positions, Color4 &colors, TextureInfo &tex_info) const;
 			void extract_draw_data_rectangle(const DrawCommand::Rectangle &rectangle, const std::vector<u32> &gp0_cmd, Position4 &positions, Color4 &colors, TextureInfo &tex_info, Size &size) const;
@@ -318,6 +319,7 @@ namespace RetroRecomp::psx::renderer {
 		private:
 			void draw_polygon_impl(Position4 positions, Color4 colors, TextureInfo tex_info, bool is_quad, DrawCommand::Flags draw_flags);
 			void draw_triangle_textured(Position3 tri_positions, const Color3* col, TextureInfo tex_info, DrawCommand::Flags draw_flags, PixelRenderType pixel_render_type);
+			void draw_line_segment(Position start, Position end, Color start_color, Color end_color, DrawCommand::Flags draw_flags);
 
 			TexelPos calculate_texel_pos(BarycentricCoords bar, s32 area, Texcoord3 uv) const;
 			static gpu::RGB16 calculate_pixel_shaded(Color3 colors, BarycentricCoords bar);

@@ -156,6 +156,72 @@ TEST(psx_gpu_textured_polygon_uses_tpage_transparency_mode) {
     EXPECT_EQ(static_cast<u32>(half.b), 31u);
 }
 
+TEST(psx_gpu_monochrome_line_and_polyline) {
+    gpu::Gpu gpu;
+    resetForDrawing(gpu);
+
+    // 0x40: opaque monochrome single line, colour word 0x0000FF = red.
+    gp0(gpu, 0x400000FFu);
+    gp0(gpu, 10u | (20u << 16));
+    gp0(gpu, 20u | (20u << 16));
+    for (int x = 10; x <= 20; ++x) {
+        const auto p = pixel(gpu, x, 20);
+        EXPECT_EQ(static_cast<u32>(p.r), 31u);
+        EXPECT_EQ(static_cast<u32>(p.g), 0u);
+        EXPECT_EQ(static_cast<u32>(p.b), 0u);
+    }
+    EXPECT_EQ(static_cast<u32>(pixel(gpu, 9, 20).r), 0u);
+    EXPECT_EQ(static_cast<u32>(pixel(gpu, 21, 20).r), 0u);
+
+    // 0x48: opaque monochrome polyline, colour word 0x00FF00 = green.
+    gp0(gpu, 0x4800FF00u);
+    gp0(gpu, 30u | (30u << 16));
+    gp0(gpu, 30u | (40u << 16));
+    gp0(gpu, 40u | (40u << 16));
+    gp0(gpu, 0x55555555u); // termination code
+    for (int y = 30; y <= 40; ++y) {
+        const auto p = pixel(gpu, 30, y);
+        EXPECT_EQ(static_cast<u32>(p.r), 0u);
+        EXPECT_EQ(static_cast<u32>(p.g), 31u);
+    }
+    for (int x = 30; x <= 40; ++x) {
+        const auto p = pixel(gpu, x, 40);
+        EXPECT_EQ(static_cast<u32>(p.r), 0u);
+        EXPECT_EQ(static_cast<u32>(p.g), 31u);
+    }
+    EXPECT_EQ(static_cast<u32>(pixel(gpu, 35, 35).g), 0u); // not filled
+}
+
+TEST(psx_gpu_shaded_and_semitransparent_lines) {
+    gpu::Gpu gpu;
+    resetForDrawing(gpu);
+
+    // 0x50: shaded single line from red (0,0) to blue (10,0).
+    gp0(gpu, 0x500000FFu);
+    gp0(gpu, 0u);
+    gp0(gpu, 0xFF0000u);
+    gp0(gpu, 10u);
+    const auto start = pixel(gpu, 0, 0);
+    const auto middle = pixel(gpu, 5, 0);
+    const auto end = pixel(gpu, 10, 0);
+    EXPECT_TRUE(start.r >= 25);
+    EXPECT_EQ(static_cast<u32>(start.b), 0u);
+    EXPECT_TRUE(end.b >= 25);
+    EXPECT_EQ(static_cast<u32>(end.r), 0u);
+    EXPECT_TRUE(middle.r >= 10);
+    EXPECT_TRUE(middle.b >= 10);
+
+    // 0x42: semi-transparent monochrome line (ABR mode 0 = half).
+    gpu.set_vram_pos<true>(42, 10, 0x7C00u); // blue destination
+    gp0(gpu, 0x42FFFFFFu); // white
+    gp0(gpu, 40u | (10u << 16));
+    gp0(gpu, 44u | (10u << 16));
+    const auto blended = pixel(gpu, 42, 10);
+    EXPECT_EQ(static_cast<u32>(blended.r), 15u);
+    EXPECT_EQ(static_cast<u32>(blended.g), 15u);
+    EXPECT_EQ(static_cast<u32>(blended.b), 31u);
+}
+
 TEST(psx_gpu_untextured_raw_bit_keeps_vertex_colours) {
     gpu::Gpu gpu;
     resetForDrawing(gpu);

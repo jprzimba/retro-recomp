@@ -59,9 +59,12 @@ namespace RetroRecomp::psx::io {
 		m_resp_fifo.clear();
 		m_pending_resp_data.clear();
 		m_reg_int_enable = 0;
+		m_command_irq_delay_steps = 0;
 		m_steps_until_read_sect = READ_SECTOR_DELAY_STEPS;
 		m_seek_pending = false;
 		m_steps_until_seek_done = 0;
+		m_read_toc_pending = false;
+		m_steps_until_read_toc_done = 0;
 		m_read_buf.clear();
 		m_data_buf.clear();
 		m_data_buffer_index = 0;
@@ -261,7 +264,10 @@ namespace RetroRecomp::psx::io {
 	void CdromDrive::step() {
 		m_reg_status.transmit_busy = false;
 
-		if (!m_irq_fifo.empty()) {
+		if (m_command_irq_delay_steps > 0) {
+			--m_command_irq_delay_steps;
+		}
+		if (m_command_irq_delay_steps == 0 && !m_irq_fifo.empty()) {
 			auto irq_triggered = m_irq_fifo.front() & 0b111;
 			auto irq_mask = m_reg_int_enable & 0b111;
 
@@ -278,6 +284,13 @@ namespace RetroRecomp::psx::io {
 				m_seek_pending = false;
 				m_stat_code.seeking = 0;
 				m_read_sector = m_seek_sector;
+				push_response_stat(SecondInt2);
+			}
+		}
+
+		if (m_read_toc_pending) {
+			if (--m_steps_until_read_toc_done == 0) {
+				m_read_toc_pending = false;
 				push_response_stat(SecondInt2);
 			}
 		}
@@ -513,6 +526,7 @@ namespace RetroRecomp::psx::io {
 		m_irq_fifo.clear();
 		m_resp_fifo.clear();
 		m_pending_resp_data.clear();
+		m_read_toc_pending = false;
 
 		LOG_DEBUG_CDROM("CDROM command issued: {} ({:02X})", get_cmd_name(cmd), cmd);
 
@@ -680,6 +694,12 @@ namespace RetroRecomp::psx::io {
 				LOG_DEBUG_CDROM("  CDROM command subfuncion: {:02X}", subfunction);
 
 				switch (subfunction) {
+					case 0x04: // Reset SCEx counters
+						push_response_stat(FirstInt3);
+						break;
+					case 0x05: // Read SCEx counters (total, success)
+						push_response(FirstInt3, { 0x00, 0x00 });
+						break;
 					case 0x20: // Get CDROM BIOS date/version (yy,mm,dd,ver)
 						push_response(
 							FirstInt3,
@@ -694,6 +714,11 @@ namespace RetroRecomp::psx::io {
 				}
 				break;
 			}
+			case 0x1E: // ReadTOC: INT3 immediately, INT2 after ~1 second
+				push_response_stat(FirstInt3);
+				m_read_toc_pending = true;
+				m_steps_until_read_toc_done = READ_TOC_DELAY_STEPS;
+				break;
 			case 0x1A: { // GetID
 				const bool has_disk = !m_disk.is_empty();
 
@@ -749,6 +774,8 @@ namespace RetroRecomp::psx::io {
 		m_reg_status.param_fifo_empty = true;
 		m_reg_status.param_fifo_write_ready = true;
 		m_reg_status.adpcm_fifo_empty = false;
+		// Give the issuing code time to return before the completion IRQ.
+		m_command_irq_delay_steps = COMMAND_IRQ_DELAY_STEPS;
 	}
 
 	void CdromDrive::command_error() {

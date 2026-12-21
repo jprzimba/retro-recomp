@@ -432,6 +432,132 @@ namespace RetroRecomp::psx::renderer {
 			draw_polygon_impl(positions, colors, tex_info, is_quad, *(DrawCommand::Flags*)&rectangle);
 		}
 
+		void Rasterizer::draw_line_segment(Position start, Position end, Color start_color, Color end_color, DrawCommand::Flags draw_flags) {
+			const auto drawing_offset = m_gpu.m_drawing_offset;
+			const s32 x0 = static_cast<s32>(start.x) + static_cast<s32>(drawing_offset.x);
+			const s32 y0 = static_cast<s32>(start.y) + static_cast<s32>(drawing_offset.y);
+			const s32 x1 = static_cast<s32>(end.x) + static_cast<s32>(drawing_offset.x);
+			const s32 y1 = static_cast<s32>(end.y) + static_cast<s32>(drawing_offset.y);
+
+			// Lines clip against the inclusive drawing area and VRAM bounds.
+			const s32 clip_left = std::max<s32>(0, m_gpu.m_drawing_area_top_left.x);
+			const s32 clip_top = std::max<s32>(0, m_gpu.m_drawing_area_top_left.y);
+			const s32 clip_right = std::min<s32>(static_cast<s32>(gpu::VRAM_WIDTH) - 1, m_gpu.m_drawing_area_bottom_right.x);
+			const s32 clip_bottom = std::min<s32>(static_cast<s32>(gpu::VRAM_HEIGHT) - 1, m_gpu.m_drawing_area_bottom_right.y);
+			if (clip_left > clip_right || clip_top > clip_bottom) {
+				return;
+			}
+
+			const s32 dx = x1 - x0;
+			const s32 dy = y1 - y0;
+			const s32 adx = std::abs(dx);
+			const s32 ady = std::abs(dy);
+			const s32 steps = std::max(adx, ady);
+
+			auto interpolate = [steps](u8 a, u8 b, s32 step) -> u8 {
+				if (steps == 0) {
+					return a;
+				}
+				const s32 value = (static_cast<s32>(a) * (steps - step) + static_cast<s32>(b) * step + steps / 2) / steps;
+				return static_cast<u8>(std::clamp<s32>(value, 0, 255));
+			};
+
+			s32 x = x0;
+			s32 y = y0;
+			const s32 sx = (dx >= 0) ? 1 : -1;
+			const s32 sy = (dy >= 0) ? 1 : -1;
+			s32 err = adx - ady;
+
+			for (s32 i = 0; ; ++i) {
+				if (x >= clip_left && x <= clip_right && y >= clip_top && y <= clip_bottom) {
+					const Color color {
+						interpolate(start_color.r, end_color.r, i),
+						interpolate(start_color.g, end_color.g, i),
+						interpolate(start_color.b, end_color.b, i),
+					};
+					const Color3 colors { color, color, color };
+					draw_pixel<PixelRenderType::SHADED>(
+						Position { static_cast<s16>(x), static_cast<s16>(y) },
+						&colors, nullptr, BarycentricCoords { 1, 0, 0 }, 1, draw_flags);
+				}
+				if (x == x1 && y == y1) {
+					break;
+				}
+				const s32 e2 = 2 * err;
+				if (e2 >= -ady) {
+					err -= ady;
+					x += sx;
+				}
+				if (e2 <= adx) {
+					err += adx;
+					y += sy;
+				}
+			}
+		}
+
+		void Rasterizer::draw_line(const DrawCommand::Line &line) {
+			const auto &gp0_cmd = m_gpu.gp0_cmd();
+			if (gp0_cmd.empty()) {
+				return;
+			}
+
+			auto is_terminator = [](u32 word) {
+				return word == 0x55555555u || word == 0x50005000u;
+			};
+
+			const auto draw_flags = *(DrawCommand::Flags*)&line;
+			const bool is_poly = line.is_poly();
+			const bool is_shaded = line.shading == DrawCommand::Shading::Gouraud;
+			const Color first_color = Color::from_gp0(gp0_cmd[0]);
+
+			size_t index = 1;
+			if (!is_poly) {
+				if (is_shaded) {
+					if (index + 3 > gp0_cmd.size()) {
+						return;
+					}
+					const Position v0 = Position::from_gp0(gp0_cmd[index++]);
+					const Color c1 = Color::from_gp0(gp0_cmd[index++]);
+					const Position v1 = Position::from_gp0(gp0_cmd[index++]);
+					draw_line_segment(v0, v1, first_color, c1, draw_flags);
+				} else {
+					if (index + 2 > gp0_cmd.size()) {
+						return;
+					}
+					const Position v0 = Position::from_gp0(gp0_cmd[index++]);
+					const Position v1 = Position::from_gp0(gp0_cmd[index++]);
+					draw_line_segment(v0, v1, first_color, first_color, draw_flags);
+				}
+				return;
+			}
+
+			if (index >= gp0_cmd.size() || is_terminator(gp0_cmd[index])) {
+				return;
+			}
+			Position previous = Position::from_gp0(gp0_cmd[index++]);
+			Color previous_color = first_color;
+
+			while (index < gp0_cmd.size() && !is_terminator(gp0_cmd[index])) {
+				if (is_shaded) {
+					if (index + 2 > gp0_cmd.size()) {
+						break;
+					}
+					const Color next_color = Color::from_gp0(gp0_cmd[index++]);
+					if (is_terminator(gp0_cmd[index])) {
+						break;
+					}
+					const Position next = Position::from_gp0(gp0_cmd[index++]);
+					draw_line_segment(previous, next, previous_color, next_color, draw_flags);
+					previous = next;
+					previous_color = next_color;
+				} else {
+					const Position next = Position::from_gp0(gp0_cmd[index++]);
+					draw_line_segment(previous, next, previous_color, previous_color, draw_flags);
+					previous = next;
+				}
+			}
+		}
+
 		PixelRenderType tex_page_col_to_render_type(u8 tex_page_colors) {
 			switch (tex_page_colors) {
 				case 0:

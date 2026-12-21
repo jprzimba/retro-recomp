@@ -463,3 +463,113 @@ TEST(psx_spu_cd_audio_input_is_silent_when_i2sa_disabled) {
 	EXPECT_EQ(spu.takeSamples(samples.data(), 32), 32u);
 	EXPECT_EQ(peakAbs(samples), 0);
 }
+
+TEST(psx_spu_start_address_ignores_low_bit_and_wraps_ram) {
+	spu::Spu spu;
+	// Block at the last 16-byte-aligned slot in SPU RAM (0x7FFF0). The
+	// register is in 8-byte units, and hardware ignores bit0 so an odd value
+	// must still decode the aligned block instead of reading past RAM.
+	uploadBlock(spu, 0x7FFF0, 0x04, 0x07, 1);
+	configureVoice(spu, 0, 0x1000, 0x3FFF, 0x3FFF, 0x000F, 0x0010, 0xFFFF);
+	spu.writeReg(0x180, 0x3FFF);
+	spu.writeReg(0x182, 0x3FFF);
+	spu.writeReg(0x1AA, 0xC000);
+	spu.writeReg(0x188, 0x0001);
+	spu.step(768 * 128);
+	std::vector<s16> samples(128 * 2);
+	EXPECT_EQ(spu.takeSamples(samples.data(), 128), 128u);
+	EXPECT_TRUE(peakAbs(samples) > 0);
+}
+
+TEST(psx_spu_disable_keys_off_voices_and_ignores_key_on) {
+	spu::Spu spu;
+	uploadBlock(spu, 0, 0x04, 0x07, 1);
+	configureVoice(spu, 0, 0x1000, 0x3FFF, 0x3FFF, 0x000F, 0x0010, 0);
+	spu.writeReg(0x180, 0x3FFF);
+	spu.writeReg(0x182, 0x3FFF);
+	spu.writeReg(0x1AA, 0xC000);
+	spu.writeReg(0x188, 0x0001);
+	spu.step(768 * 32);
+	std::vector<s16> samples(32 * 2);
+	EXPECT_EQ(spu.takeSamples(samples.data(), 32), 32u);
+	EXPECT_TRUE(peakAbs(samples) > 0);
+
+	// SPUCNT bit15=0 is a soft reset/key-off: voices are silenced and forced
+	// to ADSR volume 0 immediately.
+	spu.writeReg(0x1AA, 0x4000);
+	EXPECT_EQ(spu.voiceOnMask(), 0u);
+	EXPECT_EQ(spu.readReg(0x00C), 0u);
+	// Key On writes are ignored while the SPU is disabled.
+	spu.writeReg(0x188, 0x0001);
+	EXPECT_EQ(spu.voiceOnMask(), 0u);
+	spu.step(768 * 32);
+	EXPECT_EQ(spu.takeSamples(samples.data(), 32), 32u);
+	EXPECT_EQ(peakAbs(samples), 0);
+	// Re-enabling does not resurrect the disabled voice.
+	spu.writeReg(0x1AA, 0xC000);
+	spu.step(768 * 32);
+	EXPECT_EQ(spu.takeSamples(samples.data(), 32), 32u);
+	EXPECT_EQ(peakAbs(samples), 0);
+}
+
+TEST(psx_spu_pending_queue_trim_keeps_stereo_frames_aligned) {
+	spu::Spu spu;
+	uploadBlock(spu, 0, 0x04, 0x07, 1);
+	// Right channel silent so a half-sample shift is observable.
+	configureVoice(spu, 0, 0x1000, 0x3FFF, 0x0000, 0x000F, 0x0010, 0);
+	spu.writeReg(0x180, 0x3FFF);
+	spu.writeReg(0x182, 0x3FFF);
+	spu.writeReg(0x1AA, 0xC000);
+	spu.writeReg(0x188, 0x0001);
+	constexpr u32 kFrames = spu::Spu::kSampleRate * 4 + 1; // odd frame count past the cap
+	spu.step(768u * kFrames);
+	spu.step(768u * 16u); // triggers the backlog trim
+	std::vector<s16> samples(64 * 2);
+	EXPECT_EQ(spu.takeSamples(samples.data(), 64), 64u);
+	bool sawLeft = false;
+	for (size_t i = 0; i < 64; ++i) {
+		if (samples[i * 2] != 0) {
+			sawLeft = true;
+		}
+		EXPECT_EQ(samples[i * 2 + 1], 0);
+	}
+	EXPECT_TRUE(sawLeft);
+}
+
+TEST(psx_spu_volume_sweep_steps_and_handles_negative_phase) {
+	spu::Spu spu;
+	// Linear sweep, shift 11 (one step per sample), step 0 (+7/sample).
+	spu.writeReg(0x180, 0x0000); // direct level 0
+	spu.writeReg(0x180, 0x802C); // sweep bit15 + shift 11 + step 0
+	spu.step(768 * 10);
+	const u16 linear = spu.readReg(0x1B8);
+	EXPECT_TRUE(linear >= 60u && linear <= 80u);
+
+	// Negative-phase linear sweep starting from a positive level decreases
+	// gradually toward zero instead of jumping across the sign immediately.
+	spu.writeReg(0x180, 0x2000); // direct level 0x4000
+	spu.writeReg(0x180, 0x902C); // sweep bit15 + negative phase + shift 11
+	spu.step(768);
+	const u16 stepped = spu.readReg(0x1B8);
+	EXPECT_TRUE(stepped > 0x3000u && stepped <= 0x4000u);
+}
+
+TEST(psx_spu_mix_saturates_voices_before_main_volume) {
+	spu::Spu spu;
+	// Filter 0, shift 0, +7 nibbles -> loud constant ADPCM block on two voices.
+	uploadBlock(spu, 0, 0x00, 0x07, 7);
+	configureVoice(spu, 0, 0x1000, 0x3FFF, 0x3FFF, 0x000F, 0x0010, 0);
+	configureVoice(spu, 1, 0x1000, 0x3FFF, 0x3FFF, 0x000F, 0x0010, 0);
+	// Main volume 0x2000 = half. The two voices overflow 16 bits before main
+	// volume; hardware clamps the voice sum to 0x7FFF first (about 16383 out).
+	spu.writeReg(0x180, 0x2000);
+	spu.writeReg(0x182, 0x2000);
+	spu.writeReg(0x1AA, 0xC000);
+	spu.writeReg(0x188, 0x0003);
+	spu.step(768 * 64);
+	std::vector<s16> samples(64 * 2);
+	EXPECT_EQ(spu.takeSamples(samples.data(), 64), 64u);
+	const int tailPeak = peakAbs(samples, 16 * 2, 64 * 2);
+	EXPECT_TRUE(tailPeak > 8000);
+	EXPECT_TRUE(tailPeak <= 16400);
+}
