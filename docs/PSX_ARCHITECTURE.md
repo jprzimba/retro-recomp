@@ -106,11 +106,11 @@ resources/psxgame.rc  standalone icon resource
 
 ## Tests
 
-`psxtests` (target `psxtests`, run by `compile.bat` and CTest; 35 tests)
+`psxtests` (target `psxtests`, run by `compile.bat` and CTest; 36 tests)
 covers disc parsing, JIT/interpreter differential execution, RAM code
 recompilation, cache round-trip, GPU textured-Gouraud/mask-bit behaviour,
-TPage ABR blending, GTE `OP`/division saturation flags and 24-bit packed
-display scanout, SPU key-on/silence and register/DMA/ADSR
+TPage ABR blending, GTE `OP`/division saturation flags, cyclic DMA linked-list
+termination and 24-bit packed display scanout, SPU key-on/silence and register/DMA/ADSR
 regressions, MDEC mono/24-bit decode with scale-table transpose, DMA
 request-mode MDECin/MDECout slices, DICR channel/master flag gating, CD-ROM
 seek-delay/queued-response staging, multi-track CUE/`PSXCD200` track mapping, `PSXCD100`/`PSXCD200` trailers and `ReleasePSX`

@@ -197,7 +197,17 @@ namespace RetroRecomp::psx::memory {
 
 		LOG_DEBUG("Starting DMA linked list transfer: RAM to GPU");
 
+		m_linkedListVisited.reset();
 		while (true) { // for each packet in the linked list
+			const u32 packetWordAddress = (addr & RAM_ADDR_MASK) >> 2;
+			if (m_linkedListVisited.test(packetWordAddress)) {
+				// A cyclic list can be produced when a game reuses a packet buffer
+				// during a transition (Tekken 3 replay/round-end overlap). Real
+				// hardware would spin here; stop after the unique packets instead.
+				LOG_WARN("Stopping cyclic DMA linked list at {:08X}", addr);
+				break;
+			}
+			m_linkedListVisited.set(packetWordAddress);
 			const u32 packet_header = m_ram.read<u32>(addr);
 			auto packet_word_count = packet_header >> 24;
 

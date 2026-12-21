@@ -182,6 +182,33 @@ TEST(psx_dma_dicr_flags_require_channel_and_master_enable) {
     EXPECT_TRUE((f.bus.read32(0x1F8010F4u) & 0x40000000u) == 0);
 }
 
+TEST(psx_dma_linked_list_cycle_is_bounded) {
+    HardwareFixture f;
+    f.dma.reset();
+
+    // Packet A (RAM 0x1000) fills a 16x1 red strip at (0,0) and links to
+    // packet B at 0x1010; B fills blue and links back to A (a cyclic list).
+    // Each fill-rectangle command is header + command + position + size.
+    f.ram.write<u32>(0x1000, (3u << 24) | 0x1010u);
+    f.ram.write<u32>(0x1004, 0x020000FFu);
+    f.ram.write<u32>(0x1008, 0x00000000u);
+    f.ram.write<u32>(0x100C, 0x00010001u);
+    f.ram.write<u32>(0x1010, (3u << 24) | 0x1000u);
+    f.ram.write<u32>(0x1014, 0x02FF0000u);
+    f.ram.write<u32>(0x1018, 0x00000000u);
+    f.ram.write<u32>(0x101C, 0x00010001u);
+
+    f.bus.write32(0x1F8010A0u, 0x1000u); // DMA2 MADR
+    f.bus.write32(0x1F8010A4u, 0u); // DMA2 BCR (unused in linked-list mode)
+    f.bus.write32(0x1F8010A8u, 0x01000401u); // From RAM, linked list, enable
+
+    // A then B run once; the repeated A is discarded and B's blue wins.
+    const auto pixel = gpu::RGB16::from_word(f.gpu.get_vram_pos(0, 0));
+    EXPECT_EQ(static_cast<u32>(pixel.r), 0u);
+    EXPECT_EQ(static_cast<u32>(pixel.g), 0u);
+    EXPECT_EQ(static_cast<u32>(pixel.b), 31u);
+}
+
 TEST(psx_cdrom_seek_response_waits_for_seek_completion) {
     HardwareFixture f;
     f.cdrom.reset();

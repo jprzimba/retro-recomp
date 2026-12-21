@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/psx/hardware/dma_channel.h"
+#include "core/psx/hardware/map.h"
 #include "core/psx/util/log.h"
 #include "core/psx/psx_types.h"
 
@@ -249,6 +250,9 @@ namespace RetroRecomp::psx::memory {
 		u32 m_reg_control { 0x07654321 };
 		DmaInterruptRegister m_reg_interrupt;
 		bool m_irq_pending {};
+		// One bit per RAM word marks packets already visited by the current
+		// GPU linked-list transfer so malformed/cyclic chains cannot hang the host.
+		std::bitset<memory::RAM_SIZE / 4> m_linkedListVisited;
 
 		std::array<DmaChannel, 7> m_channels {};
 
