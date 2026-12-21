@@ -48,16 +48,19 @@ TEST(snes_dsp1_hirom_mapping_status_and_sram) {
     bus.write(0x007000, 0x55);
     EXPECT_EQ(bus.read(0x007000), static_cast<u8>(0x80));
 
-    // HiROM cartridge SRAM remains at banks $30-$3F / $B0-$BF, $6000-$7FFF,
+    // HiROM cartridge SRAM remains at banks $20-$3F / $A0-$BF, $6000-$7FFF,
     // separate from the DSP window in banks $00-$1F.
     bus.write(0x306000, 0x5A);
     EXPECT_EQ(bus.read(0x306000), static_cast<u8>(0x5A));
 
-    // A non-DSP cartridge does not expose the DSP-1 window.
+    // A non-DSP cartridge does not expose the DSP-1 window; $00:7000 is not
+    // HiROM SRAM either (SRAM starts at bank $20), so it reads as unmapped.
     SnesMachine plain;
     EXPECT_TRUE(plain.loadRom(makeDsp1HiRom(0x02)));
     EXPECT_TRUE(!plain.dsp1Enabled());
-    EXPECT_EQ(plain.bus().read(0x007000), static_cast<u8>(0x00));
+    EXPECT_EQ(plain.bus().read(0x007000), static_cast<u8>(0xFF));
+    plain.bus().write(0x007000, 0x12);
+    EXPECT_EQ(plain.bus().read(0x007000), static_cast<u8>(0xFF));
 }
 
 TEST(snes_dsp1_multiply_inverse_and_range_commands) {

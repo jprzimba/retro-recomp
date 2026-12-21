@@ -1,5 +1,5 @@
 #pragma once
-// SNES system memory map: LoROM/HiROM ROM mapping, 128 KiB WRAM and
+// SNES system memory map: LoROM/HiROM/ExHiROM ROM mapping, 128 KiB WRAM and
 // cartridge SRAM (128 KiB, mirrored per the header size).
 //
 // Hardware registers (PPU $2100-$213F, APU/multiply $2140-$2183, CPU/DMA
@@ -76,7 +76,7 @@ namespace RetroRecomp::snes {
 		u8 gsuRead(u32 addr) const;
 		void gsuWrite(u32 addr, u8 value);
 		// Maps the ROM image and allocates WRAM/SRAM. Returns false when the
-		// image is empty or the map mode is not LoROM/HiROM.
+		// image is empty or the map mode is not LoROM/HiROM/ExHiROM.
 		bool load(const SnesRom &rom);
 		// Same without a SnesRom container (tests and tools).
 		bool loadRaw(std::vector<u8> romData, bool hiRom, u32 sramSize);
@@ -167,6 +167,7 @@ namespace RetroRecomp::snes {
 		std::vector<u8> gsuRam_;
 		bool sramDirty_ = false;
 		bool hiRom_ = false;
+		bool exHiRom_ = false;
 		bool fastRom_ = false;
 		bool superFx_ = false;
 		bool superFxGsu2_ = false;

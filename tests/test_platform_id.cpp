@@ -12,6 +12,9 @@ using RetroRecomp::joinPath;
 using RetroRecomp::RomPlatform;
 using RetroRecomp::toWide;
 using RetroRecomp::u8;
+using RetroRecomp::u16;
+using RetroRecomp::u32;
+using RetroRecomp::u64;
 
 namespace {
 
@@ -31,6 +34,42 @@ std::vector<u8> makeSnesLoRom(size_t headerBase = 0) {
     raw[h + 0x1F] = 0xED;
     raw[h + 0x3C] = 0x00;             // emulation reset vector: $0100
     raw[h + 0x3D] = 0x01;
+    return raw;
+}
+
+std::vector<u8> makeSnesExHiRom(u8 mapByte, bool validChecksum) {
+    constexpr u32 kSize = 0x600000;
+    constexpr u32 kHeader = 0x40FFC0;
+    constexpr u32 kDeclared = 0x800000;
+    constexpr u32 kFast = 0x400000;
+    constexpr u32 kSlow = kSize - kFast;
+    std::vector<u8> raw(kSize, 0);
+    std::memcpy(raw.data() + kHeader, "TEST EXHIROM", 12);
+    raw[kHeader + 0x15] = mapByte;
+    raw[kHeader + 0x16] = 0x02;
+    raw[kHeader + 0x17] = 0x0D; // 8 MiB declared
+    raw[kHeader + 0x18] = 0x03; // 8 KiB SRAM
+    raw[kHeader + 0x19] = 0x01; // USA
+    raw[kHeader + 0x3C] = 0x02; // reset vector $F002
+    raw[kHeader + 0x3D] = 0xF0;
+    if (validChecksum) {
+        u64 sum = 0;
+        for (u32 i = 0; i < kDeclared; ++i) {
+            const u32 index = i < kFast ? i : kFast + ((i - kFast) % kSlow);
+            sum += raw[index];
+        }
+        const u16 stored = static_cast<u16>((sum + 2u * 0x1FEu) & 0xFFFFu);
+        const u16 comp = static_cast<u16>(stored ^ 0xFFFFu);
+        raw[kHeader + 0x1C] = static_cast<u8>(comp & 0xFF);
+        raw[kHeader + 0x1D] = static_cast<u8>(comp >> 8);
+        raw[kHeader + 0x1E] = static_cast<u8>(stored & 0xFF);
+        raw[kHeader + 0x1F] = static_cast<u8>(stored >> 8);
+    } else {
+        raw[kHeader + 0x1C] = 0x34;
+        raw[kHeader + 0x1D] = 0x12;
+        raw[kHeader + 0x1E] = 0xCB;
+        raw[kHeader + 0x1F] = 0xED;
+    }
     return raw;
 }
 
@@ -100,6 +139,21 @@ TEST(platform_id_snes_header_wins_over_bin_extension) {
     // header probe runs before the extension fallback.
     const auto info = identifyRomPlatform(makeSnesLoRom(), "mystery.bin");
     EXPECT_EQ(static_cast<int>(info.platform), static_cast<int>(RomPlatform::Snes));
+}
+
+TEST(platform_id_detects_snes_exhirom_header) {
+    const auto info = identifyRomPlatform(makeSnesExHiRom(0x35, true), "exhi.sfc");
+    EXPECT_EQ(static_cast<int>(info.platform), static_cast<int>(RomPlatform::Snes));
+    EXPECT_TRUE(info.detail.find("ExHiROM") != std::string::npos);
+    EXPECT_TRUE(info.detail.find("40FFC0") != std::string::npos);
+    EXPECT_TRUE(RetroRecomp::hasSnesInternalHeader(makeSnesExHiRom(0x35, true)));
+}
+
+TEST(platform_id_accepts_exhirom_with_corrupt_map_byte_and_matching_checksum) {
+    const auto info = identifyRomPlatform(makeSnesExHiRom(0x00, true), "exhi_badmap.sfc");
+    EXPECT_EQ(static_cast<int>(info.platform), static_cast<int>(RomPlatform::Snes));
+    EXPECT_TRUE(info.detail.find("ExHiROM") != std::string::npos);
+    EXPECT_TRUE(info.detail.find("map byte repaired") != std::string::npos);
 }
 
 TEST(platform_id_probe_accounts_for_smc_copier_header) {

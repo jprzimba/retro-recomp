@@ -88,15 +88,22 @@ folder untouched):
   through the SNES pipeline to `ReleaseSNES/<ROM>.exe` (`snes_cache/*.snc`,
   `snesgame` host); reconversion uses the validated cache. Two defects found
   earlier are fixed and tested: the SMD `$AABB` copier-header marker no longer
-  deinterleaves SNES images, and the SNES container's ExLoROM/ExHiROM check no
-  longer reads past the end of images smaller than 4 MiB.
+  deinterleaves SNES images, and the SNES header probe's ExHiROM check no
+  longer reads past the end of images smaller than 4 MiB. ExHiROM (map mode 5)
+  is supported by the ROM container and bus; Tales of Phantasia and Daikaijuu
+  Monogatari 2 (both the `[!]` and `[h1]` dumps) convert and run headlessly with
+  0 JIT failures. Tales of Phantasia also plays its opening credits/scenes,
+  reaches the title menu and enters New Game name entry (headless frame checks
+  with Start input); its APU upload handshake is covered by a port-timing
+  regression and a synthetic JIT instruction-cycle regression.
 - **65C816 frontend + memory map:** `src/core/snes/cpu/` implements the full
   256-opcode decoder, disassembler, `SnesCpuState`, recursive-descent static
   analysis with M/X width tracking, and the reference interpreter (8/16-bit
   binary and BCD ALU, all addressing modes, stack, `MVN`/`MVP`, NMI/IRQ/BRK/
-  COP frames and `RTI`, `WAI`/`STP`); `src/core/snes/bus.*` maps LoROM/HiROM ROM,
-  128 KiB WRAM and SRAM with placeholder `$2000-$5FFF` registers. Evidence:
-  112 `snestests` tests, including the real Super Mario World dump (analysis:
+  COP frames and `RTI`, `WAI`/`STP`); `src/core/snes/bus.*` maps
+  LoROM/HiROM/ExHiROM ROM, 128 KiB WRAM and SRAM with placeholder `$2000-$5FFF`
+  registers. Evidence:
+  121 `snestests` tests, including the real Super Mario World dump (analysis:
   1369 instructions / 172 block entries / 1 indirect site / 0 issues, plus a
   2000-instruction boot slice executed in the reference interpreter).
   `snesretrotool` gained `analyze` and `disasm` commands (`docs/SNES_CPU.md`).

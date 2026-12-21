@@ -22,7 +22,7 @@ namespace RetroRecomp {
 	// Identify the console from the raw file image and its file name.
 	//
 	// Order of evidence:
-	//   1. SNES internal-header probe (LoROM/HiROM map byte + checksum/complement
+	//   1. SNES internal-header probe (LoROM/HiROM/ExHiROM map byte + checksum/complement
 	//      pair + aligned in-range reset vector), checked first because a .bin can
 	//      hold a SNES image and a copier .smc header shifts the offsets. The
 	//      probe mirrors the full parse in RetroRecomp::snes::SnesRom (src/core/snes/rom.cpp);
@@ -33,8 +33,9 @@ namespace RetroRecomp {
 	//   4. Unknown.
 	[[nodiscard]] RomPlatformInfo identifyRomPlatform(const std::vector<u8> &data, const std::string &fileName);
 
-	// True when the image carries a plausible SNES internal header (LoROM/HiROM),
-	// accounting for a 512-byte copier header. The file extension is NOT
+	// True when the image carries a plausible SNES internal header
+	// (LoROM/HiROM/ExHiROM), accounting for a 512-byte copier header. The file
+	// extension is NOT
 	// considered, so callers can use it as pure content evidence - e.g. the
 	// Mega Drive loader uses it to avoid treating an SNES copier image (whose
 	// header can start with the SMD $AABB marker) as an interleaved dump.

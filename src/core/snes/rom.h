@@ -1,8 +1,8 @@
 #pragma once
 // SNES ROM container: .sfc images and .smc dumps with the 512-byte copier
-// header removed, plus internal-header parsing (LoROM/HiROM). This is the
-// SNES platform's ROM layer; it is deliberately separate from the Mega Drive
-// `common/rom.h` so the two platforms can evolve independently.
+// header removed, plus internal-header parsing (LoROM/HiROM/ExHiROM). This is
+// the SNES platform's ROM layer; it is deliberately separate from the Mega
+// Drive `common/rom.h` so the two platforms can evolve independently.
 //
 // Nothing here executes 65C816 code yet: the container only validates the
 // image and exposes the header facts the future decoder/analysis needs.
@@ -20,7 +20,6 @@ namespace RetroRecomp::snes {
 	enum class SnesMapMode {
 		LoRom,
 		HiRom,
-		ExLoRom,
 		ExHiRom,
 		Unknown,
 	};
@@ -56,7 +55,7 @@ namespace RetroRecomp::snes {
 		u16 checksumComputed = 0; // byte sum over the declared power-of-two size
 		bool checksumPairValid = false;
 		bool checksumMatches = false;
-		u32 headerOffset = 0; // 0x7FC0 LoROM / 0xFFC0 HiROM
+		u32 headerOffset = 0; // 0x7FC0 LoROM / 0xFFC0 HiROM / 0x40FFC0 ExHiROM
 		u16 nativeResetVector = 0;
 		u16 emulationResetVector = 0;
 		bool valid = false;

@@ -258,7 +258,7 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
 
 ## Cache identity
 
-`src/core/snes/cache.h`: `kSnesCacheVersion` (currently 3), `kSnesCacheDirName` =
+`src/core/snes/cache.h`: `kSnesCacheVersion` (currently 4), `kSnesCacheDirName` =
 `snes_cache`, `kSnesCacheExtension` = `.snc`, and
 `snesCacheKey(sha, guestStateLayout, hostBackend)` =
 `snes-<layout>-<backend>-v<version>-<sha>`. Cache files (`jit.cpp`

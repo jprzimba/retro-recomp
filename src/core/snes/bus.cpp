@@ -16,11 +16,12 @@ namespace RetroRecomp::snes {
 	} // namespace
 
 	bool SnesBus::load(const SnesRom &rom) {
-		if (rom.info.mapMode != SnesMapMode::LoRom && rom.info.mapMode != SnesMapMode::HiRom) {
+		if (rom.info.mapMode != SnesMapMode::LoRom && rom.info.mapMode != SnesMapMode::HiRom && rom.info.mapMode != SnesMapMode::ExHiRom) {
 			return false;
 		}
 		rom_ = rom.data;
-		hiRom_ = rom.info.mapMode == SnesMapMode::HiRom;
+		hiRom_ = rom.info.mapMode == SnesMapMode::HiRom || rom.info.mapMode == SnesMapMode::ExHiRom;
+		exHiRom_ = rom.info.mapMode == SnesMapMode::ExHiRom;
 		fastRom_ = rom.info.fastRom;
 		if (rom_.empty()) {
 			return false;
@@ -48,6 +49,7 @@ namespace RetroRecomp::snes {
 		}
 		rom_ = std::move(romData);
 		hiRom_ = hiRom;
+		exHiRom_ = false;
 		fastRom_ = false;
 		resetStorage();
 		sram_.assign(sramSize, 0);
@@ -201,9 +203,9 @@ namespace RetroRecomp::snes {
 		const u8 bank = static_cast<u8>(addr >> 16);
 		const u16 off = static_cast<u16>(addr & 0xFFFF);
 		if (hiRom_) {
-			// HiROM: SRAM at banks $00-$3F/$80-$BF, $6000-$7FFF.
-			const bool systemBank = bank <= 0x3F || (bank >= 0x80 && bank <= 0xBF);
-			if (systemBank && off >= 0x6000 && off < 0x8000) {
+			// HiROM/ExHiROM: SRAM at banks $20-$3F/$A0-$BF, $6000-$7FFF.
+			const bool sramBank = (bank >= 0x20 && bank <= 0x3F) || (bank >= 0xA0 && bank <= 0xBF);
+			if (sramBank && off >= 0x6000 && off < 0x8000) {
 				offset = static_cast<u32>(off - 0x6000) % static_cast<u32>(sram_.size());
 				return true;
 			}
@@ -228,6 +230,40 @@ namespace RetroRecomp::snes {
 		const u16 off = static_cast<u16>(addr & 0xFFFF);
 		if (bank == 0x7E || bank == 0x7F) {
 			return false;
+		}
+		if (exHiRom_) {
+			// ExHiROM file layout: 4 MiB fast HiROM (banks $C0-$FF) followed
+			// by a 1-2 MiB slow HiROM region (banks $40-$7F, mirrored across
+			// its actual size). Banks $00-$3F and $80-$BF mirror the upper
+			// 32 KiB of the slow and fast regions respectively.
+			const u32 fastSize = std::min<u32>(0x400000u, static_cast<u32>(rom_.size()));
+			const u32 slowSize = rom_.size() > 0x400000u ? static_cast<u32>(rom_.size() - 0x400000u) : 0u;
+			auto mirror = [](u32 size, u32 pos) -> u32 {
+				return size == 0 ? 0 : (pos % size);
+			};
+			if (bank <= 0x3F) {
+				if (off < 0x8000 || slowSize == 0) {
+					return false;
+				}
+				offset = 0x400000u + mirror(slowSize, (static_cast<u32>(bank) << 16) | off);
+				return true;
+			}
+			if (bank <= 0x7F) {
+				if (slowSize == 0) {
+					return false;
+				}
+				offset = 0x400000u + mirror(slowSize, (static_cast<u32>(bank - 0x40) << 16) | off);
+				return true;
+			}
+			if (bank <= 0xBF) {
+				if (off < 0x8000) {
+					return false;
+				}
+				offset = mirror(fastSize, (static_cast<u32>(bank - 0x80) << 16) | off);
+				return true;
+			}
+			offset = mirror(fastSize, (static_cast<u32>(bank - 0xC0) << 16) | off);
+			return true;
 		}
 		if (sdd1Enabled_ && !hiRom_) {
 			const bool systemBank = bank <= 0x3F || (bank >= 0x80 && bank <= 0xBF);

@@ -40,26 +40,25 @@ namespace RetroRecomp::snes {
 				e_.subRsp(0x20);
 				e_.movRegReg(x64::R15, x64::RCX, Size::Q);
 
-				// Cycle accounting at block entry (same convention as Mega Drive).
-				e_.movRegMem(x64::RAX, x64::R15, offCycles, Size::D);
-				e_.aluRegImm(0, x64::RAX, b_.cycles, Size::D); // ADD rax, cycles
-				e_.movMemReg(x64::R15, offCycles, x64::RAX, Size::D);
-				e_.movRegMem(x64::RAX, x64::R15, offTotalCycles, Size::Q);
-				e_.aluRegImm(0, x64::RAX, b_.cycles, Size::D); // sign-extended add to 64-bit
-				e_.movMemReg(x64::R15, offTotalCycles, x64::RAX, Size::Q);
-
+				// Base instruction cycles are charged after each helper call (see
+				// emitChargeCycles) so bus accesses inside the helper observe the
+				// instruction's start cycle, matching the reference interpreter.
+				// Branch extra cycles are still added inside the helper.
 				for (const SnesIrInsn &item : b_.code) {
 					const SnesInsn &in = item.insn;
 					if (in.mnemonic == SnesMnemonic::Jmp && in.mode == SnesAddrMode::Absolute) {
 						e_.movMemImm(x64::R15, offPc, in.operand & 0xFFFF, Size::W);
+						emitChargeCycles(in.cycles);
 						break;
 					}
 					if (in.mnemonic == SnesMnemonic::Jml && in.mode == SnesAddrMode::AbsoluteLong) {
 						e_.movMemImm(x64::R15, offPc, in.operand & 0xFFFF, Size::W);
 						e_.movMemImm(x64::R15, offPbr, (in.operand >> 16) & 0xFF, Size::B);
+						emitChargeCycles(in.cycles);
 						break;
 					}
 					emitHelperCall(packInsn(in), in.operand);
+					emitChargeCycles(in.cycles);
 					if (snesIrEndsBlock(in)) {
 						break;
 					}
@@ -74,6 +73,18 @@ namespace RetroRecomp::snes {
 			}
 
 		private:
+			void emitChargeCycles(u32 cycles) {
+				if (cycles == 0) {
+					return;
+				}
+				e_.movRegMem(x64::RAX, x64::R15, offCycles, Size::D);
+				e_.aluRegImm(0, x64::RAX, cycles, Size::D);
+				e_.movMemReg(x64::R15, offCycles, x64::RAX, Size::D);
+				e_.movRegMem(x64::RAX, x64::R15, offTotalCycles, Size::Q);
+				e_.aluRegImm(0, x64::RAX, cycles, Size::D);
+				e_.movMemReg(x64::R15, offTotalCycles, x64::RAX, Size::Q);
+			}
+
 			void emitHelperCall(u32 packed, u32 operand) {
 				e_.movRegReg(x64::RCX, x64::R15, Size::Q);
 				e_.movRegImm32(x64::RDX, packed);

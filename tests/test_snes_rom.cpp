@@ -1,6 +1,7 @@
 #include "test_framework.h"
 #include "common/paths.h"
 #include "common/sha256.h"
+#include "core/snes/bus.h"
 #include "core/snes/rom.h"
 #include <cstring>
 #include <filesystem>
@@ -8,6 +9,7 @@
 #include <vector>
 
 using namespace RetroRecomp;
+using RetroRecomp::snes::SnesBus;
 using RetroRecomp::snes::SnesMapMode;
 using RetroRecomp::snes::SnesRom;
 using RetroRecomp::snes::SnesRomInfo;
@@ -45,6 +47,42 @@ std::vector<u8> makeSnesImage(u32 size, u8 mapByte, const char* title, u16 reset
     d[hdr + 0x1D] = static_cast<u8>(comp >> 8);
     d[hdr + 0x1E] = static_cast<u8>(stored & 0xFF);
     d[hdr + 0x1F] = static_cast<u8>(stored >> 8);
+    return d;
+}
+
+// Builds a self-consistent 6 MiB ExHiROM image: 4 MiB fast region followed by
+// a 2 MiB slow region that is mirrored once for the declared 8 MiB checksum.
+std::vector<u8> makeExHiRomImage(const char* title, u16 resetVector) {
+    constexpr u32 kSize = 0x600000;
+    constexpr u32 kHeader = 0x40FFC0;
+    constexpr u32 kDeclared = 0x800000;
+    constexpr u32 kFastSize = 0x400000;
+    constexpr u32 kSlowSize = kSize - kFastSize;
+    std::vector<u8> d(kSize, 0);
+    for (size_t i = 0; i < 21 && title[i] != '\0'; ++i) d[kHeader + i] = static_cast<u8>(title[i]);
+    d[kHeader + 0x15] = 0x35; // FastROM ExHiROM (map mode 5)
+    d[kHeader + 0x16] = 0x02; // ROM + RAM + battery
+    d[kHeader + 0x17] = 0x0D; // 1 << (13 + 10) = 8 MiB declared
+    d[kHeader + 0x18] = 0x03; // 8 KiB SRAM
+    d[kHeader + 0x19] = 0x00; // Japan
+    d[kHeader + 0x1A] = 0x01;
+    d[kHeader + 0x1B] = 0x00;
+    d[kHeader + 0x3C] = static_cast<u8>(resetVector & 0xFF);
+    d[kHeader + 0x3D] = static_cast<u8>(resetVector >> 8);
+
+    u64 sum = 0;
+    for (u32 i = 0; i < kDeclared; ++i) {
+        const u32 index = i < kFastSize ? i : kFastSize + ((i - kFastSize) % kSlowSize);
+        sum += d[index];
+    }
+    // The 4 checksum bytes live in the mirrored slow region, so writing a
+    // checksum/complement pair adds 2 * 0x1FE to the declared byte sum.
+    const u16 stored = static_cast<u16>((sum + 2u * 0x1FEu) & 0xFFFFu);
+    const u16 comp = static_cast<u16>(stored ^ 0xFFFFu);
+    d[kHeader + 0x1C] = static_cast<u8>(comp & 0xFF);
+    d[kHeader + 0x1D] = static_cast<u8>(comp >> 8);
+    d[kHeader + 0x1E] = static_cast<u8>(stored & 0xFF);
+    d[kHeader + 0x1F] = static_cast<u8>(stored >> 8);
     return d;
 }
 
@@ -127,20 +165,59 @@ TEST(snes_bad_reset_vector_is_rejected) {
     EXPECT_TRUE(rom.info.validationMessage.find("reset vector") != std::string::npos);
 }
 
-TEST(snes_unsupported_exhirom_map_reports_planned) {
-    // ExHiROM keeps its header past the 4 MiB window ($0040FFC0), so the test
-    // image must be large enough to hold it.
-    std::vector<u8> raw(0x420000, 0);
-    const u32 hdr = 0x40FFC0;
-    std::memcpy(raw.data() + hdr, "EXHIROM GAME      ", 17);
-    raw[hdr + 0x15] = 0x23; // ExHiROM map mode
-    raw[hdr + 0x3C] = 0x00;
-    raw[hdr + 0x3D] = 0x80;
+TEST(snes_exhirom_header_parses_and_checksum_matches) {
+    std::vector<u8> raw = makeExHiRomImage("EXHIROM GAME", 0xF002);
     SnesRom rom;
-    EXPECT_FALSE(rom.loadFromMemory(raw, "exhi.sfc"));
-    EXPECT_FALSE(rom.info.valid);
+    EXPECT_TRUE(rom.loadFromMemory(raw, "exhi.sfc"));
+    EXPECT_TRUE(rom.info.valid);
     EXPECT_TRUE(rom.info.mapMode == SnesMapMode::ExHiRom);
-    EXPECT_TRUE(rom.info.validationMessage.find("unsupported map mode") != std::string::npos);
+    EXPECT_TRUE(rom.info.fastRom);
+    EXPECT_EQ(rom.info.headerOffset, 0x40FFC0u);
+    EXPECT_TRUE(rom.info.title == "EXHIROM GAME");
+    EXPECT_EQ(rom.info.romSize, 0x800000u);
+    EXPECT_EQ(rom.info.sramSize, 0x2000u);
+    EXPECT_TRUE(rom.info.regionName == "Japan");
+    EXPECT_EQ(rom.info.emulationResetVector, 0xF002u);
+    EXPECT_TRUE(rom.info.checksumPairValid);
+    EXPECT_TRUE(rom.info.checksumMatches);
+    EXPECT_TRUE(rom.info.validationMessage.empty());
+}
+
+TEST(snes_exhirom_bus_maps_fast_slow_and_sram_regions) {
+    std::vector<u8> raw = makeExHiRomImage("EXHIROM MAP", 0xF002);
+    raw[0x000000] = 0xA0; // fast offset $000000 -> $C0:0000
+    raw[0x008000] = 0xA1; // fast offset $008000 -> $C0:8000 / $80:8000
+    raw[0x018000] = 0xA2; // fast offset $018000 -> $C1:8000
+    raw[0x3FFFFF] = 0xA3; // fast offset $3FFFFF -> $FF:FFFF
+    raw[0x400000] = 0xB0; // slow offset $000000 -> $40:0000 / mirrored at $60:0000
+    raw[0x408000] = 0xB1; // slow offset $008000 -> $00:8000
+    raw[0x410000] = 0xB2; // slow offset $010000 -> $41:0000
+    raw[0x418000] = 0xB3; // slow offset $018000 -> $01:8000
+    raw[0x500000] = 0xB4; // slow offset $100000 -> $70:0000 (2 MiB slow mirror)
+
+    SnesRom rom;
+    EXPECT_TRUE(rom.loadFromMemory(raw, "exhi_map.sfc"));
+    SnesBus bus;
+    EXPECT_TRUE(bus.load(rom));
+    EXPECT_EQ(bus.read(0xC00000), static_cast<u16>(0xA0));
+    EXPECT_EQ(bus.read(0xC08000), static_cast<u16>(0xA1));
+    EXPECT_EQ(bus.read(0xC18000), static_cast<u16>(0xA2));
+    EXPECT_EQ(bus.read(0xFFFFFF), static_cast<u16>(0xA3));
+    EXPECT_EQ(bus.read(0x808000), static_cast<u16>(0xA1));
+    EXPECT_EQ(bus.read(0x400000), static_cast<u16>(0xB0));
+    EXPECT_EQ(bus.read(0x600000), static_cast<u16>(0xB0)); // slow region mirror
+    EXPECT_EQ(bus.read(0x008000), static_cast<u16>(0xB1));
+    EXPECT_EQ(bus.read(0x410000), static_cast<u16>(0xB2));
+    EXPECT_EQ(bus.read(0x018000), static_cast<u16>(0xB3));
+    EXPECT_EQ(bus.read(0x700000), static_cast<u16>(0xB4));
+    EXPECT_EQ(bus.read(0x40FFC0), static_cast<u16>(raw[0x40FFC0]));
+
+    // ExHiROM SRAM lives at banks $20-$3F/$A0-$BF, $6000-$7FFF.
+    bus.write(0x206000, 0x5C);
+    EXPECT_EQ(bus.read(0x206000), static_cast<u16>(0x5C));
+    EXPECT_EQ(bus.read(0xA06000), static_cast<u16>(0x5C));
+    EXPECT_EQ(bus.read(0x306000), static_cast<u16>(0x5C));
+    EXPECT_EQ(bus.read(0x006000), static_cast<u16>(0xFF));
 }
 
 TEST(snes_corrupt_map_byte_falls_back_to_matching_checksum) {
@@ -241,12 +318,43 @@ TEST(snes_super_mario_world_header_if_present) {
     EXPECT_EQ(rom.info.emulationResetVector, 0x8000u);
 }
 
+TEST(snes_real_exhirom_roms_when_present) {
+    struct Expected {
+        const char* name;
+        const char* title;
+        u16 resetVector;
+    };
+    const Expected expected[] = {
+        { "Tales of Phantasia (Japan).sfc", "TALES OF PHANTASIA", 0xF01A },
+        { "Daikaijuu Monogatari 2 (J) [!].smc", "DAIKAIJYUMONOGATARI2", 0xFF80 },
+        { "Daikaijuu Monogatari 2 (J) [h1].smc", "DAIKAIJYUMONOGATARI2", 0xFF80 },
+    };
+    for (const Expected& e : expected) {
+        const std::string path = joinPath(findProjectRoot(), std::string("roms\\") + e.name);
+        if (!std::filesystem::exists(toWide(path))) {
+            continue;
+        }
+        SnesRom rom;
+        EXPECT_TRUE(rom.load(path));
+        EXPECT_TRUE(rom.info.valid);
+        EXPECT_TRUE(rom.info.mapMode == SnesMapMode::ExHiRom);
+        EXPECT_EQ(rom.info.headerOffset, 0x40FFC0u);
+        EXPECT_TRUE(rom.info.title == e.title);
+        EXPECT_EQ(rom.info.romSize, 0x800000u);
+        EXPECT_EQ(rom.info.sramSize, 0x2000u);
+        EXPECT_TRUE(rom.info.regionName == "Japan");
+        EXPECT_EQ(rom.info.emulationResetVector, e.resetVector);
+        EXPECT_TRUE(rom.info.checksumPairValid);
+        if (std::string(e.name).find("[h1]") == std::string::npos) {
+            EXPECT_TRUE(rom.info.checksumMatches);
+        }
+    }
+}
+
 TEST(snes_image_without_header_reports_missing_header) {
-    // A 512 KiB image with no recognisable header must not fall through to
-    // the ExLoROM/ExHiROM check: that branch reads $0040FFD5, which only
-    // exists past the 4 MiB window (it used to read out of bounds for any
-    // image between 320 KiB and 4 MiB, crashing the launcher on a garbage
-    // SNES image).
+    // A 512 KiB image with no recognisable header must not read the ExHiROM
+    // header at $0040FFC0 (it used to read out of bounds for any image between
+    // 320 KiB and 4 MiB, crashing the launcher on a garbage SNES image).
     std::vector<u8> raw(0x80000, 0x5A);
     SnesRom rom;
     EXPECT_FALSE(rom.loadFromMemory(raw, "garbage.sfc"));

@@ -56,17 +56,23 @@ never re-scoped to SNES.
 - Supported images: raw `.sfc` dumps and `.smc`/`.swc` copier dumps. A 512-byte
   copier header is detected by `size % 1024 == 512` and stripped before
   hashing and header parsing; the original file on disk is never modified.
-- The internal header lives at `$007FC0` (LoROM) or `$00FFC0` (HiROM).
-  ExLoROM/ExHiROM (header past the 4 MiB window) are recognised by the
-  container but not yet supported and are reported as planned.
+- The internal header lives at `$007FC0` (LoROM), `$00FFC0` (HiROM) or
+  `$40FFC0` (ExHiROM, map-mode nibble 5, used by Tales of Phantasia and
+  Daikaijuu Monogatari 2). ExHiROM images are 4 MiB of fast HiROM followed by
+  a 1-2 MiB slow HiROM region; banks `$C0-$FF` and the upper 32 KiB of
+  `$80-$BF` map the fast region, banks `$40-$7F` and the upper 32 KiB of
+  `$00-$3F` map the slow region mirrored across its actual size, and SRAM
+  lives at `$20-$3F`/`$A0-$BF`, `$6000-$7FFF`. ExLoROM is not a real SNES
+  layout (the ExHiROM map byte is 5, not 2/3) and is not supported.
 - Header fields parsed by `RetroRecomp::snes::SnesRom` (`src/core/snes/rom.h`):
   title, map mode, cartridge type, ROM/SRAM size codes, region, developer,
   version, checksum/complement pair, native and emulation reset vectors.
 - Checksum rule: 16-bit byte sum over the image as if it were the declared
   power-of-two size; the four checksum/complement bytes add `0x1FE`; the pair
   must XOR to `$FFFF`; a mismatch with the computed sum is a warning, not a
-  rejection.
-- Validation: image >= 32 KiB, LoROM/HiROM map mode, in-range emulation reset
+  rejection. For ExHiROM the declared 8 MiB sum mirrors the slow region
+  (5 MiB -> 4 MiB + 4x last 1 MiB; 6 MiB -> 4 MiB + 2x last 2 MiB).
+- Validation: image >= 32 KiB, LoROM/HiROM/ExHiROM map mode, in-range emulation reset
   vector (odd vectors are valid 65C816 instruction addresses; Mortal Kombat 3
   and Ultimate Mortal Kombat 3 reset to `$83D7`). A corrupt map-mode byte is accepted when the header's
   checksum/complement pair and computed checksum match the image at that
@@ -75,6 +81,11 @@ never re-scoped to SNES.
   so this real-cartridge header defect must remain valid. Super Mario World:
   512-byte SMC header stripped to 512 KiB LoROM, title `SUPER MARIOWORLD`,
   USA, 2 KiB SRAM, checksum `A0DA` matching, emulation reset `$8000`.
+- **ExHiROM evidence:** Tales of Phantasia (Japan) boots through the opening
+  credits/scenes to the title menu and New Game name entry under headless Start
+  input; both Daikaijuu Monogatari 2 dumps convert and run with 0 JIT failures.
+  The APU upload handshake timing and JIT per-instruction cycle accounting are
+  covered by `snestests`.
 - **Region timing**: header region codes 02h-0Ch and 11h are recognised as
   PAL/SECAM 50 Hz (`SnesRomInfo::pal`). The machine configures PPU STAT78 bit
   4 (PAL frame-rate strap) and uses PAL frame/visible cycle budgets plus a
@@ -124,9 +135,13 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   native blocks with native PC/branch code, helper calls for instruction
   semantics, relocatable via `SnesCpuState::execHelper`, width variants) and
   the conversion workflow (`recompiler.*`: analysis → compile → persistent
-  `.snc` cache). `snes_cache/<snes-cpu65c816-v1-x64-v3-sha256>.snc`
-  (`kSnesCacheVersion = 3`).
-- `src/core/snes/bus.*` - LoROM/HiROM ROM map with mirroring, 128 KiB WRAM and
+  `.snc` cache). `snes_cache/<snes-cpu65c816-v1-x64-v4-sha256>.snc`
+  (`kSnesCacheVersion = 4`). Base instruction cycles are charged after each
+  helper call so APU/bus accesses observe the instruction's start cycle (same
+  convention as the reference interpreter), while taken-branch penalties are
+  added inside the helper.
+- `src/core/snes/bus.*` - LoROM/HiROM/ExHiROM ROM map with mirroring (ExHiROM
+  fast 4 MiB region plus the mirrored 1-2 MiB slow region), 128 KiB WRAM and
   cartridge SRAM; hardware registers routed through `SnesIo`. LoROM cartridges
   with header cartridge type `$F3` route `$6000-$7FFF` in the system banks to
   the Cx4 coprocessor. Super FX cartridges expose the GSU RAM/ROM windows, and
@@ -203,8 +218,11 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
   8-voice S-DSP decodes BRR samples at full 16-bit DAC scale with Gaussian
   interpolation and 12-sample ring look-ahead, pitch/PMON, ADSR/GAIN, noise and
   echo/FIR, producing stereo 32 kHz audio resampled to 44.1 kHz and pushed to
-  the shared `AudioMixer`/WASAPI output. Experimental accuracy notes are in
-  `docs/SNES_AUDIO.md`.
+  the shared `AudioMixer`/WASAPI output. APU output-port writes made while the
+  SPC700 instruction has not yet been budgeted by the CPU clock are held until
+  the CPU/APU clock reaches the write cycle, preserving the hardware handshake
+  ordering used by Tales of Phantasia's three-byte upload loop. Experimental
+  accuracy notes are in `docs/SNES_AUDIO.md`.
 - `src/core/snes/machine.*` ? owns the CPU, JIT, bus, PPU, GSU and APU; runs one
   video frame at a time (NTSC 59.92 Hz or PAL 50 Hz per header region; visible
   period, VBlank + NMI), captures VRAM/CGRAM/OAM after the last visible row's

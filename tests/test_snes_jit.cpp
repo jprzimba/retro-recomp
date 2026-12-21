@@ -117,6 +117,83 @@ TEST(snes_jit_recompiles_self_modified_wram_block) {
     EXPECT_EQ(jitMachine.jitStats().compileFailures, 0);
 }
 
+TEST(snes_jit_port_sync_uses_instruction_start_cycles) {
+    // The JIT must charge each instruction's base cycles after its helper call
+    // so bus accesses inside the helper observe the instruction's start cycle,
+    // matching the reference interpreter. The SPC700 program below publishes
+    // port 0 at SPC cycle 14; with 20 NOPs (40 CPU cycles) before LDA $2140,
+    // the CPU read at cycle 40 must still see 0. A block-level upfront cycle
+    // charge would expose the end-of-block cycle (~52) and read 0xAA.
+    std::vector<u8> raw(0x8000, 0);
+    size_t at = 0;
+    for (int i = 0; i < 20; ++i) raw[at++] = 0xEA; // NOP (2 cycles each)
+    const u8 code[] = {
+        0xAF, 0x40, 0x21, 0x00, // LDA $002140 (port 0)
+        0x8D, 0x00, 0x03,       // STA $0300
+        0xDB,                   // STP
+    };
+    std::memcpy(raw.data() + at, code, sizeof code);
+    raw[0x7FFC] = 0x00;
+    raw[0x7FFD] = 0x80;
+
+    auto setupApu = [](SnesMachine& machine) {
+        const u8 program[] = {
+            0xE8, 0xAA, // MOV A,#$AA (2 cycles)
+            0x00, 0x00, 0x00, 0x00, // NOP x4 (8 cycles)
+            0xC4, 0xF4, // MOV $F4,A (output port 0 write at SPC cycle 14)
+            0xFF,       // STOP
+        };
+        for (size_t i = 0; i < sizeof program; ++i) {
+            machine.apu().spcWrite(static_cast<u16>(0x0200 + i), program[i]);
+        }
+        machine.apu().spc().enterUserCode(0x0200);
+    };
+
+    SnesMachine interpMachine;
+    SnesMachine jitMachine;
+    EXPECT_TRUE(interpMachine.loadRomData(raw, false, 0));
+    EXPECT_TRUE(jitMachine.loadRomData(raw, false, 0));
+    interpMachine.setUseJit(false);
+    jitMachine.setUseJit(true);
+    setupApu(interpMachine);
+    setupApu(jitMachine);
+    interpMachine.runFrame(0);
+    jitMachine.runFrame(0);
+    EXPECT_EQ(interpMachine.cpu().stopped, 1);
+    EXPECT_EQ(jitMachine.cpu().stopped, 1);
+    EXPECT_EQ(interpMachine.bus().wram()[0x300], static_cast<u8>(0x00));
+    EXPECT_EQ(jitMachine.bus().wram()[0x300], static_cast<u8>(0x00));
+    EXPECT_TRUE(interpMachine.bus().wram() == jitMachine.bus().wram());
+    EXPECT_TRUE(sameCpuState(interpMachine.cpu(), jitMachine.cpu()));
+    EXPECT_EQ(jitMachine.jitStats().compileFailures, 0);
+}
+
+TEST(snes_tales_sound_upload_preserves_packet_bytes_when_present) {
+    // End-to-end regression for the APU port handshake race seen in Tales of
+    // Phantasia: the CPU streams a sound-driver block from WRAM $7FD100 into
+    // APU RAM through the sound driver's three-byte-per-handshake port
+    // protocol. Every uploaded byte must match the source stream.
+    const std::string path = joinPath(findProjectRoot(), "roms\\Tales of Phantasia (Japan).sfc");
+    if (!std::filesystem::exists(toWide(path))) {
+        return;
+    }
+    SnesRom rom;
+    EXPECT_TRUE(rom.load(path));
+    EXPECT_TRUE(rom.info.mapMode == SnesMapMode::ExHiRom);
+    SnesMachine machine;
+    EXPECT_TRUE(machine.loadRom(rom));
+    machine.setUseJit(true);
+    for (int i = 0; i < 550; ++i) {
+        machine.runFrame(0);
+    }
+    const auto& wram = machine.bus().wram();
+    const auto& aram = machine.apu().aram();
+    for (u32 i = 0; i < 0x100; ++i) {
+        EXPECT_EQ(aram[0x4020 + i], wram[0x1D120 + i]);
+    }
+    EXPECT_EQ(machine.jitStats().compileFailures, 0);
+}
+
 TEST(snes_jit_blocks_end_in_ret) {
     const std::vector<u8> raw = makeSyntheticRom();
     SnesMachine machine;

@@ -104,7 +104,7 @@ TEST(snes_real_roms_sram_windows_when_present) {
         EXPECT_EQ(rom.info.sramSize, 2048u);
         SnesMachine machine;
         EXPECT_TRUE(machine.loadRom(rom));
-        const u32 sramAddr = rom.info.mapMode == SnesMapMode::HiRom ? 0x006000u : 0x700000u;
+        const u32 sramAddr = (rom.info.mapMode == SnesMapMode::HiRom || rom.info.mapMode == SnesMapMode::ExHiRom) ? 0x206000u : 0x700000u;
         machine.bus().write(sramAddr, 0x6D);
         machine.bus().write(sramAddr + 1, 0xB6);
         EXPECT_TRUE(machine.bus().sramDirty());

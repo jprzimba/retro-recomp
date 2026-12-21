@@ -47,6 +47,24 @@ namespace RetroRecomp::snes {
 			return static_cast<u16>(sum & 0xFFFFu);
 		}
 
+		// ExHiROM images are 4 MiB of fast HiROM followed by a 1-2 MiB slow
+		// HiROM region that is mirrored up to the declared 8 MiB checksum size
+		// (Fullsnes: 5 MiB -> 4 MiB + 4x last 1 MiB; 6 MiB -> 4 MiB + 2x last
+		// 2 MiB).
+		u16 computeExHiRomChecksum(const std::vector<u8> &d, u32 declaredSize) {
+			if (declaredSize == 0 || d.size() <= 0x400000u) {
+				return 0;
+			}
+			const u64 slowSize = static_cast<u64>(d.size() - 0x400000u);
+			u64 sum = 0;
+			for (u64 i = 0; i < declaredSize; ++i) {
+				const size_t index = i < 0x400000u ? static_cast<size_t>(i)
+												   : static_cast<size_t>(0x400000u + ((i - 0x400000u) % slowSize));
+				sum += d[index];
+			}
+			return static_cast<u16>(sum & 0xFFFFu);
+		}
+
 	} // namespace
 
 	const char* snesMapModeName(SnesMapMode mode) {
@@ -55,8 +73,6 @@ namespace RetroRecomp::snes {
 				return "LoROM";
 			case SnesMapMode::HiRom:
 				return "HiROM";
-			case SnesMapMode::ExLoRom:
-				return "ExLoROM";
 			case SnesMapMode::ExHiRom:
 				return "ExHiROM";
 			case SnesMapMode::Unknown:
@@ -193,9 +209,10 @@ namespace RetroRecomp::snes {
 		};
 		std::vector<Candidate> candidates;
 		// Map-mode byte layout: bit5 marks a valid SNES map-mode value (0x20..0x3F),
-		// the low nibble selects Lo(0)/Hi(1)/ExLo(2)/ExHi(3) and bit4 marks the
-		// FastROM variants (0x30..0x33). Requiring bit5 keeps a zeroed byte from
-		// aliasing as LoROM.
+		// the low nibble selects the cartridge layout (0=LoROM, 1=HiROM,
+		// 2=LoROM+S-DD1, 3=LoROM+SA-1, 5=ExHiROM) and bit4 marks the FastROM
+		// variants (0x30..0x35). Requiring bit5 keeps a zeroed byte from aliasing
+		// as LoROM.
 		auto layoutNibble = [](u8 m) { return static_cast<u8>(m & 0x0F); };
 		if (data.size() >= 0x8000 && (data[0x7FD5] & 0x20) != 0 && layoutNibble(data[0x7FD5]) == 0x0) {
 			candidates.push_back({ 0x7FC0, SnesMapMode::LoRom, data[0x7FD5] });
@@ -209,6 +226,12 @@ namespace RetroRecomp::snes {
 		}
 		if (data.size() >= 0x10000 && (data[0xFFD5] & 0x20) != 0 && layoutNibble(data[0xFFD5]) == 0x1) {
 			candidates.push_back({ 0xFFC0, SnesMapMode::HiRom, data[0xFFD5] });
+		}
+		// ExHiROM keeps its header past the 4 MiB fast region at $40FFC0
+		// (map mode 5, $25/$35). It is the format used by Tales of Phantasia
+		// and Daikaijuu Monogatari 2.
+		if (data.size() >= 0x410000 && (data[0x40FFD5] & 0x20) != 0 && layoutNibble(data[0x40FFD5]) == 0x5) {
+			candidates.push_back({ 0x40FFC0, SnesMapMode::ExHiRom, data[0x40FFD5] });
 		}
 
 		if (candidates.empty()) {
@@ -225,6 +248,7 @@ namespace RetroRecomp::snes {
 			const Fallback fallbacks[] = {
 				{ 0x7FC0, SnesMapMode::LoRom },
 				{ 0xFFC0, SnesMapMode::HiRom },
+				{ 0x40FFC0, SnesMapMode::ExHiRom },
 			};
 			for (const Fallback &fb : fallbacks) {
 				if (data.size() < fb.offset + 0x40) {
@@ -240,7 +264,10 @@ namespace RetroRecomp::snes {
 					continue;
 				}
 				const u32 declared = 1u << (sizeCode + 10);
-				if (computeSnesChecksum(data, declared) != stored) {
+				const u16 computed = fb.mode == SnesMapMode::ExHiRom
+					? computeExHiRomChecksum(data, declared)
+					: computeSnesChecksum(data, declared);
+				if (computed != stored) {
 					continue;
 				}
 				candidates.push_back({ fb.offset, fb.mode, data[fb.offset + 0x15] });
@@ -250,18 +277,7 @@ namespace RetroRecomp::snes {
 		}
 
 		if (candidates.empty()) {
-			// ExLoROM/ExHiROM keep the header past the 4 MiB window; recognise the
-			// mode so the message names it, but the container does not support it
-			// yet. The header lives at file offset $0040FFC0, so the image must
-			// actually hold that offset before it is read (a 512 KiB image passes
-			// a plain >= $50000 check and used to read out of bounds here).
-			if (data.size() >= 0x410000 && (data[0x40FFD5] & 0x20) != 0 && (layoutNibble(data[0x40FFD5]) == 0x2 || layoutNibble(data[0x40FFD5]) == 0x3)) {
-				info.mapMode = (layoutNibble(data[0x40FFD5]) == 0x2) ? SnesMapMode::ExLoRom : SnesMapMode::ExHiRom;
-				info.headerOffset = 0x40FFC0;
-				info.validationMessage = std::string("unsupported map mode ") + snesMapModeName(info.mapMode) + " (planned; only LoROM and HiROM containers are handled)";
-				return false;
-			}
-			info.validationMessage = "no SNES internal header found at $007FC0 or $00FFC0";
+			info.validationMessage = "no SNES internal header found at $007FC0, $00FFC0 or $40FFC0";
 			return false;
 		}
 
@@ -311,7 +327,9 @@ namespace RetroRecomp::snes {
 
 		info.checksumPairValid = ((info.checksum ^ info.checksumComplement) == 0xFFFF);
 		if (info.romSize != 0 && info.romSize <= 64u * 1024u * 1024u) {
-			info.checksumComputed = computeSnesChecksum(data, info.romSize);
+			info.checksumComputed = info.mapMode == SnesMapMode::ExHiRom
+				? computeExHiRomChecksum(data, info.romSize)
+				: computeSnesChecksum(data, info.romSize);
 			info.checksumMatches = (info.checksumComputed == info.checksum);
 		}
 		if (!info.checksumPairValid) {
