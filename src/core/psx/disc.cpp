@@ -143,7 +143,7 @@ namespace RetroRecomp::psx {
 			return {};
 		}
 
-		bool findFirstDataCueTrack(const std::vector<PsxCueTrack> &tracks, const PsxCueTrack* &out) {
+		bool findFirstDataCueTrack(const std::vector<PsxCueTrack> &tracks, const PsxCueTrack*&out) {
 			for (const auto &t : tracks) {
 				if (!t.audio) {
 					out = &t;
