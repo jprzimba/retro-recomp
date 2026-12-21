@@ -96,6 +96,16 @@ echo          path without DLSS. Check your network connection and rerun
 echo          compile.bat to enable DLSS.
 :deps_done
 
+rem --- Fetch the small 7-Zip console extractor for .7z ROM archives --------
+rem Windows' bundled tar.exe extracts .zip/.rar, but it lacks the LZMA/LZMA2
+rem codecs needed by .7z archives. 7zr.exe is the standalone public-domain
+rem 7-Zip console extractor (about 600 KB); it is copied next to the launcher
+rem and tools by CMake. If the download fails, .zip/.rar still work.
+set "SEVENZIP_ROOT=%~dp0third_party\7zip"
+echo [deps] Checking 7-Zip console extractor in "%SEVENZIP_ROOT%"...
+call :ensure_file "https://www.7-zip.org/a/7zr.exe" "%SEVENZIP_ROOT%\7zr.exe"
+if errorlevel 1 echo WARNING: 7zr.exe could not be downloaded; .7z ROM archives will be unavailable until it is placed in third_party\7zip.
+
 rem --- Configure ------------------------------------------------------------
 rem Always re-run CMake so newly downloaded third_party/dlss files (and any
 rem CMakeLists.txt changes) are picked up by an existing build directory.

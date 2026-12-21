@@ -99,13 +99,20 @@ Current Mega Drive implementation:
 - Native Win32 launcher with:
   - automatic detection of `Shinobi III.bin` in the project root
   - ROM browsing (`.bin`, `.md`, `.gen`, `.smd`, `.smc`, `.sfc`, `.swc`,
-    `.fig`), including multi-select, with automatic console identification
+    `.fig`, `.cue`, `.iso`, plus compressed `.zip`, `.rar` and `.7z`
+    archives), including multi-select, with automatic console identification
     on load (SNES internal header, Mega Drive `SEGA` signature, then
     extension) - SNES ROMs show their header but keep Recompile/Start
     disabled until the SNES pipeline exists (see
     [SNES documentation](docs/SNES.md))
-  - multi-ROM conversion queue: Browse accepts several ROMs at once
-    (Ctrl+click); they queue with per-item status, **Recompile ROM**
+  - compressed ROM archives: `.zip`/`.rar` (Windows `tar.exe`) and `.7z`
+    (`7zr.exe` fetched by `compile.bat`) are extracted into the
+    content-keyed `build/archive_cache/` directory; every supported ROM image
+    found inside an archive is added to the conversion queue (a multi-ROM
+    archive queues all of its entries), while non-ROM files such as
+    `readme.txt` are skipped
+  - multi-ROM conversion queue: Browse accepts several ROMs or archives at
+    once (Ctrl+click); they queue with per-item status, **Recompile ROM**
     converts them sequentially, each converted ROM leaves the queue
     automatically and is packaged as its own `<ROM>.exe` in `Release/`
     (failures stay listed for retry/removal), and selecting a queued
@@ -149,7 +156,10 @@ Current Mega Drive implementation:
 No third-party libraries are required for the Classic build. `compile.bat`
 automatically fetches the optional NVIDIA DLSS SDK v310.9.16 (headers,
 `nvsdk_ngx_s.lib`, `nvngx_dlss.dll`) into gitignored `third_party/dlss/` when
-missing; an offline build still compiles without DLSS. The DXR/Enhanced shaders
+missing; an offline build still compiles without DLSS. It also fetches the
+standalone public-domain `7zr.exe` console extractor into gitignored
+`third_party/7zip/` for `.7z` ROM archives; `.zip` and `.rar` extraction uses
+Windows' bundled `tar.exe` (Windows 10 1803+). The DXR/Enhanced shaders
 are compiled with the Windows SDK `dxc.exe`. The launcher otherwise links only
 against Windows system libraries (D3D11, D3D12, DXGI, D3DCompiler, WASAPI,
 XInput, common controls).

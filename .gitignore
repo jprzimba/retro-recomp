@@ -30,8 +30,9 @@ cmake_install.cmake
 *.opendb
 *.log
 
-# Downloaded third-party SDKs (fetched by compile.bat)
+# Downloaded third-party SDKs/tools (fetched by compile.bat)
 /third_party/dlss/
+/third_party/7zip/
 
 # Runtime output: generated recompilation caches, screenshots, diagnostics
 /cache/

@@ -259,6 +259,10 @@ snesretrotool.exe convert "roms\Super Mario World (U) [!].smc"
 per-console filters in the Browse dialog), identifies the console on load
 (`src/common/platform_id.*`: SNES internal-header probe first, then the
 `SEGA` signature, then extension) and displays the SNES container header.
+Compressed ROM archives (`.zip`, `.rar`, `.7z`) are also accepted: the
+launcher extracts them into the content-keyed `build/archive_cache/` directory
+and queues every supported ROM image inside, so a multi-ROM archive adds all
+of its entries to the conversion queue.
 
 - **Recompile ROM** for a SNES image runs the SNES pipeline on a worker
   thread: validates the ROM, analyzes it, precompiles 342 blocks for the
