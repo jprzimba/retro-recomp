@@ -37,7 +37,7 @@ namespace RetroRecomp::snes {
 		}
 
 		template <typename T>
-		bool readVector(StateReader &r, std::vector<T> &v, size_t expectedSize, std::string &error, const char *name) {
+		bool readVector(StateReader &r, std::vector<T> &v, size_t expectedSize, std::string &error, const char* name) {
 			const u32 count = r.pod<u32>();
 			if (!r.ok() || count != expectedSize) {
 				error = std::string("save-state ") + name + " size mismatch";
@@ -433,7 +433,7 @@ namespace RetroRecomp::snes {
 		return true;
 	}
 
-	bool SnesMachine::loadStateFromMemory(const u8 *data, size_t size, std::string &error) {
+	bool SnesMachine::loadStateFromMemory(const u8* data, size_t size, std::string &error) {
 		if (!rom_.info.valid || rom_.data.empty()) {
 			error = "no SNES ROM loaded";
 			return false;
@@ -465,7 +465,7 @@ namespace RetroRecomp::snes {
 			error = "SNES save state belongs to a different ROM";
 			return false;
 		}
-		const u8 *payload = data + kSnesStateHeaderSize;
+		const u8* payload = data + kSnesStateHeaderSize;
 		if (crc32(payload, payloadSize) != payloadCrc) {
 			error = "SNES save-state checksum mismatch";
 			return false;
@@ -545,9 +545,7 @@ namespace RetroRecomp::snes {
 		std::vector<u8> wram;
 		std::vector<u8> sram;
 		std::vector<u8> gsuRam;
-		if (!readVector(r, wram, 128u * 1024u, error, "WRAM") ||
-			!readVector(r, sram, bus_.sram_.size(), error, "SRAM") ||
-			!readVector(r, gsuRam, bus_.gsuRam_.size(), error, "GSU RAM")) {
+		if (!readVector(r, wram, 128u * 1024u, error, "WRAM") || !readVector(r, sram, bus_.sram_.size(), error, "SRAM") || !readVector(r, gsuRam, bus_.gsuRam_.size(), error, "GSU RAM")) {
 			return false;
 		}
 		const bool hiRom = r.pod<bool>();
@@ -590,9 +588,7 @@ namespace RetroRecomp::snes {
 		std::vector<u8> vram;
 		std::vector<u16> cgram;
 		std::vector<u8> oam;
-		if (!readVector(r, vram, 0x10000, error, "VRAM") ||
-			!readVector(r, cgram, 256, error, "CGRAM") ||
-			!readVector(r, oam, 544, error, "OAM")) {
+		if (!readVector(r, vram, 0x10000, error, "VRAM") || !readVector(r, cgram, 256, error, "CGRAM") || !readVector(r, oam, 544, error, "OAM")) {
 			return false;
 		}
 		SnesPpu ppu {};
@@ -880,7 +876,7 @@ namespace RetroRecomp::snes {
 		framebuffer_.activeTop = activeTop;
 		framebuffer_.activeBottom = activeBottom;
 
-		void *const savedExecHelper = cpu_.execHelper;
+		void* const savedExecHelper = cpu_.execHelper;
 		cpu_ = cpu;
 		cpu_.bus = &bus_;
 		cpu_.execHelper = savedExecHelper;
@@ -945,7 +941,7 @@ namespace RetroRecomp::snes {
 			error = "cannot create SNES save state: " + path;
 			return false;
 		}
-		out.write(reinterpret_cast<const char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+		out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
 		out.flush();
 		const bool ok = static_cast<bool>(out);
 		out.close();
@@ -978,7 +974,7 @@ namespace RetroRecomp::snes {
 		}
 		std::vector<u8> bytes(static_cast<size_t>(fileSize));
 		in.seekg(0);
-		in.read(reinterpret_cast<char *>(bytes.data()), fileSize);
+		in.read(reinterpret_cast<char*>(bytes.data()), fileSize);
 		if (!in) {
 			error = "failed to read SNES save state: " + path;
 			return false;
