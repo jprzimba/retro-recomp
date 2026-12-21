@@ -493,7 +493,7 @@ CD-ROM, digital joypad and experimental ADPCM SPU audio (with CD-DA and
 XA-ADPCM input streaming/mixing), plus the `psxgame`
 host (`ReleasePSX/`, settings.ini, F2 Extras, keyboard/Xbox/PlayStation
 bindings, WASAPI audio, graphics profiles/SceneMetadata) and `psxtests`
-(52 tests). It requires a user-supplied 512 KiB BIOS (no HLE or bundled BIOS);
+(53 tests). It requires a user-supplied 512 KiB BIOS (no HLE or bundled BIOS);
 OpenBIOS did not reach the game screen in the baseline. With SCPH1001.BIN and
 Crash Bandicoot (USA) it boots the BIOS, parses `SYSTEM.CNF`, loads
 `SCUS_949.00` and reaches the Naughty Dog intro logo; checked frames match the
@@ -514,7 +514,8 @@ ReadTOC staged response and Test 04/05 SCEx-counter responses fix the
 post-BIOS black screen, the Konami-logo boot-check freeze and a story
 fade-in Pause/GetlocL deadlock, reaching the animated title screen and
 name-entry screen (selection cursor rendered via the new GPU line-primitive
-path) at 320x240 with active SPU audio and 0 JIT failures; the SPU also gained
+path, and digital-pad held-state polling fixed to stop doubled map/menu
+navigation) at 320x240 with active SPU audio and 0 JIT failures; the SPU also gained
 disable/key-on gating, 16-byte ADPCM address alignment/RAM wrap,
 stereo-aligned queue trimming, volume-sweep/negative-phase and pre-main-volume
 mixing-saturation fixes (controllable gameplay not yet verified). No ePSXe

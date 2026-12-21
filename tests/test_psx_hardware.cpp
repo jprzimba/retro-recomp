@@ -209,6 +209,37 @@ TEST(psx_dma_linked_list_cycle_is_bounded) {
     EXPECT_EQ(static_cast<u32>(pixel.b), 31u);
 }
 
+TEST(psx_joypad_held_button_stays_pressed_across_reads) {
+    io::DigitalController pad;
+    auto poll = [&pad]() -> u16 {
+        pad.reset();
+        (void)pad.read(0x01);
+        (void)pad.read(0x42);
+        (void)pad.read(0x00);
+        const u8 lo = pad.read(0x00);
+        const u8 hi = pad.read(0x00);
+        return static_cast<u16>(lo) | (static_cast<u16>(hi) << 8);
+    };
+
+    // While the host holds a D-pad direction, repeated controller polls (some
+    // game loops read the pad more than once per frame) must all see it
+    // pressed; the old down-mask restored the released bit after the first
+    // read, creating repeated press edges and doubled menu/map navigation.
+    constexpr u16 kRightBit = static_cast<u16>(1u << io::BTN_PAD_RIGHT);
+    pad.update_button(io::BTN_PAD_RIGHT, true);
+    EXPECT_EQ(poll() & kRightBit, 0u);
+    EXPECT_EQ(poll() & kRightBit, 0u);
+    pad.update_button(io::BTN_PAD_RIGHT, false);
+    EXPECT_EQ(poll() & kRightBit, kRightBit);
+
+    // A short tap released between polls must still be observed once.
+    constexpr u16 kLeftBit = static_cast<u16>(1u << io::BTN_PAD_LEFT);
+    pad.update_button(io::BTN_PAD_LEFT, true);
+    pad.update_button(io::BTN_PAD_LEFT, false);
+    EXPECT_EQ(poll() & kLeftBit, 0u);
+    EXPECT_EQ(poll() & kLeftBit, kLeftBit);
+}
+
 TEST(psx_cdrom_seek_response_waits_for_seek_completion) {
     HardwareFixture f;
     f.cdrom.reset();

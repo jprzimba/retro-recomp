@@ -136,7 +136,7 @@ build\Release\psxtests.exe
 - `psxgame` Classic window smoke test: opens and runs a full intro sequence
   at ~59.8-60.6 FPS (`320x240 -> 1280x720 Classic`), with full 240-line
   output (no vertical crop) via the dynamic D3D11 source texture.
-- `psxtests`: 52 tests covering synthetic ISO9660 disc parsing, JIT vs
+- `psxtests`: 53 tests covering synthetic ISO9660 disc parsing, JIT vs
   interpreter differential execution, self-modifying RAM recompilation, cache
   round-trip, `PSXCD100` trailer round-trip, settings/bios binding round-trip,
   `ReleasePSX` packaging, disc/embed progress callbacks, cache key versioning,
@@ -157,8 +157,9 @@ build\Release\psxtests.exe
   raw CD-DA Play track decoding, 24-bit packed display scanout, per-polygon
   TPage ABR semi-transparency, GTE OP and division saturation flags, cyclic
   GPU DMA linked-list termination, multi-track CUE parsing/start-LBA/read
-  mapping, VRAM transfer coordinate wrapping and `PSXCD200` multi-track
-  release embedding/external read regressions.
+  mapping, VRAM transfer coordinate wrapping, digital-pad held/short-tap
+  polling behavior and `PSXCD200` multi-track release embedding/external
+  read regressions.
 - Jackie Chan Stuntmaster raw image with `SCPH1001.BIN`: BIOS boots, the
   executable and overlay load, the CD streamer reads the intro movie, MDEC
   decodes full 24-bit frames, and the game reaches its "JACKIE CHAN
@@ -208,7 +209,12 @@ build\Release\psxtests.exe
   semi-transparent polylines for the four corner brackets) now renders after
   implementing GPU line primitives, and the keyboard/name-entry frame renders
   at `psxprobe` frame 8300 with 0 JIT failures. Controllable gameplay/name
-  entry beyond this screen has not been verified.
+  entry beyond this screen has not been verified. The digital pad's prior
+  down-mask restored the release bit after the first controller read, so
+  game loops that poll more than once per frame saw repeated press edges and
+  sometimes doubled menu/map navigation (Duel Ground); held buttons now stay
+  pressed across reads until release while a short tap released between
+  polls is still latched for one read.
 - Platform identification tests verify raw MODE2/2352 `.bin` and ISO2048 `.bin`
   images are identified as PlayStation before Mega Drive `.bin` fallback, and
   `.cue` sheets with CD data tracks are identified as PlayStation.

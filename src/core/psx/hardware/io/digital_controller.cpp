@@ -2,8 +2,6 @@
 
 #include "core/psx/psx_types.h"
 
-#include <bitset>
-
 namespace RetroRecomp::psx::io {
 
 	u8 DigitalController::read(u8 val) {
@@ -27,17 +25,15 @@ namespace RetroRecomp::psx::io {
 			}
 			case 3: {
 				advance();
-				const auto buttons0 = m_buttons.byte[0]; // save buttons to return, since we'll mask the unpressed ones now
-				m_buttons.byte[0] |= m_buttons_down_mask.byte[0]; // mask buttons that have been unpressed
-				m_buttons_down_mask.byte[0] = 0; // reset unpressed mask
+				const u8 buttons0 = static_cast<u8>(m_buttons.byte[0] & ~m_buttons_pressed_latch.byte[0]);
+				m_buttons_pressed_latch.byte[0] = 0;
 				return buttons0;
 			}
 			case 4: {
-				reset(); // reset reading state
-				// Do the same as buttons[0], refer to comments above
-				const auto buttons1 = m_buttons.byte[1];
-				m_buttons.byte[1] |= m_buttons_down_mask.byte[1];
-				m_buttons_down_mask.byte[1] = 0;
+				reset();
+				// Apply any short-press latch to the second byte too.
+				const u8 buttons1 = static_cast<u8>(m_buttons.byte[1] & ~m_buttons_pressed_latch.byte[1]);
+				m_buttons_pressed_latch.byte[1] = 0;
 				return buttons1;
 			}
 			default:
@@ -46,12 +42,15 @@ namespace RetroRecomp::psx::io {
 	}
 
 	void DigitalController::update_button(u8 button_index, bool was_pressed) {
+		if (button_index >= 16) {
+			return;
+		}
+		const u16 bit = static_cast<u16>(1u << button_index);
 		if (was_pressed) {
-			std::bitset<16> buttons = m_buttons.word;
-			buttons.set(button_index, false);
-			m_buttons.word = (u16)buttons.to_ulong();
+			m_buttons.word = static_cast<u16>(m_buttons.word & ~bit);
+			m_buttons_pressed_latch.word = static_cast<u16>(m_buttons_pressed_latch.word | bit);
 		} else {
-			m_buttons_down_mask.word |= 1 << button_index;
+			m_buttons.word = static_cast<u16>(m_buttons.word | bit);
 		}
 	}
 
