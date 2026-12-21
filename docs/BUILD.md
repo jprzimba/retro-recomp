@@ -46,12 +46,14 @@ The script:
 
 1. Locates Visual Studio with `vswhere`.
 2. Enters the x64 developer environment (`vcvars64.bat`).
-3. Downloads any missing NVIDIA DLSS SDK files into `third_party/dlss/`.
+3. Downloads any missing NVIDIA DLSS SDK files into `third_party/dlss/` and
+   the standalone `7zr.exe` `.7z` extractor into `third_party/7zip/`.
 4. Configures CMake (`build/`, x64).
 5. Generates `rtx_shaders.lib` by compiling `src/renderer/shaders/*.hlsl`
    with the Windows SDK `dxc.exe`.
 6. Builds Release in parallel and copies `nvngx_dlss.dll` next to the hosts
-   and `rtxprobe`.
+   and `rtxprobe`, and `7zr.exe` next to `retrolauncher`, `retrotool` and
+   `snesretrotool` when present.
 7. Runs `retrotests.exe`, `snestests.exe` and `psxtests.exe`.
 
 Other modes:
@@ -149,6 +151,7 @@ hosts); the generic DirectInput PS-style pad mapping lives in
 - Default ROM: `<project root>/Shinobi III.bin`
 - Settings: `<project root>/settings.ini`
 - Launcher ROM state: `<project root>/last_rom.txt` (gitignored; never contains ROM data)
+- Archive extraction cache: `<project root>/build/archive_cache/<archive-sha256>/` (gitignored; content-keyed extracted ROM files)
 - Cache: `<project root>/cache/<sha256>.mdc`
 - SNES cache: `<project root>/snes_cache/` (`.snc` entries; gitignored)
 - SNES release: `<project root>/ReleaseSNES/` (`snesgame` builds + `settings.ini`; gitignored)

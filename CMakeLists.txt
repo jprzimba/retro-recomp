@@ -89,9 +89,23 @@ function(retro_configure_rtx_target target)
 endfunction()
 
 # ---------------------------------------------------------------------------
+# Optional 7-Zip console extractor fetched by compile.bat into
+# third_party/7zip. Windows' bundled tar.exe handles .zip/.rar; .7z needs
+# 7zr.exe for LZMA/LZMA2 support. Copy it next to the tools that extract ROM
+# archives when present.
+# ---------------------------------------------------------------------------
+set(RETRO_7ZR_EXE "${CMAKE_SOURCE_DIR}/third_party/7zip/7zr.exe")
+if(EXISTS "${RETRO_7ZR_EXE}")
+    message(STATUS "7-Zip console extractor: ${RETRO_7ZR_EXE}")
+else()
+    message(STATUS "7-Zip console extractor not found in third_party/7zip; .7z archive loading disabled until compile.bat fetches it")
+endif()
+
+# ---------------------------------------------------------------------------
 # Core: recompiler, hardware model, runtime.
 # ---------------------------------------------------------------------------
 add_library(retrocore STATIC
+    src/common/archive.cpp
     src/common/audio_mixer.cpp
     src/common/crc32.cpp
     src/common/log.cpp
@@ -171,6 +185,7 @@ add_executable(retrotests
     tests/test_audio.cpp
     tests/test_rom.cpp
     tests/test_platform_id.cpp
+    tests/test_archive.cpp
 )
 target_link_libraries(retrotests PRIVATE retrocore psxcore)
 target_compile_definitions(retrotests PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
@@ -400,4 +415,13 @@ set_property(TARGET snestests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CO
 set_property(TARGET psxgame PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set_property(TARGET psxprobe PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set_property(TARGET psxtests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+if(EXISTS "${RETRO_7ZR_EXE}")
+    foreach(_retro_archive_target retrolauncher retrotool snesretrotool)
+        add_custom_command(TARGET ${_retro_archive_target} POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                "${RETRO_7ZR_EXE}" "$<TARGET_FILE_DIR:${_retro_archive_target}>/7zr.exe"
+            COMMENT "Copying 7zr.exe next to ${_retro_archive_target}")
+    endforeach()
+endif()
 

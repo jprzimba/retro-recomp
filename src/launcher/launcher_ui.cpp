@@ -6,6 +6,7 @@
 #include <xinput.h>
 #include "common/log.h"
 #include "common/paths.h"
+#include "common/archive.h"
 #include "core/megadrive/game_release.h"
 #include "common/resource_ids.h"
 #include "core/megadrive/recompiler/cache.h"
@@ -118,6 +119,11 @@ namespace RetroRecomp {
 		}
 		std::string u(const std::wstring &s) {
 			return toUtf8(s);
+		}
+
+		std::string archiveCacheRoot() {
+			const std::string root = findProjectRoot();
+			return joinPath(root.empty() ? currentDirectory() : root, "build\\archive_cache");
 		}
 
 		// The launcher remembers the last ROM in a small state file so settings.ini
@@ -237,7 +243,7 @@ namespace RetroRecomp {
 		if (!defaultRom.empty()) {
 			loadRom(defaultRom);
 		} else {
-			SetWindowTextW(romEdit_, L"Select a ROM (.bin, .md, .gen, .smd, .smc, .sfc, .swc, .fig)");
+			SetWindowTextW(romEdit_, L"Select a ROM (.bin, .md, .gen, .smd, .smc, .sfc, .swc, .fig, .zip, .rar, .7z)");
 			setStatus("No ROM selected. Place Shinobi III.bin in the project root or browse for a ROM.");
 		}
 		appendLog("[Launcher] Ready.");
@@ -1674,6 +1680,38 @@ namespace RetroRecomp {
 	}
 
 	void LauncherWindow::loadRom(const std::string &path) {
+		if (RetroRecomp::isArchivePath(path)) {
+			std::vector<std::string> files;
+			std::string cacheDir;
+			std::string error;
+			if (!RetroRecomp::extractArchiveCached(path, archiveCacheRoot(), files, cacheDir, error)) {
+				romLoaded_ = compiled_ = false;
+				SetWindowTextW(romEdit_, w(path).c_str());
+				infoText_ = "Could not extract archive: " + error;
+				setStatus("Archive load failed.");
+				appendLog("[Archive] " + fileName(path) + ": " + error);
+				updateButtons();
+				return;
+			}
+			std::string firstRom;
+			for (const std::string &file : files) {
+				if (RetroRecomp::isRomImageExtension(file)) {
+					firstRom = file;
+					break;
+				}
+			}
+			if (firstRom.empty()) {
+				romLoaded_ = compiled_ = false;
+				SetWindowTextW(romEdit_, w(path).c_str());
+				infoText_ = "The archive does not contain a supported ROM image.";
+				setStatus("No ROM found in archive.");
+				appendLog("[Archive] " + fileName(path) + ": no supported ROM image found.");
+				updateButtons();
+				return;
+			}
+			loadRom(firstRom);
+			return;
+		}
 		std::string cuePath;
 		if (RetroRecomp::psx::resolvePsxCuePathForFile(path, cuePath) && _stricmp(cuePath.c_str(), path.c_str()) != 0) {
 			loadRom(cuePath);
@@ -1890,8 +1928,9 @@ namespace RetroRecomp {
 		OPENFILENAMEW ofn {};
 		ofn.lStructSize = sizeof(ofn);
 		ofn.hwndOwner = hwnd_;
-		ofn.lpstrFilter = L"Retro ROMs (*.bin;*.md;*.gen;*.smd;*.smc;*.sfc;*.swc;*.fig;*.cue;*.iso)\0"
-						  L"*.bin;*.md;*.gen;*.smd;*.smc;*.sfc;*.swc;*.fig;*.cue;*.iso\0"
+		ofn.lpstrFilter = L"Retro ROMs (*.bin;*.md;*.gen;*.smd;*.smc;*.sfc;*.swc;*.fig;*.cue;*.iso;*.zip;*.rar;*.7z)\0"
+						  L"*.bin;*.md;*.gen;*.smd;*.smc;*.sfc;*.swc;*.fig;*.cue;*.iso;*.zip;*.rar;*.7z\0"
+						  L"Compressed ROM archives (*.zip;*.rar;*.7z)\0*.zip;*.rar;*.7z\0"
 						  L"Mega Drive ROMs (*.bin;*.md;*.gen;*.smd)\0*.bin;*.md;*.gen;*.smd\0"
 						  L"SNES ROMs (*.smc;*.sfc;*.swc;*.fig)\0*.smc;*.sfc;*.swc;*.fig\0"
 						  L"PlayStation images (*.cue;*.bin;*.iso)\0*.cue;*.bin;*.iso\0"
@@ -1927,9 +1966,50 @@ namespace RetroRecomp {
 		// Multi-bin PSX dumps (for example data track + CD-DA tracks) belong to
 		// one CUE sheet. Collapse track BIN selections to that CUE so the queue
 		// produces one self-contained executable instead of one per track.
+		// Archives (.zip/.rar/.7z) are extracted into a content-keyed cache and
+		// every supported ROM image inside is queued (a multi-ROM archive adds
+		// all of its entries).
 		std::vector<std::string> resolvedPaths;
 		int groupedTracks = 0;
 		for (const std::string &path : paths) {
+			if (RetroRecomp::isArchivePath(path)) {
+				std::vector<std::string> files;
+				std::string cacheDir;
+				std::string error;
+				if (!RetroRecomp::extractArchiveCached(path, archiveCacheRoot(), files, cacheDir, error)) {
+					appendLog("[Archive] " + fileName(path) + ": " + error);
+					continue;
+				}
+				std::vector<std::string> archivePaths;
+				int archiveGroupedTracks = 0;
+				for (const std::string &file : files) {
+					if (!RetroRecomp::isRomImageExtension(file)) {
+						continue;
+					}
+					std::string mapped = file;
+					std::string cuePath;
+					if (RetroRecomp::psx::resolvePsxCuePathForFile(file, cuePath) && _stricmp(cuePath.c_str(), file.c_str()) != 0) {
+						mapped = cuePath;
+						++archiveGroupedTracks;
+					}
+					bool duplicate = false;
+					for (const std::string &existing : archivePaths) {
+						if (_stricmp(existing.c_str(), mapped.c_str()) == 0) {
+							duplicate = true;
+							break;
+						}
+					}
+					if (!duplicate) {
+						archivePaths.push_back(mapped);
+					}
+				}
+				groupedTracks += archiveGroupedTracks;
+				appendLog("[Archive] " + fileName(path) + ": extracted " + std::to_string(files.size()) + " file(s), " + std::to_string(archivePaths.size()) + " ROM(s) queued.");
+				for (std::string &entry : archivePaths) {
+					resolvedPaths.push_back(std::move(entry));
+				}
+				continue;
+			}
 			std::string mapped = path;
 			std::string cuePath;
 			if (RetroRecomp::psx::resolvePsxCuePathForFile(path, cuePath) && _stricmp(cuePath.c_str(), path.c_str()) != 0) {

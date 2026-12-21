@@ -457,6 +457,16 @@ F6/F7 slot, current slot in the title bar). `snestests` covers SRAM round-trip/
 wrong-size/soft-reset behavior, real Super Mario World and Donkey Kong Country 3
 SRAM windows, byte-identical real-ROM save-state continuation, and wrong-ROM/
 corrupt-state rejection.
+The launcher accepts compressed ROM archives (`.zip`, `.rar` and `.7z`):
+`.zip`/`.rar` are extracted with Windows' bundled `tar.exe`, `.7z` with the
+public-domain `7zr.exe` console extractor fetched by `compile.bat` into
+gitignored `third_party/7zip/` and copied next to the launcher/tools. Archives
+are unpacked into `build/archive_cache/<archive-sha256>/`; every supported ROM
+image inside is added to the conversion queue (a multi-ROM archive queues all
+of its ROM entries and skips non-ROM files such as readme text), so the normal
+per-ROM release/cache/save flows are unchanged. `retrotests` covers archive
+detection and multi-file ZIP/RAR/7z extraction.
+
 Shared rendering foundation (`docs/REMASTER.md`): `graphicsProfile` settings
 persist Classic / Enhanced / RTX Remastered profiles and `dlssMode` persists
 Off/Auto/Quality/Balanced/Performance/Ultra Performance/DLAA (launcher Video
