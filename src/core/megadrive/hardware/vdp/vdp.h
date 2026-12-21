@@ -18,6 +18,7 @@ namespace RetroRecomp {
 	// alternation, exact FIFO timing, 128-cell playfields.
 	class Vdp {
 	public:
+		friend class Machine;
 		static constexpr u32 kVramSize = 0x10000;
 
 		Vdp();

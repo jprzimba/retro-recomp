@@ -1,6 +1,7 @@
 #include "test_framework.h"
 #include "core/megadrive/rom.h"
 #include "core/megadrive/hardware/memory/bus.h"
+#include "common/paths.h"
 #include <filesystem>
 #include <fstream>
 
@@ -118,8 +119,10 @@ TEST(sram_absent_rom_ignores_writes) {
 
 TEST(sram_file_persistence_roundtrip) {
     const auto path = std::filesystem::temp_directory_path() / "retrotests_sram.srm";
+    const auto badPath = std::filesystem::temp_directory_path() / "retrotests_sram_bad.srm";
     std::error_code ec;
     std::filesystem::remove(path, ec);
+    std::filesystem::remove(badPath, ec);
 
     Rom rom = makeSramRom(0xF8, 0x200001, 0x203FFF);
     Bus bus;
@@ -138,7 +141,60 @@ TEST(sram_file_persistence_roundtrip) {
     EXPECT_EQ(fresh.read8(0x200001), static_cast<u16>('P'));
     EXPECT_EQ(fresh.read8(0x200003), static_cast<u16>('S'));
 
+    // A wrong-size .srm must be rejected without overwriting live SRAM.
+    {
+        std::ofstream bad(badPath, std::ios::binary | std::ios::trunc);
+        bad.write("short", 5);
+    }
+    fresh.write8(0x200001, 'Q');
+    EXPECT_FALSE(fresh.loadSramFile(badPath.string()));
+    EXPECT_EQ(fresh.read8(0x200001), static_cast<u16>('Q'));
+
     std::filesystem::remove(path, ec);
+    std::filesystem::remove(badPath, ec);
+}
+
+TEST(sram_real_sonic3_fram_and_fifa95_windows) {
+    // Optional real-ROM coverage when the user's test dumps are present.
+    // Sonic 3's FRAM and FIFA '95's battery SRAM both declare RA/$F8 but
+    // different window sizes (512 bytes vs 8192 bytes).
+    const std::string root = findProjectRoot();
+    if (root.empty()) {
+        return;
+    }
+    struct Case {
+        const char *name;
+        u32 lastOddAddress;
+        u32 expectedFileSize;
+    };
+    const Case cases[] = {
+        { "Sonic The Hedgehog 3.bin", 0x2003FF, 512 },
+        { "FIFA Soccer '95.bin", 0x203FFF, 8192 },
+    };
+    for (const auto &c : cases) {
+        const std::string path = joinPath(joinPath(root, "roms"), c.name);
+        std::error_code ec;
+        if (!std::filesystem::exists(path, ec)) {
+            continue;
+        }
+        Rom rom;
+        EXPECT_TRUE(rom.load(path));
+        EXPECT_TRUE(rom.header.sramPresent);
+        EXPECT_EQ(rom.header.sramType, static_cast<u16>(0xF8));
+        Bus bus;
+        bus.init(&rom);
+        EXPECT_TRUE(bus.sramPresent());
+        bus.write8(c.lastOddAddress, 0x5A);
+        EXPECT_EQ(bus.read8(c.lastOddAddress), static_cast<u16>(0x5A));
+        const auto savePath = std::filesystem::temp_directory_path() / (std::string("retrotests_") + c.name + ".srm");
+        EXPECT_TRUE(bus.saveSramFile(savePath.string()));
+        EXPECT_EQ(static_cast<u32>(std::filesystem::file_size(savePath, ec)), c.expectedFileSize);
+        Bus loaded;
+        loaded.init(&rom);
+        EXPECT_TRUE(loaded.loadSramFile(savePath.string()));
+        EXPECT_EQ(loaded.read8(c.lastOddAddress), static_cast<u16>(0x5A));
+        std::filesystem::remove(savePath, ec);
+    }
 }
 
 TEST(eeprom_serial_protocol) {

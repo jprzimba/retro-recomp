@@ -128,6 +128,7 @@ add_library(retrocore STATIC
     src/core/megadrive/hardware/z80/z80.cpp
 
     src/core/megadrive/runtime/machine.cpp
+    src/core/megadrive/runtime/save_state.cpp
     src/core/megadrive/runtime/framebuffer.cpp
     src/core/megadrive/runtime/input.cpp
     src/common/sony_pad.cpp
@@ -164,6 +165,7 @@ add_executable(retrotests
     tests/test_controllers.cpp
     tests/test_sony_pad.cpp
     tests/test_sram.cpp
+    tests/test_savestate.cpp
     tests/test_z80.cpp
     tests/test_cache.cpp
     tests/test_audio.cpp

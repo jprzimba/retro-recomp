@@ -182,8 +182,9 @@ hash).
 
 ### megadrive/hardware
 - `memory/bus`: 68k and Z80 address maps, IO ports, DMA source access, and
-  header-described battery SRAM (word/byte-even/byte-odd lanes, `.srm` file
-  persistence; see defect 39 in `docs/COMPATIBILITY.md`).
+  header-described battery SRAM/FRAM (word/byte-even/byte-odd lanes) plus
+  serial EEPROM (`$E8`), with atomic `.srm` persistence under `saves/`; see
+  defect 39 in `docs/COMPATIBILITY.md`.
 - `vdp`: VRAM/CRAM/VSRAM, registers, DMA, status, interrupts, scanline renderer.
 - `z80`: Z80 interpreter for the sound driver.
 - `audio`: YM2612 (simplified FM), SN76489 PSG, stereo mixer.
@@ -191,6 +192,8 @@ hash).
 
 ### megadrive/runtime
 - `machine`: hardware ownership, reset, frame/scanline loop, audio scheduling.
+- `save_state`: complete Mega Drive snapshot serialization (68000, RAM, SRAM/
+  EEPROM, VDP, Z80, YM2612, PSG, pads, timing) keyed to the ROM SHA-256.
 - `framebuffer`: 320×224 ARGB, PPM/BMP screenshots.
 - `input`: launcher-independent input state.
 - `game_mods`: native game mods built on recompiler hooks (no ROM patching).

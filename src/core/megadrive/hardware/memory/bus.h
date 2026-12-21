@@ -19,6 +19,7 @@ namespace RetroRecomp {
 	// in native integer form.
 	class Bus {
 	public:
+		friend class Machine;
 		void init(Rom* rom);
 		void reset();
 

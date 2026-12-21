@@ -629,8 +629,10 @@ The initial presentation problems were instruction-decoding bugs, not rendering.
     odd addresses hit SRAM (the even lane still reads the ROM), mirrored
     in byte-even mode, and word accesses compose from the lanes.
     Contents are zero-filled at power-on, survive soft resets, and
-    persist to a `<rom stem>.srm` file beside the ROM image (loaded at
-    start, saved on exit when dirty; `retrotool` honours `MD_SRAM=`).
+    persist to `saves/<game>.srm` next to the game executable/ROM base
+    (atomic writes; loaded at start, periodically while dirty and on
+    reset/exit; legacy `<rom stem>.srm` is still read; `retrotool`
+    honours `MD_SRAM=`).
     Regression tests: `sram_header_parsed_from_rom`,
     `sram_byte_odd_lanes_and_word_composition`,
     `sram_word_and_byte_even_modes`, `sram_absent_rom_ignores_writes`,
@@ -4453,7 +4455,9 @@ for this image. `MD_VERSION` overrides it for experiments.
 | Native x64 execution | Verified (JIT vs. interpreter, no divergence) |
 | Code execution from work RAM | Implemented and exercised (`$FF0004` trampoline) |
 | Recompilation cache | Verified; RAM blocks are not persisted |
-| Battery-backed SRAM | Implemented from the ROM header (`$1B0` block): word / byte-even / byte-odd lanes, `.srm` persistence; Phantasy Star II/III/IV title flows verified (defect 39) |
+| Battery-backed SRAM / FRAM | Implemented from the ROM header (`$1B0` block): word / byte-even / byte-odd lanes, atomic `.srm` persistence under `saves/`; Phantasy Star II/III/IV title flows verified (defect 39); Sonic 3 FRAM (512-byte `.srm` written by the file-select flow) and FIFA Soccer '95 (8192-byte `.srm`) verified |
+| Serial EEPROM (`$E8`) | Implemented for the 93C46-class microwire protocol; shares `.srm` persistence (16 Ton, defect 45) |
+| Save states | Implemented with 8 slots (`saves/<game>_slotN.state`, F8 save, F9 load, F6/F7 slot): full 68000/RAM/SRAM/VDP/Z80/YM2612/PSG/pad/timing snapshot keyed to ROM SHA-256, validated by CRC-32; differential round-trip test in `retrotests` |
 | VDP register/VRAM/CRAM/VSRAM access | Implemented and exercised |
 | VDP DMA (68k→VRAM/CRAM/VSRAM, fill, copy) | Implemented and exercised; VRAM copy is byte-granular like hardware (defect 69) |
 | VDP plane/sprite/window rendering | Implemented; matches Fusion reference; window replaces plane A inside its region (defect 66) |

@@ -9,7 +9,8 @@ result through a native window.
 still its first — and currently only — implemented platform:** Motorola 68000
 game code is translated to native Windows x86-64 machine code and run against
 the Mega Drive hardware model in this repository (VDP, Z80 sound subsystem,
-YM2612/PSG audio, controllers, bus, DMA and cartridge SRAM/EEPROM).
+YM2612/PSG audio, controllers, bus, DMA, cartridge SRAM/FRAM/EEPROM saves and
+save-state slots).
 
 **Adding more retro platforms, recompiled to PC the same way, is the project's
 goal from here on.** No other platform is implemented or supported yet; future
@@ -221,6 +222,8 @@ Release/
   Shinobi III.exe        standalone game host with the ROM embedded
   settings.ini           graphics/audio settings (game options only)
   cache/<sha256>.mdc     native code cache
+  saves/<game>.srm       native cartridge save (SRAM/FRAM/EEPROM)
+  saves/<game>_slotN.state  save-state slots (N = 1..8)
   d3dcompiler_47.dll     copied from Windows when available
   README.txt
 ```
@@ -299,6 +302,9 @@ Cache locations: `cache/<sha256>.mdc` for conversion and
 | Window mode cycle | F11 | — | — |
 | Screenshot (BMP) | F12 | — | — |
 | Reset machine | F5 | — | — |
+| Save state (current slot) | F8 | — | — |
+| Load state (current slot) | F9 | — | — |
+| Previous / next save-state slot | F6 / F7 | — | — |
 | Extras / in-game settings | F2 | Back + Start or L3 + R3 | Share + Options or L3 + R3 |
 
 PlayStation controllers connect over USB or Bluetooth (Raw Input for
@@ -333,7 +339,15 @@ with per-setting descriptions); the separate in-game Extras dialog
 (F2) also has Video & Audio and Controls pages, with in-game Keyboard, Xbox
 and PlayStation remapping for the loaded platform's action labels.
 
-Screenshots are written to `screenshots/`.
+Screenshots are written to `screenshots/`. Mega Drive cartridge saves are
+written automatically to `saves/<game>.srm` next to the game executable (and
+reloaded on the next launch; a legacy `<game>.srm` beside the executable is
+still read when the new location is absent). This path covers battery-backed
+SRAM, Sonic 3's FRAM (mapped as non-volatile byte-addressable RAM through the
+same header `RA` block) and the serial EEPROM protocol. Save states use eight
+slots in `saves/<game>_slot1.state` … `_slot8.state`; the current slot is shown
+in the title bar and the state includes CPU, RAM, SRAM, VDP, Z80, YM2612, PSG
+and timing state.
 
 ---
 

@@ -12,6 +12,7 @@ namespace RetroRecomp {
 
 	class Ym2612 {
 	public:
+		friend class Machine;
 		void init(u32 clock = 7670453);
 		void reset();
 		// High-quality mode: render the FM operators at 2x the output rate and
