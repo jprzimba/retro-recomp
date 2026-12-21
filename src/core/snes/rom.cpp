@@ -59,7 +59,7 @@ namespace RetroRecomp::snes {
 			u64 sum = 0;
 			for (u64 i = 0; i < declaredSize; ++i) {
 				const size_t index = i < 0x400000u ? static_cast<size_t>(i)
-					: static_cast<size_t>(0x400000u + ((i - 0x400000u) % slowSize));
+												   : static_cast<size_t>(0x400000u + ((i - 0x400000u) % slowSize));
 				sum += d[index];
 			}
 			return static_cast<u16>(sum & 0xFFFFu);
