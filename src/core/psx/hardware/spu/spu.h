@@ -1,10 +1,9 @@
 #pragma once
 // Experimental PlayStation SPU baseline: 24 ADPCM voices, register bank at
 // $1F801C00-$1F801DFF, 512 KiB sample RAM, key-on/off, hardware-rate ADSR and
-// volume sweeps, 4-point Gaussian interpolation, main/voice volume and
-// 44.1 kHz stereo mixing into the shared AudioMixer.
-// Reverb, noise, pitch modulation and CD-XA/ADPCM streaming are not yet
-// implemented; CD audio inputs are accepted as zero when enabled.
+// volume sweeps, 4-point Gaussian interpolation, main/voice volume, CD-DA and
+// XA-ADPCM input mixing and 44.1 kHz stereo output into the shared AudioMixer.
+// Reverb, noise, pitch modulation and capture buffers are not yet implemented.
 #include "core/psx/psx_types.h"
 #include <array>
 #include <vector>
@@ -40,6 +39,12 @@ namespace RetroRecomp::psx::spu {
 		void dmaWrite(u32 word);
 		// DMA word read from SPU RAM (DMA4 RAM -> CPU direction).
 		u32 dmaRead();
+
+		// CD-ROM input path (CD-DA and decoded XA-ADPCM, already resampled to
+		// 44.1 kHz stereo by the CD-ROM controller). Frames are consumed one
+		// per rendered SPU sample and scaled by AVOLL/AVOLR and ATTR bit 0.
+		void pushCdAudioFrame(s16 left, s16 right);
+		void clearCdAudioInput();
 
 		// Advances generation by `systemCycles`, pushing mixed stereo frames into
 		// the internal output queue.
@@ -112,11 +117,19 @@ namespace RetroRecomp::psx::spu {
 			return transferAddress_ & (kRamSize - 1);
 		}
 
+		static constexpr u32 kCdAudioCapacity = 65536; // ~1.5 s stereo ring
+
 		std::vector<u8> ram_ = std::vector<u8>(kRamSize, 0);
 		std::array<Voice, kVoiceCount> voices_ {};
 		std::array<u16, 0x200> regs_ {}; // register shadow for reads
 		VolumeState mainVolumeLeft_ {};
 		VolumeState mainVolumeRight_ {};
+		s16 cdAudioVolumeLeft_ = 0;
+		s16 cdAudioVolumeRight_ = 0;
+		std::vector<s16> cdAudioRing_ = std::vector<s16>(kCdAudioCapacity * 2, 0);
+		u32 cdAudioRead_ = 0;
+		u32 cdAudioWrite_ = 0;
+		u32 cdAudioCount_ = 0;
 		cpu::Interrupts* interrupts_ = nullptr;
 		u32 transferAddress_ = 0;
 		u16 control_ = 0;

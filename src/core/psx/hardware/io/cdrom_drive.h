@@ -10,6 +10,10 @@ namespace RetroRecomp::psx::cpu {
 	class Interrupts;
 }
 
+namespace RetroRecomp::psx::spu {
+	class Spu;
+}
+
 namespace RetroRecomp::psx::io {
 
 	constexpr auto READ_SECTOR_DELAY_STEPS = 1150; // IRQ delay in CD-ROM steps (each one is 100 CPU cycles)
@@ -115,6 +119,9 @@ namespace RetroRecomp::psx::io {
 	class CdromDrive {
 	public:
 		void init(cpu::Interrupts* interrupts);
+		void setAudioSink(spu::Spu* spu) {
+			m_spu = spu;
+		}
 		void reset();
 		void insert_disk_file(const fs::path &file_path);
 		void insert_disk_memory(const u8* data, size_t size);
@@ -133,6 +140,13 @@ namespace RetroRecomp::psx::io {
 		void command_error();
 		u8 get_param();
 		bool is_data_buf_empty();
+
+		u32 readSectorDelaySteps() const;
+		void resetAudioDecoder();
+		void processXaAdpcmSector(const u8* raw_sector);
+		void processCddaSector(const u8* raw_sector);
+		void emitCdAudioFrame(s16 left, s16 right);
+		void emitResampledXaFrame(s16 left, s16 right, u32 source_rate, bool audible);
 
 		static const char* get_reg_name(u8 reg, u8 index, bool is_read);
 		static const char* get_cmd_name(u8 cmd);
@@ -165,8 +179,34 @@ namespace RetroRecomp::psx::io {
 		u32 m_data_buffer_index {};
 
 		bool m_muted { false };
+		bool m_adpcm_muted { false };
+
+		// CD-ROM XA filter, current stream state and ADPCM predictor history.
+		u8 m_xa_filter_file {};
+		u8 m_xa_filter_channel {};
+		u8 m_xa_current_file {};
+		u8 m_xa_current_channel {};
+		bool m_xa_current_set { false };
+		s16 m_xa_hist_l1 {};
+		s16 m_xa_hist_l2 {};
+		s16 m_xa_hist_r1 {};
+		s16 m_xa_hist_r2 {};
+		s16 m_xa_prev_l {};
+		s16 m_xa_prev_r {};
+		u32 m_xa_phase {};
+		u32 m_xa_source_rate {};
+
+		// Pending/active ATV0..3 CD output volume matrix and last data sector
+		// header/subheader for GetlocL.
+		u8 m_atv_pending[2][2] = { { 0x80, 0x00 }, { 0x00, 0x80 } };
+		u8 m_atv_active[2][2] = { { 0x80, 0x00 }, { 0x00, 0x80 } };
+		u8 m_last_sector_header[4] {};
+		u8 m_last_sector_subheader[4] {};
+		bool m_have_sector_header { false };
+		u32 m_last_sector_lba {};
 
 		cpu::Interrupts* m_interrupts {};
+		spu::Spu* m_spu {};
 	};
 
 } // namespace io

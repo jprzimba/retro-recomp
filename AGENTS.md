@@ -468,10 +468,11 @@ adds content-based PSX identification before the Mega Drive `.bin` fallback,
 an ISO9660/CD container, multi-track CUE parsing, and `PSXCD100`/`PSXCD200` embedded-disc release formats, a MIPS
 R3000A reference interpreter + GTE subset + baseline native x64 JIT with
 `.psxc` persistent cache, baseline GPU software rasterizer, DMA/timers/IRQ,
-CD-ROM, digital joypad and experimental ADPCM SPU audio, plus the `psxgame`
+CD-ROM, digital joypad and experimental ADPCM SPU audio (with CD-DA and
+XA-ADPCM input streaming/mixing), plus the `psxgame`
 host (`ReleasePSX/`, settings.ini, F2 Extras, keyboard/Xbox/PlayStation
 bindings, WASAPI audio, graphics profiles/SceneMetadata) and `psxtests`
-(36 tests). It requires a user-supplied 512 KiB BIOS (no HLE or bundled BIOS);
+(42 tests). It requires a user-supplied 512 KiB BIOS (no HLE or bundled BIOS);
 OpenBIOS did not reach the game screen in the baseline. With SCPH1001.BIN and
 Crash Bandicoot (USA) it boots the BIOS, parses `SYSTEM.CNF`, loads
 `SCUS_949.00` and reaches the Naughty Dog intro logo; checked frames match the
@@ -483,13 +484,15 @@ in this pass. With SCPH1001.BIN and Tekken 3 (multi-track CUE), headless Start
 presses reach character select, the first fight and the Round 1 result/replay
 transition into Round 2; implementing GTE `OP` and per-polygon TPage ABR
 semi-transparency fixed exploded fight geometry and select-screen panel
-corruption, and stopping cyclic GPU DMA linked-list revisits prevents the
-round-end replay transition from hanging the host, while menu/fight music
-remains silent because XA-ADPCM and CD-DA audio paths are not implemented. No ePSXe frame comparison was completed, and GTE commands, GPU
-features (lines, 24-bit deblocking), SPU features (reverb/noise/XA), MDEC
-timing/stream coverage, memory cards and second-player/analog input remain
-incomplete. The platform stays experimental/planned/unsupported (`docs/PSX.md`,
-`docs/PSX_ARCHITECTURE.md`, `src/core/psx/THIRD_PARTY_NOTICES.md`).
+corruption, stopping cyclic GPU DMA linked-list revisits prevents the
+round-end replay transition from hanging the host, and XA-ADPCM streaming
+from the data track now supplies non-silent music while CD-DA tracks decode
+through the Play path. No ePSXe frame comparison was completed, and GTE commands, GPU
+features (lines, 24-bit deblocking), SPU features (reverb/noise/XA, 8-bit XA
+and exact resampling), MDEC timing/stream coverage, memory cards and
+second-player/analog input remain incomplete. The platform stays
+experimental/planned/unsupported (`docs/PSX.md`, `docs/PSX_ARCHITECTURE.md`,
+`src/core/psx/THIRD_PARTY_NOTICES.md`).
 
 Shinobi III boots, initializes the VDP and Z80, loads assets, renders its intro
 story screens, the title screen and attract-mode gameplay, and runs for 40,000+

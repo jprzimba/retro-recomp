@@ -1,5 +1,9 @@
 #include "test_framework.h"
+#include "core/psx/cpu/interrupt.h"
+#include "core/psx/hardware/io/cdrom_drive.h"
+#include "core/psx/hardware/io/cdrom_disk.h"
 #include "core/psx/hardware/spu/spu.h"
+#include <cstring>
 #include <vector>
 
 using namespace RetroRecomp;
@@ -41,6 +45,56 @@ namespace {
 			if (-v > peak) peak = -v;
 		}
 		return peak;
+	}
+
+	void configureCdInput(spu::Spu &spu, bool enabled = true) {
+		spu.writeReg(0x180, 0x3FFF); // main volume L
+		spu.writeReg(0x182, 0x3FFF); // main volume R
+		spu.writeReg(0x1B0, 0x7FFF); // CD input volume L
+		spu.writeReg(0x1B2, 0x7FFF); // CD input volume R
+		spu.writeReg(0x1AA, enabled ? 0xC001 : 0xC000); // enable, unmute, I2SA on
+	}
+
+	void cdQueueCommand(io::CdromDrive &cdrom, u8 cmd, std::initializer_list<u8> params = {}) {
+		cdrom.write_reg(0, 0);
+		for (u8 p : params) {
+			cdrom.write_reg(2, p);
+		}
+		cdrom.write_reg(1, cmd);
+	}
+
+	std::vector<u8> makeXaSector(u8 file, u8 channel, u8 submode = 0x64, u8 coding = 0x01) {
+		std::vector<u8> sector(io::SECTOR_SIZE, 0);
+		sector[0] = 0x00;
+		for (int i = 1; i <= 10; ++i) {
+			sector[static_cast<size_t>(i)] = 0xFF;
+		}
+		sector[11] = 0x00;
+		sector[12] = 0x00;
+		sector[13] = 0x02;
+		sector[14] = 0x00;
+		sector[15] = 0x02; // Mode 2
+		sector[16] = file;
+		sector[17] = channel;
+		sector[18] = submode;
+		sector[19] = coding;
+		std::memcpy(sector.data() + 20, sector.data() + 16, 4);
+		// 18 sound groups of 128 bytes; each group has a 16-byte header and
+		// 112 bytes of packed 4-bit ADPCM data.
+		for (u32 group = 0; group < 18; ++group) {
+			u8 *chunk = sector.data() + 24 + group * 128;
+			for (u32 blk = 0; blk < 4; ++blk) {
+				chunk[4 + blk * 2] = 0x00; // left / odd block: filter 0, loudest shift
+				chunk[4 + blk * 2 + 1] = 0x00; // right / even block
+			}
+			std::memcpy(chunk + 0, chunk + 4, 4);
+			std::memcpy(chunk + 8, chunk + 4, 4);
+			std::memcpy(chunk + 12, chunk + 8, 4);
+			for (u32 i = 16; i < 128; ++i) {
+				chunk[i] = 0x11; // +1 nibble on both channels
+			}
+		}
+		return sector;
 	}
 }
 
@@ -282,4 +336,130 @@ TEST(psx_spu_negative_direct_volume_inverts_phase) {
 		EXPECT_TRUE(positive[index] > 0);
 		EXPECT_TRUE(negative[index] < 0);
 	}
+}
+
+TEST(psx_spu_cd_audio_input_mixes_and_respects_i2sa_gate) {
+	auto render = [](bool enabled) {
+		spu::Spu spu;
+		configureCdInput(spu, enabled);
+		for (int i = 0; i < 64; ++i) {
+			spu.pushCdAudioFrame(10000, -10000);
+		}
+		spu.step(768 * 64);
+		std::vector<s16> samples(64 * 2);
+		EXPECT_EQ(spu.takeSamples(samples.data(), 64), 64u);
+		return samples;
+	};
+	const std::vector<s16> on = render(true);
+	EXPECT_TRUE(on[0] > 9000);
+	EXPECT_TRUE(on[1] < -9000);
+	const std::vector<s16> off = render(false);
+	EXPECT_EQ(peakAbs(off), 0);
+}
+
+TEST(psx_cdrom_xa_adpcm_decodes_and_resamples_to_spu_input) {
+	cpu::Interrupts interrupts {};
+	spu::Spu spu;
+	configureCdInput(spu);
+
+	io::CdromDrive cdrom;
+	cdrom.init(&interrupts);
+	cdrom.setAudioSink(&spu);
+	const std::vector<u8> sector = makeXaSector(1, 1);
+	cdrom.insert_disk_memory(sector.data(), sector.size());
+	cdrom.reset();
+
+	cdQueueCommand(cdrom, 0x0E, { 0x40 }); // Setmode: XA-ADPCM enable, normal speed
+	cdrom.write_reg(0, 0);
+	cdrom.read_reg(1); // consume ACK response
+	cdQueueCommand(cdrom, 0x02, { 0x00, 0x02, 0x00 }); // Setloc ..:02:00 = LBA 150
+	cdQueueCommand(cdrom, 0x1B); // ReadS
+	for (u32 i = 0; i < 2000; ++i) {
+		cdrom.step();
+	}
+
+	// One 37800 Hz stereo XA sector (2016 source frames) becomes 2352
+	// 44.1 kHz frames: 2016 * 7 / 6.
+	spu.step(768 * 2400);
+	std::vector<s16> samples(2400 * 2);
+	EXPECT_EQ(spu.takeSamples(samples.data(), 2400), 2400u);
+	EXPECT_TRUE(peakAbs(samples, 100 * 2, 2200 * 2) > 1000);
+	EXPECT_EQ(peakAbs(samples, 2360 * 2, 2400 * 2), 0);
+}
+
+TEST(psx_cdrom_xa_filter_skips_nonmatching_sector_without_int1) {
+	cpu::Interrupts interrupts {};
+	spu::Spu spu;
+	configureCdInput(spu);
+
+	io::CdromDrive cdrom;
+	cdrom.init(&interrupts);
+	cdrom.setAudioSink(&spu);
+	const std::vector<u8> sector = makeXaSector(1, 1);
+	cdrom.insert_disk_memory(sector.data(), sector.size());
+	cdrom.reset();
+
+	cdQueueCommand(cdrom, 0x0D, { 0x02, 0x05 }); // Setfilter file 2, channel 5
+	cdQueueCommand(cdrom, 0x0E, { 0x48 }); // Setmode: XA enable + XA filter
+	cdQueueCommand(cdrom, 0x02, { 0x00, 0x02, 0x00 });
+	cdQueueCommand(cdrom, 0x1B);
+	cdrom.write_reg(0, 0);
+	while ((cdrom.read_reg(0) & 0x20u) != 0) {
+		cdrom.read_reg(1); // drain command ACK response
+	}
+	for (u32 i = 0; i < 2000; ++i) {
+		cdrom.step();
+	}
+	EXPECT_EQ(cdrom.read_reg(0) & 0x20u, 0u); // no INT1 data response
+	spu.step(768 * 128);
+	std::vector<s16> samples(128 * 2);
+	EXPECT_EQ(spu.takeSamples(samples.data(), 128), 128u);
+	EXPECT_EQ(peakAbs(samples), 0);
+}
+
+TEST(psx_cdrom_cdda_play_track_decodes_big_endian_stereo) {
+	cpu::Interrupts interrupts {};
+	spu::Spu spu;
+	configureCdInput(spu);
+
+	std::vector<u8> audio(io::SECTOR_SIZE, 0);
+	for (size_t frame = 0; frame < io::SECTOR_SIZE / 4; ++frame) {
+		audio[frame * 4 + 0] = 0x10; // left +0x1000
+		audio[frame * 4 + 1] = 0x00;
+		audio[frame * 4 + 2] = 0xF0; // right -0x1000
+		audio[frame * 4 + 3] = 0x00;
+	}
+	io::CdromMemoryTrack track;
+	track.type = io::CdromTrack::DataType::Audio;
+	track.number = 1;
+	track.frame_count = 1;
+	track.data_size = audio.size();
+
+	io::CdromDrive cdrom;
+	cdrom.init(&interrupts);
+	cdrom.setAudioSink(&spu);
+	cdrom.insert_disk_memory_tracks(audio.data(), audio.size(), { track });
+	cdrom.reset();
+
+	cdQueueCommand(cdrom, 0x03, { 0x01 }); // Play track 1
+	for (u32 i = 0; i < 2000; ++i) {
+		cdrom.step();
+	}
+	spu.step(768 * 588);
+	std::vector<s16> samples(588 * 2);
+	EXPECT_EQ(spu.takeSamples(samples.data(), 588), 588u);
+	EXPECT_TRUE(samples[0] > 3000);
+	EXPECT_TRUE(samples[1] < -3000);
+}
+
+TEST(psx_spu_cd_audio_input_is_silent_when_i2sa_disabled) {
+	spu::Spu spu;
+	configureCdInput(spu, false);
+	for (int i = 0; i < 32; ++i) {
+		spu.pushCdAudioFrame(12000, -12000);
+	}
+	spu.step(768 * 32);
+	std::vector<s16> samples(32 * 2);
+	EXPECT_EQ(spu.takeSamples(samples.data(), 32), 32u);
+	EXPECT_EQ(peakAbs(samples), 0);
 }

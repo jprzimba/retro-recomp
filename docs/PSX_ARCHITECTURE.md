@@ -96,8 +96,9 @@ resources/psxgame.rc  standalone icon resource
   `GameRenderer` profiles (Classic D3D11, Enhanced D3D12 relighting, RTX DXR,
   optional DLSS), so presentation/settings parity is maintained while GPU
   depth/object reconstruction remains future work.
-- `Spu` renders experimental ADPCM voices into 44.1 kHz stereo frames; the
-  machine drains them into the shared `AudioMixer` consumed by `WasapiAudio`.
+- `Spu` renders experimental ADPCM voices and mixed CD-DA/XA-ADPCM input
+  (AVOLL/AVOLR, ATTR bit 0) into 44.1 kHz stereo frames; the machine drains them
+  into the shared `AudioMixer` consumed by `WasapiAudio`.
 - Keyboard/Xbox/PlayStation bindings are stored under `psxKey*`,
   `psxPadXbox*`, `psxPadSony*` (with `psxP2*` variants) and edited by the
   launcher Settings Controls tab and in-game F2 Extras dialog. Xbox virtual bits
@@ -106,14 +107,15 @@ resources/psxgame.rc  standalone icon resource
 
 ## Tests
 
-`psxtests` (target `psxtests`, run by `compile.bat` and CTest; 36 tests)
+`psxtests` (target `psxtests`, run by `compile.bat` and CTest; 42 tests)
 covers disc parsing, JIT/interpreter differential execution, RAM code
 recompilation, cache round-trip, GPU textured-Gouraud/mask-bit behaviour,
 TPage ABR blending, GTE `OP`/division saturation flags, cyclic DMA linked-list
 termination and 24-bit packed display scanout, SPU key-on/silence and register/DMA/ADSR
-regressions, MDEC mono/24-bit decode with scale-table transpose, DMA
+regressions plus CD input mixing/I2SA gating, MDEC mono/24-bit decode with scale-table transpose, DMA
 request-mode MDECin/MDECout slices, DICR channel/master flag gating, CD-ROM
-seek-delay/queued-response staging, multi-track CUE/`PSXCD200` track mapping, `PSXCD100`/`PSXCD200` trailers and `ReleasePSX`
+seek-delay/queued-response staging, Getparam/GetlocL/GetlocP, XA-ADPCM
+decode/resample/filter and CD-DA Play decoding, multi-track CUE/`PSXCD200` track mapping, `PSXCD100`/`PSXCD200` trailers and `ReleasePSX`
 packaging, disc/embed progress callbacks, settings/controller round-trip and
 cache keying.
 Platform identification tests live in `retrotests`.
