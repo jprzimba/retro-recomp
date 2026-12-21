@@ -7,6 +7,7 @@ namespace RetroRecomp {
 
 	class Psg {
 	public:
+		friend class Machine;
 		void init(u32 clock = 3579545);
 		void reset();
 		void write(u8 value);

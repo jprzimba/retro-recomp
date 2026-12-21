@@ -826,6 +826,22 @@ optional visual accuracy features (interlace, exact FIFO timing). Do not paper
 over issues by skipping code, faking success, or hard-coding game state. See
 `docs/COMPATIBILITY.md`.
 
+Mega Drive save support now persists native cartridge saves in
+`<base>/saves/<game>.srm` (atomic temp+replace writes, exact-size validation,
+periodic autosave while dirty and save on reset/exit; legacy `<base>/<game>.srm`
+is still read). Embedded release executables now key the save by their own
+executable name instead of the old hard-coded `Shinobi III (embedded)`
+placeholder, so packaged games get distinct save files. Sonic 3's FRAM uses the
+same non-volatile byte-addressable path as header SRAM (`RA`/`$F8`); headless
+input-script runs verified a 512-byte `.srm` written by Sonic 3's file-select
+flow and an 8192-byte `.srm` written by FIFA Soccer '95. Complete Mega Drive
+save states (`src/core/megadrive/runtime/save_state.*`, `state_io.h`) serialize
+the 68000, work/Z80 RAM, cartridge SRAM/EEPROM, VDP, Z80, YM2612, PSG, pads,
+framebuffer and timing state with ROM SHA-256 and CRC-32 validation. The host
+exposes 8 slots in `saves/<game>_slot1..8.state` (F8 save, F9 load, F6/F7
+previous/next slot, current slot shown in the title bar); `retrotests` covers
+byte-identical continuation after load plus wrong-ROM/corrupt-state rejection.
+
 On top of the Mega Drive work sits the platform-expansion goal (§1): define
 the per-platform boundary (ROM format/identification, guest CPU frontend,
 state and cache keying, hardware composition, launcher selection) without

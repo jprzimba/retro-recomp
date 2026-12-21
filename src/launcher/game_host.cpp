@@ -14,10 +14,67 @@
 #include <chrono>
 #include <cstdio>
 #include <ctime>
+#include <filesystem>
 #include <fstream>
 
 namespace RetroRecomp {
 	namespace {
+		constexpr int kSaveStateSlotCount = 8;
+
+		std::string sanitizeSaveStem(const std::string &raw) {
+			std::string out = raw;
+			for (char &c : out) {
+				const unsigned char u = static_cast<unsigned char>(c);
+				if (u < 32 || c == '<' || c == '>' || c == ':' || c == '"' || c == '/' || c == '\\' || c == '|' || c == '?' || c == '*') {
+					c = '_';
+				}
+			}
+			while (!out.empty() && (out.back() == ' ' || out.back() == '.')) {
+				out.pop_back();
+			}
+			return out;
+		}
+
+		std::string currentExecutableStem() {
+			wchar_t buf[32768] {};
+			const DWORD n = GetModuleFileNameW(nullptr, buf, static_cast<DWORD>(32768));
+			if (!n) {
+				return {};
+			}
+			return toUtf8(std::filesystem::path(buf).stem().wstring());
+		}
+
+		// Save files are keyed by the same stable per-game name as the release
+		// executable/ROM file. Embedded releases must not use the historical
+		// placeholder embeddedName ("Shinobi III (embedded)"): use the exe name.
+		std::string gameSaveStem(const Rom &rom, bool embedded) {
+			std::string stem;
+			if (embedded) {
+				stem = currentExecutableStem();
+			}
+			if (stem.empty()) {
+				stem = rom.fileName;
+				const size_t slash = stem.find_last_of("\\/");
+				if (slash != std::string::npos) {
+					stem = stem.substr(slash + 1);
+				}
+				const size_t dot = stem.find_last_of('.');
+				if (dot != std::string::npos) {
+					stem = stem.substr(0, dot);
+				}
+			}
+			if (stem.empty()) {
+				stem = "MegaDrive";
+			}
+			return sanitizeSaveStem(stem);
+		}
+
+		std::string saveStateSlotPath(const std::string &saveDir, const std::string &stem, int slot) {
+			char suffix[32] {};
+			std::snprintf(suffix, sizeof suffix, "_slot%d.state", slot);
+			return joinPath(saveDir, stem + suffix);
+		}
+
 		struct HostState {
 			GameRenderer renderer;
 			bool rendererReady = false;
@@ -29,6 +86,10 @@ namespace RetroRecomp {
 			Settings settings;
 			GameInputResult lastInput;
 			std::wstring title = L"Retro Recomp";
+			int saveSlot = 1;
+			int saveSlotDelta = 0;
+			bool saveStateRequested = false;
+			bool loadStateRequested = false;
 		};
 
 		// Window title taken from the loaded ROM's header instead of a hard-coded game
@@ -441,6 +502,22 @@ namespace RetroRecomp {
 					if (wp == VK_F2 && h) {
 						h->settingsRequested = true;
 					}
+					if (wp == VK_F6 && h && (lp & (1 << 30)) == 0) {
+						h->saveSlotDelta = -1;
+						return 0;
+					}
+					if (wp == VK_F7 && h && (lp & (1 << 30)) == 0) {
+						h->saveSlotDelta = 1;
+						return 0;
+					}
+					if (wp == VK_F8 && h && (lp & (1 << 30)) == 0) {
+						h->saveStateRequested = true;
+						return 0;
+					}
+					if (wp == VK_F9 && h && (lp & (1 << 30)) == 0) {
+						h->loadStateRequested = true;
+						return 0;
+					}
 					if (wp == VK_ESCAPE && h && (lp & (1 << 30)) == 0) {
 						requestExit(*h);
 					}
@@ -467,22 +544,23 @@ namespace RetroRecomp {
 			return false;
 		}
 		logDebug("GameHost: machine started");
-		// Battery SRAM (.srm next to the ROM image name in the base folder):
-		// load before play, save on exit when the game wrote to it.
-		std::string sramPath;
-		{
-			std::string stem = machine->rom().fileName;
-			const size_t slash = stem.find_last_of("\\/");
-			if (slash != std::string::npos) {
-				stem = stem.substr(slash + 1);
-			}
-			const size_t dot = stem.find_last_of('.');
-			if (dot != std::string::npos) {
-				stem = stem.substr(0, dot);
-			}
-			if (!stem.empty() && machine->bus().sramPresent()) {
-				sramPath = joinPath(base, stem + ".srm");
-				machine->bus().loadSramFile(sramPath);
+		// Persistent cartridge saves live in <base>/saves/<game>.srm (SRAM,
+		// FRAM and serial EEPROM share this path); legacy <base>/<game>.srm is
+		// still read when the new location does not exist yet. Save states use
+		// <base>/saves/<game>_slot<N>.state (F8 save, F9 load, F6/F7 slot).
+		const std::string saveStem = gameSaveStem(machine->rom(), embeddedRom != nullptr);
+		const std::string saveDir = joinPath(base, "saves");
+		const std::string sramPath = machine->bus().sramPresent() ? joinPath(saveDir, saveStem + ".srm") : std::string();
+		if (!sramPath.empty()) {
+			bool sramLoaded = machine->bus().loadSramFile(sramPath);
+			if (!sramLoaded) {
+				const std::string legacyPath = joinPath(base, saveStem + ".srm");
+				sramLoaded = machine->bus().loadSramFile(legacyPath);
+				if (sramLoaded) {
+					logInfo("SRAM loaded from legacy path: %s", legacyPath.c_str());
+				}
+			} else {
+				logInfo("SRAM loaded: %s", sramPath.c_str());
 			}
 		}
 		machine->bus().controllers().setSixButton(0, settings.sixButton);
@@ -659,7 +737,47 @@ namespace RetroRecomp {
 				QueryPerformanceCounter(&now);
 				continue;
 			}
+			if (host.saveSlotDelta != 0) {
+				const int delta = host.saveSlotDelta;
+				host.saveSlotDelta = 0;
+				host.saveSlot = ((host.saveSlot - 1 + delta + kSaveStateSlotCount) % kSaveStateSlotCount) + 1;
+				logInfo("Save state slot selected: %d", host.saveSlot);
+			}
+			if (host.saveStateRequested) {
+				host.saveStateRequested = false;
+				if (!sramPath.empty() && machine->bus().sramDirty()) {
+					machine->bus().saveSramFile(sramPath);
+				}
+				std::string stateError;
+				const std::string statePath = saveStateSlotPath(saveDir, saveStem, host.saveSlot);
+				if (machine->saveStateToFile(statePath, stateError)) {
+					logInfo("Save state slot %d saved: %s", host.saveSlot, statePath.c_str());
+				} else {
+					logWarn("Could not save state slot %d: %s", host.saveSlot, stateError.c_str());
+				}
+			}
+			if (host.loadStateRequested) {
+				host.loadStateRequested = false;
+				std::string stateError;
+				const std::string statePath = saveStateSlotPath(saveDir, saveStem, host.saveSlot);
+				if (machine->loadStateFromFile(statePath, stateError)) {
+					// Reapply host audio options; save states carry chip state,
+					// not the user's current volume/quality settings.
+					machine->setSoundVolumes(host.settings.musicVolume, host.settings.sfxVolume);
+					machine->setHighQualityAudio(host.settings.highQualityAudio);
+					machine->setBassBoost(host.settings.bassBoost);
+					logInfo("Save state slot %d loaded: %s", host.saveSlot, statePath.c_str());
+					frozenFrames = 0;
+					lastFrameHash = 0;
+					hangReported = false;
+				} else {
+					logWarn("Could not load state slot %d: %s", host.saveSlot, stateError.c_str());
+				}
+			}
 			if (input.reset) {
+				if (!sramPath.empty() && machine->bus().sramDirty()) {
+					machine->bus().saveSramFile(sramPath);
+				}
 				machine->reset();
 			}
 			if (input.screenshot) {
@@ -678,6 +796,11 @@ namespace RetroRecomp {
 			if (!machine->running()) {
 				error = machine->lastError();
 				break;
+			}
+			if (!sramPath.empty() && machine->bus().sramDirty() && (totalFrames % 120u) == 0u) {
+				if (!machine->bus().saveSramFile(sramPath)) {
+					logWarn("Could not save SRAM: %s", sramPath.c_str());
+				}
 			}
 			if (movieFile) {
 				const u16 pads[2] = { input.state.port1, input.state.port2 };
@@ -731,9 +854,9 @@ namespace RetroRecomp {
 				wchar_t title[320];
 				const std::wstring resLabel = host.renderer.resolutionLabel(machine->bus().vdp().displayWidth(), FrameBuffer::Height);
 				if (host.settings.showFps) {
-					swprintf_s(title, L"%ls | %.1f FPS | %ls | frame %llu | F2 Extras", windowTitle.c_str(), displayedFps, resLabel.c_str(), static_cast<unsigned long long>(totalFrames));
+					swprintf_s(title, L"%ls | %.1f FPS | %ls | frame %llu | State %d | F2 Extras", windowTitle.c_str(), displayedFps, resLabel.c_str(), static_cast<unsigned long long>(totalFrames), host.saveSlot);
 				} else {
-					swprintf_s(title, L"%ls | %ls | F2 Extras", windowTitle.c_str(), resLabel.c_str());
+					swprintf_s(title, L"%ls | %ls | State %d | F2 Extras", windowTitle.c_str(), resLabel.c_str(), host.saveSlot);
 				}
 				SetWindowTextW(hwnd, title);
 			}
@@ -752,7 +875,9 @@ namespace RetroRecomp {
 		}
 
 		if (!sramPath.empty() && machine->bus().sramDirty()) {
-			machine->bus().saveSramFile(sramPath);
+			if (!machine->bus().saveSramFile(sramPath)) {
+				logWarn("Could not save SRAM on exit: %s", sramPath.c_str());
+			}
 		}
 
 		if (!error.empty()) {

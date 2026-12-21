@@ -5,7 +5,10 @@
 #include "common/log.h"
 #include "common/paths.h"
 #include "core/megadrive/recompiler/m68k/state.h"
+#include <filesystem>
 #include <fstream>
+#include <system_error>
+#include <windows.h>
 
 namespace RetroRecomp {
 
@@ -117,11 +120,22 @@ namespace RetroRecomp {
 		if (sram_.empty()) {
 			return false;
 		}
-		std::ifstream f(toWide(path), std::ios::binary);
+		std::ifstream f(toWide(path), std::ios::binary | std::ios::ate);
 		if (!f) {
 			return false;
 		}
-		f.read(reinterpret_cast<char*>(sram_.data()), static_cast<std::streamsize>(sram_.size()));
+		const auto size = f.tellg();
+		if (size != static_cast<std::streamoff>(sram_.size())) {
+			// Reject a save from another mapping/size instead of partially
+			// overwriting the current cartridge RAM.
+			return false;
+		}
+		std::vector<u8> loaded(sram_.size());
+		f.seekg(0);
+		if (!f.read(reinterpret_cast<char*>(loaded.data()), static_cast<std::streamsize>(loaded.size()))) {
+			return false;
+		}
+		sram_ = std::move(loaded);
 		sramDirty_ = false;
 		return true;
 	}
@@ -130,12 +144,28 @@ namespace RetroRecomp {
 		if (sram_.empty()) {
 			return false;
 		}
-		std::ofstream f(toWide(path), std::ios::binary | std::ios::trunc);
+		const auto parent = std::filesystem::path(toWide(path)).parent_path();
+		if (!parent.empty()) {
+			std::error_code ec;
+			std::filesystem::create_directories(parent, ec);
+		}
+		const std::string temp = path + ".tmp";
+		std::ofstream f(toWide(temp), std::ios::binary | std::ios::trunc);
 		if (!f) {
 			return false;
 		}
 		f.write(reinterpret_cast<const char*>(sram_.data()), static_cast<std::streamsize>(sram_.size()));
-		if (!f) {
+		f.flush();
+		const bool writeOk = static_cast<bool>(f);
+		f.close();
+		if (!writeOk) {
+			std::error_code ec;
+			std::filesystem::remove(toWide(temp), ec);
+			return false;
+		}
+		if (!MoveFileExW(toWide(temp).c_str(), toWide(path).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+			std::error_code ec;
+			std::filesystem::remove(toWide(temp), ec);
 			return false;
 		}
 		sramDirty_ = false;

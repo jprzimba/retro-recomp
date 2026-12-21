@@ -9,6 +9,7 @@ namespace RetroRecomp {
 	// `buttons`; the ports return active-low.
 	class Controllers {
 	public:
+		friend class Machine;
 		enum Button : u16 {
 			Up = 1 << 0,
 			Down = 1 << 1,

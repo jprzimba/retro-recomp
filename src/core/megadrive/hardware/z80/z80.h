@@ -12,6 +12,7 @@ namespace RetroRecomp {
 
 	class Z80 {
 	public:
+		friend class Machine;
 		void init(Bus* bus);
 		void reset();
 

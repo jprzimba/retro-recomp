@@ -51,7 +51,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 	bool ok = false;
 	if (embedded.present) {
 		RetroRecomp::Log::instance().write(RetroRecomp::LogLevel::Info, "Using embedded ROM (" + std::to_string(embedded.data.size()) + " bytes)");
-		ok = RetroRecomp::GameHost::run(instance, std::string(), settings, error, exeDir, &embedded.data, "Shinobi III (embedded)");
+		const std::filesystem::path exePath(RetroRecomp::toWide(ownExecutablePath()));
+		const std::string embeddedName = RetroRecomp::toUtf8(exePath.stem().wstring());
+		ok = RetroRecomp::GameHost::run(instance, std::string(), settings, error, exeDir, &embedded.data, embeddedName);
 	} else {
 		std::string romPath = RetroRecomp::readIniValue(RetroRecomp::joinPath(exeDir, "game.ini"), "romPath");
 		if (romPath.empty()) {
