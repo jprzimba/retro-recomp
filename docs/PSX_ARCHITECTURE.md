@@ -27,7 +27,9 @@ src/core/psx/
     bus.* map.h     address map ($00000000 RAM, $1F801xxx IO, $1FC00000 BIOS)
     ram.* range.*   RAM/scratchpad/bios memory helpers
     bios.*          512 KiB BIOS loader ($1FC00000)
-    dma.*           seven DMA channels (GPU linked list, CD-ROM, SPU, OTC)
+    dma.*           seven DMA channels (GPU linked list, CD-ROM, SPU, OTC,
+                    MDEC request slices, DICR gating)
+    mdec.*          MDEC command/quant/scale, RLE, IDCT and output FIFOs
     gpu/            GP0/GP1 register parser, software rasterizer, BGR555 VRAM
     io/             timers, joypad/digital controller, CD-ROM drive/disk
     spu/            experimental ADPCM SPU baseline and register bank
@@ -54,7 +56,8 @@ resources/psxgame.rc  standalone icon resource
 5. Each frame executes 300-cycle system quanta: 300 CPU cycles (150
    instruction slots at two cycles/instruction), DMA/CD-ROM/timers/joypad/SPU
    stepping and GPU VBlank generation. `PsxMachine::renderFrame` converts the
-   GPU display area from BGR555 VRAM to RGBA8888 for the shared renderer;
+   GPU display area from BGR555 VRAM (or packed 24-bit VRAM when GPUSTAT.21 is
+   set) to RGBA8888 for the shared renderer;
    `psxgame` scales native 256/320/512/640-wide output into an active 320x224
    stage, cropping the 240-line (8 rows top/bottom) or 480-line (16 rows
    top/bottom + every second row) overscan so both Classic D3D11 and
@@ -99,9 +102,13 @@ resources/psxgame.rc  standalone icon resource
 
 ## Tests
 
-`psxtests` (target `psxtests`, run by `compile.bat` and CTest) covers disc
-parsing, JIT/interpreter differential execution, RAM code recompilation, cache
-round-trip, GPU textured-Gouraud/mask-bit behaviour, SPU key-on/silence and
-register/DMA/ADSR regressions, `PSXCD100` trailer and `ReleasePSX` packaging,
-disc/embed progress callbacks, settings/controller round-trip and cache keying.
+`psxtests` (target `psxtests`, run by `compile.bat` and CTest; 31 tests)
+covers disc parsing, JIT/interpreter differential execution, RAM code
+recompilation, cache round-trip, GPU textured-Gouraud/mask-bit behaviour and
+24-bit packed display scanout, SPU key-on/silence and register/DMA/ADSR
+regressions, MDEC mono/24-bit decode with scale-table transpose, DMA
+request-mode MDECin/MDECout slices, DICR channel/master flag gating, CD-ROM
+seek-delay/queued-response staging, `PSXCD100` trailer and `ReleasePSX`
+packaging, disc/embed progress callbacks, settings/controller round-trip and
+cache keying.
 Platform identification tests live in `retrotests`.

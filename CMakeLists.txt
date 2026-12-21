@@ -271,6 +271,7 @@ add_library(psxcore STATIC
     src/core/psx/hardware/ram.cpp
     src/core/psx/hardware/gpu/gpu.cpp
     src/core/psx/hardware/gpu/rasterizer.cpp
+    src/core/psx/hardware/mdec.cpp
     src/core/psx/hardware/io/cdrom_disk.cpp
     src/core/psx/hardware/io/cdrom_drive.cpp
     src/core/psx/hardware/io/digital_controller.cpp
@@ -312,6 +313,7 @@ add_executable(psxtests
     tests/test_psx_jit.cpp
     tests/test_psx_audio.cpp
     tests/test_psx_release.cpp
+    tests/test_psx_hardware.cpp
 )
 target_link_libraries(psxtests PRIVATE psxcore)
 set_property(TARGET psxtests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

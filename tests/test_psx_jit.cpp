@@ -7,6 +7,7 @@
 #include "core/psx/hardware/dma.h"
 #include "core/psx/hardware/expansion.h"
 #include "core/psx/hardware/gpu/gpu.h"
+#include "core/psx/hardware/mdec.h"
 #include "core/psx/hardware/io/cdrom_drive.h"
 #include "core/psx/hardware/io/joypad.h"
 #include "core/psx/hardware/io/timers.h"
@@ -31,6 +32,7 @@ struct CpuFixture {
     memory::Scratchpad scratchpad;
     memory::Ram ram;
     gpu::Gpu gpu;
+    mdec::Mdec mdec;
     spu::Spu spu;
     io::Joypad joypad;
     io::CdromDrive cdrom;
@@ -43,8 +45,8 @@ struct CpuFixture {
     CpuFixture() :
         expansion(""),
         ram(""),
-        dma(ram, gpu, interrupts, cdrom, spu),
-        bus(bios, expansion, interrupts, scratchpad, ram, dma, gpu, spu, joypad, cdrom, timers),
+        dma(ram, gpu, interrupts, cdrom, spu, mdec),
+        bus(bios, expansion, interrupts, scratchpad, ram, dma, gpu, spu, joypad, cdrom, timers, mdec),
         cpu(bus, settings) {
         interrupts.init(&cpu);
         joypad.init(&interrupts);

@@ -471,16 +471,18 @@ R3000A reference interpreter + GTE subset + baseline native x64 JIT with
 CD-ROM, digital joypad and experimental ADPCM SPU audio, plus the `psxgame`
 host (`ReleasePSX/`, settings.ini, F2 Extras, keyboard/Xbox/PlayStation
 bindings, WASAPI audio, graphics profiles/SceneMetadata) and `psxtests`
-(24 tests). It requires a user-supplied 512 KiB BIOS (no HLE or bundled BIOS);
+(31 tests). It requires a user-supplied 512 KiB BIOS (no HLE or bundled BIOS);
 OpenBIOS did not reach the game screen in the baseline. With SCPH1001.BIN and
 Crash Bandicoot (USA) it boots the BIOS, parses `SYSTEM.CNF`, loads
 `SCUS_949.00` and reaches the Naughty Dog intro logo; checked frames match the
 adapted MIT `pctation` reference rasterizer and baseline SPU audio is non-zero.
-It has not reached controllable gameplay, no ePSXe frame comparison was
-completed in this pass, and GTE commands, GPU features (lines,
-semi-transparency, 24-bit display), SPU features (reverb/noise/XA), MDEC,
-memory cards and second-player/analog input remain incomplete. The platform
-stays experimental/planned/unsupported (`docs/PSX.md`,
+With SCPH1001.BIN and Jackie Chan Stuntmaster it boots the BIOS and reaches the
+intro movie and title screen using the CD streaming/DMA path, baseline MDEC
+decoder and 24-bit packed display; it has not reached controllable gameplay
+in this pass. No ePSXe frame comparison was completed, and GTE commands, GPU
+features (lines, 24-bit deblocking), SPU features (reverb/noise/XA), MDEC
+timing/stream coverage, memory cards and second-player/analog input remain
+incomplete. The platform stays experimental/planned/unsupported (`docs/PSX.md`,
 `docs/PSX_ARCHITECTURE.md`, `src/core/psx/THIRD_PARTY_NOTICES.md`).
 
 Shinobi III boots, initializes the VDP and Z80, loads assets, renders its intro

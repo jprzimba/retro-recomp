@@ -9,6 +9,7 @@
 #include "core/psx/hardware/expansion.h"
 #include "core/psx/hardware/map.h"
 #include "core/psx/hardware/ram.h"
+#include "core/psx/hardware/mdec.h"
 #include "core/psx/hardware/spu/spu.h"
 #include "core/psx/util/log.h"
 
@@ -43,6 +44,9 @@ namespace RetroRecomp::psx::bus {
 		}
 		if (memory::map::GPU.contains(addr, addr_rebased)) {
 			return m_gpu.read_reg(addr_rebased);
+		}
+		if (memory::map::MDEC.contains(addr, addr_rebased)) {
+			return m_mdec.readRegister(addr_rebased);
 		}
 		if (memory::map::TIMERS.contains(addr, addr_rebased)) {
 			return static_cast<u32>(m_timers.read_reg(addr_rebased));
@@ -208,6 +212,10 @@ namespace RetroRecomp::psx::bus {
 		}
 		if (memory::map::GPU.contains(addr, addr_rebased)) {
 			return m_gpu.write_reg(addr_rebased, val);
+		}
+		if (memory::map::MDEC.contains(addr, addr_rebased)) {
+			m_mdec.writeRegister(addr_rebased, val);
+			return;
 		}
 		if (memory::map::TIMERS.contains(addr, addr_rebased)) {
 			m_timers.write_reg(addr_rebased, static_cast<u16>(val));

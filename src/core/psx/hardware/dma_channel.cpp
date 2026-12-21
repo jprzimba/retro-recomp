@@ -21,9 +21,9 @@ namespace RetroRecomp::psx::memory {
 
 		switch (sync_mode()) {
 			case DmaChannel::SyncMode::Manual:
-				return manual.word_count;
+				return manual.word_count ? manual.word_count : 0x10000u;
 			case DmaChannel::SyncMode::Request:
-				return request.block_size * request.block_count;
+				return request_block_size() * request_block_count();
 			case DmaChannel::SyncMode::LinkedList:
 				// fallthrough
 			default:

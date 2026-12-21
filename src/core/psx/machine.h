@@ -9,6 +9,7 @@
 #include "core/psx/hardware/dma.h"
 #include "core/psx/hardware/expansion.h"
 #include "core/psx/hardware/gpu/gpu.h"
+#include "core/psx/hardware/mdec.h"
 #include "core/psx/hardware/io/cdrom_drive.h"
 #include "core/psx/hardware/io/joypad.h"
 #include "core/psx/hardware/io/timers.h"
@@ -127,6 +128,7 @@ namespace RetroRecomp::psx {
 		memory::Scratchpad scratchpad_;
 		memory::Ram ram_;
 		gpu::Gpu gpu_;
+		mdec::Mdec mdec_;
 		spu::Spu spu_;
 		io::Joypad joypad_;
 		io::CdromDrive cdrom_;

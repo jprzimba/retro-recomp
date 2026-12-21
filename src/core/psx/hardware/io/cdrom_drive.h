@@ -149,9 +149,15 @@ namespace RetroRecomp::psx::io {
 		std::deque<u8> m_param_fifo {};
 		std::deque<CdromResponseType> m_irq_fifo {};
 		std::deque<u8> m_resp_fifo {};
+		// Response bytes of queued follow-up interrupts. Only the front
+		// response is exposed through the Response FIFO until the previous
+		// interrupt is acknowledged.
+		std::deque<std::vector<u8>> m_pending_resp_data {};
 
 		u8 m_reg_int_enable {};
 		u32 m_steps_until_read_sect { READ_SECTOR_DELAY_STEPS };
+		bool m_seek_pending { false };
+		u32 m_steps_until_seek_done { 0 };
 
 		buffer m_read_buf {};
 		buffer m_data_buf {};

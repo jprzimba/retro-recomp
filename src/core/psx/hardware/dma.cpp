@@ -6,6 +6,7 @@
 #include "core/psx/hardware/dma_channel.h"
 #include "core/psx/hardware/ram.h"
 #include "core/psx/hardware/spu/spu.h"
+#include "core/psx/hardware/mdec.h"
 #include "core/psx/util/log.h"
 
 namespace RetroRecomp::psx::memory {
@@ -32,6 +33,11 @@ namespace RetroRecomp::psx::memory {
 	}
 
 	void Dma::step() {
+		// Request mode (slice) DMAs are paced by the device request lines.
+		// MDEC asserts DREQ0 while it wants compressed parameters and DREQ1
+		// while decoded data is available for DMA1.
+		service_mdec_request(DmaPort::MdecIn, 64);
+		service_mdec_request(DmaPort::MdecOut, 64);
 		if (m_irq_pending) {
 			m_irq_pending = false;
 			m_interrupts.trigger(cpu::IrqType::DMA);
@@ -43,8 +49,16 @@ namespace RetroRecomp::psx::memory {
 
 		switch (channel.sync_mode()) {
 			case DmaChannel::SyncMode::Manual:
-			case DmaChannel::SyncMode::Request:
 				do_block_transfer(port);
+				break;
+			case DmaChannel::SyncMode::Request:
+				if (port == DmaPort::MdecIn || port == DmaPort::MdecOut) {
+					service_mdec_request(port, 64);
+				} else {
+					// GPU/SPU request channels are ready continuously in this
+					// baseline, so a burst still completes the whole transfer.
+					do_block_transfer(port);
+				}
 				break;
 			case DmaChannel::SyncMode::LinkedList:
 				do_linked_list_transfer(port);
@@ -59,16 +73,21 @@ namespace RetroRecomp::psx::memory {
 		auto &channel = channel_control(port);
 
 		const s32 addr_step = (channel.memory_address_step() == DmaChannel::MemoryAddressStep::Forward) ? 4 : -4;
-
-		address addr = channel.m_base_addr;
-
-		u32 transfer_word_count = channel.transfer_word_count();
+		const u32 transfer_word_count = channel.transfer_word_count();
 
 		LOG_DEBUG("Starting DMA block transfer: {} {} RAM, sync mode: {}", dma_port_to_str(port), channel.to_ram() ? "to" : "from", channel.sync_mode_str());
 
+		transfer_words(port, channel.m_base_addr, addr_step, transfer_word_count);
+		transfer_finished(channel, port);
+	}
+
+	void Dma::transfer_words(DmaPort port, u32 start_addr, s32 addr_step, u32 word_count) {
+		auto &channel = channel_control(port);
+		address addr = start_addr;
+
 		// TODO: optimize for the few combinations that are actually used
 
-		while (transfer_word_count > 0) {
+		while (word_count > 0) {
 			const auto addr_cur = addr & RAM_ADDR_MASK;
 
 			switch (channel.transfer_direction()) {
@@ -77,12 +96,11 @@ namespace RetroRecomp::psx::memory {
 
 					switch (port) {
 						case DmaPort::MdecOut:
-							// TODO
-							LOG_INFO("DMA transfer of word 0x{:08X} to MDEC-Out port", src_word);
+							src_word = m_mdec.dmaRead();
 							break;
 						// Not supposed to read from anywhere for OTC, values are specific and depend on the address
 						case DmaPort::Otc:
-							if (transfer_word_count == 1) {
+							if (word_count == 1) {
 								// Last OTC entry contains the "End of table" marker
 								src_word = 0xFFFFFF;
 							} else {
@@ -111,8 +129,7 @@ namespace RetroRecomp::psx::memory {
 
 					switch (port) {
 						case DmaPort::MdecIn:
-							// TODO
-							LOG_INFO("DMA transfer of word 0x{:08X} to MDEC-In port", src_word);
+							m_mdec.dmaWrite(src_word);
 							break;
 						case DmaPort::Gpu:
 							// Send packet (which is part of a GP0 command, likely data) to the GPU
@@ -131,10 +148,43 @@ namespace RetroRecomp::psx::memory {
 					assert(0);
 			}
 			addr += addr_step;
-			transfer_word_count -= 1;
+			word_count -= 1;
+		}
+	}
+
+	void Dma::service_mdec_request(DmaPort port, u32 max_slices) {
+		auto &channel = channel_control(port);
+		if (!channel.active() || channel.sync_mode() != DmaChannel::SyncMode::Request) {
+			return;
 		}
 
-		transfer_finished(channel, port);
+		const s32 addr_step = (channel.memory_address_step() == DmaChannel::MemoryAddressStep::Forward) ? 4 : -4;
+		for (u32 slice = 0; slice < max_slices && channel.active(); ++slice) {
+			const u32 block_words = channel.request_block_size();
+			if (port == DmaPort::MdecIn) {
+				if (!m_mdec.dataInRequest()) {
+					break;
+				}
+			} else {
+				if (!m_mdec.dataOutRequest() || m_mdec.outputWordCount() < block_words) {
+					break;
+				}
+			}
+
+			transfer_words(port, channel.m_base_addr, addr_step, block_words);
+			channel.m_base_addr = (channel.m_base_addr + static_cast<u32>(addr_step) * block_words) & 0x00FFFFFFu;
+
+			u32 remaining = channel.request_block_count();
+			if (remaining > 0) {
+				--remaining;
+			}
+			if (remaining == 0) {
+				channel.m_block_control.request.block_count = 0;
+				transfer_finished(channel, port);
+				break;
+			}
+			channel.m_block_control.request.block_count = static_cast<u16>(remaining);
+		}
 	}
 
 	void Dma::do_linked_list_transfer(DmaPort port) {

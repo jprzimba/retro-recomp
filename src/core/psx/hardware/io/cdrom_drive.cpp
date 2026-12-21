@@ -40,8 +40,11 @@ namespace RetroRecomp::psx::io {
 		m_param_fifo.clear();
 		m_irq_fifo.clear();
 		m_resp_fifo.clear();
+		m_pending_resp_data.clear();
 		m_reg_int_enable = 0;
 		m_steps_until_read_sect = READ_SECTOR_DELAY_STEPS;
+		m_seek_pending = false;
+		m_steps_until_seek_done = 0;
 		m_read_buf.clear();
 		m_data_buf.clear();
 		m_data_buffer_index = 0;
@@ -62,6 +65,15 @@ namespace RetroRecomp::psx::io {
 
 		constexpr std::array<u8, 12> SYNC_MAGIC = { { 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
 			                                          0xff, 0xff, 0x00 } };
+
+		if (m_seek_pending) {
+			if (--m_steps_until_seek_done == 0) {
+				m_seek_pending = false;
+				m_stat_code.seeking = 0;
+				m_read_sector = m_seek_sector;
+				push_response_stat(SecondInt2);
+			}
+		}
 
 		if (m_stat_code.reading || m_stat_code.playing) {
 			if (--m_steps_until_read_sect == 0) {
@@ -190,6 +202,16 @@ namespace RetroRecomp::psx::io {
 			if (!m_irq_fifo.empty()) {
 				m_irq_fifo.pop_front();
 			}
+			if (!m_irq_fifo.empty() && !m_pending_resp_data.empty()) {
+				auto next = std::move(m_pending_resp_data.front());
+				m_pending_resp_data.pop_front();
+				for (auto b : next) {
+					if (m_resp_fifo.size() < MAX_FIFO_SIZE) {
+						m_resp_fifo.push_back(b);
+						m_reg_status.response_fifo_not_empty = true;
+					}
+				}
+			}
 		} else if (reg == 3 && reg_index == 2) { // Audio Volume for Left-CD-Out to Right-SPU-Input
 		} else if (reg == 3 && reg_index == 3) { // Audio Volume Apply Changes
 		} else {
@@ -232,6 +254,7 @@ namespace RetroRecomp::psx::io {
 	void CdromDrive::execute_command(u8 cmd) {
 		m_irq_fifo.clear();
 		m_resp_fifo.clear();
+		m_pending_resp_data.clear();
 
 		LOG_DEBUG_CDROM("CDROM command issued: {} ({:02X})", get_cmd_name(cmd), cmd);
 
@@ -257,6 +280,7 @@ namespace RetroRecomp::psx::io {
 			}
 			case 0x03: // Play
 				Expects(m_param_fifo.empty()); // we don't handle the parameter
+				m_seek_pending = false;
 				m_read_sector = m_seek_sector;
 
 				m_stat_code.set_state(CdromReadState::Playing);
@@ -264,6 +288,7 @@ namespace RetroRecomp::psx::io {
 				push_response_stat(FirstInt3);
 				break;
 			case 0x06: // ReadN
+				m_seek_pending = false;
 				m_read_sector = m_seek_sector;
 
 				m_stat_code.set_state(CdromReadState::Reading);
@@ -277,6 +302,7 @@ namespace RetroRecomp::psx::io {
 				push_response_stat(SecondInt2);
 				break;
 			case 0x08: // Stop
+				m_seek_pending = false;
 				m_stat_code.set_state(CdromReadState::Stopped);
 				m_stat_code.spindle_motor_on = false;
 
@@ -284,6 +310,7 @@ namespace RetroRecomp::psx::io {
 				push_response_stat(SecondInt2);
 				break;
 			case 0x09: // Pause
+				m_seek_pending = false;
 				push_response_stat(FirstInt3);
 
 				m_stat_code.set_state(CdromReadState::Stopped);
@@ -334,13 +361,14 @@ namespace RetroRecomp::psx::io {
 				push_response(FirstInt3, { m_stat_code.byte, minutes, seconds });
 				break;
 			}
-			case 0x15: { // SeekL
+			case 0x15: // SeekL
+			case 0x16: { // SeekP
 				push_response_stat(FirstInt3);
 
 				m_read_sector = m_seek_sector;
 				m_stat_code.set_state(CdromReadState::Seeking);
-
-				push_response_stat(SecondInt2);
+				m_seek_pending = true;
+				m_steps_until_seek_done = READ_SECTOR_DELAY_STEPS;
 				break;
 			}
 			case 0x19: { // Test
@@ -378,6 +406,7 @@ namespace RetroRecomp::psx::io {
 				break;
 			}
 			case 0x1B: // ReadS
+				m_seek_pending = false;
 				m_read_sector = m_seek_sector;
 
 				m_stat_code.set_state(CdromReadState::Reading);
@@ -385,6 +414,7 @@ namespace RetroRecomp::psx::io {
 				push_response_stat(FirstInt3);
 				break;
 			case 0x0A: { // Init
+				m_seek_pending = false;
 				push_response_stat(FirstInt3);
 
 				m_stat_code.reset();
@@ -431,10 +461,16 @@ namespace RetroRecomp::psx::io {
 	}
 
 	void CdromDrive::push_response(CdromResponseType type, std::initializer_list<u8> bytes) {
-		// First we write the type (INT value) in the Interrupt FIFO
+		// Queue the interrupt type and keep the response bytes of follow-up
+		// interrupts private until the preceding interrupt is acknowledged.
+		// The hardware fills the Response FIFO only when each response is
+		// actually delivered.
+		const bool is_active_response = m_irq_fifo.empty();
 		m_irq_fifo.push_back(type);
-
-		// Then we write the response's data (args) to the Response FIFO
+		if (!is_active_response) {
+			m_pending_resp_data.emplace_back(bytes.begin(), bytes.end());
+			return;
+		}
 		for (auto response_byte : bytes) {
 			if (m_resp_fifo.size() < MAX_FIFO_SIZE) {
 				m_resp_fifo.push_back(response_byte);

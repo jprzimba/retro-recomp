@@ -25,6 +25,10 @@ namespace RetroRecomp::psx::spu {
 	class Spu;
 }
 
+namespace RetroRecomp::psx::mdec {
+	class Mdec;
+}
+
 namespace RetroRecomp::psx::io {
 	class Joypad;
 	class CdromDrive;
@@ -35,7 +39,7 @@ namespace RetroRecomp::psx::bus {
 
 	class Bus {
 	public:
-		explicit Bus(const bios::Bios &bios, memory::Expansion &expansion, cpu::Interrupts &interrupts, memory::Scratchpad &scratchpad, memory::Ram &ram, memory::Dma &dma, gpu::Gpu &gpu, spu::Spu &spu, io::Joypad &joypad, io::CdromDrive &cdrom, io::Timers &timers)
+		explicit Bus(const bios::Bios &bios, memory::Expansion &expansion, cpu::Interrupts &interrupts, memory::Scratchpad &scratchpad, memory::Ram &ram, memory::Dma &dma, gpu::Gpu &gpu, spu::Spu &spu, io::Joypad &joypad, io::CdromDrive &cdrom, io::Timers &timers, mdec::Mdec &mdec)
 
 			:
 			m_interrupts(interrupts),
@@ -48,7 +52,8 @@ namespace RetroRecomp::psx::bus {
 			m_spu(spu),
 			m_joypad(joypad),
 			m_cdrom(cdrom),
-			m_timers(timers) { }
+			m_timers(timers),
+			m_mdec(mdec) { }
 
 		u32 read32(u32 addr) const;
 		u16 read16(u32 addr) const;
@@ -70,6 +75,7 @@ namespace RetroRecomp::psx::bus {
 		io::Joypad &m_joypad;
 		io::CdromDrive &m_cdrom;
 		io::Timers &m_timers;
+		mdec::Mdec &m_mdec;
 	};
 
 } // namespace bus
