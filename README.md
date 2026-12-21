@@ -56,10 +56,6 @@ backends are likewise future work, not current support.
 
 ![Launcher Settings Controls tab with remappable keyboard, Xbox and PlayStation bindings](docs/images/launcher-settings-controls.png)
 
-*Streets of Rage 2, Round 1 running on the native recompilation (headless capture):*
-
-![Streets of Rage 2 Round 1 gameplay: Axel fighting Galsia enemies under the HUD](docs/images/gameplay-streets-of-rage-2.png)
-
 ---
 
 ## Current status (read this first)
