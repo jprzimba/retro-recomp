@@ -228,6 +228,65 @@ TEST(psx_cdrom_seek_response_waits_for_seek_completion) {
     EXPECT_EQ(f.cdrom.read_reg(1), 0x12u); // spindle on, seeking cleared
 }
 
+TEST(psx_cdrom_getparam_getloc_and_read_sector_header) {
+    HardwareFixture f;
+    std::vector<u8> sector(io::SECTOR_SIZE, 0);
+    sector[0] = 0x00;
+    for (int i = 1; i <= 10; ++i) {
+        sector[static_cast<size_t>(i)] = 0xFF;
+    }
+    sector[11] = 0x00;
+    sector[12] = 0x00;
+    sector[13] = 0x02;
+    sector[14] = 0x00;
+    sector[15] = 0x02;
+    sector[16] = 0x07;
+    sector[17] = 0x09;
+    sector[18] = 0x08; // data sector, no XA audio
+    sector[19] = 0x00;
+    std::memcpy(sector.data() + 20, sector.data() + 16, 4);
+    sector[24] = 0x55;
+
+    f.cdrom.insert_disk_memory(sector.data(), sector.size());
+    f.cdrom.reset();
+
+    f.cdrom.write_reg(0, 0);
+    f.cdrom.write_reg(2, 0x07);
+    f.cdrom.write_reg(2, 0x09);
+    cdCommand(f, 0x0D); // Setfilter
+    f.cdrom.write_reg(0, 0);
+    f.cdrom.write_reg(2, 0x48);
+    cdCommand(f, 0x0E); // Setmode: XA enable + filter
+    f.cdrom.write_reg(0, 0);
+    f.cdrom.write_reg(2, 0x00);
+    f.cdrom.write_reg(2, 0x02);
+    f.cdrom.write_reg(2, 0x00);
+    cdCommand(f, 0x02); // Setloc 00:02:00
+    cdCommand(f, 0x1B); // ReadS
+    for (u32 i = 0; i < 1600; ++i) {
+        f.cdrom.step();
+    }
+
+    cdCommand(f, 0x0F); // Getparam
+    EXPECT_EQ(f.cdrom.read_reg(1), 0x22u); // stat: motor on + reading
+    EXPECT_EQ(f.cdrom.read_reg(1), 0x48u); // mode
+    EXPECT_EQ(f.cdrom.read_reg(1), 0x00u);
+    EXPECT_EQ(f.cdrom.read_reg(1), 0x07u); // filter file
+    EXPECT_EQ(f.cdrom.read_reg(1), 0x09u); // filter channel
+
+    cdCommand(f, 0x10); // GetlocL
+    const u8 expectedHeader[8] = { 0x00, 0x02, 0x00, 0x02, 0x07, 0x09, 0x08, 0x00 };
+    for (u8 expected : expectedHeader) {
+        EXPECT_EQ(f.cdrom.read_reg(1), expected);
+    }
+
+    cdCommand(f, 0x11); // GetlocP
+    const u8 expectedPos[8] = { 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00 };
+    for (u8 expected : expectedPos) {
+        EXPECT_EQ(f.cdrom.read_reg(1), expected);
+    }
+}
+
 TEST(psx_cdrom_queued_response_bytes_stay_private_until_ack) {
     HardwareFixture f;
     f.cdrom.reset();

@@ -581,6 +581,12 @@ namespace RetroRecomp::psx::spu {
 		regs_.fill(0);
 		mainVolumeLeft_ = VolumeState {};
 		mainVolumeRight_ = VolumeState {};
+		cdAudioVolumeLeft_ = 0;
+		cdAudioVolumeRight_ = 0;
+		cdAudioRead_ = 0;
+		cdAudioWrite_ = 0;
+		cdAudioCount_ = 0;
+		std::fill(cdAudioRing_.begin(), cdAudioRing_.end(), s16 { 0 });
 		transferAddress_ = 0;
 		control_ = 0;
 		status_ = 0;
@@ -635,6 +641,10 @@ namespace RetroRecomp::psx::spu {
 				return static_cast<u16>(static_cast<s16>(std::clamp<s32>(mainVolumeLeft_.level, -32768, 32767)));
 			case 0x1BA: // MVOLXR live main volume
 				return static_cast<u16>(static_cast<s16>(std::clamp<s32>(mainVolumeRight_.level, -32768, 32767)));
+			case 0x1B0: // AVOLL (CD-ROM input volume left)
+				return static_cast<u16>(cdAudioVolumeLeft_);
+			case 0x1B2: // AVOLR (CD-ROM input volume right)
+				return static_cast<u16>(cdAudioVolumeRight_);
 			default:
 				break;
 		}
@@ -712,6 +722,12 @@ namespace RetroRecomp::psx::spu {
 				break;
 			case 0x182: // main volume R
 				writeVolume(mainVolumeRight_, value);
+				break;
+			case 0x1B0: // AVOLL (CD-ROM input volume left)
+				cdAudioVolumeLeft_ = static_cast<s16>(value);
+				break;
+			case 0x1B2: // AVOLR (CD-ROM input volume right)
+				cdAudioVolumeRight_ = static_cast<s16>(value);
 				break;
 			case 0x188: // key on low (voices 0..15)
 				keyOn(static_cast<u32>(value));
@@ -1110,20 +1126,51 @@ namespace RetroRecomp::psx::spu {
 				voiceOnMask_ &= ~(1u << i);
 			}
 		}
-		if (enabled) {
-			const s64 mixedL = (static_cast<s64>(outL) * mainVolumeLeft_.level) >> 15;
-			const s64 mixedR = (static_cast<s64>(outR) * mainVolumeRight_.level) >> 15;
-			outL = static_cast<s32>(std::clamp<s64>(mixedL, -32768, 32767));
-			outR = static_cast<s32>(std::clamp<s64>(mixedR, -32768, 32767));
-		} else {
-			outL = 0;
-			outR = 0;
+		// The CD-ROM audio input (CD-DA or decoded XA-ADPCM) is a separate
+		// 44.1 kHz stereo stream consumed one frame per output sample. Hardware
+		// gates it with ATTR bit 0 and scales it with AVOLL/AVOLR; it is not
+		// affected by the SPU mute bit, but still passes through the main volume.
+		s16 cdLeft = 0;
+		s16 cdRight = 0;
+		if (cdAudioCount_ > 0) {
+			const u32 index = cdAudioRead_ * 2;
+			cdLeft = cdAudioRing_[index];
+			cdRight = cdAudioRing_[index + 1];
+			cdAudioRead_ = (cdAudioRead_ + 1) % kCdAudioCapacity;
+			--cdAudioCount_;
 		}
+		if ((control_ & 0x0001u) != 0) {
+			outL += (static_cast<s32>(cdLeft) * cdAudioVolumeLeft_) >> 15;
+			outR += (static_cast<s32>(cdRight) * cdAudioVolumeRight_) >> 15;
+		}
+		const s64 mixedL = (static_cast<s64>(outL) * mainVolumeLeft_.level) >> 15;
+		const s64 mixedR = (static_cast<s64>(outR) * mainVolumeRight_.level) >> 15;
+		outL = static_cast<s32>(std::clamp<s64>(mixedL, -32768, 32767));
+		outR = static_cast<s32>(std::clamp<s64>(mixedR, -32768, 32767));
 		stepVolume(mainVolumeLeft_);
 		stepVolume(mainVolumeRight_);
 		pending_.push_back(static_cast<s16>(outL));
 		pending_.push_back(static_cast<s16>(outR));
 		++mixedFrames_;
+	}
+
+	void Spu::pushCdAudioFrame(s16 left, s16 right) {
+		if (cdAudioCount_ == kCdAudioCapacity) {
+			// Drop the oldest frame if the host stalls; keep latency bounded.
+			cdAudioRead_ = (cdAudioRead_ + 1) % kCdAudioCapacity;
+			--cdAudioCount_;
+		}
+		const u32 index = cdAudioWrite_ * 2;
+		cdAudioRing_[index] = left;
+		cdAudioRing_[index + 1] = right;
+		cdAudioWrite_ = (cdAudioWrite_ + 1) % kCdAudioCapacity;
+		++cdAudioCount_;
+	}
+
+	void Spu::clearCdAudioInput() {
+		cdAudioRead_ = 0;
+		cdAudioWrite_ = 0;
+		cdAudioCount_ = 0;
 	}
 
 	void Spu::step(u32 systemCycles) {

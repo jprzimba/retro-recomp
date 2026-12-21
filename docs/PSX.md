@@ -44,14 +44,18 @@ level beyond the evidence listed below.
   software triangle/rectangle rasterizer into
   VRAM (BGR555) with 15-bit and 24-bit packed display scanout, CD-ROM drive
   with ISO sectors/DMA reads, seek completion timing, queued-read response
-  staging and multi-track CUE track tables (data + CD-DA audio tracks), an MDEC baseline (`mdec.*`: command/quant/scale registers, input and
+  staging, multi-track CUE track tables (data + CD-DA audio tracks), CD-DA
+  Play/track decoding and XA-ADPCM sector streaming (Setfilter/Setmode/Getparam/
+  GetlocL/GetlocP/Play track selection, ATV0-3 volume matrix and ADPCTL mute),
+  an MDEC baseline (`mdec.*`: command/quant/scale registers, input and
   output FIFOs, status/DREQ lines, RLE + two-pass IDCT, 4/8-bit mono and
   15/24-bit color output packing) and an experimental SPU baseline (24 ADPCM
   voices, CPU FIFO and DMA4 SPU RAM uploads/readback, independent KON/KOFF
   halves, hardware-rate ADSR and linear/exponential volume sweeps, direct
   signed 16-bit volume scaling, 4-point Gaussian pitch interpolation,
   loop-start/end/repeat flags, live ENDX/ENVX/STATX and current volume
-  readback, block-address SPU IRQ, 44.1 kHz stereo mixing into the shared
+  readback, block-address SPU IRQ, CD-DA/XA-ADPCM input mixing through
+  AVOLL/AVOLR and ATTR bit 0, 44.1 kHz stereo mixing into the shared
   `AudioMixer`).
 - **Host integration**: `psxgame` reads the embedded `PSXCD100` (raw single-track) or `PSXCD200` (multi-track archive) disc, discovers
   a user-supplied 512 KiB BIOS (`biosPath` in `settings.ini`, `PSX_BIOS`,
@@ -132,18 +136,20 @@ build\Release\psxtests.exe
 - `psxgame` Classic window smoke test: opens and runs a full intro sequence
   at ~59.8-60.6 FPS (`320x240 -> 1280x720 Classic`), with full 240-line
   output (no vertical crop) via the dynamic D3D11 source texture.
-- `psxtests`: 36 tests covering synthetic ISO9660 disc parsing, JIT vs
+- `psxtests`: 42 tests covering synthetic ISO9660 disc parsing, JIT vs
   interpreter differential execution, self-modifying RAM recompilation, cache
   round-trip, `PSXCD100` trailer round-trip, settings/bios binding round-trip,
   `ReleasePSX` packaging, disc/embed progress callbacks, cache key versioning,
-  GPU textured-Gouraud/mask-bit regressions, 12 SPU audio regressions
+  GPU textured-Gouraud/mask-bit regressions, 14 SPU audio regressions
   (key-on/silence, mute gating, DMA4 4-byte upload/readback addressing, 32-bit
   FIFO writes not corrupting control, independent KON0/KON1 halves, one-shot
   End+Mute with ENDX/ENDX-clear, loop repeat, ADSR2 release rate, sustain-level
-  decay, live STATX/ENVX/volume readback, and negative direct-volume phase
-  inversion), plus MDEC mono/24-bit decode and scale-table transpose, DMA
+  decay, live STATX/ENVX/volume readback, negative direct-volume phase
+  inversion, and CD input mixing/AVOL/I2SA gating), plus MDEC mono/24-bit decode and scale-table transpose, DMA
   request-mode MDECin/MDECout slices, DICR channel/master flag gating,
-  CD-ROM seek-delay/queued-response staging, 24-bit packed display scanout,
+  CD-ROM seek-delay/queued-response staging, Getparam/Setfilter/GetlocL/
+  GetlocP responses, XA-ADPCM stereo decoding/resampling and filter-skip
+  behavior, raw CD-DA Play track decoding, 24-bit packed display scanout,
   per-polygon TPage ABR semi-transparency, GTE OP and division saturation
   flags, cyclic GPU DMA linked-list termination, multi-track CUE
   parsing/start-LBA/read mapping, VRAM transfer
@@ -158,7 +164,7 @@ build\Release\psxtests.exe
   Controllable gameplay/stage completion for this title has not yet been
   verified.
 - Multi-track cue check: `psxprobe` loads `Tekken 3.cue` (Track 1 data + Track 2/3 CD-DA audio) and reaches the game boot path with 0 JIT compile failures; a packaged `Tekken 3.exe` containing all three tracks (`688,277,520` track bytes) ran `--headless 1500` (past the BIOS/Namco boot where it previously crashed) with exit 0, `nonblack=57343`, `jit_failures=0`, `audio_frames=1102500`, `size=256x240`. A VRAM read-back transfer crossing the 1024-pixel row edge crashed the interpreter at frame 1138 until `Gpu::get_vram_pos` wrapped coordinates modulo 1024x512 like `set_vram_pos`; after that fix the same cue reached frame 2500 with 0 JIT failures.
-- Interactive Tekken 3 headless run with Start presses and Circle selection reached the character-select screen and first fight with 0 JIT failures. Fight character geometry initially exploded into screen-spanning slivers because GTE `OP` (outer/cross product) was a placeholder that left MAC/IR state stale; implementing `OP` and matching the hardware UNR saturation flag behavior removed the corruption at frames 4500/5500/7000/8500. Character-select panel/portrait/P2-silhouette corruption was caused by using the global GP0(E1) ABR mode instead of each textured polygon's TPage attribute bits 5-6; using the per-polygon mode produced the expected solid portrait/black silhouette at frames 2500-3000. The round-end/result/replay transition initially hung the host in a cyclic GPU DMA linked-list because the game overlaps replay and normal packet-buffer rendering for one frame, leaving a packet chain pointing back to its head; `Dma::do_linked_list_transfer` now stops when a packet address is revisited, and the same headless input run advanced through the round-result/replay transition into Round 2 and frame 7600 with 0 JIT failures. A freshly packaged embedded multi-track `Tekken 3.exe` (all three track payloads byte-for-byte equal to the CUE BIN files) with the same scripted Start/attack input ran `--headless 7000` through the transition with `nonblack=164049`, `jit_failures=0`, `audio_frames=5145000`, `size=368x480`. The disc's music remains silent because XA-ADPCM streaming and CD-DA mixing are still unimplemented (see CD-ROM/SPU limitations).
+- Interactive Tekken 3 headless run with Start presses and Circle selection reached the character-select screen and first fight with 0 JIT failures. Fight character geometry initially exploded into screen-spanning slivers because GTE `OP` (outer/cross product) was a placeholder that left MAC/IR state stale; implementing `OP` and matching the hardware UNR saturation flag behavior removed the corruption at frames 4500/5500/7000/8500. Character-select panel/portrait/P2-silhouette corruption was caused by using the global GP0(E1) ABR mode instead of each textured polygon's TPage attribute bits 5-6; using the per-polygon mode produced the expected solid portrait/black silhouette at frames 2500-3000. The round-end/result/replay transition initially hung the host in a cyclic GPU DMA linked-list because the game overlaps replay and normal packet-buffer rendering for one frame, leaving a packet chain pointing back to its head; `Dma::do_linked_list_transfer` now stops when a packet address is revisited, and the same headless input run advanced through the round-result/replay transition into Round 2 and frame 7600 with 0 JIT failures. A freshly packaged embedded multi-track `Tekken 3.exe` (all three track payloads byte-for-byte equal to the CUE BIN files) with the same scripted Start/attack input ran `--headless 7000` through the transition with `nonblack=164049`, `jit_failures=0`, `audio_frames=5145000`, `size=368x480`. The disc's XA-ADPCM music is now streamed from the data track (Setmode XA enable, Setfilter per channel, ReadS XA sector processing) and CD-DA audio tracks are decoded through the Play command path; a 10,000-frame headless `psxprobe` run of `Tekken 3.cue` reached 368x480 with 0 JIT failures and `audio frames=7350000 rms=5821.28 peak=32768` (the same file was audio-silent before XA decoding). Audio remains a baseline: the resampler is linear rather than the hardware 25-point zigzag filter and no reference waveform comparison has been made.
 - `ReleasePSX` smoke test: a packaged `Crash Bandicoot.exe` with the
   `PSXCD100` trailer and a local `bios/SCPH1001.BIN` ran
   `--headless 600` with exit 0, `nonblack=153360`, `jit_failures=0`,
@@ -175,7 +181,9 @@ build\Release\psxtests.exe
   frames above were compared against the adapted reference core, not against
   ePSXe frames.
 - No retail-BIOS matrix, no PAL/region testing, no multi-disc/anti-piracy
-  behaviour, no memory-card saves, no CD-DA/XA audio.
+  behaviour, no memory-card saves, and no reference waveform comparison for
+  XA-ADPCM/CD-DA audio (the codec and CD-DA paths have synthetic regression
+  coverage and Tekken 3 XA playback evidence, not a full audio accuracy pass).
 
 ## Known limitations (honest status)
 
@@ -200,17 +208,21 @@ build\Release\psxtests.exe
   cropped: 8 rows top/bottom at 240 lines, 16 top/bottom + every second row at
   480 lines) so games fill the window without black overscan borders.
 - **CD-ROM**: multi-track CUE data/audio track tables are parsed, embedded
-  (`PSXCD200`) and readable, but CD-DA playback mixing and XA-ADPCM are not
-  modelled. Sector timing/commands cover the BIOS boot, intro and streaming
-  read paths.
+  (`PSXCD200`) and readable; CD-DA Play/track playback (big-endian stereo,
+  ATV0-3 matrix), XA-ADPCM 4-bit stereo/mono sectors at 37.8/18.9 kHz with
+  XA filter/current-file handling, and Play/Setfilter/Setmode/Getparam/GetlocL/
+  GetlocP/ADPCTL commands are modelled. XA 8-bit/emphasis modes, the hardware
+  25-point zigzag resampler (linear interpolation is used), sound-map mode,
+  report interrupts and exact mechanical timing remain approximate/unmodelled.
 - **SPU**: experimental baseline; no reverb, noise generator, pitch modulation
-  (PMON), CD-XA/CD-DA streaming, capture buffers or exact per-cycle SPU IRQ
-  timing (IRQ9 is raised on matching ADPCM block reads only). ADSR/volume
-  sweeps use the hardware shift/step/counter formulas with the all-ones rate
-  quirk approximated, and Volume/FIFO writes apply immediately rather than
-  after the documented 44.1 kHz I/O delay. High Quality Audio and Bass Boost
-  are accepted host options but the experimental SPU path does not implement
-  their DSP shaping yet.
+  (PMON), capture buffers or exact per-cycle SPU IRQ timing (IRQ9 is raised on
+  matching ADPCM block reads only). CD-DA/XA-ADPCM input mixing is implemented
+  through AVOLL/AVOLR and ATTR bit 0; reverb routing for CD input is not.
+  ADSR/volume sweeps use the hardware shift/step/counter formulas with the
+  all-ones rate quirk approximated, and Volume/FIFO writes apply immediately
+  rather than after the documented 44.1 kHz I/O delay. High Quality Audio and
+  Bass Boost are accepted host options but the experimental SPU path does not
+  implement their DSP shaping yet.
 - **Peripherals**: no memory cards, no multitap, no analog/DualShock modes, no
   Player 2 input in the machine path.
 - **MDEC/other**: MDEC baseline decodes RLE/IDCT to 4/8-bit mono and

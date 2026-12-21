@@ -15,6 +15,7 @@ namespace RetroRecomp::psx {
 		timers_.init(&interrupts_);
 		cdrom_.init(&interrupts_);
 		spu_.init(&interrupts_);
+		cdrom_.setAudioSink(&spu_);
 		jit_.init(&cpu_);
 	}
 
