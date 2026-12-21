@@ -209,6 +209,37 @@ TEST(psx_dma_linked_list_cycle_is_bounded) {
     EXPECT_EQ(static_cast<u32>(pixel.b), 31u);
 }
 
+TEST(psx_joypad_held_button_stays_pressed_across_reads) {
+    io::DigitalController pad;
+    auto poll = [&pad]() -> u16 {
+        pad.reset();
+        (void)pad.read(0x01);
+        (void)pad.read(0x42);
+        (void)pad.read(0x00);
+        const u8 lo = pad.read(0x00);
+        const u8 hi = pad.read(0x00);
+        return static_cast<u16>(lo) | (static_cast<u16>(hi) << 8);
+    };
+
+    // While the host holds a D-pad direction, repeated controller polls (some
+    // game loops read the pad more than once per frame) must all see it
+    // pressed; the old down-mask restored the released bit after the first
+    // read, creating repeated press edges and doubled menu/map navigation.
+    constexpr u16 kRightBit = static_cast<u16>(1u << io::BTN_PAD_RIGHT);
+    pad.update_button(io::BTN_PAD_RIGHT, true);
+    EXPECT_EQ(poll() & kRightBit, 0u);
+    EXPECT_EQ(poll() & kRightBit, 0u);
+    pad.update_button(io::BTN_PAD_RIGHT, false);
+    EXPECT_EQ(poll() & kRightBit, kRightBit);
+
+    // A short tap released between polls must still be observed once.
+    constexpr u16 kLeftBit = static_cast<u16>(1u << io::BTN_PAD_LEFT);
+    pad.update_button(io::BTN_PAD_LEFT, true);
+    pad.update_button(io::BTN_PAD_LEFT, false);
+    EXPECT_EQ(poll() & kLeftBit, 0u);
+    EXPECT_EQ(poll() & kLeftBit, kLeftBit);
+}
+
 TEST(psx_cdrom_seek_response_waits_for_seek_completion) {
     HardwareFixture f;
     f.cdrom.reset();
@@ -226,6 +257,79 @@ TEST(psx_cdrom_seek_response_waits_for_seek_completion) {
     f.cdrom.write_reg(0, 1); // index 1: interrupt flags
     EXPECT_EQ(f.cdrom.read_reg(3), 0xE2u); // SecondInt2 pending
     EXPECT_EQ(f.cdrom.read_reg(1), 0x12u); // spindle on, seeking cleared
+}
+
+TEST(psx_cdrom_read_toc_queues_second_response_after_delay) {
+    HardwareFixture f;
+    f.cdrom.reset();
+
+    cdCommand(f, 0x1E); // ReadTOC: FirstInt3 now, SecondInt2 after ~1 second
+    f.cdrom.write_reg(0, 1);
+    EXPECT_EQ(f.cdrom.read_reg(3), 0xE3u); // FirstInt3 pending
+    f.cdrom.write_reg(0, 0);
+    EXPECT_EQ(f.cdrom.read_reg(1), 0x10u); // shell-open status
+    cdAckIrq(f);
+
+    for (u32 i = 0; i < io::READ_TOC_DELAY_STEPS - 1; ++i) {
+        f.cdrom.step();
+    }
+    EXPECT_EQ(f.cdrom.read_reg(0) & 0x20u, 0u); // response FIFO still empty
+
+    f.cdrom.step();
+    f.cdrom.write_reg(0, 1);
+    EXPECT_EQ(f.cdrom.read_reg(3), 0xE2u); // SecondInt2 pending
+    f.cdrom.write_reg(0, 0);
+    EXPECT_EQ(f.cdrom.read_reg(1), 0x10u);
+}
+
+TEST(psx_cdrom_test_scex_counter_commands_return_expected_responses) {
+    HardwareFixture f;
+    f.cdrom.reset();
+
+    // Test 04 (start SCEx reading): INT3 with status byte.
+    f.cdrom.write_reg(0, 0);
+    f.cdrom.write_reg(2, 0x04);
+    cdCommand(f, 0x19);
+    f.cdrom.write_reg(0, 1);
+    EXPECT_EQ(f.cdrom.read_reg(3), 0xE3u); // FirstInt3, not INT5 error
+    f.cdrom.write_reg(0, 0);
+    EXPECT_EQ(f.cdrom.read_reg(1), 0x10u);
+    cdAckIrq(f);
+
+    // Test 05 (read SCEx counters): INT3 with (total, success) = (0, 0).
+    f.cdrom.write_reg(0, 0);
+    f.cdrom.write_reg(2, 0x05);
+    cdCommand(f, 0x19);
+    f.cdrom.write_reg(0, 1);
+    EXPECT_EQ(f.cdrom.read_reg(3), 0xE3u);
+    f.cdrom.write_reg(0, 0);
+    EXPECT_EQ(f.cdrom.read_reg(1), 0x00u);
+    EXPECT_EQ(f.cdrom.read_reg(1), 0x00u);
+    EXPECT_EQ(f.cdrom.read_reg(0) & 0x20u, 0u); // FIFO drained
+}
+
+TEST(psx_cdrom_command_irq_is_delayed_after_command_write) {
+    HardwareFixture f;
+    f.interrupts.reset();
+    f.cdrom.reset();
+
+    f.cdrom.write_reg(0, 1); // index 1: interrupt enable register
+    f.cdrom.write_reg(2, 0x1F);
+    f.cdrom.write_reg(0, 0); // index 0
+    cdCommand(f, 0x01); // Getstat -> FirstInt3 response
+
+    // Response bytes are visible immediately for polling code, but the
+    // completion IRQ is delayed so synchronous libcd command wrappers return
+    // before callbacks run (Yu-Gi-Oh! Forbidden Memories sound-loader race).
+    EXPECT_TRUE((f.cdrom.read_reg(0) & 0x20u) != 0);
+    EXPECT_EQ(f.interrupts.read<u16>(0) & (1u << 2), 0u);
+    for (u32 i = 0; i < io::COMMAND_IRQ_DELAY_STEPS - 1; ++i) {
+        f.cdrom.step();
+    }
+    EXPECT_EQ(f.interrupts.read<u16>(0) & (1u << 2), 0u);
+    f.cdrom.step();
+    EXPECT_TRUE((f.interrupts.read<u16>(0) & (1u << 2)) != 0);
+    EXPECT_EQ(f.cdrom.read_reg(1), 0x10u); // shell-open status from Getstat
 }
 
 TEST(psx_cdrom_getparam_getloc_and_read_sector_header) {

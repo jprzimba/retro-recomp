@@ -228,8 +228,7 @@ namespace RetroRecomp::psx::gpu {
 				case Gp0CommandType::DrawLine: {
 					const u8 opcode = m_gp0_cmd[0] >> 24;
 					auto line = renderer::rasterizer::DrawCommand { opcode }.line;
-					// TODO:
-					LOG_WARN("Unimplemented rendering of {} line (op: {:02X})", line.is_poly() ? "poly" : "single", opcode);
+					m_rasterizer.draw_line(line);
 					break;
 				}
 				case Gp0CommandType::DrawRectangle: {

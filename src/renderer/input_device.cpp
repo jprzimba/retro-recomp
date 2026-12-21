@@ -37,6 +37,7 @@ namespace RetroRecomp {
 			LONG xMin = -1000, xMax = 1000;
 			LONG yMin = -1000, yMax = 1000;
 			u32 abstract = 0;
+			u32 stickDirs = 0;
 		};
 		GenericPad g_generic[2];
 		int g_genericCount = 0;
@@ -188,7 +189,7 @@ namespace RetroRecomp {
 				generic.pov = (pov != 0xFFFFFFFF && pov <= 35999) ? static_cast<int>(pov) : -1;
 				generic.lx = normalizeGenericAxis(state.lX, pad.xMin, pad.xMax);
 				generic.ly = normalizeGenericAxis(state.lY, pad.yMin, pad.yMax);
-				pad.abstract = genericGamepadToSonyAbstract(generic);
+				pad.abstract = genericGamepadToSonyAbstract(generic, &pad.stickDirs);
 				pad.connected = true;
 			}
 		}

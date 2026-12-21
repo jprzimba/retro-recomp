@@ -107,7 +107,7 @@ resources/psxgame.rc  standalone icon resource
 
 ## Tests
 
-`psxtests` (target `psxtests`, run by `compile.bat` and CTest; 42 tests)
+`psxtests` (target `psxtests`, run by `compile.bat` and CTest; 53 tests)
 covers disc parsing, JIT/interpreter differential execution, RAM code
 recompilation, cache round-trip, GPU textured-Gouraud/mask-bit behaviour,
 TPage ABR blending, GTE `OP`/division saturation flags, cyclic DMA linked-list

@@ -25,11 +25,13 @@ namespace RetroRecomp::psx::io {
 			u8 byte[2];
 		} m_buttons {};
 
-		// TODO: This does prevent some presses from getting lost, but not consecutive ones
+		// Bits pressed at least once since the last poll, used to preserve a
+		// short tap that was released between two controller reads without
+		// overriding the held state on subsequent reads.
 		union {
-			u16 word;
+			u16 word {};
 			u8 byte[2];
-		} m_buttons_down_mask;
+		} m_buttons_pressed_latch;
 	};
 
 } // namespace io

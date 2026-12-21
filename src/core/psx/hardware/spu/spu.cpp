@@ -754,6 +754,18 @@ namespace RetroRecomp::psx::spu {
 				break;
 			case 0x1AA: // SPU control (ATTR)
 				control_ = value;
+				if ((value & 0x8000u) == 0) {
+					// SPU disabled: hardware keys off every voice immediately,
+					// ignores Key On writes and forces the ADSR level to zero.
+					for (Voice &voice : voices_) {
+						voice.active = false;
+						voice.phase = AdsrPhase::Off;
+						voice.env = 0;
+						voice.envCounter = 0;
+						voice.blockLoaded = false;
+					}
+					voiceOnMask_ = 0;
+				}
 				if ((value & 0x0040u) == 0) {
 					irqPending_ = false;
 				}
@@ -819,6 +831,10 @@ namespace RetroRecomp::psx::spu {
 	}
 
 	void Spu::keyOn(u32 voiceMask) {
+		if ((control_ & 0x8000u) == 0) {
+			// Key On is ignored while the SPU is disabled (SPUCNT bit15=0).
+			return;
+		}
 		voiceOnMask_ = (voiceOnMask_ | voiceMask) & 0xFFFFFFu;
 		for (u32 v = 0; v < kVoiceCount; ++v) {
 			if ((voiceMask & (1u << v)) == 0) {
@@ -827,8 +843,11 @@ namespace RetroRecomp::psx::spu {
 			Voice &voice = voices_[v];
 			voice.active = true;
 			voice.phase = AdsrPhase::Attack;
-			voice.curAddress = (static_cast<u32>(voice.startAddress) * 8u) & (kRamSize - 1);
-			voice.repeatAddress = voice.startAddress;
+			// ADPCM blocks are 16 bytes; bit0 of the 8-byte-unit start address
+			// is ignored by hardware (always 16-byte aligned).
+			const u16 alignedStart = static_cast<u16>(voice.startAddress & ~1u);
+			voice.curAddress = (static_cast<u32>(alignedStart) * 8u) & (kRamSize - 1);
+			voice.repeatAddress = alignedStart;
 			voice.blockLoaded = false;
 			voice.blockFlags = 0;
 			voice.hist1 = 0;
@@ -860,7 +879,16 @@ namespace RetroRecomp::psx::spu {
 
 	bool Spu::decodeBlock(Voice &v) {
 		const u32 addr = v.curAddress & (kRamSize - 1);
+		// Blocks can straddle the end of SPU RAM; hardware wraps around to
+		// address 0 instead of reading past the 512 KiB array.
+		u8 wrapped[16];
 		const u8* block = ram_.data() + addr;
+		if (addr + 16u > kRamSize) {
+			for (u32 i = 0; i < 16u; ++i) {
+				wrapped[i] = ram_[(addr + i) & (kRamSize - 1)];
+			}
+			block = wrapped;
+		}
 		const u8 blockFlags = block[1];
 		v.blockAddress = addr;
 		v.blockFlags = blockFlags;
@@ -892,47 +920,53 @@ namespace RetroRecomp::psx::spu {
 		const u32 shift = (reg >> 2) & 0x1Fu;
 		const u32 stepValue = reg & 0x3u;
 
-		s32 working = negativePhase ? -volume.level : volume.level;
-		working = std::clamp(working, 0, 0x7FFF);
-
-		s32 step = 7 - static_cast<s32>(stepValue);
-		if (negativePhase) {
-			// Negative phase: increase drives the level toward -8000h with the
-			// larger decreasing step sizes; decrease moves back toward zero.
-			step = decreasing ? -(7 - static_cast<s32>(stepValue)) : (8 - static_cast<s32>(stepValue));
-		} else if (decreasing) {
-			step = ~step; // +7..+4 -> -8..-5
-		}
+		// Hardware sweep volume uses the same envelope generator as ADSR with
+		// a fixed rate mask of 0x7F and a signed current level. Bit 13/12
+		// control direction/phase, and bit 14 selects the exponential curve.
+		const s32 baseStep = 7 - static_cast<s32>(stepValue);
+		const bool invertStep = (decreasing != negativePhase) || (decreasing && exponential);
+		s32 step = invertStep ? ~baseStep : baseStep;
+		u32 counterInc = 0x8000u;
 		if (shift < 11) {
-			step <<= (11 - shift);
-		}
-		u32 counterInc = (shift > 11) ? (0x8000u >> (shift - 11)) : 0x8000u;
-		const bool increasing = step > 0;
-		if (exponential && increasing && working > 0x6000) {
-			if (shift < 10) {
-				step >>= 2;
-			} else if (shift >= 11) {
-				counterInc >>= 2;
-			} else {
-				step >>= 1;
-				counterInc >>= 1;
-			}
-		} else if (exponential && !increasing) {
-			step = (step * working) >> 15;
-		}
-		if ((stepValue | (shift << 2)) != 0x7Fu) {
-			if (counterInc < 1) {
-				counterInc = 1;
+			step *= (1 << (11 - shift));
+		} else if (shift > 11) {
+			counterInc >>= (shift - 11);
+			// Rate 0x7F never ticks; all other rates tick at least once per
+			// 32768-sample counter wrap.
+			if ((reg & 0x7Fu) != 0x7Fu) {
+				counterInc = std::max<u32>(counterInc, 1u);
 			}
 		}
-		volume.counter = (volume.counter + counterInc) & 0xFFFFu;
+
+		u32 thisInc = counterInc;
+		s32 thisStep = step;
+		if (exponential) {
+			if (decreasing) {
+				thisStep = (thisStep * volume.level) >> 15;
+			} else if (volume.level >= 0x6000) {
+				if (shift < 10) {
+					thisStep >>= 2;
+				} else if (shift > 11) {
+					thisInc >>= 2;
+				} else {
+					thisStep >>= 1;
+					thisInc >>= 1;
+				}
+			}
+		}
+		volume.counter = (volume.counter + thisInc) & 0xFFFFu;
 		if ((volume.counter & 0x8000u) == 0) {
 			return;
 		}
-		volume.counter &= 0x7FFFu;
-		working += step;
-		working = std::clamp(working, 0, 0x7FFF);
-		volume.level = negativePhase ? -working : working;
+		volume.counter = 0;
+		const s32 newLevel = volume.level + thisStep;
+		if (!decreasing) {
+			volume.level = std::clamp(newLevel, -32768, 32767);
+		} else if (negativePhase && (!exponential || volume.level < 0)) {
+			volume.level = std::clamp(newLevel, -32768, 0);
+		} else {
+			volume.level = std::max(newLevel, 0);
+		}
 	}
 
 	void Spu::stepEnvelope(Voice &v) {
@@ -1073,7 +1107,7 @@ namespace RetroRecomp::psx::spu {
 				v.pitchCounter -= (28u << 12);
 				if (v.blockFlags & 0x01u) {
 					endx_ |= (1u << i);
-					v.curAddress = (static_cast<u32>(v.repeatAddress) * 8u) & (kRamSize - 1);
+					v.curAddress = (static_cast<u32>(v.repeatAddress & ~1u) * 8u) & (kRamSize - 1);
 					if ((v.blockFlags & 0x02u) == 0) {
 						// End without repeat: jump to repeat address, force
 						// release and clear the envelope for immediate silence.
@@ -1143,8 +1177,13 @@ namespace RetroRecomp::psx::spu {
 			outL += (static_cast<s32>(cdLeft) * cdAudioVolumeLeft_) >> 15;
 			outR += (static_cast<s32>(cdRight) * cdAudioVolumeRight_) >> 15;
 		}
-		const s64 mixedL = (static_cast<s64>(outL) * mainVolumeLeft_.level) >> 15;
-		const s64 mixedR = (static_cast<s64>(outR) * mainVolumeRight_.level) >> 15;
+		// The voice/CD sum is saturated to 16 bits before the main volume is
+		// applied, matching the hardware mixing order; the final product is
+		// saturated again after the main volume multiply.
+		const s32 summedL = std::clamp(outL, -32768, 32767);
+		const s32 summedR = std::clamp(outR, -32768, 32767);
+		const s64 mixedL = (static_cast<s64>(summedL) * mainVolumeLeft_.level) >> 15;
+		const s64 mixedR = (static_cast<s64>(summedR) * mainVolumeRight_.level) >> 15;
 		outL = static_cast<s32>(std::clamp<s64>(mixedL, -32768, 32767));
 		outR = static_cast<s32>(std::clamp<s64>(mixedR, -32768, 32767));
 		stepVolume(mainVolumeLeft_);
@@ -1175,8 +1214,10 @@ namespace RetroRecomp::psx::spu {
 
 	void Spu::step(u32 systemCycles) {
 		if (pending_.size() > static_cast<size_t>(kSampleRate) * 4 * 2) {
-			// Avoid unbounded growth if the host does not drain audio.
-			pending_.erase(pending_.begin(), pending_.begin() + static_cast<std::ptrdiff_t>(pending_.size() / 2));
+			// Avoid unbounded growth if the host does not drain audio. Drop
+			// whole stereo frames so the left/right channels stay aligned.
+			const size_t dropSamples = (pending_.size() / 4) * 2;
+			pending_.erase(pending_.begin(), pending_.begin() + static_cast<std::ptrdiff_t>(dropSamples));
 		}
 		cycleAccumulator_ += systemCycles;
 		while (cycleAccumulator_ >= kCyclesPerSample) {
