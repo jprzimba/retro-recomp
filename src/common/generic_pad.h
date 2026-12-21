@@ -30,7 +30,7 @@ namespace RetroRecomp {
 	// previously active stick directions (Sony abstract bits) and applies
 	// press/release hysteresis so a stick resting near the threshold cannot
 	// chatter into repeated taps; without it the legacy fixed deadzone is used.
-	inline u32 genericGamepadToSonyAbstract(const GenericGamepadState &s, u32 *stick_dirs = nullptr) {
+	inline u32 genericGamepadToSonyAbstract(const GenericGamepadState &s, u32* stick_dirs = nullptr) {
 		static constexpr u32 kButtonBits[15] = {
 			SonySquare,
 			SonyCross,
