@@ -2004,8 +2004,7 @@ namespace RetroRecomp {
 					}
 				}
 				groupedTracks += archiveGroupedTracks;
-				appendLog("[Archive] " + fileName(path) + ": extracted " + std::to_string(files.size()) +
-				          " file(s), " + std::to_string(archivePaths.size()) + " ROM(s) queued.");
+				appendLog("[Archive] " + fileName(path) + ": extracted " + std::to_string(files.size()) + " file(s), " + std::to_string(archivePaths.size()) + " ROM(s) queued.");
 				for (std::string &entry : archivePaths) {
 					resolvedPaths.push_back(std::move(entry));
 				}

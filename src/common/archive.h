@@ -35,7 +35,6 @@ namespace RetroRecomp {
 	// extracted files. A completed extraction is reused on subsequent calls.
 	// On failure, `error` explains what went wrong and any partial directory is
 	// removed.
-	[[nodiscard]] bool extractArchiveCached(const std::string &archivePath, const std::string &cacheRoot,
-	                                        std::vector<std::string> &files, std::string &directory, std::string &error);
+	[[nodiscard]] bool extractArchiveCached(const std::string &archivePath, const std::string &cacheRoot, std::vector<std::string> &files, std::string &directory, std::string &error);
 
 } // namespace RetroRecomp
