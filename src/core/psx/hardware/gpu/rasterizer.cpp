@@ -468,7 +468,7 @@ namespace RetroRecomp::psx::renderer {
 			const s32 sy = (dy >= 0) ? 1 : -1;
 			s32 err = adx - ady;
 
-			for (s32 i = 0; ; ++i) {
+			for (s32 i = 0;; ++i) {
 				if (x >= clip_left && x <= clip_right && y >= clip_top && y <= clip_bottom) {
 					const Color color {
 						interpolate(start_color.r, end_color.r, i),
@@ -478,7 +478,8 @@ namespace RetroRecomp::psx::renderer {
 					const Color3 colors { color, color, color };
 					draw_pixel<PixelRenderType::SHADED>(
 						Position { static_cast<s16>(x), static_cast<s16>(y) },
-						&colors, nullptr, BarycentricCoords { 1, 0, 0 }, 1, draw_flags);
+						&colors, nullptr, BarycentricCoords { 1, 0, 0 }, 1, draw_flags
+					);
 				}
 				if (x == x1 && y == y1) {
 					break;
