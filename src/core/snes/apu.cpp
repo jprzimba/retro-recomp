@@ -30,6 +30,8 @@ namespace RetroRecomp::snes {
 		}
 		cycleBudget_ = 0;
 		dspCycleCounter_ = 0;
+		pendingPortIndex_ = 0xFF;
+		pendingPortValue_ = 0;
 		dsp_.reset();
 		dsp_.setBusVolumes(musicVolume_, sfxVolume_);
 		spc_.reset(this);
@@ -391,6 +393,10 @@ namespace RetroRecomp::snes {
 
 	void SnesApu::runSpcCycles(u32 cycles) {
 		cycleBudget_ += static_cast<s64>(cycles);
+		if (pendingPortIndex_ != 0xFF && cycleBudget_ >= 0) {
+			apuPort_[pendingPortIndex_ & 3] = pendingPortValue_;
+			pendingPortIndex_ = 0xFF;
+		}
 		while (cycleBudget_ > 0) {
 			if (spc_.halted()) {
 				spcCycle();
@@ -491,7 +497,12 @@ namespace RetroRecomp::snes {
 			case 0xF5:
 			case 0xF6:
 			case 0xF7:
-				apuPort_[address & 3] = value;
+				if (cycleBudget_ < 0) {
+					pendingPortIndex_ = static_cast<u8>(address & 3);
+					pendingPortValue_ = value;
+				} else {
+					apuPort_[address & 3] = value;
+				}
 				break;
 			case 0xF8:
 				aux4_ = value;

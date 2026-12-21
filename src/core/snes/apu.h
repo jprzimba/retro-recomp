@@ -146,6 +146,14 @@ namespace RetroRecomp::snes {
 
 		s64 cycleBudget_ = 0;
 		u32 dspCycleCounter_ = 0;
+		// SPC700 port writes that occur inside an instruction whose remaining
+		// cycles have not yet been budgeted are held here until the CPU time
+		// catches up. Without this, a fast polling CPU can observe the toggle
+		// several SPC cycles early and overwrite the next port byte while the
+		// SPC700 is still reading the current packet (Tales of Phantasia's sound
+		// upload handshake relies on the hardware ordering).
+		u8 pendingPortIndex_ = 0xFF;
+		u8 pendingPortValue_ = 0;
 
 		// Boot ROM protocol emulation (IPL ROM at $FFC0).
 		IplState iplState_ = IplState::Inactive;

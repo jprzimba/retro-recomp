@@ -233,6 +233,35 @@ TEST(snes_apu_ipl_upload_handles_index_first_writes_with_apu_sync_between) {
     EXPECT_EQ(apu.spc().pc() >= 0x0200 && apu.spc().pc() < 0x0210, true);
 }
 
+TEST(snes_apu_port_write_visibility_waits_for_budgeted_cycles) {
+    // SPC700 instruction execution is atomic in this core, so an instruction
+    // can run past the currently budgeted SPC cycles. A write to an APU output
+    // port must not become visible to the CPU until the CPU/APU clock has
+    // actually reached that cycle; otherwise a tight polling loop can observe
+    // the handshake toggle several cycles early and overwrite the next packet
+    // (Tales of Phantasia's sound upload handshake).
+    SnesApu apu;
+    const u8 program[] = {
+        0xE8, 0xAA, // MOV A,#$AA (2 cycles)
+        0xC4, 0xF4, // MOV $F4,A  (4 cycles; output port 0 write at cycle 14)
+        0xFF,       // STOP
+    };
+    for (size_t i = 0; i < sizeof program; ++i) {
+        apu.spcWrite(static_cast<u16>(0x0200 + i), program[i]);
+    }
+    apu.spc().enterUserCode(0x0200);
+    EXPECT_EQ(apu.readPort(0), static_cast<u8>(0x00));
+    // 3 cycles execute MOV A and then overshoot into MOV $F4,A (queued).
+    apu.runSpcCycles(3);
+    EXPECT_EQ(apu.readPort(0), static_cast<u8>(0x00));
+    // Two more cycles still leave the write queued (needs cycle 14).
+    apu.runSpcCycles(2);
+    EXPECT_EQ(apu.readPort(0), static_cast<u8>(0x00));
+    // The remaining cycle catches the budget up and publishes the write.
+    apu.runSpcCycles(1);
+    EXPECT_EQ(apu.readPort(0), static_cast<u8>(0xAA));
+}
+
 TEST(snes_apu_control_input_reset_preserves_output_ports) {
     SnesApu apu;
     apu.reset();

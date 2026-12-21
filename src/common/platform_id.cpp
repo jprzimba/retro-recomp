@@ -20,10 +20,10 @@ namespace RetroRecomp {
 			return ext;
 		}
 
-		// LoROM/HiROM header probe. Returns true and (optionally) fills detail when
-		// the image carries a plausible SNES internal header. A 512-byte copier
-		// header shifts every offset, so it is skipped virtually (never mutating the
-		// data).
+		// LoROM/HiROM/ExHiROM header probe. Returns true and (optionally) fills
+		// detail when the image carries a plausible SNES internal header. A
+		// 512-byte copier header shifts every offset, so it is skipped virtually
+		// (never mutating the data).
 		bool snesHeaderProbe(const std::vector<u8> &data, std::string* detail) {
 			const size_t base = (data.size() % 1024 == 512) ? 512 : 0;
 			if (data.size() < base + 0x8000) {
@@ -39,23 +39,39 @@ namespace RetroRecomp {
 				size_t offset; // header offset within the header-stripped image
 				u8 layoutNibble;
 				const char* name;
+				const char* offsetText;
+				bool exHiRom;
 			};
 			const Candidate candidates[] = {
-				{ 0x7FC0, 0x0, "LoROM" },
-				{ 0xFFC0, 0x1, "HiROM" },
+				{ 0x7FC0, 0x0, "LoROM", "007FC0", false },
+				{ 0xFFC0, 0x1, "HiROM", "00FFC0", false },
+				{ 0x40FFC0, 0x5, "ExHiROM", "40FFC0", true },
 			};
 
-			auto checksumMatches = [&](size_t offset) -> bool {
-				const u8 code = data[base + offset + 0x17];
+			auto checksumMatches = [&](const Candidate &c) -> bool {
+				const u8 code = data[base + c.offset + 0x17];
 				if (code > 20) {
 					return false;
 				}
 				const u64 declared = u64 { 1 } << (code + 10);
 				u64 sum = 0;
-				for (u64 i = 0; i < declared; ++i) {
-					sum += data[base + static_cast<size_t>(i % usable)];
+				if (c.exHiRom) {
+					if (usable <= 0x400000) {
+						return false;
+					}
+					const u64 slowSize = usable - 0x400000;
+					for (u64 i = 0; i < declared; ++i) {
+						const size_t index = i < 0x400000
+							? base + static_cast<size_t>(i)
+							: base + 0x400000 + static_cast<size_t>((i - 0x400000) % slowSize);
+						sum += data[index];
+					}
+				} else {
+					for (u64 i = 0; i < declared; ++i) {
+						sum += data[base + static_cast<size_t>(i % usable)];
+					}
 				}
-				return static_cast<u16>(sum & 0xFFFFu) == le16(offset + 0x1E);
+				return static_cast<u16>(sum & 0xFFFFu) == le16(c.offset + 0x1E);
 			};
 
 			for (const Candidate &c : candidates) {
@@ -64,12 +80,13 @@ namespace RetroRecomp {
 				}
 				const u8 mapByte = data[base + c.offset + 0x15];
 				// Bit5 marks a valid SNES map-mode value (0x20..0x3F); the low nibble
-				// selects Lo(0)/Hi(1)/ExLo(2)/ExHi(3). Requiring bit5 keeps a zeroed
-				// byte from aliasing as LoROM. A corrupt map byte (Contra III writes
-				// 'S' = $53 there when its title overflows) is still accepted when the
-				// checksum/complement pair and computed checksum both match.
+				// selects the layout (0=LoROM, 1=HiROM, 2=LoROM+S-DD1, 3=LoROM+SA-1,
+				// 5=ExHiROM). Requiring bit5 keeps a zeroed byte from aliasing as
+				// LoROM. A corrupt map byte (Contra III writes 'S' = $53 there when
+				// its title overflows) is still accepted when the checksum/complement
+				// pair and computed checksum both match.
 				const bool validMap = (mapByte & 0x20) != 0 && (mapByte & 0x0F) == c.layoutNibble;
-				if (!validMap && !checksumMatches(c.offset)) {
+				if (!validMap && !checksumMatches(c)) {
 					continue;
 				}
 				// The checksum/complement pair must XOR to $FFFF; a random image hits
@@ -85,7 +102,7 @@ namespace RetroRecomp {
 					continue;
 				}
 				if (detail) {
-					*detail = std::string(c.name) + " internal header at $" + (c.offset == 0x7FC0 ? "007FC0" : "00FFC0") + (validMap ? "" : " (map byte repaired via checksum)");
+					*detail = std::string(c.name) + " internal header at $" + c.offsetText + (validMap ? "" : " (map byte repaired via checksum)");
 				}
 				return true;
 			}

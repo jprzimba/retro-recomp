@@ -21,7 +21,7 @@
 namespace RetroRecomp::snes {
 	namespace {
 		constexpr char kSnesStateMagic[8] = { 'R', 'R', 'S', 'N', 'S', 'T', '0', '1' };
-		constexpr u32 kSnesStateVersion = 1;
+		constexpr u32 kSnesStateVersion = 3;
 		constexpr size_t kSnesStateHeaderSize = 8 + 4 + 4 + 4 + 64;
 		constexpr size_t kSnesStateLimit = 64 * 1024 * 1024;
 
@@ -130,6 +130,7 @@ namespace RetroRecomp::snes {
 		writeVector(w, bus_.sram_);
 		writeVector(w, bus_.gsuRam_);
 		w.pod(bus_.hiRom_);
+		w.pod(bus_.exHiRom_);
 		w.pod(bus_.fastRom_);
 		w.pod(bus_.superFx_);
 		w.pod(bus_.superFxGsu2_);
@@ -284,6 +285,8 @@ namespace RetroRecomp::snes {
 			}
 			w.pod(a.cycleBudget_);
 			w.pod(a.dspCycleCounter_);
+			w.pod(a.pendingPortIndex_);
+			w.pod(a.pendingPortValue_);
 			w.pod(static_cast<u8>(a.iplState_));
 			w.pod(a.iplActive_);
 			w.pod(a.iplDone_);
@@ -549,6 +552,7 @@ namespace RetroRecomp::snes {
 			return false;
 		}
 		const bool hiRom = r.pod<bool>();
+		const bool exHiRom = r.pod<bool>();
 		const bool fastRom = r.pod<bool>();
 		const bool superFx = r.pod<bool>();
 		const bool superFxGsu2 = r.pod<bool>();
@@ -700,6 +704,8 @@ namespace RetroRecomp::snes {
 		}
 		apu.cycleBudget_ = r.pod<s64>();
 		apu.dspCycleCounter_ = r.pod<u32>();
+		apu.pendingPortIndex_ = r.pod<u8>();
+		apu.pendingPortValue_ = r.pod<u8>();
 		apu.iplState_ = static_cast<SnesApu::IplState>(r.pod<u8>());
 		apu.iplActive_ = r.pod<bool>();
 		apu.iplDone_ = r.pod<bool>();
@@ -886,6 +892,7 @@ namespace RetroRecomp::snes {
 		bus_.sramDirty_ = true;
 		bus_.gsuRam_ = std::move(gsuRam);
 		bus_.hiRom_ = hiRom;
+		bus_.exHiRom_ = exHiRom;
 		bus_.fastRom_ = fastRom;
 		bus_.superFx_ = superFx;
 		bus_.superFxGsu2_ = superFxGsu2;
