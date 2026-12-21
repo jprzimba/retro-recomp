@@ -39,8 +39,9 @@ level beyond the evidence listed below.
 - **Hardware model** (`src/core/psx/hardware/`): 2 MiB RAM, 1 KiB scratchpad,
   512 KiB BIOS at `$1FC00000`, expansion memory, DMA channels (GPU linked list,
   CD-ROM, SPU, OTC, and MDEC input/output request-mode slices with DICR
-  channel/master flag gating), three timers, interrupt controller, digital
-  joypad, GPU command parser and software triangle/rectangle rasterizer into
+  channel/master flag gating, with a revisit guard on cyclic GPU linked lists),
+  three timers, interrupt controller, digital joypad, GPU command parser and
+  software triangle/rectangle rasterizer into
   VRAM (BGR555) with 15-bit and 24-bit packed display scanout, CD-ROM drive
   with ISO sectors/DMA reads, seek completion timing, queued-read response
   staging and multi-track CUE track tables (data + CD-DA audio tracks), an MDEC baseline (`mdec.*`: command/quant/scale registers, input and
@@ -131,7 +132,7 @@ build\Release\psxtests.exe
 - `psxgame` Classic window smoke test: opens and runs a full intro sequence
   at ~59.8-60.6 FPS (`320x240 -> 1280x720 Classic`), with full 240-line
   output (no vertical crop) via the dynamic D3D11 source texture.
-- `psxtests`: 35 tests covering synthetic ISO9660 disc parsing, JIT vs
+- `psxtests`: 36 tests covering synthetic ISO9660 disc parsing, JIT vs
   interpreter differential execution, self-modifying RAM recompilation, cache
   round-trip, `PSXCD100` trailer round-trip, settings/bios binding round-trip,
   `ReleasePSX` packaging, disc/embed progress callbacks, cache key versioning,
@@ -144,7 +145,8 @@ build\Release\psxtests.exe
   request-mode MDECin/MDECout slices, DICR channel/master flag gating,
   CD-ROM seek-delay/queued-response staging, 24-bit packed display scanout,
   per-polygon TPage ABR semi-transparency, GTE OP and division saturation
-  flags, multi-track CUE parsing/start-LBA/read mapping, VRAM transfer
+  flags, cyclic GPU DMA linked-list termination, multi-track CUE
+  parsing/start-LBA/read mapping, VRAM transfer
   coordinate wrapping and `PSXCD200` multi-track release embedding/external
   read regressions.
 - Jackie Chan Stuntmaster raw image with `SCPH1001.BIN`: BIOS boots, the
@@ -156,7 +158,7 @@ build\Release\psxtests.exe
   Controllable gameplay/stage completion for this title has not yet been
   verified.
 - Multi-track cue check: `psxprobe` loads `Tekken 3.cue` (Track 1 data + Track 2/3 CD-DA audio) and reaches the game boot path with 0 JIT compile failures; a packaged `Tekken 3.exe` containing all three tracks (`688,277,520` track bytes) ran `--headless 1500` (past the BIOS/Namco boot where it previously crashed) with exit 0, `nonblack=57343`, `jit_failures=0`, `audio_frames=1102500`, `size=256x240`. A VRAM read-back transfer crossing the 1024-pixel row edge crashed the interpreter at frame 1138 until `Gpu::get_vram_pos` wrapped coordinates modulo 1024x512 like `set_vram_pos`; after that fix the same cue reached frame 2500 with 0 JIT failures.
-- Interactive Tekken 3 headless run with Start presses and Circle selection reached the character-select screen and first fight with 0 JIT failures. Fight character geometry initially exploded into screen-spanning slivers because GTE `OP` (outer/cross product) was a placeholder that left MAC/IR state stale; implementing `OP` and matching the hardware UNR saturation flag behavior removed the corruption at frames 4500/5500/7000/8500. Character-select panel/portrait/P2-silhouette corruption was caused by using the global GP0(E1) ABR mode instead of each textured polygon's TPage attribute bits 5-6; using the per-polygon mode produced the expected solid portrait/black silhouette at frames 2500-3000. The disc's music remains silent because XA-ADPCM streaming and CD-DA mixing are still unimplemented (see CD-ROM/SPU limitations).
+- Interactive Tekken 3 headless run with Start presses and Circle selection reached the character-select screen and first fight with 0 JIT failures. Fight character geometry initially exploded into screen-spanning slivers because GTE `OP` (outer/cross product) was a placeholder that left MAC/IR state stale; implementing `OP` and matching the hardware UNR saturation flag behavior removed the corruption at frames 4500/5500/7000/8500. Character-select panel/portrait/P2-silhouette corruption was caused by using the global GP0(E1) ABR mode instead of each textured polygon's TPage attribute bits 5-6; using the per-polygon mode produced the expected solid portrait/black silhouette at frames 2500-3000. The round-end/result/replay transition initially hung the host in a cyclic GPU DMA linked-list because the game overlaps replay and normal packet-buffer rendering for one frame, leaving a packet chain pointing back to its head; `Dma::do_linked_list_transfer` now stops when a packet address is revisited, and the same headless input run advanced through the round-result/replay transition into Round 2 and frame 7600 with 0 JIT failures. A freshly packaged embedded multi-track `Tekken 3.exe` (all three track payloads byte-for-byte equal to the CUE BIN files) with the same scripted Start/attack input ran `--headless 7000` through the transition with `nonblack=164049`, `jit_failures=0`, `audio_frames=5145000`, `size=368x480`. The disc's music remains silent because XA-ADPCM streaming and CD-DA mixing are still unimplemented (see CD-ROM/SPU limitations).
 - `ReleasePSX` smoke test: a packaged `Crash Bandicoot.exe` with the
   `PSXCD100` trailer and a local `bios/SCPH1001.BIN` ran
   `--headless 600` with exit 0, `nonblack=153360`, `jit_failures=0`,
