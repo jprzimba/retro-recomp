@@ -116,12 +116,15 @@ namespace RetroRecomp::psx::io {
 		// The CD-ROM controller's ATV0..3 matrix routes left/right into the
 		// two SPU CD inputs with 0x80 as unity gain.
 		const s32 outL = (static_cast<s32>(left) * m_atv_active[0][0]
-			+ static_cast<s32>(right) * m_atv_active[1][0]) >> 7;
+		                  + static_cast<s32>(right) * m_atv_active[1][0])
+			>> 7;
 		const s32 outR = (static_cast<s32>(left) * m_atv_active[0][1]
-			+ static_cast<s32>(right) * m_atv_active[1][1]) >> 7;
+		                  + static_cast<s32>(right) * m_atv_active[1][1])
+			>> 7;
 		m_spu->pushCdAudioFrame(
 			static_cast<s16>(std::clamp<s32>(outL, -32768, 32767)),
-			static_cast<s16>(std::clamp<s32>(outR, -32768, 32767)));
+			static_cast<s16>(std::clamp<s32>(outR, -32768, 32767))
+		);
 	}
 
 	void CdromDrive::emitResampledXaFrame(s16 left, s16 right, u32 source_rate, bool audible) {
@@ -134,13 +137,10 @@ namespace RetroRecomp::psx::io {
 		constexpr s32 kOutputRate = 44100;
 		while (m_xa_phase < static_cast<u32>(kOutputRate)) {
 			const s64 t = m_xa_phase;
-			const s32 outL = static_cast<s32>(m_xa_prev_l
-				+ ((static_cast<s64>(left) - m_xa_prev_l) * t) / kOutputRate);
-			const s32 outR = static_cast<s32>(m_xa_prev_r
-				+ ((static_cast<s64>(right) - m_xa_prev_r) * t) / kOutputRate);
+			const s32 outL = static_cast<s32>(m_xa_prev_l + ((static_cast<s64>(left) - m_xa_prev_l) * t) / kOutputRate);
+			const s32 outR = static_cast<s32>(m_xa_prev_r + ((static_cast<s64>(right) - m_xa_prev_r) * t) / kOutputRate);
 			if (audible) {
-				emitCdAudioFrame(static_cast<s16>(std::clamp<s32>(outL, -32768, 32767)),
-					static_cast<s16>(std::clamp<s32>(outR, -32768, 32767)));
+				emitCdAudioFrame(static_cast<s16>(std::clamp<s32>(outL, -32768, 32767)), static_cast<s16>(std::clamp<s32>(outR, -32768, 32767)));
 			}
 			m_xa_phase += source_rate;
 		}
@@ -288,7 +288,7 @@ namespace RetroRecomp::psx::io {
 
 				CdromTrack::DataType sector_type;
 				const auto pos_to_read = CdromPosition::from_lba(m_read_sector);
-				const auto *current_track = m_disk.get_track_by_pos(pos_to_read);
+				const auto* current_track = m_disk.get_track_by_pos(pos_to_read);
 				m_read_buf = m_disk.read(pos_to_read, sector_type);
 				m_last_sector_lba = m_read_sector;
 				m_read_sector++;
@@ -544,7 +544,7 @@ namespace RetroRecomp::psx::io {
 					if (track_param >= 1 && track_param <= track_count) {
 						start_lba = m_disk.get_track_start(track_param).to_lba();
 					} else if (track_param > track_count && track_count > 0) {
-						const auto *current_track = m_disk.get_track_by_pos(CdromPosition::from_lba(m_seek_sector));
+						const auto* current_track = m_disk.get_track_by_pos(CdromPosition::from_lba(m_seek_sector));
 						start_lba = current_track ? current_track->start.to_lba() : m_seek_sector;
 					}
 				}
@@ -627,24 +627,18 @@ namespace RetroRecomp::psx::io {
 					push_response(ErrorInt5, { static_cast<u8>(m_stat_code.byte | 0x01), 0x80 });
 					break;
 				}
-				push_response(FirstInt3, { m_last_sector_header[0], m_last_sector_header[1],
-					m_last_sector_header[2], m_last_sector_header[3], m_last_sector_subheader[0],
-					m_last_sector_subheader[1], m_last_sector_subheader[2], m_last_sector_subheader[3] });
+				push_response(FirstInt3, { m_last_sector_header[0], m_last_sector_header[1], m_last_sector_header[2], m_last_sector_header[3], m_last_sector_subheader[0], m_last_sector_subheader[1], m_last_sector_subheader[2], m_last_sector_subheader[3] });
 				break;
 			}
 			case 0x11: { // GetlocP: track/index and relative/absolute BCD position
 				const u32 lba = m_last_sector_lba;
-				const auto *track = m_disk.get_track_by_pos(CdromPosition::from_lba(lba));
+				const auto* track = m_disk.get_track_by_pos(CdromPosition::from_lba(lba));
 				const u32 track_number = track ? track->number : 1u;
 				const u32 track_start = track ? track->start.to_lba() : 150u;
 				const u32 relative_lba = (lba >= track_start) ? (lba - track_start) : 0u;
 				const CdromPosition abs_pos = CdromPosition::from_lba(lba);
 				const CdromPosition rel_pos = CdromPosition::from_lba(relative_lba);
-				push_response(FirstInt3,
-					{ util::dec_to_bcd(static_cast<u8>(track_number)), 0x01,
-						util::dec_to_bcd(rel_pos.minutes), util::dec_to_bcd(rel_pos.seconds),
-						util::dec_to_bcd(rel_pos.frames), util::dec_to_bcd(abs_pos.minutes),
-						util::dec_to_bcd(abs_pos.seconds), util::dec_to_bcd(abs_pos.frames) });
+				push_response(FirstInt3, { util::dec_to_bcd(static_cast<u8>(track_number)), 0x01, util::dec_to_bcd(rel_pos.minutes), util::dec_to_bcd(rel_pos.seconds), util::dec_to_bcd(rel_pos.frames), util::dec_to_bcd(abs_pos.minutes), util::dec_to_bcd(abs_pos.seconds), util::dec_to_bcd(abs_pos.frames) });
 				break;
 			}
 			case 0x13: { // GetTN
