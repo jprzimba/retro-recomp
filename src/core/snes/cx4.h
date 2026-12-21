@@ -12,6 +12,7 @@ namespace RetroRecomp::snes {
 
 	class SnesCx4 {
 	public:
+		friend class SnesMachine;
 		static constexpr u32 kRamSize = 0x2000;
 
 		void reset();

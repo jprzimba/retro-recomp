@@ -1,7 +1,12 @@
 #include "core/snes/bus.h"
 #include "core/snes/cx4.h"
 #include "core/snes/dsp1.h"
+#include "common/paths.h"
+#include <filesystem>
+#include <fstream>
+#include <system_error>
 #include <utility>
+#include <windows.h>
 
 namespace RetroRecomp::snes {
 	namespace {
@@ -21,7 +26,15 @@ namespace RetroRecomp::snes {
 			return false;
 		}
 		resetStorage();
+		std::vector<u8> previousSram = std::move(sram_);
+		const bool previousDirty = sramDirty_;
 		sram_.assign(rom.info.sramSize, 0);
+		if (previousSram.size() == sram_.size() && !previousSram.empty()) {
+			sram_ = std::move(previousSram);
+			sramDirty_ = previousDirty;
+		} else {
+			sramDirty_ = false;
+		}
 		sdd1Enabled_ = rom.info.sdd1 && !hiRom_;
 		sdd1_.attachRom(&rom_);
 		sdd1_.setEnabled(sdd1Enabled_);
@@ -38,6 +51,7 @@ namespace RetroRecomp::snes {
 		fastRom_ = false;
 		resetStorage();
 		sram_.assign(sramSize, 0);
+		sramDirty_ = false;
 		sdd1Enabled_ = false;
 		sdd1_.attachRom(&rom_);
 		sdd1_.setEnabled(false);
@@ -47,6 +61,60 @@ namespace RetroRecomp::snes {
 
 	void SnesBus::resetStorage() {
 		wram_.assign(kWramSize, 0);
+	}
+
+	bool SnesBus::loadSramFile(const std::string &path) {
+		if (sram_.empty()) {
+			return false;
+		}
+		std::ifstream f(toWide(path), std::ios::binary | std::ios::ate);
+		if (!f) {
+			return false;
+		}
+		const auto size = f.tellg();
+		if (size != static_cast<std::streamoff>(sram_.size())) {
+			return false;
+		}
+		std::vector<u8> loaded(sram_.size());
+		f.seekg(0);
+		if (!f.read(reinterpret_cast<char *>(loaded.data()), static_cast<std::streamsize>(loaded.size()))) {
+			return false;
+		}
+		sram_ = std::move(loaded);
+		sramDirty_ = false;
+		return true;
+	}
+
+	bool SnesBus::saveSramFile(const std::string &path) {
+		if (sram_.empty()) {
+			return false;
+		}
+		const auto parent = std::filesystem::path(toWide(path)).parent_path();
+		if (!parent.empty()) {
+			std::error_code ec;
+			std::filesystem::create_directories(parent, ec);
+		}
+		const std::string temp = path + ".tmp";
+		std::ofstream f(toWide(temp), std::ios::binary | std::ios::trunc);
+		if (!f) {
+			return false;
+		}
+		f.write(reinterpret_cast<const char *>(sram_.data()), static_cast<std::streamsize>(sram_.size()));
+		f.flush();
+		const bool writeOk = static_cast<bool>(f);
+		f.close();
+		if (!writeOk) {
+			std::error_code ec;
+			std::filesystem::remove(toWide(temp), ec);
+			return false;
+		}
+		if (!MoveFileExW(toWide(temp).c_str(), toWide(path).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+			std::error_code ec;
+			std::filesystem::remove(toWide(temp), ec);
+			return false;
+		}
+		sramDirty_ = false;
+		return true;
 	}
 
 	void SnesBus::setSuperFx(bool enabled, bool gsu2) {
@@ -358,6 +426,7 @@ namespace RetroRecomp::snes {
 				u32 sramOff = 0;
 				if (sramOffset(addr, sramOff)) {
 					sram_[sramOff] = value;
+					sramDirty_ = true;
 				}
 				return;
 			}
@@ -369,6 +438,7 @@ namespace RetroRecomp::snes {
 			u32 sramOff = 0;
 			if (sramOffset(addr, sramOff)) {
 				sram_[sramOff] = value;
+				sramDirty_ = true;
 				return;
 			}
 		}

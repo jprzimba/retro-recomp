@@ -43,6 +43,7 @@ namespace RetroRecomp::snes {
 
 	class SnesBus {
 	public:
+		friend class SnesMachine;
 		void setIo(SnesIo* io) {
 			io_ = io;
 		}
@@ -129,6 +130,16 @@ namespace RetroRecomp::snes {
 		const std::vector<u8> &sram() const {
 			return sram_;
 		}
+		bool sramDirty() const {
+			return sramDirty_;
+		}
+		void clearSramDirty() {
+			sramDirty_ = false;
+		}
+		// Cartridge SRAM persistence (.srm): exact-size validation and atomic
+		// temp+replace writes, matching the Mega Drive host convention.
+		bool loadSramFile(const std::string &path);
+		bool saveSramFile(const std::string &path);
 		const std::vector<u8> &rom() const {
 			return rom_;
 		}
@@ -154,6 +165,7 @@ namespace RetroRecomp::snes {
 		std::vector<u8> wram_;
 		std::vector<u8> sram_;
 		std::vector<u8> gsuRam_;
+		bool sramDirty_ = false;
 		bool hiRom_ = false;
 		bool fastRom_ = false;
 		bool superFx_ = false;

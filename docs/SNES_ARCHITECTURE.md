@@ -88,6 +88,8 @@ src/core/snes/input.h                 SNES actions/bindings (separate from Mega 
 src/core/snes/settings.h              SNES host settings (common presentation + SNES bindings)
 src/core/snes/game_id.h|.cpp          separate SNES game identity table
 src/core/snes/machine.h|.cpp          CPU+JIT+PPU+APU+DMA+timing, frame loop (2 pads)
+src/core/snes/save_state.cpp           full SNES save-state serialization + validation
+src/common/state_io.h                  shared binary state reader/writer (MD + SNES)
 src/snesgame/main.cpp            standalone game host (embedded ROM + .snc + settings.ini)
 resources/snesgame.rc            generic game icon (id 2) for snesgame
 tools/snesretrotool.cpp          diagnostics (info/validate/analyze/disasm/frames/run/convert)
@@ -101,6 +103,7 @@ tests/test_snes_sdd1.cpp         S-DD1 register/mirror/MMC/decompression tests
 tests/test_presentation.cpp      active-band crop/fill geometry tests
 tests/test_snes_jit.cpp          JIT differential, cache round-trip, SMW boot/audio
 tests/test_snes_audio.cpp        synthetic SPC700/IPL/DSP audio tests
+tests/test_snes_savestate.cpp    SRAM persistence + save-state differential/file/validation tests
 tests/test_snes_platform.cpp     embed + release + cache-key + game-id + SNES settings + SFA2 patch tests
 docs/SNES*.md                    platform documentation (this set)
 ```
@@ -179,8 +182,9 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    required by Super Mario All-Stars), GSU stepping in CPU-cycle slices
    including WAI and GSU IRQ delivery, general HDMA transfer). Planned: Snes9x
    audio waveform/pipeline/resampler accuracy, mosaic,
-   modes 2-6, dot-level mid-frame timing, HDMA to storage ports, SRAM
-   persistence.
+   modes 2-6, dot-level mid-frame timing and HDMA to storage ports remain
+   planned; header-declared SRAM persistence and full save states are
+   implemented (`saves/<game>.srm`, `saves/<game>_slotN.state`).
 8. **Host integration** (done): `snesgame` executable reads the embedded
    `SNESROM1` ROM and `.snc` cache, logs the separate `SnesGameId`, loads
    `settings.ini` (window mode/size, vsync, integer scale, wide screen, fill
@@ -195,7 +199,10 @@ The SNES pipeline follows the Mega Drive order (`AGENTS.md` §5):
    framebuffer via
    D3D11 with the generic game icon; the launcher converts SNES ROMs to
    `ReleaseSNES/<ROM>.exe`, switches Settings > Controls to SNES remapping when
-   a SNES ROM is loaded, writes/updates `settings.ini`, and launches them. The
+   a SNES ROM is loaded, writes/updates `settings.ini`, and launches them.
+   Cartridge SRAM is persisted under `ReleaseSNES/saves/<game>.srm` and the host
+   exposes 8 save-state slots in `saves/<game>_slot1..8.state` (F8 save, F9
+   load, F6/F7 slot, F5 reset, current slot in the title bar). The
    shared `common/presentation.h` + D3D11 presenter crop the active SNES display
    band (`SnesFramebuffer::activeTop/activeBottom`) so Fill Window/wide-screen
    modes stretch/crop forced-blank top/bottom bars; Mega Drive keeps full

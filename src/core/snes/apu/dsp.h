@@ -12,6 +12,7 @@ namespace RetroRecomp::snes {
 
 	class SnesDsp {
 	public:
+		friend class SnesMachine;
 		void reset();
 		void writeReg(u8 address, u8 value);
 		u8 readReg(u8 address) const;

@@ -16,6 +16,7 @@ namespace RetroRecomp::snes {
 
 	class SnesApu {
 	public:
+		friend class SnesMachine;
 		SnesApu();
 		void reset();
 

@@ -230,7 +230,7 @@ baseline native x64 JIT and `.snc` cache, experimental PPU/APU/DMA machine
 PAL/NTSC timing, reverse B-bus DMA and self-modifying-WRAM block
 invalidation), `snesgame` host (settings.ini, centered/resizable window,
 F2 Extras settings panel, separate SNES controller bindings and game IDs,
-icon, `--headless` smoke mode) and `ReleaseSNES/` packaging (tested by 112
+icon, `--headless` smoke mode) and `ReleaseSNES/` packaging (tested by 116
 `snestests`), with an experimental SPC700/S-DSP audio baseline (music/SFX
 work and full-scale BRR/Gaussian DSP RMS now matches Snes9x 1.63 within ~1-2%
 on the current batch, though exact pipeline timing, resampler quality and
@@ -262,7 +262,7 @@ waveform/pipeline accuracy is not validated. PPU modes
 mosaic and exact mid-frame timing are missing, and Super Metroid's gameplay
 top-strip rendering defect is unresolved; no gameplay/control compatibility
 standard is complete yet, so the platform remains planned/unsupported for
-support claims (`docs/SNES.md`, 112 `snestests`).
+support claims (`docs/SNES.md`, 116 `snestests`).
 
 The current SNES validation batch (separate `snescore`, headless only) added
 five documented dumps to `docs/SNES.md`: Mega Man X (E), Mortal Kombat
@@ -445,7 +445,18 @@ charged-shot timbre/level defect, and a global ~-4 to -7 dB RMS deficit) is
 fixed, with headless RMS within ~1-2% of Snes9x on Mega Man X/MK1/MK2/MK3/
 UMK3 (MK3 peaks at full scale like Snes9x) while host resampler/pipeline/
 waveform validation stays open. Every SNES title stays Planned and the
-platform remains experimental/unsupported; `snestests` now has 112 tests.
+platform remains experimental/unsupported; `snestests` now has 116 tests.
+SNES native SRAM is persisted atomically in `ReleaseSNES/saves/<game>.srm`
+(exact-size validation, periodic autosave, save on reset/exit, legacy path
+fallback; soft resets preserve SRAM; `snesretrotool frames --sram <file>` for
+diagnostics). Full SNES save states (`src/core/snes/save_state.cpp`, shared
+`src/common/state_io.h`) serialize 65C816, WRAM/SRAM, PPU, APU/SPC700/S-DSP,
+DMA/HDMA/timers, coprocessors and timing with ROM SHA-256/CRC-32 validation;
+`snesgame` exposes 8 slots in `saves/<game>_slot1..8.state` (F8 save, F9 load,
+F6/F7 slot, current slot in the title bar). `snestests` covers SRAM round-trip/
+wrong-size/soft-reset behavior, real Super Mario World and Donkey Kong Country 3
+SRAM windows, byte-identical real-ROM save-state continuation, and wrong-ROM/
+corrupt-state rejection.
 Shared rendering foundation (`docs/REMASTER.md`): `graphicsProfile` settings
 persist Classic / Enhanced / RTX Remastered profiles and `dlssMode` persists
 Off/Auto/Quality/Balanced/Performance/Ultra Performance/DLAA (launcher Video
@@ -835,7 +846,7 @@ placeholder, so packaged games get distinct save files. Sonic 3's FRAM uses the
 same non-volatile byte-addressable path as header SRAM (`RA`/`$F8`); headless
 input-script runs verified a 512-byte `.srm` written by Sonic 3's file-select
 flow and an 8192-byte `.srm` written by FIFA Soccer '95. Complete Mega Drive
-save states (`src/core/megadrive/runtime/save_state.*`, `state_io.h`) serialize
+save states (`src/core/megadrive/runtime/save_state.*`, `common/state_io.h`) serialize
 the 68000, work/Z80 RAM, cartridge SRAM/EEPROM, VDP, Z80, YM2612, PSG, pads,
 framebuffer and timing state with ROM SHA-256 and CRC-32 validation. The host
 exposes 8 slots in `saves/<game>_slot1..8.state` (F8 save, F9 load, F6/F7

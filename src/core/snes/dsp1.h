@@ -9,6 +9,7 @@ namespace RetroRecomp::snes {
 
 	class SnesDsp1 {
 	public:
+		friend class SnesMachine;
 		SnesDsp1();
 
 		void configure(u16 boundary) {

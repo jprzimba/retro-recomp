@@ -14,6 +14,7 @@ namespace RetroRecomp::snes {
 
 	class Spc700 {
 	public:
+		friend class SnesMachine;
 		void reset(SnesApu* host);
 
 		// Executes one instruction. The host counts cycles through spcCycle() for

@@ -34,7 +34,7 @@ void printUsage() {
                 "  snesretrotool disasm <rom> [bank:pc] [count]\n"
                 "  snesretrotool run <rom> [instructions]\n"
                 "  snesretrotool frames <rom> [frames] [--interp] [--shot file.ppm] [--input script]\n"
-                "                      [--wav file.wav] [--music N] [--sfx N] [--hq] [--bass]\n"
+                "                      [--wav file.wav] [--sram file.srm] [--music N] [--sfx N] [--hq] [--bass]\n"
                 "                      [--sfa2-fast-fight] [--sfa2-fight-delay]\n"
                 "  snesretrotool convert <rom>\n");
 }
@@ -168,6 +168,7 @@ int main(int argc, char** argv) {
         std::string shotPath;
         std::string inputScript;
         std::string wavPath;
+        std::string sramPath;
         int musicVolume = 100, sfxVolume = 100;
         bool highQuality = false, bassBoost = false;
         bool sfa2FightDelay = false;
@@ -179,6 +180,7 @@ int main(int argc, char** argv) {
             else if (a == "--shot" && argi + 1 < argc) shotPath = argv[++argi];
             else if (a == "--input" && argi + 1 < argc) inputScript = argv[++argi];
             else if (a == "--wav" && argi + 1 < argc) wavPath = argv[++argi];
+            else if (a == "--sram" && argi + 1 < argc) sramPath = argv[++argi];
             else if (a == "--music" && argi + 1 < argc) musicVolume = std::atoi(argv[++argi]);
             else if (a == "--sfx" && argi + 1 < argc) sfxVolume = std::atoi(argv[++argi]);
             else if (a == "--hq") highQuality = true;
@@ -210,6 +212,11 @@ int main(int argc, char** argv) {
         }
         if (sfa2FightDelay) {
             std::printf("SFA2 patches:     %s\n", machine.sfa2PatchesActive() ? "applied" : "not applicable");
+        }
+        if (!sramPath.empty()) {
+            if (machine.bus().loadSramFile(sramPath)) {
+                std::printf("SRAM loaded:      %s (%zu bytes)\n", sramPath.c_str(), machine.bus().sram().size());
+            }
         }
         machine.setUseJit(useJit);
         machine.setSoundVolumes(musicVolume, sfxVolume);
@@ -253,6 +260,13 @@ int main(int argc, char** argv) {
             if (!capturedAudio.empty())
                 w.write(reinterpret_cast<const char*>(capturedAudio.data()), dataBytes);
             std::printf("WAV:              %s (%zu frames)\n", wavPath.c_str(), capturedAudio.size() / 2);
+        }
+        if (!sramPath.empty()) {
+            if (machine.bus().sramDirty() && machine.bus().saveSramFile(sramPath)) {
+                std::printf("SRAM saved:       %s (%zu bytes)\n", sramPath.c_str(), machine.bus().sram().size());
+            } else if (machine.bus().sramDirty()) {
+                std::printf("SRAM save failed: %s\n", sramPath.c_str());
+            }
         }
         const SnesCpuState& cpu = machine.cpu();
         std::printf("Frames:           %u (%s)\n", frameCount, useJit ? "JIT" : "reference interpreter");
