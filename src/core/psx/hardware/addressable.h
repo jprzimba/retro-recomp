@@ -6,10 +6,16 @@
 #include <array>
 #include <memory>
 
+namespace RetroRecomp::psx {
+	struct PsxStateIo;
+}
+
 namespace RetroRecomp::psx::memory {
 
 	template <size_t MemorySize>
 	class Addressable {
+		friend struct ::RetroRecomp::psx::PsxStateIo;
+
 	public:
 		Addressable() {
 			m_data = std::make_unique<std::array<byte, MemorySize>>();

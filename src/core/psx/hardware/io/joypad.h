@@ -1,9 +1,14 @@
 #pragma once
 
 #include "core/psx/hardware/io/digital_controller.h"
+#include "core/psx/hardware/io/memory_card.h"
 #include "core/psx/psx_types.h"
 
 #include "core/psx/hardware/range.h"
+
+namespace RetroRecomp::psx {
+	struct PsxStateIo;
+}
 
 namespace RetroRecomp::psx::cpu {
 	class Interrupts;
@@ -46,9 +51,19 @@ namespace RetroRecomp::psx::io {
 		void step();
 		void update_button(u8 button_index, bool was_pressed);
 
+		// Memory card slots 1/2 (controller ports 0/1).
+		MemoryCard &memoryCard(u32 slot) {
+			return m_memory_cards[slot & 1u];
+		}
+		const MemoryCard &memoryCard(u32 slot) const {
+			return m_memory_cards[slot & 1u];
+		}
+
 		static const char* addr_to_reg_name(address addr_rebased);
 
 	private:
+		friend struct ::RetroRecomp::psx::PsxStateIo;
+
 		void do_tx_transfer(u8 val);
 
 	private:
@@ -70,10 +85,12 @@ namespace RetroRecomp::psx::io {
 		bool m_ack {};
 
 		Device m_device_selected { Device::None };
+		u8 m_selected_card_port { 0 };
 
 		DigitalController m_digital_controllers[2];
+		MemoryCard m_memory_cards[2];
 
-		cpu::Interrupts* m_interrupts;
+		cpu::Interrupts* m_interrupts {};
 	};
 
 } // namespace io

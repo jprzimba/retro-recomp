@@ -3,6 +3,10 @@
 #include "core/psx/hardware/addressable.h"
 #include "core/psx/psx_types.h"
 
+namespace RetroRecomp::psx {
+	struct PsxStateIo;
+}
+
 namespace RetroRecomp::psx::cpu {
 
 	class Cpu;
@@ -40,6 +44,8 @@ namespace RetroRecomp::psx::cpu {
 	};
 
 	class Interrupts {
+		friend struct ::RetroRecomp::psx::PsxStateIo;
+
 	public:
 		void init(cpu::Cpu* cpu) {
 			m_cpu = cpu;

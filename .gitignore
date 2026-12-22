@@ -48,6 +48,7 @@ cmake_install.cmake
 *.ppm
 *.wav
 *.dbg.txt
+/memory_card_*.mcd
 
 # Test artifacts
 /Testing/

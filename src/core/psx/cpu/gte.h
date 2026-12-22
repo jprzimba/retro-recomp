@@ -4,6 +4,10 @@
 
 #include <array>
 
+namespace RetroRecomp::psx {
+	struct PsxStateIo;
+}
+
 namespace RetroRecomp::psx::cpu {
 	class Cpu;
 	class Instruction;
@@ -105,6 +109,8 @@ namespace RetroRecomp::psx::cpu {
 		}
 
 		class Gte {
+			friend struct ::RetroRecomp::psx::PsxStateIo;
+
 		public:
 			explicit Gte(cpu::Cpu &cpu) :
 				UNR_TABLE(generate_unr_table()), m_cpu(cpu) { }

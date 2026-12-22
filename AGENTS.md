@@ -493,7 +493,7 @@ CD-ROM, digital joypad and experimental ADPCM SPU audio (with CD-DA and
 XA-ADPCM input streaming/mixing), plus the `psxgame`
 host (`ReleasePSX/`, settings.ini, F2 Extras, keyboard/Xbox/PlayStation
 bindings, WASAPI audio, graphics profiles/SceneMetadata) and `psxtests`
-(53 tests). It requires a user-supplied 512 KiB BIOS (no HLE or bundled BIOS);
+(58 tests). It requires a user-supplied 512 KiB BIOS (no HLE or bundled BIOS);
 OpenBIOS did not reach the game screen in the baseline. With SCPH1001.BIN and
 Crash Bandicoot (USA) it boots the BIOS, parses `SYSTEM.CNF`, loads
 `SCUS_949.00` and reaches the Naughty Dog intro logo; checked frames match the
@@ -518,10 +518,23 @@ path, and digital-pad held-state polling fixed to stop doubled map/menu
 navigation) at 320x240 with active SPU audio and 0 JIT failures; the SPU also gained
 disable/key-on gating, 16-byte ADPCM address alignment/RAM wrap,
 stereo-aligned queue trimming, volume-sweep/negative-phase and pre-main-volume
-mixing-saturation fixes (controllable gameplay not yet verified). No ePSXe
+mixing-saturation fixes (controllable gameplay not yet verified). Memory-card
+slots 1/2 now implement the Sony serial protocol (81h address, Read/Write/Get
+ID, 128-byte sectors, checksum and Good/Bad end byte) over the joypad port,
+including a preformatted blank 128 KiB card image; `psxgame` persists both raw
+`.mcd` images next to the game executable (`memory_card_1.mcd`,
+`memory_card_2.mcd`), separate from `saves/`, and loads/saves them atomically. `PsxMachine` exposes
+versioned, CRC-32 and disc-SHA-256 validated save states (`src/core/psx/save_state.cpp`)
+containing CPU/GTE, RAM, scratchpad, expansion RAM, GPU VRAM/registers, MDEC,
+SPU RAM/voices/ring, CD-ROM drive state, DMA, timers, interrupts, joypad and
+both memory cards; `psxgame` maps 8 slots to
+`saves/<game>_slot1..8.state` next to the game executable (F8 save, F9 load,
+F6/F7 slot, current slot in the title bar). Memory-card
+game-save compatibility beyond protocol/file-state regression tests has not
+been validated. No ePSXe
 frame comparison was completed, and GTE commands, GPU
 features (dithering, 24-bit deblocking), SPU features (reverb/noise/XA, 8-bit XA
-and exact resampling), MDEC timing/stream coverage, memory cards and
+and exact resampling), MDEC timing/stream coverage and
 second-player/analog input remain incomplete. The platform stays
 experimental/planned/unsupported (`docs/PSX.md`, `docs/PSX_ARCHITECTURE.md`,
 `src/core/psx/THIRD_PARTY_NOTICES.md`).

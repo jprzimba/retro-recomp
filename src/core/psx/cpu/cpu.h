@@ -8,6 +8,7 @@
 
 namespace RetroRecomp::psx {
 	struct Settings;
+	struct PsxStateIo;
 }
 namespace gui {
 	class Gui;
@@ -82,6 +83,7 @@ namespace RetroRecomp::psx::cpu {
 	class Cpu {
 		friend class Interrupts;
 		friend class gui::Gui; // for debug info
+		friend struct ::RetroRecomp::psx::PsxStateIo;
 
 	public:
 		explicit Cpu(bus::Bus &bus, const Settings &settings);

@@ -42,6 +42,32 @@ namespace {
 	bool g_rendererReady = false;
 	bool g_settingsRequested = false;
 	bool g_windowModeToggle = false;
+	int g_saveSlot = 1;
+	int g_saveSlotDelta = 0;
+	bool g_saveStateRequested = false;
+	bool g_loadStateRequested = false;
+
+	constexpr int kSaveStateSlotCount = 8;
+
+	std::string sanitizeSaveStem(const std::string &raw) {
+		std::string out = raw;
+		for (char &c : out) {
+			const unsigned char u = static_cast<unsigned char>(c);
+			if (u < 32 || c == '<' || c == '>' || c == ':' || c == '"' || c == '/' || c == '\\' || c == '|' || c == '?' || c == '*') {
+				c = '_';
+			}
+		}
+		while (!out.empty() && (out.back() == ' ' || out.back() == '.')) {
+			out.pop_back();
+		}
+		return out.empty() ? std::string("PlayStation") : out;
+	}
+
+	std::string saveStateSlotPath(const std::string &saveDir, const std::string &stem, int slot) {
+		char suffix[32] {};
+		std::snprintf(suffix, sizeof suffix, "_slot%d.state", slot);
+		return joinPath(saveDir, stem + suffix);
+	}
 
 	int headlessFramesFromCommandLine() {
 		int argc = 0;
@@ -300,6 +326,22 @@ namespace {
 				if (wp == VK_F11 && (lp & (1 << 30)) == 0) {
 					g_windowModeToggle = true;
 				}
+				if (wp == VK_F6 && (lp & (1 << 30)) == 0) {
+					g_saveSlotDelta = -1;
+					return 0;
+				}
+				if (wp == VK_F7 && (lp & (1 << 30)) == 0) {
+					g_saveSlotDelta = 1;
+					return 0;
+				}
+				if (wp == VK_F8 && (lp & (1 << 30)) == 0) {
+					g_saveStateRequested = true;
+					return 0;
+				}
+				if (wp == VK_F9 && (lp & (1 << 30)) == 0) {
+					g_loadStateRequested = true;
+					return 0;
+				}
 				if (wp == VK_ESCAPE && (lp & (1 << 30)) == 0) {
 					DestroyWindow(hwnd);
 					return 0;
@@ -374,6 +416,52 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 		}
 	}
 
+	// Memory cards live as raw 128 KiB images next to the game executable (not
+	// in the shared saves/ folder), so moving/renaming folders keeps the cards
+	// with the game. Create preformatted blank cards on first launch; existing
+	// images are loaded as-is.
+	const std::string baseDir = exeDir;
+	const char* const cardFileNames[2] = { io::MemoryCard::kCard1FileName, io::MemoryCard::kCard2FileName };
+	std::string cardPaths[2];
+	for (int slot = 0; slot < 2; ++slot) {
+		cardPaths[slot] = joinPath(baseDir, cardFileNames[slot]);
+		std::error_code ec;
+		if (std::filesystem::exists(toWide(cardPaths[slot]), ec)) {
+			std::string cardError;
+			if (machine.memoryCard(slot).loadFile(cardPaths[slot], cardError)) {
+				Log::instance().write(LogLevel::Info, "Memory card " + std::to_string(slot + 1) + " loaded: " + cardPaths[slot]);
+			} else {
+				Log::instance().write(LogLevel::Warn, "Memory card " + std::to_string(slot + 1) + " could not be loaded (" + cardError + "); using a blank card");
+				machine.memoryCard(slot).format();
+			}
+		} else {
+			machine.memoryCard(slot).format();
+			std::string cardError;
+			if (machine.memoryCard(slot).saveFile(cardPaths[slot], cardError)) {
+				machine.memoryCard(slot).clearDirty();
+				Log::instance().write(LogLevel::Info, "Memory card " + std::to_string(slot + 1) + " created: " + cardPaths[slot]);
+			} else {
+				Log::instance().write(LogLevel::Warn, "Could not create memory card " + std::to_string(slot + 1) + ": " + cardError);
+			}
+		}
+	}
+	auto saveMemoryCards = [&](bool force) {
+		for (int slot = 0; slot < 2; ++slot) {
+			io::MemoryCard &card = machine.memoryCard(slot);
+			if (!force && !card.dirty()) {
+				continue;
+			}
+			std::string cardError;
+			if (card.saveFile(cardPaths[slot], cardError)) {
+				card.clearDirty();
+			} else {
+				Log::instance().write(LogLevel::Warn, "Could not save memory card " + std::to_string(slot + 1) + ": " + cardError);
+			}
+		}
+	};
+	const std::string saveStem = sanitizeSaveStem(toUtf8(std::filesystem::path(toWide(ownPath)).stem().wstring()));
+	const std::string saveDir = joinPath(baseDir, "saves");
+
 	if (const int headlessFrames = headlessFramesFromCommandLine(); headlessFrames > 0) {
 		applyAudioOptions(machine, settings);
 		std::vector<u32> rgba;
@@ -382,6 +470,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 			machine.runFrame();
 			machine.renderFrame(rgba, lastW, lastH);
 		}
+		saveMemoryCards(false);
 		u32 nonBlack = 0;
 		for (u32 px : rgba) {
 			if ((px & 0x00FFFFFF) != 0) {
@@ -499,7 +588,39 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 			setWindowMode(hwnd, renderer, settings, next, currentMode);
 			settings.save(settingsPath);
 		}
+		if (g_saveSlotDelta != 0) {
+			const int delta = g_saveSlotDelta;
+			g_saveSlotDelta = 0;
+			g_saveSlot = ((g_saveSlot - 1 + delta + kSaveStateSlotCount) % kSaveStateSlotCount) + 1;
+			Log::instance().write(LogLevel::Info, "Save state slot selected: " + std::to_string(g_saveSlot));
+		}
+		if (g_saveStateRequested) {
+			g_saveStateRequested = false;
+			saveMemoryCards(false);
+			std::string stateError;
+			const std::string statePath = saveStateSlotPath(saveDir, saveStem, g_saveSlot);
+			if (machine.saveStateToFile(statePath, stateError)) {
+				Log::instance().write(LogLevel::Info, "Save state slot " + std::to_string(g_saveSlot) + " saved: " + statePath);
+			} else {
+				Log::instance().write(LogLevel::Warn, "Could not save state slot " + std::to_string(g_saveSlot) + ": " + stateError);
+			}
+		}
+		if (g_loadStateRequested) {
+			g_loadStateRequested = false;
+			std::string stateError;
+			const std::string statePath = saveStateSlotPath(saveDir, saveStem, g_saveSlot);
+			if (machine.loadStateFromFile(statePath, stateError)) {
+				applyAudioOptions(machine, settings);
+				// A restored card image must be written even when the snapshot's
+				// dirty flag was clear.
+				saveMemoryCards(true);
+				Log::instance().write(LogLevel::Info, "Save state slot " + std::to_string(g_saveSlot) + " loaded: " + statePath);
+			} else {
+				Log::instance().write(LogLevel::Warn, "Could not load state slot " + std::to_string(g_saveSlot) + ": " + stateError);
+			}
+		}
 		if (input.reset) {
+			saveMemoryCards(false);
 			machine.reset();
 		}
 		for (int a = 0; a < kPsxActionCount; ++a) {
@@ -508,6 +629,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 		}
 
 		machine.runFrame();
+		if ((frames % 120u) == 0u) {
+			saveMemoryCards(false);
+		}
 		int width = 0, height = 0;
 		machine.renderFrame(rgba, width, height);
 		// Scale horizontal resolution (256/320/512/640) to 320 and crop the
@@ -552,9 +676,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 			wchar_t titleBuf[384] {};
 			const std::wstring resLabel = renderer.resolutionLabel(kStageWidth, kStageHeight);
 			if (settings.showFps) {
-				std::swprintf(titleBuf, sizeof(titleBuf) / sizeof(titleBuf[0]), L"%ls | %.1f FPS | %ls | frame %llu | F2 Extras", baseTitle.c_str(), fps, resLabel.c_str(), static_cast<unsigned long long>(frames));
+				std::swprintf(titleBuf, sizeof(titleBuf) / sizeof(titleBuf[0]), L"%ls | %.1f FPS | %ls | frame %llu | slot %d | F2 Extras", baseTitle.c_str(), fps, resLabel.c_str(), static_cast<unsigned long long>(frames), g_saveSlot);
 			} else {
-				std::swprintf(titleBuf, sizeof(titleBuf) / sizeof(titleBuf[0]), L"%ls | %ls | F2 Extras", baseTitle.c_str(), resLabel.c_str());
+				std::swprintf(titleBuf, sizeof(titleBuf) / sizeof(titleBuf[0]), L"%ls | %ls | slot %d | F2 Extras", baseTitle.c_str(), resLabel.c_str(), g_saveSlot);
 			}
 			SetWindowTextW(hwnd, titleBuf);
 		}
@@ -568,6 +692,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 		}
 	}
 	timeEndPeriod(1);
+	saveMemoryCards(false);
 	audio.stop();
 	g_rendererReady = false;
 	g_renderer = nullptr;

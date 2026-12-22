@@ -295,6 +295,7 @@ add_library(psxcore STATIC
     src/core/psx/hardware/io/cdrom_drive.cpp
     src/core/psx/hardware/io/digital_controller.cpp
     src/core/psx/hardware/io/joypad.cpp
+    src/core/psx/hardware/io/memory_card.cpp
     src/core/psx/hardware/io/timers.cpp
     src/core/psx/hardware/spu/spu.cpp
     src/core/psx/cpu/cpu.cpp
@@ -302,6 +303,7 @@ add_library(psxcore STATIC
     src/core/psx/cpu/instruction.cpp
     src/core/psx/cpu/interrupt.cpp
     src/core/psx/machine.cpp
+    src/core/psx/save_state.cpp
 )
 target_include_directories(psxcore PUBLIC src)
 set_property(TARGET psxcore PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -333,6 +335,7 @@ add_executable(psxtests
     tests/test_psx_audio.cpp
     tests/test_psx_release.cpp
     tests/test_psx_hardware.cpp
+    tests/test_psx_savestate.cpp
 )
 target_link_libraries(psxtests PRIVATE psxcore)
 set_property(TARGET psxtests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
