@@ -40,7 +40,10 @@ level beyond the evidence listed below.
   512 KiB BIOS at `$1FC00000`, expansion memory, DMA channels (GPU linked list,
   CD-ROM, SPU, OTC, and MDEC input/output request-mode slices with DICR
   channel/master flag gating, with a revisit guard on cyclic GPU linked lists),
-  three timers, interrupt controller, digital joypad, GPU command parser and
+  three timers, interrupt controller, digital joypad, two serial memory-card
+  slots (`memory_card.*`: Sony address/Read/Write/Get ID protocol, 128-byte
+  sector checksums, Good/Bad memory-end byte and a preformatted blank 128 KiB
+  card image; controller ports 1/2 selected by `JOY_CTRL` bit 13), GPU command parser and
   software triangle/rectangle rasterizer into
   VRAM (BGR555) with 15-bit and 24-bit packed display scanout, CD-ROM drive
   with ISO sectors/DMA reads, seek completion timing, queued-read response
@@ -63,7 +66,17 @@ level beyond the evidence listed below.
   loads/saves the `.psxc` cache, runs `--headless N` smoke mode, presents
   through `GameRenderer` (Classic/Enhanced/RTX/DLSS profiles; flat 2D
   `SceneMetadata`), outputs through WASAPI, and opens the F2 Extras dialog with
-  Video/Audio and PlayStation Controls pages.
+  Video/Audio and PlayStation Controls pages. Memory cards 1/2 persist as raw
+  128 KiB images `memory_card_1.mcd`/`memory_card_2.mcd` next to the game
+  executable (blank preformatted cards created on first launch, guest writes
+  saved atomically; the cards follow the executable when folders move); PS1
+  save states use 8 slots in `saves/<game>_slot1.state` ...
+  `_slot8.state` next to the game executable (F8 save, F9 load, F6/F7
+  slot; current slot in the title bar). The `RRPSST01` state container
+  (`src/core/psx/save_state.cpp`) stores CPU/GTE, RAM, scratchpad, expansion
+  RAM, GPU VRAM/registers, MDEC, SPU RAM/voices/audio queues, CD-ROM drive
+  state, DMA, timers, interrupts, joypad and both memory cards, with version,
+  CRC-32 and disc SHA-256 validation; loading resets the JIT block cache.
 - **Launcher**: identifies PS1 content, displays disc info, streams PSX
   hashing/ISO9660 loading on a worker thread with live percentage progress,
   validates discs on Recompile, initializes `psx_cache/`, packages
@@ -136,7 +149,7 @@ build\Release\psxtests.exe
 - `psxgame` Classic window smoke test: opens and runs a full intro sequence
   at ~59.8-60.6 FPS (`320x240 -> 1280x720 Classic`), with full 240-line
   output (no vertical crop) via the dynamic D3D11 source texture.
-- `psxtests`: 53 tests covering synthetic ISO9660 disc parsing, JIT vs
+- `psxtests`: 58 tests covering synthetic ISO9660 disc parsing, JIT vs
   interpreter differential execution, self-modifying RAM recompilation, cache
   round-trip, `PSXCD100` trailer round-trip, settings/bios binding round-trip,
   `ReleasePSX` packaging, disc/embed progress callbacks, cache key versioning,
@@ -158,8 +171,12 @@ build\Release\psxtests.exe
   TPage ABR semi-transparency, GTE OP and division saturation flags, cyclic
   GPU DMA linked-list termination, multi-track CUE parsing/start-LBA/read
   mapping, VRAM transfer coordinate wrapping, digital-pad held/short-tap
-  polling behavior and `PSXCD200` multi-track release embedding/external
-  read regressions.
+  polling behavior, `PSXCD200` multi-track release embedding/external read
+  regressions, memory-card formatted layout, Read/Write/Get ID protocol and
+  checksum/invalid-sector/invalid-command handling, joypad slot-1/slot-2
+  routing, raw `.mcd` file round-trip/wrong-size rejection, and PSX save-state
+  memory round-trip/continuation equality, file creation, CRC corruption/
+  truncation and wrong-disc rejection.
 - Jackie Chan Stuntmaster raw image with `SCPH1001.BIN`: BIOS boots, the
   executable and overlay load, the CD streamer reads the intro movie, MDEC
   decodes full 24-bit frames, and the game reaches its "JACKIE CHAN
@@ -229,9 +246,11 @@ build\Release\psxtests.exe
   frames above were compared against the adapted reference core, not against
   ePSXe frames.
 - No retail-BIOS matrix, no PAL/region testing, no multi-disc/anti-piracy
-  behaviour, no memory-card saves, and no reference waveform comparison for
-  XA-ADPCM/CD-DA audio (the codec and CD-DA paths have synthetic regression
-  coverage and Tekken 3 XA playback evidence, not a full audio accuracy pass).
+  behaviour, no reference waveform comparison for XA-ADPCM/CD-DA audio (the
+  codec and CD-DA paths have synthetic regression coverage and Tekken 3 XA
+  playback evidence, not a full audio accuracy pass), and no real-game
+  memory-card save/load compatibility validation beyond the protocol, file
+  persistence and save-state regression tests.
 
 ## Known limitations (honest status)
 
@@ -278,8 +297,13 @@ build\Release\psxtests.exe
   44.1 kHz I/O delay. High Quality Audio and Bass Boost are accepted host
   options but the experimental SPU path does not implement their DSP shaping
   yet.
-- **Peripherals**: no memory cards, no multitap, no analog/DualShock modes, no
-  Player 2 input in the machine path.
+- **Peripherals**: two serial memory-card slots are implemented as a baseline
+  (Sony Read/Write/Get ID protocol, raw 128 KiB `.mcd` persistence, same
+  format captured in save states); card timing is approximated by the joypad
+  ACK timer, third-party card IDs/extra bytes and PocketStation features are
+  not modelled, and real-game save compatibility is not yet validated. No
+  multitap, no analog/DualShock modes, and no Player 2 input in the machine
+  path.
 - **MDEC/other**: MDEC baseline decodes RLE/IDCT to 4/8-bit mono and
   15/24-bit color output FIFOs and integrates with DMA0/DMA1 request slices;
   exact MDEC timing/FIFO backpressure/malformed-stream behavior is not

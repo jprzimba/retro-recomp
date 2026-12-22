@@ -6,6 +6,10 @@
 #include <deque>
 #include <initializer_list>
 
+namespace RetroRecomp::psx {
+	struct PsxStateIo;
+}
+
 namespace RetroRecomp::psx::cpu {
 	class Interrupts;
 }
@@ -119,6 +123,8 @@ namespace RetroRecomp::psx::io {
 	};
 
 	class CdromDrive {
+		friend struct ::RetroRecomp::psx::PsxStateIo;
+
 	public:
 		void init(cpu::Interrupts* interrupts);
 		void setAudioSink(spu::Spu* spu) {

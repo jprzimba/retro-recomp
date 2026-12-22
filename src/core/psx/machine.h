@@ -25,8 +25,11 @@
 namespace RetroRecomp::psx {
 
 	struct PsxEmbeddedDisc;
+	struct PsxStateIo;
 
 	struct PsxMachine {
+		friend struct PsxStateIo;
+
 		PsxMachine();
 		~PsxMachine();
 		PsxMachine(const PsxMachine &) = delete;
@@ -38,6 +41,14 @@ namespace RetroRecomp::psx {
 		bool initWithEmbeddedDisc(const std::string &biosPath, const u8* discData, size_t discSize, std::string* error = nullptr);
 		bool initWithEmbeddedDisc(const std::string &biosPath, const PsxEmbeddedDisc &disc, std::string* error = nullptr);
 		void reset();
+
+		// Persistent save states (PS1 CPU/GTE, RAM, scratchpad, GPU VRAM,
+		// MDEC, SPU, joypad/memory cards, DMA, timers, interrupts and CD-ROM
+		// drive state), validated against the mounted disc SHA-256.
+		bool saveStateToMemory(std::vector<u8> &out, std::string &error) const;
+		bool loadStateFromMemory(const u8* data, size_t size, std::string &error);
+		bool saveStateToFile(const std::string &path, std::string &error) const;
+		bool loadStateFromFile(const std::string &path, std::string &error);
 
 		// Runs until the GPU signals the next VBlank (one emulated frame).
 		void runFrame();
@@ -76,6 +87,13 @@ namespace RetroRecomp::psx {
 		bool discMounted() const {
 			return discMounted_;
 		}
+		// Disc identity used to reject save states from another disc.
+		const std::string &discSha256() const {
+			return discSha256_;
+		}
+		void setDiscSha256(const std::string &sha256) {
+			discSha256_ = sha256;
+		}
 		cpu::Cpu &cpu() {
 			return cpu_;
 		}
@@ -96,6 +114,15 @@ namespace RetroRecomp::psx {
 		}
 		io::Joypad &joypad() {
 			return joypad_;
+		}
+		const io::Joypad &joypad() const {
+			return joypad_;
+		}
+		io::MemoryCard &memoryCard(int slot) {
+			return joypad_.memoryCard(static_cast<u32>(slot));
+		}
+		const io::MemoryCard &memoryCard(int slot) const {
+			return joypad_.memoryCard(static_cast<u32>(slot));
 		}
 		io::CdromDrive &cdrom() {
 			return cdrom_;
@@ -148,6 +175,7 @@ namespace RetroRecomp::psx {
 		bool highQualityAudio_ = false;
 		bool useJit_ = true;
 		bool discMounted_ = false;
+		std::string discSha256_;
 	};
 
 } // namespace RetroRecomp::psx

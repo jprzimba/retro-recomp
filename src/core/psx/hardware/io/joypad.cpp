@@ -19,8 +19,14 @@ namespace RetroRecomp::psx::io {
 		m_irq_timer = 0;
 		m_ack = false;
 		m_device_selected = Device::None;
+		m_selected_card_port = 0;
 		for (auto &controller : m_digital_controllers) {
 			controller = DigitalController {};
+		}
+		// Cards are physical media: a soft reset resets the serial protocol
+		// state but preserves their stored image and dirty flag.
+		for (auto &card : m_memory_cards) {
+			card.resetTransfer();
 		}
 	}
 
@@ -88,8 +94,11 @@ namespace RetroRecomp::psx::io {
 			if (reg_byte == 1) {
 				if (!(m_reg_ctrl & 0b10)) {
 					m_device_selected = Device::None;
-					for (auto c : m_digital_controllers) {
+					for (auto &c : m_digital_controllers) {
 						c.reset();
+					}
+					for (auto &card : m_memory_cards) {
+						card.resetTransfer();
 					}
 				}
 			}
@@ -149,10 +158,12 @@ namespace RetroRecomp::psx::io {
 				m_device_selected = Device::Controller;
 			} else if (val == 0x81) {
 				m_device_selected = Device::MemoryCard;
+				m_selected_card_port = port;
+				m_memory_cards[port].resetTransfer();
 			}
 		}
 
-		// Read from seleted device immediately
+		// Read from selected device immediately
 
 		if (m_device_selected == Device::Controller) {
 			m_rx_data = m_digital_controllers[port].read(val);
@@ -163,14 +174,28 @@ namespace RetroRecomp::psx::io {
 			if (m_digital_controllers[port].m_read_idx == 0) {
 				m_device_selected = Device::None;
 			}
+			return;
 		}
 
 		if (m_device_selected == Device::MemoryCard) {
-			LOG_WARN_JOYPAD("Requested read from Memory Card, unimplemented");
-			m_device_selected = Device::None;
-			m_rx_data = 0xFF;
-			m_ack = true;
+			// The port-select bit in JOY_CTRL selects controller/memory card
+			// slot 1 or 2. The card latches its transaction state when the 81h
+			// address byte selects it.
+			const auto result = m_memory_cards[m_selected_card_port].transfer(val);
+			m_rx_data = result.data;
+			m_ack = result.ack;
+			if (m_ack) {
+				m_irq_timer = 5;
+			}
+			if (result.complete) {
+				m_device_selected = Device::None;
+			}
+			return;
 		}
+
+		// No device selected (for example an address byte other than 01h/81h).
+		m_rx_data = 0xFF;
+		m_ack = false;
 	}
 
 } // namespace io

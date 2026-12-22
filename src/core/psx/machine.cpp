@@ -1,5 +1,7 @@
 #include "core/psx/machine.h"
+#include "core/psx/disc.h"
 #include "core/psx/embedded_rom.h"
+#include "common/sha256.h"
 #include <algorithm>
 
 namespace RetroRecomp::psx {
@@ -31,6 +33,7 @@ namespace RetroRecomp::psx {
 		if (!cdImagePath.empty()) {
 			cdrom_.insert_disk_file(fs::path(cdImagePath));
 			discMounted_ = true;
+			discSha256_ = psxDiscSha256ForPath(cdImagePath);
 		}
 		return true;
 	}
@@ -50,6 +53,7 @@ namespace RetroRecomp::psx {
 		}
 		cdrom_.insert_disk_memory(discData, discSize);
 		discMounted_ = true;
+		discSha256_ = sha256Hex(discData, discSize);
 		return true;
 	}
 
@@ -91,6 +95,7 @@ namespace RetroRecomp::psx {
 			cdrom_.insert_disk_memory(disc.data.data(), disc.data.size());
 		}
 		discMounted_ = true;
+		discSha256_ = disc.sha256;
 		return true;
 	}
 

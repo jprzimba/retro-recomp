@@ -7,6 +7,10 @@
 #include <array>
 #include <memory>
 
+namespace RetroRecomp::psx {
+	struct PsxStateIo;
+}
+
 namespace RetroRecomp::psx::memory {
 
 	struct PSEXELoadInfo {
@@ -16,6 +20,8 @@ namespace RetroRecomp::psx::memory {
 	};
 
 	class Ram : public Addressable<memory::RAM_SIZE> {
+		friend struct ::RetroRecomp::psx::PsxStateIo;
+
 	public:
 		explicit Ram(fs::path psxexe_path);
 		bool load_executable(PSEXELoadInfo &out_psx_load_info) const; // Returns true on successful load

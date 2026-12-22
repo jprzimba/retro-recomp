@@ -7,9 +7,15 @@
 #include <array>
 #include <deque>
 
+namespace RetroRecomp::psx {
+	struct PsxStateIo;
+}
+
 namespace RetroRecomp::psx::mdec {
 
 	class Mdec {
+		friend struct ::RetroRecomp::psx::PsxStateIo;
+
 	public:
 		Mdec();
 

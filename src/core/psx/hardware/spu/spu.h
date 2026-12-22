@@ -8,6 +8,10 @@
 #include <array>
 #include <vector>
 
+namespace RetroRecomp::psx {
+	struct PsxStateIo;
+}
+
 namespace RetroRecomp::psx::cpu {
 	class Interrupts;
 }
@@ -15,6 +19,8 @@ namespace RetroRecomp::psx::cpu {
 namespace RetroRecomp::psx::spu {
 
 	class Spu {
+		friend struct ::RetroRecomp::psx::PsxStateIo;
+
 	public:
 		static constexpr u32 kRamSize = 512 * 1024;
 		static constexpr u32 kVoiceCount = 24;

@@ -14,6 +14,7 @@ src/core/psx/
                     or multi-track CUE archive + size + SHA + magic)
   release.*         ReleasePSX layout, initial cache, README packaging
   machine.*         PsxMachine: owns bus/CPU/GPU/SPU/DMA/timers/CD-ROM/pads/JIT
+  save_state.cpp    PSX save-state container (RRPSST01, CRC-32, disc SHA-256)
   settings.h        CPU runtime settings + PsxSettings host settings
   input.h           PlayStation actions (16), bindings and settings.ini keys
   psx_types.h       core scalar aliases (u8/u16/u32, fs, buffer)
@@ -32,7 +33,8 @@ src/core/psx/
                     MDEC request slices, DICR gating)
     mdec.*          MDEC command/quant/scale, RLE, IDCT and output FIFOs
     gpu/            GP0/GP1 register parser, software rasterizer, BGR555 VRAM
-    io/             timers, joypad/digital controller, CD-ROM drive/disk
+    io/             timers, joypad/digital controller, memory card (128 KiB
+                    raw image + serial Read/Write/Get ID protocol), CD-ROM drive/disk
     spu/            experimental ADPCM SPU baseline and register bank
   util/             bit helpers, file loader, log compatibility macros
 src/psxgame/main.cpp standalone host (embedded disc, BIOS discovery, Extras, WASAPI)
@@ -88,6 +90,18 @@ resources/psxgame.rc  standalone icon resource
 - Release folder: `ReleasePSX/<disc stem>.exe`, `ReleasePSX/psx_cache/*.psxc`,
   `settings.ini`, optional `nvngx_dlss.dll`, `README.txt`. The BIOS is not
   embedded and must be supplied by the user.
+- Persistent PSX data: memory cards 1/2 are raw 128 KiB images
+  `<game exe dir>/memory_card_1.mcd` and `memory_card_2.mcd` (created blank and
+  preformatted with the MC header/free directory on first launch; written
+  atomically after guest writes). Paths are anchored to the executable folder
+  rather than the current working/project directory, so moving the executable
+  or its folder keeps the cards and saves with the game. Save states use the
+  `RRPSST01` container (version, payload size, CRC-32, 64-byte disc SHA-256) at
+  `<game exe dir>/saves/<game>_slot1..8.state` and serialize CPU/GTE, RAM,
+  scratchpad, expansion RAM, GPU VRAM/registers, MDEC, SPU RAM/voices/audio
+  queues, CD-ROM drive/FIFO state, DMA channels, timers, interrupts, joypad
+  and both memory card images/protocol state; loading resets the native JIT
+  block cache so restored RAM cannot run stale blocks.
 
 ## Graphics, audio and host integration
 
@@ -107,7 +121,7 @@ resources/psxgame.rc  standalone icon resource
 
 ## Tests
 
-`psxtests` (target `psxtests`, run by `compile.bat` and CTest; 53 tests)
+`psxtests` (target `psxtests`, run by `compile.bat` and CTest; 58 tests)
 covers disc parsing, JIT/interpreter differential execution, RAM code
 recompilation, cache round-trip, GPU textured-Gouraud/mask-bit behaviour,
 TPage ABR blending, GTE `OP`/division saturation flags, cyclic DMA linked-list
@@ -116,6 +130,9 @@ regressions plus CD input mixing/I2SA gating, MDEC mono/24-bit decode with scale
 request-mode MDECin/MDECout slices, DICR channel/master flag gating, CD-ROM
 seek-delay/queued-response staging, Getparam/GetlocL/GetlocP, XA-ADPCM
 decode/resample/filter and CD-DA Play decoding, multi-track CUE/`PSXCD200` track mapping, `PSXCD100`/`PSXCD200` trailers and `ReleasePSX`
-packaging, disc/embed progress callbacks, settings/controller round-trip and
-cache keying.
+packaging, disc/embed progress callbacks, settings/controller round-trip,
+cache keying, memory-card formatting/Read/Write/Get ID protocol, joypad
+slot-1/slot-2 routing, `.mcd` file round-trip/wrong-size rejection, and PSX
+save-state memory round-trip/continuation, file persistence, CRC/truncation
+and wrong-disc rejection.
 Platform identification tests live in `retrotests`.

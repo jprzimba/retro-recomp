@@ -2,6 +2,10 @@
 
 #include "core/psx/psx_types.h"
 
+namespace RetroRecomp::psx {
+	struct PsxStateIo;
+}
+
 namespace RetroRecomp::psx::cpu {
 	class Interrupts;
 }
@@ -64,6 +68,7 @@ namespace RetroRecomp::psx::io {
 
 	class Timers {
 		friend class gui::Gui; // for debug info
+		friend struct ::RetroRecomp::psx::PsxStateIo;
 
 	public:
 		void init(cpu::Interrupts* interrupts);

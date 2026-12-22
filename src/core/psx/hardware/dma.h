@@ -32,6 +32,10 @@ namespace RetroRecomp::psx::mdec {
 	class Mdec;
 }
 
+namespace RetroRecomp::psx {
+	struct PsxStateIo;
+}
+
 namespace RetroRecomp::psx::memory {
 
 	enum class DmaPort {
@@ -109,6 +113,8 @@ namespace RetroRecomp::psx::memory {
 	};
 
 	class Dma {
+		friend struct ::RetroRecomp::psx::PsxStateIo;
+
 	public:
 		explicit Dma(memory::Ram &ram, gpu::Gpu &gpu, cpu::Interrupts &interrupts, io::CdromDrive &cdrom, spu::Spu &spu, mdec::Mdec &mdec) :
 			m_ram(ram),
