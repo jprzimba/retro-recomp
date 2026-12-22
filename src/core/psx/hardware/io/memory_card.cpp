@@ -68,9 +68,7 @@ namespace RetroRecomp::psx::io {
 		// are typically FFh-filled.
 		for (u32 frame = 36; frame <= 62; ++frame) {
 			const size_t off = static_cast<size_t>(frame) * kSectorSize;
-			std::fill(image_.begin() + static_cast<std::ptrdiff_t>(off),
-				image_.begin() + static_cast<std::ptrdiff_t>(off + kSectorSize),
-				static_cast<u8>(0xFF));
+			std::fill(image_.begin() + static_cast<std::ptrdiff_t>(off), image_.begin() + static_cast<std::ptrdiff_t>(off + kSectorSize), static_cast<u8>(0xFF));
 		}
 		// Write test frame (block 0, frame 63) mirrors the header frame.
 		const size_t testOff = static_cast<size_t>(63) * kSectorSize;

@@ -181,6 +181,7 @@ namespace RetroRecomp::psx::gpu {
 	class Gpu {
 		friend class gui::Gui; // for debug info
 		friend struct ::RetroRecomp::psx::PsxStateIo;
+
 	public:
 		Gpu();
 
