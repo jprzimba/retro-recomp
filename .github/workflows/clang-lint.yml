@@ -48,8 +48,13 @@ jobs:
         if: ${{ github.ref != 'refs/heads/main' }}
         uses: EndBug/add-and-commit@v9.1.4
         with:
-          author_name: GitHub Actions
-          author_email: github-actions[bot]@users.noreply.github.com
+          # Keep the formatting commit attributed to the PR author instead of
+          # GitHub Actions, so squash merging does not add a
+          # Co-authored-by trailer for the bot.
+          author_name: ${{ github.event.pull_request.user.login || github.actor }}
+          author_email: ${{ format('{0}@users.noreply.github.com', github.event.pull_request.user.login || github.actor) }}
+          committer_name: ${{ github.event.pull_request.user.login || github.actor }}
+          committer_email: ${{ format('{0}@users.noreply.github.com', github.event.pull_request.user.login || github.actor) }}
           message: "Code format - (Clang-format)"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
