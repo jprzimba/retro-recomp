@@ -18,8 +18,8 @@ namespace RetroRecomp::mastersystem {
 	public:
 		SmsMachine();
 
-		bool loadRom(const std::string &path, std::string *error = nullptr);
-		bool loadRom(SmsRom rom, std::string *error = nullptr);
+		bool loadRom(const std::string &path, std::string* error = nullptr);
+		bool loadRom(SmsRom rom, std::string* error = nullptr);
 		void reset();
 
 		// Runs one emulated frame (262 NTSC / 313 PAL scanlines).

@@ -53,7 +53,7 @@ namespace RetroRecomp::mastersystem {
 		}
 
 		// Cartridge RAM (battery-backed on real hardware when present).
-		u8 *cartRam() {
+		u8* cartRam() {
 			return cartRam_.data();
 		}
 		u32 cartRamSize() const {

@@ -16,7 +16,7 @@ namespace RetroRecomp::mastersystem {
 		cpu_.init(&bus_);
 	}
 
-	bool SmsMachine::loadRom(const std::string &path, std::string *error) {
+	bool SmsMachine::loadRom(const std::string &path, std::string* error) {
 		SmsRom rom;
 		if (!rom.load(path)) {
 			if (error) {
@@ -27,7 +27,7 @@ namespace RetroRecomp::mastersystem {
 		return loadRom(std::move(rom), error);
 	}
 
-	bool SmsMachine::loadRom(SmsRom rom, std::string *error) {
+	bool SmsMachine::loadRom(SmsRom rom, std::string* error) {
 		if (!rom.info().valid || rom.data().empty()) {
 			if (error) {
 				*error = "invalid Master System ROM";

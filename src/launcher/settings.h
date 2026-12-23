@@ -46,7 +46,7 @@ namespace RetroRecomp {
 
 		void resetSmsBindings() {
 			smsPlayerBindings = { mastersystem::defaultSmsInputBindings(),
-				                   mastersystem::defaultSmsPlayer2InputBindings() };
+				                  mastersystem::defaultSmsPlayer2InputBindings() };
 		}
 
 		static std::string defaultPath() {

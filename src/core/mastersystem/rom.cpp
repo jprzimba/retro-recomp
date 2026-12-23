@@ -90,7 +90,7 @@ namespace RetroRecomp::mastersystem {
 		}
 	} // namespace
 
-	u16 SmsRom::segaChecksum(const std::vector<u8>& image, size_t headerOffset) {
+	u16 SmsRom::segaChecksum(const std::vector<u8> &image, size_t headerOffset) {
 		// The BIOS checksums the lower region up to the 16-byte footer and,
 		// for images larger than the header window, the upper region after it
 		// (sum of every ROM byte except the footer itself). This is what
@@ -106,7 +106,7 @@ namespace RetroRecomp::mastersystem {
 		return static_cast<u16>(sum & 0xFFFFu);
 	}
 
-	bool SmsRom::load(const std::string& path) {
+	bool SmsRom::load(const std::string &path) {
 		std::ifstream in(toWide(path), std::ios::binary | std::ios::ate);
 		if (!in) {
 			info_ = {};
@@ -130,7 +130,7 @@ namespace RetroRecomp::mastersystem {
 		return loadFromMemory(std::move(bytes), path);
 	}
 
-	bool SmsRom::loadFromMemory(std::vector<u8> bytes, const std::string& sourceName) {
+	bool SmsRom::loadFromMemory(std::vector<u8> bytes, const std::string &sourceName) {
 		data_.clear();
 		info_ = {};
 		sha256_.clear();

@@ -66,7 +66,7 @@ namespace {
 		return result;
 	}
 
-	int showError(const std::wstring& text) {
+	int showError(const std::wstring &text) {
 		MessageBoxW(nullptr, text.c_str(), L"Retro Recomp - Master System", MB_ICONERROR);
 		return 1;
 	}
@@ -89,7 +89,7 @@ namespace {
 		return RECT { 0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) };
 	}
 
-	WindowedPlacement fitWindowedPlacement(int clientWidth, int clientHeight, DWORD exStyle, const RECT& work) {
+	WindowedPlacement fitWindowedPlacement(int clientWidth, int clientHeight, DWORD exStyle, const RECT &work) {
 		RECT probe { 0, 0, clientWidth, clientHeight };
 		AdjustWindowRectEx(&probe, WS_OVERLAPPEDWINDOW, FALSE, exStyle);
 		const int frameWidth = (probe.right - probe.left) - clientWidth;
@@ -107,7 +107,7 @@ namespace {
 		return p;
 	}
 
-	void setWindowMode(HWND hwnd, GameRenderer& renderer, PresentationSettings& settings, WindowMode mode, WindowMode& currentMode) {
+	void setWindowMode(HWND hwnd, GameRenderer &renderer, PresentationSettings &settings, WindowMode mode, WindowMode &currentMode) {
 		if (currentMode == mode) {
 			return;
 		}
@@ -142,12 +142,12 @@ namespace {
 		settings.windowMode = mode;
 	}
 
-	void applyAudioOptions(SmsMachine& machine, const SmsSettings& settings) {
+	void applyAudioOptions(SmsMachine &machine, const SmsSettings &settings) {
 		machine.setSoundVolume((settings.musicVolume + settings.sfxVolume) / 2);
 		machine.audioMixer().setVolume(settings.volume);
 	}
 
-	void openExtras(HINSTANCE instance, HWND hwnd, GameRenderer& renderer, SmsMachine& machine, WasapiAudio& audio, SmsSettings& settings, WindowMode& currentMode, const std::string& settingsPath) {
+	void openExtras(HINSTANCE instance, HWND hwnd, GameRenderer &renderer, SmsMachine &machine, WasapiAudio &audio, SmsSettings &settings, WindowMode &currentMode, const std::string &settingsPath) {
 		const PresentationSettings before = settings;
 		if (settings.audioEnabled) {
 			audio.stop();
@@ -319,7 +319,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 		if (!std::filesystem::exists(toWide(romPath), ec)) {
 			// Also look next to the executable / in the project root.
 			const std::string name = fileName(romPath);
-			for (const std::string& dir : { exeDir, findProjectRoot() }) {
+			for (const std::string &dir : { exeDir, findProjectRoot() }) {
 				if (dir.empty()) {
 					continue;
 				}
@@ -434,7 +434,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 		if (g_windowModeToggle) {
 			g_windowModeToggle = false;
 			const WindowMode next = currentMode == WindowMode::Window ? WindowMode::Borderless : currentMode == WindowMode::Borderless ? WindowMode::Fullscreen
-																																		   : WindowMode::Window;
+																																	   : WindowMode::Window;
 			setWindowMode(hwnd, renderer, settings, next, currentMode);
 			settings.save(settingsPath);
 		}
@@ -464,7 +464,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 		scene.reset(width, height);
 		for (int y = 0; y < height; ++y) {
 			for (int x = 0; x < width; ++x) {
-				ScenePixel& p = scene.at(x, y);
+				ScenePixel &p = scene.at(x, y);
 				p.layer = static_cast<u8>(SceneLayer::Layer0);
 				p.depth = 128;
 				p.layers = sceneLayerBit(SceneLayer::Layer0);
