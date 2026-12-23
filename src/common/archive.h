@@ -15,7 +15,7 @@ namespace RetroRecomp {
 	[[nodiscard]] bool isArchivePath(const std::string &path);
 
 	// True for the ROM/disc image extensions accepted inside an archive:
-	// .bin, .md, .gen, .smd, .smc, .sfc, .swc, .fig, .cue, .iso.
+	// .bin, .md, .gen, .smd, .smc, .sfc, .swc, .fig, .sms, .cue, .iso.
 	[[nodiscard]] bool isRomImageExtension(const std::string &path);
 
 	struct ArchiveExtraction {

@@ -342,6 +342,58 @@ set_property(TARGET psxtests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CON
 add_test(NAME psxtests COMMAND psxtests)
 
 # ---------------------------------------------------------------------------
+# Master System core (experimental, separate smscore library).
+# ---------------------------------------------------------------------------
+add_library(smscore STATIC
+    src/common/audio_mixer.cpp
+    src/common/log.cpp
+    src/common/paths.cpp
+    src/common/sha256.cpp
+    src/core/mastersystem/cpu/z80.cpp
+    src/core/mastersystem/embedded_rom.cpp
+    src/core/mastersystem/hardware/bus.cpp
+    src/core/mastersystem/hardware/vdp.cpp
+    src/core/mastersystem/machine.cpp
+    src/core/mastersystem/release.cpp
+    src/core/mastersystem/rom.cpp
+    src/core/mastersystem/sound/psg.cpp
+)
+target_include_directories(smscore PUBLIC src)
+
+add_executable(smsprobe tools/smsprobe.cpp)
+target_link_libraries(smsprobe PRIVATE smscore)
+
+# Development harness for the Z80 frontend (runs zexdoc/zexall CP/M images).
+add_executable(z80exer tools/z80exer.cpp)
+target_link_libraries(z80exer PRIVATE smscore)
+
+add_executable(smstests
+    tests/test_main.cpp
+    tests/test_sms_rom.cpp
+    tests/test_sms_cpu.cpp
+    tests/test_sms_vdp.cpp
+    tests/test_sms_machine.cpp
+    tests/test_sms_release.cpp
+)
+target_link_libraries(smstests PRIVATE smscore)
+add_test(NAME smstests COMMAND smstests)
+
+add_executable(smsgame WIN32
+    src/smsgame/main.cpp
+    src/common/log.cpp
+    src/common/sony_pad.cpp
+    src/launcher/settings_dialog.cpp
+    src/renderer/d3d11_renderer.cpp
+    src/renderer/wasapi_audio.cpp
+    src/renderer/input_device.cpp
+    resources/smsgame.rc
+)
+target_link_libraries(smsgame PRIVATE smscore d3d11 dxgi d3dcompiler xinput dinput8 dxguid
+    ole32 uuid comctl32 uxtheme dwmapi winmm)
+target_compile_definitions(smsgame PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
+retro_configure_rtx_target(smsgame)
+
+# ---------------------------------------------------------------------------
 # Windows launcher, D3D11 renderer and WASAPI audio.
 # ---------------------------------------------------------------------------
 add_executable(retrolauncher WIN32
@@ -357,7 +409,7 @@ add_executable(retrolauncher WIN32
 # The launcher identifies the console of the selected ROM, so it links the
 # SNES core as well to display the SNES container header. Recompilation stays
 # Mega Drive-only until the SNES pipeline exists (docs/ROADMAP.md Phase 9).
-target_link_libraries(retrolauncher PRIVATE retrocore snescore psxcore d3d11 dxgi d3dcompiler
+target_link_libraries(retrolauncher PRIVATE retrocore snescore psxcore smscore d3d11 dxgi d3dcompiler
     xinput dinput8 dxguid ole32 uuid comctl32 comdlg32 shell32 uxtheme dwmapi)
 target_compile_definitions(retrolauncher PRIVATE RETRO_PROJECT_ROOT="${CMAKE_SOURCE_DIR}")
 retro_configure_rtx_target(retrolauncher)
@@ -418,6 +470,11 @@ set_property(TARGET snestests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CO
 set_property(TARGET psxgame PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set_property(TARGET psxprobe PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set_property(TARGET psxtests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set_property(TARGET smscore PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set_property(TARGET smsprobe PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set_property(TARGET smstests PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set_property(TARGET z80exer PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set_property(TARGET smsgame PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 if(EXISTS "${RETRO_7ZR_EXE}")
     foreach(_retro_archive_target retrolauncher retrotool snesretrotool)

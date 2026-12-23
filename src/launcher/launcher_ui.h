@@ -6,6 +6,7 @@
 #include "core/snes/recompiler/recompiler.h"
 #include "core/snes/rom.h"
 #include "core/psx/disc.h"
+#include "core/mastersystem/rom.h"
 #include <windows.h>
 #include <atomic>
 #include <memory>
@@ -88,6 +89,7 @@ namespace RetroRecomp {
 		RomPlatformInfo platformInfo_;
 		RetroRecomp::snes::SnesRom snesRom_;
 		RetroRecomp::psx::PsxDisc psxDisc_;
+		RetroRecomp::mastersystem::SmsRom smsRom_;
 		bool romLoaded_ = false;
 		bool compiled_ = false;
 		bool loading_ = false;
@@ -111,6 +113,7 @@ namespace RetroRecomp {
 		int capturePlayer_ = 0; // player (0/1) the captured binding belongs to
 		bool captureSnes_ = false; // captured binding is an SNES binding
 		bool capturePsx_ = false; // captured binding is a PlayStation binding
+		bool captureSms_ = false; // captured binding is a Master System binding
 		u16 captureBaselineX_ = 0;
 		u32 captureBaselineSony_ = 0;
 

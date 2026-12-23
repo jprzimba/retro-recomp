@@ -42,6 +42,7 @@ cmake_install.cmake
 /Release/
 /ReleaseSNES/
 /ReleasePSX/
+/ReleaseSMS/
 *.mdc
 *.snc
 *.psxc
@@ -72,6 +73,8 @@ tests/artifacts/
 *.sfc
 *.swc
 *.fig
+*.sms
+*.gg
 
 /settings.ini
 /last_rom.txt

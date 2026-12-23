@@ -158,7 +158,7 @@ namespace RetroRecomp {
 
 	bool isRomImageExtension(const std::string &path) {
 		const std::string ext = lowerExtension(path);
-		return ext == ".bin" || ext == ".md" || ext == ".gen" || ext == ".smd" || ext == ".smc" || ext == ".sfc" || ext == ".swc" || ext == ".fig" || ext == ".cue" || ext == ".iso";
+		return ext == ".bin" || ext == ".md" || ext == ".gen" || ext == ".smd" || ext == ".smc" || ext == ".sfc" || ext == ".swc" || ext == ".fig" || ext == ".sms" || ext == ".cue" || ext == ".iso";
 	}
 
 	ArchiveExtraction extractArchive(const std::string &archivePath, const std::string &destinationDirectory) {

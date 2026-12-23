@@ -2,6 +2,7 @@
 #include "core/megadrive/runtime/input.h"
 #include "core/snes/input.h"
 #include "core/psx/input.h"
+#include "core/mastersystem/input.h"
 #include <array>
 #include <windows.h>
 
@@ -29,6 +30,13 @@ namespace RetroRecomp {
 		bool settings = false;
 	};
 
+	struct SmsInputResult {
+		std::array<u16, 2> actionMasks { 0, 0 };
+		bool screenshot = false;
+		bool reset = false;
+		bool settings = false;
+	};
+
 	// Polls keyboard and gamepads through the user's remappable Mega Drive
 	// bindings for both players (index 0 = Player 1, index 1 = Player 2).
 	// Keyboard is always active. Gamepads are assigned by connection order: the
@@ -42,6 +50,9 @@ namespace RetroRecomp {
 	// Same polling path for the PSX host, using the PlayStation action set and
 	// 16-button digital pad layout.
 	PsxInputResult pollPsxInput(bool windowActive, const std::array<psx::PsxInputBindings, 2> &bindings);
+
+	// Same polling path for the Master System host (2-button pad + Pause).
+	SmsInputResult pollSmsInput(bool windowActive, const std::array<mastersystem::SmsInputBindings, 2> &bindings);
 
 	// PlayStation (DualShock 4 / DualSense) support over Raw Input: register
 	// the game window for HID gamepad reports, and feed it WM_INPUT messages.

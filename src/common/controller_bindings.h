@@ -13,6 +13,7 @@ namespace RetroRecomp {
 		MegaDrive = 0,
 		Snes = 1,
 		Psx = 2,
+		MasterSystem = 3,
 	};
 
 	enum class ControllerDevice : int {
@@ -54,12 +55,20 @@ namespace RetroRecomp {
 		L"L3", L"R3", L"Start", L"Select"
 	};
 
+	inline constexpr const wchar_t* kMasterSystemActionLabels[kControllerActionCapacity] = {
+		L"D-Pad Up", L"D-Pad Down", L"D-Pad Left", L"D-Pad Right",
+		L"Button 1", L"Button 2", L"Pause",
+		L"", L"", L"", L"", L"", L"", L"", L"", L""
+	};
+
 	inline constexpr const wchar_t* const* controllerActionLabels(ControllerPlatform platform) {
 		switch (platform) {
 			case ControllerPlatform::Snes:
 				return kSnesActionLabels;
 			case ControllerPlatform::Psx:
 				return kPsxActionLabels;
+			case ControllerPlatform::MasterSystem:
+				return kMasterSystemActionLabels;
 			case ControllerPlatform::MegaDrive:
 			default:
 				return kMegaDriveActionLabels;
@@ -70,7 +79,13 @@ namespace RetroRecomp {
 	// maximum (16, PlayStation) for every platform; Mega Drive and SNES keep
 	// their existing 12-row layout.
 	inline constexpr int controllerActionCount(ControllerPlatform platform) {
-		return platform == ControllerPlatform::Psx ? 16 : 12;
+		if (platform == ControllerPlatform::Psx) {
+			return 16;
+		}
+		if (platform == ControllerPlatform::MasterSystem) {
+			return 7;
+		}
+		return 12;
 	}
 
 	// Keyboard, Xbox and PlayStation bindings are always listed for every

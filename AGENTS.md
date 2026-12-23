@@ -34,7 +34,8 @@ experimentally but remains planned/unsupported and requires a user-supplied
 BIOS and further hardware/compatibility evidence (`docs/PSX.md`). Each
 platform core
 has its own directory: the Mega Drive core lives in `src/core/megadrive/`, the
-SNES core in `src/core/snes/`, and the PlayStation core in `src/core/psx/`;
+SNES core in `src/core/snes/`, the PlayStation core in `src/core/psx/` and the
+experimental Master System core in `src/core/mastersystem/`;
 `src/common/` holds only platform-neutral helpers
 (types, logging, paths, SHA-256, CRC-32, ROM console identification). The
 executables/library were
@@ -186,7 +187,8 @@ Mega Drive addresses, timings, or device models.
 - Platform-specific documents describe one platform/backend only and must
   say so (today: `docs/MEGA_DRIVE_HARDWARE.md`, `docs/M68K.md`, `docs/VDP.md`,
   `docs/Z80.md`, `docs/AUDIO.md`, `docs/NATIVE_CODE_GENERATION.md`, and the
-  Mega Drive measurements in `docs/PERFORMANCE.md`). A future platform gets
+  Mega Drive measurements in `docs/PERFORMANCE.md`; the experimental Master
+  System core is documented in `docs/SMS.md`). A future platform gets
   its own documents; Mega Drive documents are never silently re-scoped to it.
 - Update `docs/COMPATIBILITY.md` whenever an instruction, hardware feature, or
   known limitation changes. `docs/COMPATIBILITY.md` is the Mega
@@ -886,6 +888,32 @@ framebuffer and timing state with ROM SHA-256 and CRC-32 validation. The host
 exposes 8 slots in `saves/<game>_slot1..8.state` (F8 save, F9 load, F6/F7
 previous/next slot, current slot shown in the title bar); `retrotests` covers
 byte-identical continuation after load plus wrong-ROM/corrupt-state rejection.
+
+An experimental Sega Master System core (`src/core/mastersystem/`, separate
+`smscore` library, documented in `docs/SMS.md`) adds a `.sms` ROM container
+(copier-header stripping, `TMR SEGA` footer parsing, SHA-256 identity), the
+platform's own Z80 main-CPU frontend (`cpu/z80.*`: full documented instruction
+set including block I/O, IM 0/1/2 and NMI, validated against Frank Cringle's
+`zexdoc` exerciser with all groups matching real-hardware CRCs), the SMS bus
+(Sega 16 KiB bank mapper at `$FFFC-$FFFF` with the fixed 1 KiB vector area,
+cartridge RAM, Codemasters baseline, 8 KiB RAM mirrors, partial I/O decoding,
+PSG/VDP/joypad ports and V counter), a Mode 4 VDP (VRAM/CRAM, data/control
+ports, frame and line interrupts, sprite overflow/collision, SMS1
+pattern/name-table mask model, per-line background and sprite rendering,
+192/224/240-line modes, NTSC/PAL timing, documented V-counter ranges) and an
+SN76489 PSG, with the `smsgame` host (window, shared graphics profiles,
+WASAPI PSG audio, SMS keyboard/Xbox/PlayStation bindings, F2 Extras, F5 reset,
+F11 window mode, Pause as the Z80 NMI), `smsprobe` (headless frames,
+diagnostics, BMP), `z80exer` (CP/M exerciser harness) and `smstests` tooling.
+The launcher identifies `.sms` images (also inside ROM archives), describes
+them, never hands them to the Mega Drive recompiler and packages
+`ReleaseSMS/<ROM stem>.exe` (host + embedded `SMSROM01` ROM). Sonic the
+Hedgehog (SMS) boots to its title screen (matching a Kega Fusion 3.64 capture)
+and plays Green Hill Zone with HUD, sprites and PSG audio. There is no SMS
+native JIT/recompiler or persistent code cache, no SMS save states, and the VDP
+lacks the TMS9918 legacy modes, mosaic, exact mid-frame timing and H counter;
+two digital pads only (no lightgun/multitap/FM unit). The platform stays
+experimental/planned/unsupported.
 
 On top of the Mega Drive work sits the platform-expansion goal (§1): define
 the per-platform boundary (ROM format/identification, guest CPU frontend,

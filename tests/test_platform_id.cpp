@@ -120,6 +120,31 @@ std::vector<u8> makeMegaDriveImage() {
 
 } // namespace
 
+TEST(platform_id_detects_master_system_footer) {
+    std::vector<u8> sms(0x8000, 0);
+    std::memcpy(sms.data() + 0x7FF0, "TMR SEGA", 8);
+    sms[0x7FFF] = 0x4C; // export region, 32 KiB size code
+    const auto info = identifyRomPlatform(sms, "game.sms");
+    EXPECT_EQ(static_cast<int>(info.platform), static_cast<int>(RomPlatform::MasterSystem));
+    EXPECT_TRUE(info.consoleName.find("Master System") != std::string::npos);
+    EXPECT_TRUE(info.detail.find("TMR SEGA") != std::string::npos);
+}
+
+TEST(platform_id_master_system_footer_wins_over_bin_extension) {
+    std::vector<u8> sms(0x20000, 0);
+    std::memcpy(sms.data() + 0x1FFF0, "TMR SEGA", 8);
+    sms[0x1FFFF] = 0x40;
+    const auto info = identifyRomPlatform(sms, "renamed.bin");
+    EXPECT_EQ(static_cast<int>(info.platform), static_cast<int>(RomPlatform::MasterSystem));
+}
+
+TEST(platform_id_sms_extension_without_header) {
+    const std::vector<u8> raw(0x8000, 0);
+    const auto info = identifyRomPlatform(raw, "headerless.sms");
+    EXPECT_EQ(static_cast<int>(info.platform), static_cast<int>(RomPlatform::MasterSystem));
+    EXPECT_TRUE(info.detail.find(".sms") != std::string::npos);
+}
+
 TEST(platform_id_detects_mega_drive_signature) {
     const auto info = identifyRomPlatform(makeMegaDriveImage(), "game.bin");
     EXPECT_EQ(static_cast<int>(info.platform), static_cast<int>(RomPlatform::MegaDrive));

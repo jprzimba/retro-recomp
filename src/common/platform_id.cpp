@@ -113,6 +113,41 @@ namespace RetroRecomp {
 			return ext == ".smc" || ext == ".sfc" || ext == ".swc" || ext == ".fig";
 		}
 
+		bool isMasterSystemExtension(const std::string &ext) {
+			return ext == ".sms";
+		}
+
+		// Sega Master System / Game Gear software ends with a "TMR SEGA"
+		// footer at a 32 KiB-aligned position or at the end of the image. A
+		// 512-byte copier header shifts every offset.
+		bool masterSystemHeaderProbe(const std::vector<u8> &data, std::string* detail) {
+			const size_t base = (data.size() % 1024 == 512) ? 512 : 0;
+			if (data.size() < base + 0x2000) {
+				return false;
+			}
+			const auto usable = data.size() - base;
+			const auto matchesAt = [&](size_t offset) {
+				return offset + 16 <= usable && std::memcmp(data.data() + base + offset, "TMR SEGA", 8) == 0;
+			};
+			for (const size_t offset : { size_t { 0x1FF0 }, size_t { 0x3FF0 }, size_t { 0x7FF0 } }) {
+				if (matchesAt(offset)) {
+					if (detail) {
+						char text[64] {};
+						std::snprintf(text, sizeof text, "TMR SEGA footer at 0x%zX", offset);
+						*detail = text;
+					}
+					return true;
+				}
+			}
+			if (matchesAt(usable - 16)) {
+				if (detail) {
+					*detail = "TMR SEGA footer at end of image";
+				}
+				return true;
+			}
+			return false;
+		}
+
 		bool isMegaDriveExtension(const std::string &ext) {
 			return ext == ".bin" || ext == ".md" || ext == ".gen" || ext == ".smd";
 		}
@@ -177,6 +212,13 @@ namespace RetroRecomp {
 			return out;
 		}
 
+		if (masterSystemHeaderProbe(data, &detail)) {
+			out.platform = RomPlatform::MasterSystem;
+			out.consoleName = "Sega Master System";
+			out.detail = detail;
+			return out;
+		}
+
 		if (data.size() >= 0x104 && std::memcmp(data.data() + 0x100, "SEGA", 4) == 0) {
 			out.platform = RomPlatform::MegaDrive;
 			out.consoleName = "Sega Mega Drive";
@@ -210,6 +252,12 @@ namespace RetroRecomp {
 			out.platform = RomPlatform::Snes;
 			out.consoleName = "Super Nintendo (SNES)";
 			out.detail = "file extension " + ext + " (internal header not recognised)";
+			return out;
+		}
+		if (isMasterSystemExtension(ext)) {
+			out.platform = RomPlatform::MasterSystem;
+			out.consoleName = "Sega Master System";
+			out.detail = "file extension " + ext + " (no TMR SEGA footer)";
 			return out;
 		}
 		if (isMegaDriveExtension(ext)) {

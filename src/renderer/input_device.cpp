@@ -434,4 +434,12 @@ namespace RetroRecomp {
 		return r;
 	}
 
+	SmsInputResult pollSmsInput(bool windowActive, const std::array<mastersystem::SmsInputBindings, 2> &bindings) {
+		SmsInputResult r;
+		r.actionMasks = pollActionMasks<mastersystem::SmsInputBindings, mastersystem::kSmsActionCount>(
+			windowActive, bindings, r.screenshot, r.reset, r.settings
+		);
+		return r;
+	}
+
 } // namespace RetroRecomp

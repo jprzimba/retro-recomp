@@ -1,0 +1,5 @@
+#include <windows.h>
+
+// The standalone Master System game executable uses the generic gamepad game
+// icon (id 2, shown by Explorer and by the game window).
+2 ICON "icons/game.ico"
